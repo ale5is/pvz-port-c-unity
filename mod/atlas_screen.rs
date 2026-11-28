@@ -16,11 +16,7 @@ fn atlas_screen_render(
         state.screen(size, screen.mouse, here.as_ref(), &measure)
     });
     crate::game::atlas_bridge::paint(game, batch, draws);
-    atlas_report_text_caret(game, size);
-}
 
-
-fn atlas_report_text_caret(game: &crate::game::Game<'_>, size: [f32; 2]) {
     let field = crate::game::atlas_mod::with(|state| match &state.mode {
         crate::game::atlas_mod::Mode::Edit(editor) => {
             let pw = (size[0] - 16.0).min(250.0);
@@ -67,30 +63,4 @@ fn atlas_report_text_caret(game: &crate::game::Game<'_>, size: [f32; 2]) {
         let width = game.native_text_width(&text).min(max_width.max(1.0));
         horizon_client::preedit::report_caret(x + width, y, 10.0);
     }
-}
-
-fn atlas_screen_char_typed(
-    game: &crate::game::Game<'_>,
-    screen: &crate::game::native_hooks::NativeScreenView<'_>,
-    c: char,
-    modifiers: u32,
-    canceled: &mut bool,
-) {
-    let _ = modifiers;
-    if !game.native_on("atlas") || screen.id != "paused" {
-        return;
-    }
-
-    let focused = crate::game::atlas_mod::with(|state| match &state.mode {
-        crate::game::atlas_mod::Mode::Edit(_) => true,
-        crate::game::atlas_mod::Mode::List => state.filter_focus,
-        crate::game::atlas_mod::Mode::Settings(view) => view.searching,
-        _ => false,
-    });
-    if !focused {
-        return;
-    }
-
-    crate::game::atlas_mod::with(|state| state.char_typed(c));
-    *canceled = true;
 }
