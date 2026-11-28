@@ -24,6 +24,8 @@ checks = {
         "retired_at.elapsed() < Duration::from_millis(600)" in source,
     "clear_lods releases active and retiring CPU caches":
         "self.retiring_lods.clear();" in source,
+    "draw_sections closes its Runtime method before present":
+        "        Ok(())\n    }\n\n    pub(crate) fn present" in source,
 }
 for label, passed in checks.items():
     if not passed:

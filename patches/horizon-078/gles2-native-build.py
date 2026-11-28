@@ -900,6 +900,7 @@ impl Runtime {
             retired_at.elapsed() < Duration::from_millis(600)
         });
         Ok(())
+    }
 
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
