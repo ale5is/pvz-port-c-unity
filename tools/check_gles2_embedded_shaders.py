@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 ("derivatives", shader_source[:version_end + 1] +
                  "#extension GL_OES_standard_derivatives : enable\n" +
                  shader_source[version_end + 1:]),
-                ("fallback", source[:version_end + 1] +
+                ("fallback", shader_source[:version_end + 1] +
                  "#define PAVO_NO_STANDARD_DERIVATIVES 1\n" +
                  shader_source[version_end + 1:]),
             ]
@@ -55,7 +55,7 @@ if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 2:
 print("PASS: both embedded fragment shaders include the optional-highp fallback")
 
 renderer = source_path.read_text(encoding="utf-8")
-translucent_match = re.search(r'const char\\* kTranslucentFragmentShader = R"GLSL\\((.*?)\\)GLSL";', renderer, re.DOTALL)
+translucent_match = re.search(r'const char\* kTranslucentFragmentShader = R"GLSL\\((.*?)\\)GLSL";', renderer, re.DOTALL)
 if not translucent_match:
     raise SystemExit("Missing translucent fragment shader")
 if "lod_faded" in translucent_match.group(1) or "u_lod_fade_code" in translucent_match.group(1):
