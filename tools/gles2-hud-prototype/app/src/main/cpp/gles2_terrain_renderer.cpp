@@ -213,49 +213,7 @@ varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
 
-uniform float u_lod_fade_code;
-uniform float u_lod_level;
-varying mediump vec3 v_local;
-#ifdef PAVO_NO_STANDARD_DERIVATIVES
-bool lod_faded() { return false; }
-#else
-float lod_bayer4(vec2 p) {
-    float x = mod(p.x, 4.0);
-    float y = mod(p.y, 4.0);
-    if (y < 0.5) { if (x < 0.5) return 0.0; if (x < 1.5) return 8.0; if (x < 2.5) return 2.0; return 10.0; }
-    if (y < 1.5) { if (x < 0.5) return 12.0; if (x < 1.5) return 4.0; if (x < 2.5) return 14.0; return 6.0; }
-    if (y < 2.5) { if (x < 0.5) return 3.0; if (x < 1.5) return 11.0; if (x < 2.5) return 1.0; return 9.0; }
-    if (x < 0.5) return 15.0; if (x < 1.5) return 7.0; if (x < 2.5) return 13.0; return 5.0;
-}
-bool lod_faded() {
-    if (u_lod_fade_code < 0.5) return false;
-    float code = max(u_lod_fade_code - 1.0, 0.0);
-    float encoded_step = mod(code, 129.0);
-    float fade_out = step(64.0, encoded_step);
-    float progress = mix(encoded_step, encoded_step - 64.0, fade_out) / 64.0;
-    float cell_size = exp2(max(u_lod_level, 4.0));
-    vec2 column = floor(v_local.xz / cell_size);
-    // GLES2 GLSL ES 1.00 lacks integer bitwise operators; this float hash
-    // staggers columns. The CPU helper keeps Horizon's exact 32-bit reference.
-    float hash_value = fract(sin(dot(column, vec2(127.1, 311.7))) * 43758.5453);
-    float start = hash_value * 0.5;
-    float ramp = clamp((progress - start) * 2.0, 0.0, 1.0);
-    float shown = mix(ramp, 1.0 - ramp, fade_out);
-    vec3 dx = dFdx(v_local);
-    vec3 dy = dFdy(v_local);
-    vec3 normal = abs(cross(dx, dy));
-    vec2 plane = v_local.xy;
-    if (normal.x >= normal.y && normal.x >= normal.z) plane = v_local.yz;
-    else if (normal.y >= normal.z) plane = v_local.xz;
-    float pixel = max(length(dx), length(dy));
-    float unit = exp2(ceil(log2(max(pixel * 1.5, 1.0 / 16.0))));
-    vec2 pattern_cell = mod(floor(plane / unit), 4.0);
-    return (lod_bayer4(pattern_cell) + 0.5) / 16.0 >= shown;
-}
-#endif
-
 void main() {
-    if (lod_faded()) discard;
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
     vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;

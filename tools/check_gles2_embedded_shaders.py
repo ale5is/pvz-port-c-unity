@@ -29,8 +29,10 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
         variants = [("base", shaders[name])]
         if stage == "frag":
             shader_source = shaders[name]
-            if "dFdx(v_local)" not in source or "dFdy(v_local)" not in source or "#ifdef PAVO_NO_STANDARD_DERIVATIVES" not in source:
-                raise SystemExit(f"{name} must retain derivative and GLES2 fallback shader paths")
+            if name == "kSolidFragmentShader" and ("dFdx(v_local)" not in shader_source or "dFdy(v_local)" not in shader_source or "#ifdef PAVO_NO_STANDARD_DERIVATIVES" not in shader_source):
+                raise SystemExit("Solid shader must retain derivative and GLES2 fallback shader paths")
+            if name == "kTranslucentFragmentShader" and ("lod_faded" in shader_source or "u_lod_fade_code" in shader_source):
+                raise SystemExit("Translucent terrain must not use solid-terrain LOD dithering")
             version_end = shader_source.find("\n")
             if version_end < 0:
                 raise SystemExit(f"{name} is missing its GLSL version line")
@@ -51,3 +53,11 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
 if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 2:
     raise SystemExit("Both embedded fragment shaders must include the GLES2 precision fallback")
 print("PASS: both embedded fragment shaders include the optional-highp fallback")
+
+renderer = source_path.read_text(encoding="utf-8")
+translucent_match = re.search(r'const char\\* kTranslucentFragmentShader = R"GLSL\\((.*?)\\)GLSL";', renderer, re.DOTALL)
+if not translucent_match:
+    raise SystemExit("Missing translucent fragment shader")
+if "lod_faded" in translucent_match.group(1) or "u_lod_fade_code" in translucent_match.group(1):
+    raise SystemExit("Translucent water/glass must stay whole during the solid LOD dither transition")
+print("PASS: translucent terrain keeps Horizon's non-dithered fade path")
