@@ -48,6 +48,30 @@ int main() {
     assert(Fade::column_start(0, 0) == 0.0f);
     assert(Fade::column_hash(12, -7) == Fade::column_hash(12, -7));
     assert(Fade::column_hash(12, -7) != Fade::column_hash(13, -7));
+    assert(Fade::column_hash(-1, 0) == 3974045178u);
+    assert(Fade::column_hash(0, -1) == 4242659764u);
+    assert(Fade::column_hash(12, -7) == 1450305759u);
+    assert(Fade::column_start(12, -7) == 0.10888671875f);
+    assert(Fade::column_start(13, -7) == 0.4638671875f);
+    assert(Fade::level(1u + 22u * 129u + 64u) == 22u);
+    assert(Fade::step(1u + 22u * 129u + 64u) == 64u);
+    assert(Fade::step(1u + 22u * 129u + 65u) == 65u);
+    assert(Fade::is_fade_out(1u + 22u * 129u + 128u));
+    assert(!Fade::is_fade_out(1u + 22u * 129u + 64u));
+    std::uint32_t previous_progress = 0u;
+    for (std::int32_t elapsed = 0; elapsed <= 600; elapsed += 10) {
+        const auto current = Fade::progress(start, at(std::chrono::milliseconds(elapsed)));
+        assert(current >= previous_progress);
+        assert(current <= Fade::kSteps);
+        previous_progress = current;
+    }
+    assert(previous_progress == Fade::kSteps);
+    for (std::uint32_t level = 0; level <= Fade::kMaximumLevel; ++level) {
+        const auto code = Fade::fade_out(start, static_cast<std::uint8_t>(level),
+                                         at(std::chrono::milliseconds(600)));
+        assert(Fade::level(code) == level);
+        assert(Fade::step(code) == 128u);
+    }
     assert(Fade::progress(start, at(std::chrono::milliseconds(600))) == 64u);
     assert(Fade::progress(at(std::chrono::milliseconds(100)), start) == 0u);
     assert(Fade::fade_in(start, 0, at(std::chrono::milliseconds(0))) == 2u);
