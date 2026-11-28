@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                  shader_source[version_end + 1:]),
                 ("fallback", source[:version_end + 1] +
                  "#define PAVO_NO_STANDARD_DERIVATIVES 1\n" +
-                 source[version_end + 1:]),
+                 shader_source[version_end + 1:]),
             ]
         for variant, shader_source in variants:
             path = root / f"{name}-{variant}.{stage}"
