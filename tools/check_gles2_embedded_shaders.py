@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
         variants = [("base", shaders[name])]
         if stage == "frag":
             source = shaders[name]
-            if "GL_OES_standard_derivatives" not in source or "PAVO_NO_STANDARD_DERIVATIVES" not in source:
+            if "GL_OES_standard_derivatives" not in source or "PAVO_NO_STANDARD_DERIVATIVES" not in shaders[name]:
                 raise SystemExit(f"{name} must retain derivative and GLES2 fallback shader paths")
             version_end = source.find("\n")
             if version_end < 0:
