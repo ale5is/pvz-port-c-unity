@@ -415,6 +415,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
 use winit::window::Window;
 
 unsafe extern "C" {
@@ -560,6 +561,7 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
     cached_lods: std::collections::HashMap<[i32; 3], CachedLod>,
+    retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>,
 }
 
 impl Runtime {
@@ -573,6 +575,7 @@ impl Runtime {
             surface_attached: true, initialized: false,
             cached_assets: None, cached_sections: std::collections::HashMap::new(),
             cached_lods: std::collections::HashMap::new(),
+            retiring_lods: std::collections::HashMap::new(),
         })
     }
 
@@ -636,6 +639,10 @@ impl Runtime {
                 for (key, tile) in &self.cached_lods {
                     self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;
                 }
+                for (key, (tile, _)) in &self.retiring_lods {
+                    self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;
+                    self.renderer.remove_lod(*key)?;
+                }
                 Ok(())
             })();
             if let Err(error) = restore {
@@ -649,6 +656,10 @@ impl Runtime {
         // Commit the new generation only after every cached GPU resource has
         // been restored. On failure, the next frame must retry recovery.
         self.context_generation = generation;
+        let restored_at = Instant::now();
+        for (_, retired_at) in self.retiring_lods.values_mut() {
+            *retired_at = restored_at;
+        }
         Ok(())
     }
 
@@ -723,6 +734,13 @@ impl Runtime {
                     self.renderer.upload_section(
                         *key, &section.solid, &section.translucent, &section.ranges,
                     )?;
+                }
+                for (key, tile) in &self.cached_lods {
+                    self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;
+                }
+                for (key, (tile, _)) in &self.retiring_lods {
+                    self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;
+                    self.renderer.remove_lod(*key)?;
                 }
                 Ok(())
             })();
@@ -811,6 +829,7 @@ impl Runtime {
         }
         self.ensure_context_current()?;
         self.renderer.upload_lod(key, &solid, &translucent)?;
+        self.retiring_lods.remove(&key);
         self.cached_lods.insert(key, CachedLod { solid, translucent });
         Ok(())
     }
@@ -823,7 +842,9 @@ impl Runtime {
         }
         self.ensure_context_current()?;
         self.renderer.remove_lod(key)?;
-        self.cached_lods.remove(&key);
+        if let Some(tile) = self.cached_lods.remove(&key) {
+            self.retiring_lods.insert(key, (tile, Instant::now()));
+        }
         Ok(())
     }
 
@@ -836,6 +857,7 @@ impl Runtime {
         self.ensure_context_current()?;
         self.renderer.clear_lods()?;
         self.cached_lods.clear();
+        self.retiring_lods.clear();
         Ok(())
     }
 
@@ -867,8 +889,11 @@ impl Runtime {
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
-        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance)
-    }
+        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance)?;
+        self.retiring_lods.retain(|_, (_, retired_at)| {
+            retired_at.elapsed() < Duration::from_millis(600)
+        });
+        Ok(())
 
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
         self.ensure_window_generation(generation)?;

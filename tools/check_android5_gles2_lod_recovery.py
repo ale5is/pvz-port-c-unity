@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Guard GLES2 LOD CPU-cache retention and EGL context restoration."""
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check_android5_gles2_lod_recovery.py <gles2-native-build.py>")
+
+source = Path(sys.argv[1]).read_text(encoding="utf-8")
+checks = {
+    "retired LOD cache stores CPU meshes with a retirement timestamp":
+        "retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>" in source,
+    "removing an LOD retains its CPU mesh during the fade":
+        "if let Some(tile) = self.cached_lods.remove(&key)" in source and
+        "self.retiring_lods.insert(key, (tile, Instant::now()))" in source,
+    "new uploads cancel a previous retirement for the same key":
+        "self.retiring_lods.remove(&key);" in source,
+    "EGL context recovery restores active and fading LOD meshes":
+        source.count("for (key, (tile, _)) in &self.retiring_lods") >= 2 and
+        source.count("self.renderer.remove_lod(*key)?;") >= 2,
+    "Android window resume restores active LOD meshes":
+        "for (key, tile) in &self.cached_lods" in source,
+    "retired CPU meshes expire after the 600 ms fade window":
+        "retired_at.elapsed() < Duration::from_millis(600)" in source,
+    "clear_lods releases active and retiring CPU caches":
+        "self.retiring_lods.clear();" in source,
+}
+for label, passed in checks.items():
+    if not passed:
+        raise SystemExit(f"FAIL: {label}")
+    print(f"PASS: {label}")
