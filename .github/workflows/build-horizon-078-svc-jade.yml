@@ -12,6 +12,7 @@ on:
       - "scripts/patch_bundled_native_mods.py"
       - "PAVO_VERSION"
       - "mod/**"
+      - "mod/horizon-mixin.toml"
       - "mod/atlas-upstream/**"
   workflow_dispatch:
 
