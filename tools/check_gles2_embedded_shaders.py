@@ -26,10 +26,27 @@ if missing:
 with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
     root = Path(directory)
     for name, stage in expected.items():
-        path = root / f"{name}.{stage}"
-        path.write_text(shaders[name], encoding="utf-8")
-        subprocess.run([validator, "-S", stage, str(path)], check=True)
-        print(f"PASS: embedded {name} compiles as GLSL ES 1.00")
+        variants = [("base", shaders[name])]
+        if stage == "frag":
+            source = shaders[name]
+            if "GL_OES_standard_derivatives" not in source or "PAVO_NO_STANDARD_DERIVATIVES" not in source:
+                raise SystemExit(f"{name} must retain derivative and GLES2 fallback shader paths")
+            version_end = source.find("\n")
+            if version_end < 0:
+                raise SystemExit(f"{name} is missing its GLSL version line")
+            variants = [
+                ("derivatives", source[:version_end + 1] +
+                 "#extension GL_OES_standard_derivatives : enable\n" +
+                 source[version_end + 1:]),
+                ("fallback", source[:version_end + 1] +
+                 "#define PAVO_NO_STANDARD_DERIVATIVES 1\n" +
+                 source[version_end + 1:]),
+            ]
+        for variant, shader_source in variants:
+            path = root / f"{name}-{variant}.{stage}"
+            path.write_text(shader_source, encoding="utf-8")
+            subprocess.run([validator, "-S", stage, str(path)], check=True)
+            print(f"PASS: embedded {name} ({variant}) compiles as GLSL ES 1.00")
 
 if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 2:
     raise SystemExit("Both embedded fragment shaders must include the GLES2 precision fallback")

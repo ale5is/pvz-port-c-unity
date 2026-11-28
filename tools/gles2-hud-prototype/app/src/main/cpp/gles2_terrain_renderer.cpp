@@ -983,6 +983,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         std::array<std::int32_t, 3> key;
         std::uint32_t fade_code;
         std::uint32_t fade_level;
+        bool is_lod;
     };
     std::vector<VisibleSection> visible;
     try {
@@ -1011,7 +1012,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
         if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
-        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first, 0u, 0u});
+        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first, 0u, 0u, false});
     }
 
     // Horizon TileKey is {x, z, level}; its world origin is
@@ -1034,9 +1035,18 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         const std::uint32_t fade_code = Gles2LodFade::fade_in(
             entry.second.lod_shown_at, static_cast<std::uint8_t>(entry.first[2]), lod_now);
         visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]},
-                           entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2])});
+                           entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2]), true});
     }
 
+    // Draw coarse LOD first, finer LOD next, and near sections last. This
+    // leaves the previous terrain visible through the new tile's dither holes
+    // and prevents far terrain from overwriting nearby sections.
+    std::stable_sort(visible.begin(), visible.end(),
+                     [](const VisibleSection& a, const VisibleSection& b) {
+        if (a.is_lod != b.is_lod) return a.is_lod;
+        if (a.is_lod && a.fade_level != b.fade_level) return a.fade_level > b.fade_level;
+        return a.key < b.key;
+    });
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);

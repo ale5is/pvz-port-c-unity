@@ -202,3 +202,9 @@ for marker in ("GL_OES_standard_derivatives", "PAVO_NO_STANDARD_DERIVATIVES", "d
     if marker not in renderer_cpp:
         raise SystemExit(f"FAIL: native LOD fade shader/runtime path missing {marker}")
 print("PASS: GLES2 LOD fade shader, optional-derivative fallback and 600 ms upload-to-draw clock")
+
+renderer_cpp = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+for marker in ("std::stable_sort(visible.begin()", "if (a.is_lod != b.is_lod) return a.is_lod", "a.fade_level > b.fade_level"):
+    if marker not in renderer_cpp:
+        raise SystemExit(f"FAIL: opaque terrain draw ordering does not preserve the LOD fallback: {marker}")
+print("PASS: coarse LOD draws before finer LOD and near sections")
