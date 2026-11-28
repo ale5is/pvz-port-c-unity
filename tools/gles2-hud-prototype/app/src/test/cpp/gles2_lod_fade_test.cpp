@@ -50,6 +50,15 @@ int main() {
     assert(Fade::column_hash(12, -7) != Fade::column_hash(13, -7));
     assert(Fade::progress(start, at(std::chrono::milliseconds(600))) == 64u);
     assert(Fade::progress(at(std::chrono::milliseconds(100)), start) == 0u);
+    assert(Fade::fade_in(start, 0, at(std::chrono::milliseconds(0))) == 2u);
+    assert(Fade::fade_in(start, 22, at(std::chrono::milliseconds(300))) ==
+           1u + 22u * 129u + 33u);
+    assert(Fade::fade_in(start, 22, at(std::chrono::milliseconds(600))) == 0u);
+    assert(Fade::fade_in(start, 23, at(std::chrono::milliseconds(0))) == 0u);
+    assert(Fade::fade_out(start, 22, at(std::chrono::milliseconds(600))) ==
+           1u + 22u * 129u + 128u);
+    assert(Fade::is_fade_out(Fade::fade_out(start, 0, at(std::chrono::milliseconds(0)))));
+    assert(!Fade::is_fade_out(Fade::fade_in(start, 0, at(std::chrono::milliseconds(0)))));
 
     struct TestVertex { float position[3]; };
 

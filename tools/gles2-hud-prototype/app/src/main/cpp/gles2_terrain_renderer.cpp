@@ -7,6 +7,7 @@
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -90,10 +91,12 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
+varying mediump vec3 v_local;
 void main() {
     vec3 world_position = a_position + u_section_origin;
     gl_Position = u_mvp * vec4(world_position, 1.0);
     v_uv = a_uv;
+    v_local = a_position;
     v_atlas_origin = a_atlas_origin;
     v_atlas_scale = a_atlas_scale;
     v_color = a_color;
@@ -124,7 +127,50 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
+
+uniform float u_lod_fade_code;
+uniform float u_lod_level;
+varying mediump vec3 v_local;
+#ifdef PAVO_NO_STANDARD_DERIVATIVES
+bool lod_faded() { return false; }
+#else
+float lod_bayer4(vec2 p) {
+    float x = mod(p.x, 4.0);
+    float y = mod(p.y, 4.0);
+    if (y < 0.5) { if (x < 0.5) return 0.0; if (x < 1.5) return 8.0; if (x < 2.5) return 2.0; return 10.0; }
+    if (y < 1.5) { if (x < 0.5) return 12.0; if (x < 1.5) return 4.0; if (x < 2.5) return 14.0; return 6.0; }
+    if (y < 2.5) { if (x < 0.5) return 3.0; if (x < 1.5) return 11.0; if (x < 2.5) return 1.0; return 9.0; }
+    if (x < 0.5) return 15.0; if (x < 1.5) return 7.0; if (x < 2.5) return 13.0; return 5.0;
+}
+bool lod_faded() {
+    if (u_lod_fade_code < 0.5) return false;
+    float code = max(u_lod_fade_code - 1.0, 0.0);
+    float encoded_step = mod(code, 129.0);
+    float fade_out = step(64.0, encoded_step);
+    float progress = mix(encoded_step, encoded_step - 64.0, fade_out) / 64.0;
+    float cell_size = exp2(max(u_lod_level, 4.0));
+    vec2 column = floor(v_local.xz / cell_size);
+    // GLES2 GLSL ES 1.00 lacks integer bitwise operators; this float hash
+    // staggers columns. The CPU helper keeps Horizon's exact 32-bit reference.
+    float hash_value = fract(sin(dot(column, vec2(127.1, 311.7))) * 43758.5453);
+    float start = hash_value * 0.5;
+    float ramp = clamp((progress - start) * 2.0, 0.0, 1.0);
+    float shown = mix(ramp, 1.0 - ramp, fade_out);
+    vec3 dx = dFdx(v_local);
+    vec3 dy = dFdy(v_local);
+    vec3 normal = abs(cross(dx, dy));
+    vec2 plane = v_local.xy;
+    if (normal.x >= normal.y && normal.x >= normal.z) plane = v_local.yz;
+    else if (normal.y >= normal.z) plane = v_local.xz;
+    float pixel = max(length(dx), length(dy));
+    float unit = exp2(ceil(log2(max(pixel * 1.5, 1.0 / 16.0))));
+    vec2 pattern_cell = mod(floor(plane / unit), 4.0);
+    return (lod_bayer4(pattern_cell) + 0.5) / 16.0 >= shown;
+}
+#endif
+
 void main() {
+    if (lod_faded()) discard;
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
     vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
@@ -166,7 +212,50 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
+
+uniform float u_lod_fade_code;
+uniform float u_lod_level;
+varying mediump vec3 v_local;
+#ifdef PAVO_NO_STANDARD_DERIVATIVES
+bool lod_faded() { return false; }
+#else
+float lod_bayer4(vec2 p) {
+    float x = mod(p.x, 4.0);
+    float y = mod(p.y, 4.0);
+    if (y < 0.5) { if (x < 0.5) return 0.0; if (x < 1.5) return 8.0; if (x < 2.5) return 2.0; return 10.0; }
+    if (y < 1.5) { if (x < 0.5) return 12.0; if (x < 1.5) return 4.0; if (x < 2.5) return 14.0; return 6.0; }
+    if (y < 2.5) { if (x < 0.5) return 3.0; if (x < 1.5) return 11.0; if (x < 2.5) return 1.0; return 9.0; }
+    if (x < 0.5) return 15.0; if (x < 1.5) return 7.0; if (x < 2.5) return 13.0; return 5.0;
+}
+bool lod_faded() {
+    if (u_lod_fade_code < 0.5) return false;
+    float code = max(u_lod_fade_code - 1.0, 0.0);
+    float encoded_step = mod(code, 129.0);
+    float fade_out = step(64.0, encoded_step);
+    float progress = mix(encoded_step, encoded_step - 64.0, fade_out) / 64.0;
+    float cell_size = exp2(max(u_lod_level, 4.0));
+    vec2 column = floor(v_local.xz / cell_size);
+    // GLES2 GLSL ES 1.00 lacks integer bitwise operators; this float hash
+    // staggers columns. The CPU helper keeps Horizon's exact 32-bit reference.
+    float hash_value = fract(sin(dot(column, vec2(127.1, 311.7))) * 43758.5453);
+    float start = hash_value * 0.5;
+    float ramp = clamp((progress - start) * 2.0, 0.0, 1.0);
+    float shown = mix(ramp, 1.0 - ramp, fade_out);
+    vec3 dx = dFdx(v_local);
+    vec3 dy = dFdy(v_local);
+    vec3 normal = abs(cross(dx, dy));
+    vec2 plane = v_local.xy;
+    if (normal.x >= normal.y && normal.x >= normal.z) plane = v_local.yz;
+    else if (normal.y >= normal.z) plane = v_local.xz;
+    float pixel = max(length(dx), length(dy));
+    float unit = exp2(ceil(log2(max(pixel * 1.5, 1.0 / 16.0))));
+    vec2 pattern_cell = mod(floor(plane / unit), 4.0);
+    return (lod_bayer4(pattern_cell) + 0.5) / 16.0 >= shown;
+}
+#endif
+
 void main() {
+    if (lod_faded()) discard;
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
     vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
@@ -267,9 +356,24 @@ bool Gles2TerrainRenderer::check_owner_thread(const char* operation) {
 }
 
 bool Gles2TerrainRenderer::create_programs() {
-    solid_program_ = link_program(kSolidFragmentShader, error_, sizeof(error_));
+    const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    const bool derivatives = extensions &&
+        std::strstr(extensions, "GL_OES_standard_derivatives") != nullptr;
+    const auto prepare_fragment = [derivatives](const char* source) {
+        std::string prepared(source);
+        const std::size_t version_end = prepared.find('\n');
+        if (version_end == std::string::npos) return prepared;
+        const char* directive = derivatives
+            ? "#extension GL_OES_standard_derivatives : enable\n"
+            : "#define PAVO_NO_STANDARD_DERIVATIVES 1\n";
+        prepared.insert(version_end + 1, directive);
+        return prepared;
+    };
+    const std::string solid_fragment = prepare_fragment(kSolidFragmentShader);
+    const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
+    solid_program_ = link_program(solid_fragment.c_str(), error_, sizeof(error_));
     if (!solid_program_) return false;
-    translucent_program_ = link_program(kTranslucentFragmentShader, error_, sizeof(error_));
+    translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
     if (!translucent_program_) return false;
     cache_uniforms(solid_program_, &solid_uniforms_);
     cache_uniforms(translucent_program_, &translucent_uniforms_);
@@ -287,6 +391,8 @@ void Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->sprite_size = glGetUniformLocation(program, "u_sprite_size");
     uniforms->terrain_atlas = glGetUniformLocation(program, "u_terrain_atlas");
     uniforms->lightmap = glGetUniformLocation(program, "u_lightmap");
+    uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
+    uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
 }
 
 bool Gles2TerrainRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixels,
@@ -770,6 +876,7 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
         solid, solid_count, translucent, translucent_count, 8.0f);
     replacement.bounds = gles2_terrain_mesh_bounds(
         solid, solid_count, translucent, translucent_count);
+    replacement.lod_shown_at = Gles2LodFade::Clock::now();
     if (!upload_buffer(&replacement.solid_vbo, &replacement.solid_count, solid, solid_count) ||
         !upload_buffer(&replacement.translucent_vbo, &replacement.translucent_count,
                        translucent, translucent_count)) {
@@ -874,6 +981,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         const SectionBuffers* buffers;
         float origin[3];
         std::array<std::int32_t, 3> key;
+        std::uint32_t fade_code;
+        std::uint32_t fade_level;
     };
     std::vector<VisibleSection> visible;
     try {
@@ -902,11 +1011,12 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
         if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
-        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first});
+        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first, 0u, 0u});
     }
 
     // Horizon TileKey is {x, z, level}; its world origin is
     // {x * (16 << level), 0, z * (16 << level)}.
+    const Gles2LodFade::TimePoint lod_now = Gles2LodFade::Clock::now();
     for (const auto& entry : lods_) {
         const float tile_size = 16.0f * static_cast<float>(1u << entry.first[2]);
         const float origin[3] = {
@@ -921,7 +1031,10 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
         if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
-        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first});
+        const std::uint32_t fade_code = Gles2LodFade::fade_in(
+            entry.second.lod_shown_at, static_cast<std::uint8_t>(entry.first[2]), lod_now);
+        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]},
+                           entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2])});
     }
 
     glEnable(GL_DEPTH_TEST);
@@ -933,12 +1046,14 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
             for (const auto& range : section.buffers->solid_ranges) {
                 draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
                                   range.first, range.second, mvp, section.origin,
-                                  camera_position, fog_color, fog_range);
+                                  camera_position, fog_color, fog_range,
+                                  section.fade_code, section.fade_level);
             }
         } else {
             draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
                               0, section.buffers->solid_count, mvp, section.origin,
-                              camera_position, fog_color, fog_range);
+                              camera_position, fog_color, fog_range,
+                              section.fade_code, section.fade_level);
         }
     }
 
@@ -956,7 +1071,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         draw_buffer_range(translucent_program_, translucent_uniforms_,
                           section.buffers->translucent_vbo, 0,
                           section.buffers->translucent_count, mvp, section.origin,
-                          camera_position, fog_color, fog_range);
+                          camera_position, fog_color, fog_range,
+                          section.fade_code, section.fade_level);
     }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -999,7 +1115,8 @@ bool Gles2TerrainRenderer::update_lightmap(const std::uint8_t* rgba, std::size_t
 void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocations& uniforms,
                                              GLuint buffer, GLint first, GLsizei count, const float* mvp,
                                        const float section_origin[3], const float camera_position[3],
-                                       const float fog_color[4], const float fog_range[2]) {
+                                       const float fog_color[4], const float fog_range[2],
+                                             std::uint32_t lod_fade_code, std::uint32_t lod_level) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1007,6 +1124,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.camera_position >= 0) glUniform3fv(uniforms.camera_position, 1, camera_position);
     if (uniforms.fog_color >= 0) glUniform4fv(uniforms.fog_color, 1, fog_color);
     if (uniforms.fog_range >= 0) glUniform2fv(uniforms.fog_range, 1, fog_range);
+    if (uniforms.lod_fade_code >= 0) glUniform1f(uniforms.lod_fade_code, static_cast<float>(lod_fade_code));
+    if (uniforms.lod_level >= 0) glUniform1f(uniforms.lod_level, static_cast<float>(lod_level));
     if (uniforms.atlas_size >= 0) glUniform2f(uniforms.atlas_size,
                 static_cast<float>(atlas_width_), static_cast<float>(atlas_height_));
     if (uniforms.sprite_size >= 0) glUniform1f(uniforms.sprite_size, static_cast<float>(sprite_size_));

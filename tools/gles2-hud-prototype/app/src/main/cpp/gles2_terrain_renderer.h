@@ -2,6 +2,7 @@
 
 #include <GLES2/gl2.h>
 #include "gles2_mesh_bounds.h"
+#include "gles2_lod_fade.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +93,7 @@ private:
         Gles2TerrainBounds bounds{};
         bool has_solid_ranges = false;
         std::vector<std::pair<GLint, GLsizei>> solid_ranges;
+        Gles2LodFade::TimePoint lod_shown_at{};
     };
 
     struct UniformLocations {
@@ -104,6 +106,8 @@ private:
         GLint sprite_size = -1;
         GLint terrain_atlas = -1;
         GLint lightmap = -1;
+        GLint lod_fade_code = -1;
+        GLint lod_level = -1;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -118,7 +122,8 @@ private:
                      GLuint buffer, GLint first, GLsizei count, const float* mvp,
                      const float section_origin[3],
                      const float camera_position[3], const float fog_color[4],
-                     const float fog_range[2]);
+                     const float fog_range[2], std::uint32_t lod_fade_code = 0u,
+                     std::uint32_t lod_level = 0u);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;

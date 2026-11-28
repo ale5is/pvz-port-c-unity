@@ -192,3 +192,13 @@ print("PASS: EGL owner retains LOD CPU staging and restores far meshes after con
 if "pub(crate) fn upload_lod_mesh(" not in egl_text or "copy_section_vertices(&mesh.solid)" not in egl_text or "copy_section_vertices(&mesh.translucent)" not in egl_text or "self.upload_lod(generation, key, solid, translucent)" not in egl_text:
     raise SystemExit("FAIL: Horizon SectionMesh cannot yet be staged through the EGL far-LOD path")
 print("PASS: Horizon far-tile SectionMesh converts into independent native LOD staging")
+
+renderer_header = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h").read_text(encoding="utf-8")
+renderer_cpp = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+for marker in ("Gles2LodFade::TimePoint lod_shown_at", "lod_fade_code", "lod_level"):
+    if marker not in renderer_header:
+        raise SystemExit(f"FAIL: native LOD fade state declaration missing {marker}")
+for marker in ("GL_OES_standard_derivatives", "PAVO_NO_STANDARD_DERIVATIVES", "dFdx(v_local)", "dFdy(v_local)", "u_lod_fade_code", "Gles2LodFade::fade_in", "replacement.lod_shown_at = Gles2LodFade::Clock::now()"):
+    if marker not in renderer_cpp:
+        raise SystemExit(f"FAIL: native LOD fade shader/runtime path missing {marker}")
+print("PASS: GLES2 LOD fade shader, optional-derivative fallback and 600 ms upload-to-draw clock")
