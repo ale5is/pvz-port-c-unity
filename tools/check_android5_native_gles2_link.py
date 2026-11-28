@@ -208,3 +208,12 @@ for marker in ("std::stable_sort(visible.begin()", "if (a.is_lod != b.is_lod) re
     if marker not in renderer_cpp:
         raise SystemExit(f"FAIL: opaque terrain draw ordering does not preserve the LOD fallback: {marker}")
 print("PASS: coarse LOD draws before finer LOD and near sections")
+
+lod_remove_body = renderer_cpp.split("void Gles2TerrainRenderer::remove_lod", 1)[1].split("void Gles2TerrainRenderer::clear_lods", 1)[0]
+for marker in ("lod_dying = true", "lod_dying_at = Gles2LodFade::Clock::now()"):
+    if marker not in lod_remove_body:
+        raise SystemExit(f"FAIL: native LOD removal does not begin a timed fade-out: {marker}")
+for marker in ("Gles2LodFade::fade_out", "Gles2LodFade::progress", "lod_dying_at", "resident_bytes_ -= it->second.byte_size"):
+    if marker not in renderer_cpp:
+        raise SystemExit(f"FAIL: native LOD fade-out retirement is incomplete: {marker}")
+print("PASS: removed LOD tiles remain resident for a 600 ms fade-out and then release their VBOs")

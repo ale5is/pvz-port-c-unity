@@ -61,6 +61,7 @@ public:
     bool upload_lod(const std::int32_t key[3],
                     const Gles2TerrainVertex* solid, std::size_t solid_count,
                     const Gles2TerrainVertex* translucent, std::size_t translucent_count);
+    // Starts a Horizon-length fade-out; clear_lods() remains an immediate teardown.
     void remove_lod(const std::int32_t key[3]);
     void clear_lods();
     std::size_t lod_count() const { return lods_.size(); }
@@ -94,6 +95,8 @@ private:
         bool has_solid_ranges = false;
         std::vector<std::pair<GLint, GLsizei>> solid_ranges;
         Gles2LodFade::TimePoint lod_shown_at{};
+        Gles2LodFade::TimePoint lod_dying_at{};
+        bool lod_dying = false;
     };
 
     struct UniformLocations {

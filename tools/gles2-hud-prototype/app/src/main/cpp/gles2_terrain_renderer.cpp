@@ -901,11 +901,9 @@ void Gles2TerrainRenderer::remove_lod(const std::int32_t key[3]) {
     if (!check_owner_thread("remove_lod") || !key) return;
     const std::array<std::int32_t, 3> lod_key{{key[0], key[1], key[2]}};
     const auto it = lods_.find(lod_key);
-    if (it == lods_.end()) return;
-    if (it->second.solid_vbo) glDeleteBuffers(1, &it->second.solid_vbo);
-    if (it->second.translucent_vbo) glDeleteBuffers(1, &it->second.translucent_vbo);
-    resident_bytes_ -= it->second.byte_size;
-    lods_.erase(it);
+    if (it == lods_.end() || it->second.lod_dying) return;
+    it->second.lod_dying = true;
+    it->second.lod_dying_at = Gles2LodFade::Clock::now();
 }
 
 void Gles2TerrainRenderer::clear_lods() {
@@ -976,6 +974,18 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         std::snprintf(error_, sizeof(error_), "Terrain draw parameters must contain only finite values");
         return;
     }
+    const Gles2LodFade::TimePoint lod_now = Gles2LodFade::Clock::now();
+    for (auto it = lods_.begin(); it != lods_.end();) {
+        if (it->second.lod_dying &&
+            Gles2LodFade::progress(it->second.lod_dying_at, lod_now) >= Gles2LodFade::kSteps) {
+            if (it->second.solid_vbo) glDeleteBuffers(1, &it->second.solid_vbo);
+            if (it->second.translucent_vbo) glDeleteBuffers(1, &it->second.translucent_vbo);
+            resident_bytes_ -= it->second.byte_size;
+            it = lods_.erase(it);
+        } else {
+            ++it;
+        }
+    }
     struct VisibleSection {
         float distance_squared;
         const SectionBuffers* buffers;
@@ -1017,7 +1027,6 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
 
     // Horizon TileKey is {x, z, level}; its world origin is
     // {x * (16 << level), 0, z * (16 << level)}.
-    const Gles2LodFade::TimePoint lod_now = Gles2LodFade::Clock::now();
     for (const auto& entry : lods_) {
         const float tile_size = 16.0f * static_cast<float>(1u << entry.first[2]);
         const float origin[3] = {
@@ -1032,8 +1041,11 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
         if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
-        const std::uint32_t fade_code = Gles2LodFade::fade_in(
-            entry.second.lod_shown_at, static_cast<std::uint8_t>(entry.first[2]), lod_now);
+        const std::uint32_t fade_code = entry.second.lod_dying
+            ? Gles2LodFade::fade_out(entry.second.lod_dying_at,
+                static_cast<std::uint8_t>(entry.first[2]), lod_now)
+            : Gles2LodFade::fade_in(entry.second.lod_shown_at,
+                static_cast<std::uint8_t>(entry.first[2]), lod_now);
         visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]},
                            entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2]), true});
     }
