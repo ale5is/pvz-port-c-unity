@@ -121,7 +121,7 @@ if legacy_build.exists() or legacy_source.exists():
     raise SystemExit("Android API-22 networking shim files already exist")
 legacy_build.write_text("""fn main() {
     println!("cargo:rerun-if-changed=android_legacy_ifaddrs.c");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+    if std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "android" {
         cc::Build::new()
             .file("android_legacy_ifaddrs.c")
             .warnings(true)
