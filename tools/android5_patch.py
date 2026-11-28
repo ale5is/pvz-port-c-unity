@@ -110,8 +110,8 @@ replace_once(
 android_manifest = root / "crates/horizon-android/Cargo.toml"
 replace_once(
     android_manifest,
-    "[lints]\\n",
-    "[build-dependencies]\\ncc = \"1\"\\n\\n[lints]\\n",
+    "[lints]\n",
+    "[build-dependencies]\ncc = \"1\"\n\n[lints]\n",
     "Add the C compiler helper for the Android API-22 networking shim",
 )
 
@@ -251,12 +251,5 @@ allocation_failure: {
     }
 }
 """, encoding="utf-8")
-
-replace_once(
-    android_main,
-    "    init_logging();\\n    horizon_client::android_runtime::configure_atlas_limit(2048);",
-    "    init_logging();\\n    horizon_client::android_runtime::configure_atlas_limit(2048);",
-    "Retain Android startup patch before adding API-22 compatibility shim",
-)
 
 print("Applied Android 5 API-22 diagnostic patch (SAF API 26 removed; audio disabled; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
