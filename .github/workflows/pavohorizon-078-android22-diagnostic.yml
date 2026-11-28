@@ -414,67 +414,21 @@ jobs:
           native_so="$RUNNER_TEMP/horizon_android_armv7.so"
           unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libhorizon_android.so > "$native_so"
           llvm_nm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          "$llvm_nm" --defined-only "$native_so" | grep -E ' [Tt] getifaddrs          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
-          "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
-
-          printf 'Horizon Android 0.7.8 commit: %s\nABI: %s\nRust target: %s\nMinimum Android API: 22\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\n' \
-            "$HORIZON_REV" "$ABI" "$RUST_TARGET" > "$GITHUB_WORKSPACE/dist/BUILD.txt"
-          sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
-        with:
-          name: pavohorizon-078-armv7-api22-diagnostic
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
-
-          "$llvm_nm" --dynamic --defined-only "$native_so" | grep -E ' [Tt] freeifaddrs          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
-          "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
-
-          printf 'Horizon Android 0.7.8 commit: %s\nABI: %s\nRust target: %s\nMinimum Android API: 22\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\n' \
-            "$HORIZON_REV" "$ABI" "$RUST_TARGET" > "$GITHUB_WORKSPACE/dist/BUILD.txt"
-          sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
-        with:
-          name: pavohorizon-078-armv7-api22-diagnostic
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
-
-          if "$llvm_nm" --dynamic --undefined-only "$native_so" | grep -E ' (getifaddrs|freeifaddrs)          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
-          "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
-          grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
-
-          printf 'Horizon Android 0.7.8 commit: %s\nABI: %s\nRust target: %s\nMinimum Android API: 22\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\n' \
-            "$HORIZON_REV" "$ABI" "$RUST_TARGET" > "$GITHUB_WORKSPACE/dist/BUILD.txt"
-          sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
-        with:
-          name: pavohorizon-078-armv7-api22-diagnostic
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
-; then
-            echo "Android API-22 native library still has unresolved getifaddrs symbols" >&2
+          # Verify the native library has no Android-24-only interface symbols.
+          if "$llvm_nm" --dynamic --undefined-only "$native_so" | grep -E ' (getifaddrs|freeifaddrs)$'; then
+            echo "Android API-22 native library still imports getifaddrs/freeifaddrs" >&2
             exit 1
           fi
+
+          # Verify the shared C++ runtime is actually packaged for ARMv7.
           unzip -Z1 "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" | grep -Fx "lib/armeabi-v7a/libc++_shared.so"
           test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
+
           "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
 
-          printf 'Horizon Android 0.7.8 commit: %s\nABI: %s\nRust target: %s\nMinimum Android API: 22\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\n' \
+          printf 'Horizon Android 0.7.8 commit: %s\\nABI: %s\\nRust target: %s\\nMinimum Android API: 22\\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\\n' \
             "$HORIZON_REV" "$ABI" "$RUST_TARGET" > "$GITHUB_WORKSPACE/dist/BUILD.txt"
           sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
 
