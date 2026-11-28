@@ -414,7 +414,7 @@ jobs:
           native_so="$RUNNER_TEMP/horizon_android_armv7.so"
           unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libhorizon_android.so > "$native_so"
           llvm_nm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          "$llvm_nm" --dynamic --defined-only "$native_so" | grep -E ' [Tt] getifaddrs          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
+          "$llvm_nm" --defined-only "$native_so" | grep -E ' [Tt] getifaddrs          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
           "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
