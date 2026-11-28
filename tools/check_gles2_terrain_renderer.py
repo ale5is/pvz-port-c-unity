@@ -230,8 +230,11 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 9:
-    raise SystemExit("FAIL: renderer: expected one cached lookup per shader uniform")
+if source.count("glGetUniformLocation(") != 11:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 11 solid/translucent shader uniforms")
+for uniform in ("u_lod_fade_code", "u_lod_level"):
+    if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
+        raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:
     raise SystemExit("FAIL: renderer: cached uniform locations must reset on release")
 release_start = source.index("void Gles2TerrainRenderer::release()")
