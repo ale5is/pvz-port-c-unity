@@ -411,6 +411,8 @@ jobs:
 
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk"
+          unzip -Z1 "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" | grep -Fx "lib/armeabi-v7a/libc++_shared.so"
+          test "$(unzip -p "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" lib/armeabi-v7a/libc++_shared.so | wc -c)" -gt 100000
           "$tools/aapt" dump badging "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"

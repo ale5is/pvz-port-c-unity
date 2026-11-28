@@ -41,6 +41,20 @@ replace_once(
     "Disable audio and optional mods in ARMv7 API-22 diagnostic",
 )
 
+replace_once(
+    build,
+    "    assets = ROOT / '.local/android/gradle-assets'\\n",
+    """    if args.abi == 'armeabi-v7a':
+        cxx_runtime = ndk / 'sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so'
+        if not cxx_runtime.is_file():
+            raise FileNotFoundError(f'Android NDK ARMv7 C++ runtime not found: {cxx_runtime}')
+        shutil.copyfile(cxx_runtime, staging / 'libc++_shared.so')
+
+    assets = ROOT / '.local/android/gradle-assets'
+""",
+    "Package the Android NDK ARMv7 shared C++ runtime",
+)
+
 android_main = root / "crates/horizon-client/src/android_main.rs"
 replace_once(
     android_main,
