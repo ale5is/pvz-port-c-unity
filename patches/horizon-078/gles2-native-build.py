@@ -751,6 +751,12 @@ impl Runtime {
             }
             self.initialized = true;
         }
+        if context_changed {
+            let restored_at = Instant::now();
+            for (_, retired_at) in self.retiring_lods.values_mut() {
+                *retired_at = restored_at;
+            }
+        }
         Ok(context_changed)
     }
 
