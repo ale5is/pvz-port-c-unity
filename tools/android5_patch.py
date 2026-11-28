@@ -43,7 +43,7 @@ replace_once(
 
 replace_once(
     build,
-    "    assets = ROOT / '.local/android/gradle-assets'\\n",
+    "    assets = ROOT / '.local/android/gradle-assets'\n",
     """    if args.abi == 'armeabi-v7a':
         cxx_runtime = ndk / 'sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so'
         if not cxx_runtime.is_file():
