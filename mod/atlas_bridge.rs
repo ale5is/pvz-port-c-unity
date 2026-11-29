@@ -32,7 +32,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     }
 
     let (teleport, say) = m::with(|state| {
-        state.can_teleport = game.ui.registries.permission >= 2;
+        state.can_teleport = game.ui.registries.permission > 0;
         (state.take_teleport(), state.take_say())
     });
     if let Some(command) = teleport {
