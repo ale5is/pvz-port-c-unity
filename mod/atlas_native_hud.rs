@@ -244,7 +244,7 @@ pub(super) fn atlas_native_hud(
                     [arrow.u1, arrow.v1],
                     [arrow.u0, arrow.v1],
                 ],
-                u32::MAX,
+                settings.arrow_argb(),
             );
         }
     }
