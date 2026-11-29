@@ -221,7 +221,7 @@ mod tests {
         let frame = prepare(&batch, &atlas);
         assert_eq!(frame.runs.len(), 1);
         assert_eq!(
-            frame.runs[0].blend,
+            frame.runs[0],
             Gles2DrawRun {
                 first_vertex: 0,
                 vertex_count: 6,
