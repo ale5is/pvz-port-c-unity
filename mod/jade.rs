@@ -1325,10 +1325,12 @@ pub fn hud(game: &mut super::Game<'_>, batch: &mut horizon_client::hud::HudBatch
                 if let Some(mob) = game.mobs.get(index) {
                     let id: &str = mob.kind.id.as_str();
                     let short_name = id.split_once(':').map_or(id, |(_, name)| name);
-                    let title = mob.custom_name.clone().unwrap_or_else(|| {
-                        let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
-                        game.translate(&format!("entity.{namespace}.{path}"), path)
-                    });
+                    let title = game.remote_player_name(mob.id).map(str::to_owned)
+                        .or_else(|| mob.custom_name.clone())
+                        .unwrap_or_else(|| {
+                            let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+                            game.translate(&format!("entity.{namespace}.{path}"), path)
+                        });
                     let mut details = Vec::with_capacity(5);
                     if enabled(game, "show_entity_variant", false) {
                         let variant = entity_variant(mob).map(str::to_owned).or_else(|| {
