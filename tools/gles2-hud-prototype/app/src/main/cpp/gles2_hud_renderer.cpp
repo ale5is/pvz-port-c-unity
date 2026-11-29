@@ -51,21 +51,21 @@ const char* kPortalShader =
     "v=vec4(v.x+17.0/n*v.w,v.y+(2.0+n/1.5)*(u_portal[2].x*1.5)*v.w,v.z,v.w);"
     "return vec4(0.5*v.x+0.25*v.w,0.5*v.y+0.25*v.w,v.z,v.w);}"
     "void main(){vec3 c=sample_rect(u_portal[0],v_proj)*vec3(0.022087,0.098399,0.110818);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,1.0))*vec3(0.011892,0.095924,0.089485);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,2.0))*vec3(0.027636,0.101689,0.100326);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,3.0))*vec3(0.046564,0.109883,0.114838);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,4.0))*vec3(0.064901,0.117696,0.097189);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,5.0))*vec3(0.063761,0.086895,0.123646);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,6.0))*vec3(0.084817,0.111994,0.166380);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,7.0))*vec3(0.097489,0.154120,0.091064);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,8.0))*vec3(0.106152,0.131144,0.195191);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,9.0))*vec3(0.097721,0.110188,0.187229);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,10.0))*vec3(0.133516,0.138278,0.148582);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,11.0))*vec3(0.070006,0.243332,0.235792);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,12.0))*vec3(0.196766,0.142899,0.214696);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,13.0))*vec3(0.047281,0.315338,0.321970);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,14.0))*vec3(0.204675,0.390010,0.302066);"
-    "c+=sample_rect(u_portal[1],layer_pos(v_proj,15.0))*vec3(0.080955,0.314821,0.661491);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,1.0))*vec3(0.022087,0.098399,0.110818);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,2.0))*vec3(0.011892,0.095924,0.089485);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,3.0))*vec3(0.027636,0.101689,0.100326);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,4.0))*vec3(0.046564,0.109883,0.114838);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,5.0))*vec3(0.064901,0.117696,0.097189);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,6.0))*vec3(0.063761,0.086895,0.123646);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,7.0))*vec3(0.084817,0.111994,0.166380);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,8.0))*vec3(0.097489,0.154120,0.091064);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,9.0))*vec3(0.106152,0.131144,0.195191);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,10.0))*vec3(0.097721,0.110188,0.187229);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,11.0))*vec3(0.133516,0.138278,0.148582);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,12.0))*vec3(0.070006,0.243332,0.235792);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,13.0))*vec3(0.196766,0.142899,0.214696);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,14.0))*vec3(0.047281,0.315338,0.321970);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,15.0))*vec3(0.204675,0.390010,0.302066);"
     "gl_FragColor=vec4(c,1.0);}";
 
 GLuint compile_shader(GLenum type, const char* source, std::string* error) {
@@ -120,7 +120,7 @@ bool Gles2HudRenderer::create_program() {
     glint_sampler_ = glGetUniformLocation(program_, "u_glint");
     portal_ = glGetUniformLocation(program_, "u_portal");
     if (position_ < 0 || uv_ < 0 || color_ < 0 || depth_ < 0 || glint_uv_ < 0 ||
-        screen_ < 0 || atlas_sampler_ < 0 || glint_sampler_ < 0 || portal_ < 0) {
+        screen_ < 0 || atlas_sampler_ < 0 || glint_sampler_ < 0) {
         error_ = "HUD shader attributes or uniforms are unavailable"; return false;
     }
     GLuint pvs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
