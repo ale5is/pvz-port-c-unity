@@ -486,6 +486,8 @@ pub enum Action {
     FocusFilter,
     /// Edit the picked waypoint, else a new one.
     AddEdit,
+    /// Create a waypoint at the world map pointer.
+    CreateAtPointer,
     /// Say a waypoint in chat.
     Share(usize),
     /// A row of the list: pick that waypoint.
@@ -4431,6 +4433,10 @@ impl State {
                     }
                 }
             },
+            Action::CreateAtPointer => {
+                let mouse = self.mouse;
+                self.create_at_pointer(mouse, here, None);
+            }
             Action::Share(i) => {
                 if let Some(w) = self.waypoints.get(i) {
                     let [x, y, z] = w.pos;
@@ -5858,7 +5864,7 @@ impl State {
             ("Radar", Action::GoPage(Page::Radar), settings.dots),
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
             ("Info", Action::GoPage(Page::Info), settings.time),
-            ("WP", Action::OpenList, false),
+            ("Ptos", Action::OpenList, false),
             ("X", Action::Close, false),
         ];
         let gap = 2.0;
@@ -5879,7 +5885,7 @@ impl State {
 
         // Left edge: waypoint manager, follow, zoom in and zoom out.
         let left_buttons = [
-            ("WP", Action::OpenList, false),
+            ("Ptos", Action::OpenList, false),
             ("Me", Action::Centre, self.map.follow),
             ("+", Action::ZoomIn, false),
             ("−", Action::ZoomOut, false),
@@ -5898,14 +5904,15 @@ impl State {
 
         // Bottom edge: the two main managers plus drawing history/tools.
         let bottom_buttons = [
-            ("WP", Action::OpenList, false),
+            ("Ptos", Action::OpenList, false),
+            ("+", Action::CreateAtPointer, false),
             ("Options", Action::GoPage(Page::Main), false),
             ("Undo", Action::UndoStroke, false),
             ("Draw", Action::ToggleDraw, self.draw.on),
         ];
         let gap = 4.0;
-        let button_w = ((width - 16.0 - gap * 3.0) / 4.0).min(100.0);
-        let total = button_w * 4.0 + gap * 3.0;
+        let button_w = ((width - 16.0 - gap * 4.0) / 5.0).min(100.0);
+        let total = button_w * 5.0 + gap * 4.0;
         let mut bx = ((width - total) / 2.0).max(6.0);
         for (label, action, active) in bottom_buttons {
             Self::atlas_map_button(
