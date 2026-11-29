@@ -9431,6 +9431,22 @@ mod tests {
     }
 
     #[test]
+    fn atlas_owns_the_pause_key_through_the_frame_that_applies_close() {
+        let mut state = State::default();
+        assert!(!state.owns_screen_input());
+
+        state.open_map(None, Some('m'));
+        assert!(state.owns_screen_input());
+
+        state.key("key.keyboard.escape", false, None, KEYS);
+        assert_eq!(state.mode, Mode::Closed);
+        assert!(state.owns_screen_input());
+
+        assert!(state.take_close());
+        assert!(!state.owns_screen_input());
+    }
+
+    #[test]
     fn world_map_tiles_cover_the_screen_at_a_pixel_or_more() {
         assert_eq!(map_level(0.25), 0);
         assert_eq!(map_level(1.0), 0);
