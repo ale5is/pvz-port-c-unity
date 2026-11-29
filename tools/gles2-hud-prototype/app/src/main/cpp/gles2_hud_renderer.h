@@ -16,6 +16,7 @@ struct Gles2HudVertex {
     float glint_uv[2];
     float text;
 };
+static_assert(sizeof(Gles2HudVertex) == 36, "Rust/C++ HUD vertex ABI mismatch");
 
 struct Gles2HudRun {
     std::uint32_t first_vertex;
@@ -23,11 +24,13 @@ struct Gles2HudRun {
     std::uint32_t blend;
     std::uint32_t scissor[4];
 };
+static_assert(sizeof(Gles2HudRun) == 28, "Rust/C++ HUD run ABI mismatch");
 
 struct Gles2HudPatch {
     std::uint32_t x, y, width, height;
     const std::uint8_t* rgba;
 };
+static_assert(offsetof(Gles2HudPatch, rgba) == 16, "Rust/C++ HUD patch ABI mismatch");
 
 struct Gles2HudFrame {
     float gui_width, gui_height, scale, glint_alpha;

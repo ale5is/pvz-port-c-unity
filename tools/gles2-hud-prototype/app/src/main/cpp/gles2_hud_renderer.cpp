@@ -187,7 +187,8 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         error_ = "HUD renderer is not initialized"; return false;
     }
     if (framebuffer_width <= 0 || framebuffer_height <= 0 || !std::isfinite(frame.scale) ||
-        frame.scale <= 0.0f || (frame.vertex_count && !frame.vertices) ||
+        !std::isfinite(frame.gui_width) || !std::isfinite(frame.gui_height) ||
+        !std::isfinite(frame.glint_alpha) || frame.gui_width <= 0.0f || frame.gui_height <= 0.0f || frame.scale <= 0.0f || (frame.vertex_count && !frame.vertices) ||
         (frame.run_count && !frame.runs) || (frame.patch_count && !frame.patches)) {
         error_ = "Invalid HUD frame"; return false;
     }
@@ -206,7 +207,8 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     }
     if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
     if (frame.vertex_count == 0) { error_.clear(); return true; }
-    if (frame.vertex_count > std::numeric_limits<GLsizei>::max()) {
+    if (frame.vertex_count > std::numeric_limits<GLsizei>::max() ||
+        frame.vertex_count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2HudVertex)) {
         error_ = "HUD vertex count exceeds GLES2 draw limits"; return false;
     }
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
@@ -270,10 +272,15 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             case 1: glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ZERO); break;
             case 2: glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE); break;
             case 3: {
+                const std::uint32_t top = std::min(run.scissor[1], static_cast<std::uint32_t>(framebuffer_height));
+                const std::uint32_t left = std::min(run.scissor[0], static_cast<std::uint32_t>(framebuffer_width));
+                const std::uint32_t width = std::min(run.scissor[2], static_cast<std::uint32_t>(framebuffer_width) - left);
+                const std::uint32_t height = std::min(run.scissor[3], static_cast<std::uint32_t>(framebuffer_height) - top);
+                if (width == 0 || height == 0) continue;
+                const GLint sx = static_cast<GLint>(left);
+                const GLint sy = framebuffer_height - static_cast<GLint>(top + height);
                 glEnable(GL_SCISSOR_TEST);
-                const GLint sx = static_cast<GLint>(run.scissor[0]);
-                const GLint sy = framebuffer_height - static_cast<GLint>(run.scissor[1] + run.scissor[3]);
-                glScissor(sx, std::max(0, sy), static_cast<GLsizei>(run.scissor[2]), static_cast<GLsizei>(run.scissor[3]));
+                glScissor(sx, sy, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
                 glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
                 glClearDepthf(1.0f); glClear(GL_DEPTH_BUFFER_BIT);
                 glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -281,7 +288,8 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             }
             case 4: glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE); break;
             case 5: glDisable(GL_BLEND); break;
-            default: glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+            case 0: glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+            default: error_ = "Unknown Horizon HUD blend mode"; return false;
         }
         glDrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first_vertex), static_cast<GLsizei>(run.vertex_count));
     }

@@ -123,6 +123,10 @@ use std::marker::PhantomData;
 use std::ptr::NonNull;
 use std::thread::{self, ThreadId};
 
+const _: () = assert!(std::mem::size_of::<horizon_client_render::gles2_hud::Gles2HudVertex>() == 36);
+const _: () = assert!(std::mem::size_of::<horizon_client_render::gles2_hud::Gles2DrawRun>() == 28);
+const _: () = assert!(std::mem::size_of::<horizon_client_render::gles2_hud::Gles2HudPatch>() == 16 + std::mem::size_of::<usize>());
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct HorizonTerrainVertex {
