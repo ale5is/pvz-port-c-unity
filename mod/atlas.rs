@@ -4807,7 +4807,7 @@ impl State {
                 let size = self.screen_size;
                 let pan = 32.0;
                 match key {
-                    "key.keyboard.escape" => self.close_to_pause_menu(),
+                    "key.keyboard.escape" => self.close(),
                     k if k == pan_up => self.map.pan([0.0, pan]),
                     k if k == pan_down => self.map.pan([0.0, -pan]),
                     k if k == pan_left => self.map.pan([pan, 0.0]),
@@ -9587,6 +9587,35 @@ mod tests {
         again.view_budget = Some(0);
         assert_ne!(again.view_stamp(x0, z0, x1, z1), last);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn android_back_closes_atlas_without_opening_pause_menu() {
+        let mut state = State::default();
+        state.mode = Mode::Map;
+
+        state.key_with_controls(
+            "key.keyboard.escape",
+            false,
+            None,
+            [DEFAULT_MAP, DEFAULT_CREATE, DEFAULT_LIST, DEFAULT_SETTINGS],
+            [
+                DEFAULT_PAN_UP,
+                DEFAULT_PAN_DOWN,
+                DEFAULT_PAN_LEFT,
+                DEFAULT_PAN_RIGHT,
+                DEFAULT_WORLD_ZOOM_IN,
+                DEFAULT_WORLD_ZOOM_OUT,
+                DEFAULT_CENTRE,
+                DEFAULT_DRAW,
+                DEFAULT_UNDO,
+                DEFAULT_TELEPORT,
+            ],
+        );
+
+        assert_eq!(state.mode, Mode::Closed);
+        assert!(state.close_requested);
+        assert!(!state.pause_menu_requested);
     }
 
     #[test]
