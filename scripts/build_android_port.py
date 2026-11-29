@@ -164,6 +164,34 @@ def patch_android_microphone(stage):
         raise SystemExit(f"Missing microphone permission adapter: {source}")
     shutil.copy2(source, java)
 
+def patch_android_back_dispatch(stage):
+    game = stage / "crates/horizon-client/src/game.rs"
+    source = game.read_text(encoding="utf-8")
+    marker = '            if crate::game::atlas_mod::bridge::android_back_api80(self) {'
+    if marker in source:
+        if source.count(marker) != 1:
+            raise SystemExit("Android Back Atlas dispatch was inserted more than once.")
+        print("Android Back: Atlas overlay gets first refusal before Horizon pad_back.", flush=True)
+        return
+
+    anchor = """            self.pad.touch.clear();
+            crate::platform::hide();
+            if let Err(e) = self.pad_back() {"""
+    replacement = """            self.pad.touch.clear();
+            crate::platform::hide();
+            if crate::game::atlas_mod::bridge::android_back_api80(self) {
+                return;
+            }
+            if let Err(e) = self.pad_back() {"""
+    if source.count(anchor) != 1:
+        raise SystemExit(
+            "Could not uniquely locate Horizon's Android BrowserBack -> pad_back dispatch; "
+            "refusing to build without the Atlas Back fix."
+        )
+    game.write_text(source.replace(anchor, replacement, 1), encoding="utf-8")
+    print("Android Back: Atlas overlay gets first refusal before Horizon pad_back.", flush=True)
+
+
 def patch_android_identity(stage):
     import re
 
@@ -8975,6 +9003,7 @@ def main():
     print("Android signing: persistent PavoHorizon keystore loaded.", flush=True)
 
     patch_android_microphone(stage)
+    patch_android_back_dispatch(stage)
     patch_android_identity(stage)
     patch_android_launcher_branding(stage)
     patch_android_language(stage)
