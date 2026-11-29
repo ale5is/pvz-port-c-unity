@@ -17,6 +17,8 @@ for name in (
     "gles2_lod_fade.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
+    "gles2_hud_renderer.h",
+    "gles2_hud_renderer.cpp",
     "horizon_terrain_adapter.h",
     "horizon_terrain_adapter.cpp",
     "horizon_gles2_bridge.h",
@@ -68,6 +70,8 @@ fn main() {
         "gles2_lod_fade.h",
         "gles2_terrain_renderer.h",
         "gles2_terrain_renderer.cpp",
+        "gles2_hud_renderer.h",
+        "gles2_hud_renderer.cpp",
         "horizon_terrain_adapter.h",
         "horizon_terrain_adapter.cpp",
         "horizon_gles2_bridge.h",
@@ -83,6 +87,7 @@ fn main() {
         .std("c++17")
         .include(&native)
         .file(native.join("gles2_terrain_renderer.cpp"))
+        .file(native.join("gles2_hud_renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
         .file(native.join("horizon_egl_owner.cpp"))
@@ -189,6 +194,18 @@ unsafe extern "C" {
         handle: *mut c_void, mvp: *const f32, camera: *const f32,
         fog_color: *const f32, fog_range: *const f32, max_distance: f32,
     ) -> i32;
+    fn pavo_gles2_hud_initialize(
+        handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
+        glint_rgba: *const u8, glint_width: i32, glint_height: i32,
+    ) -> i32;
+    fn pavo_gles2_draw_hud(
+        handle: *mut c_void, gui_width: f32, gui_height: f32, scale: f32, glint_alpha: f32,
+        end_portal: *const f32,
+        vertices: *const horizon_client_render::gles2_hud::Gles2HudVertex, vertex_count: usize,
+        runs: *const horizon_client_render::gles2_hud::Gles2DrawRun, run_count: usize,
+        patches: *const horizon_client_render::gles2_hud::Gles2HudPatch, patch_count: usize,
+        framebuffer_width: i32, framebuffer_height: i32,
+    ) -> i32;
     fn pavo_gles2_update_lightmap(handle: *mut c_void, rgba: *const u8, byte_count: usize) -> i32;
     fn pavo_gles2_update_atlas_layer(
         handle: *mut c_void, layer: u32, rgba: *const u8, byte_count: usize,
@@ -203,6 +220,7 @@ pub(crate) struct Backend {
     owner: ThreadId,
     abandoned: bool,
     active_generation: Option<WindowGeneration>,
+    hud_initialized: bool,
     _not_send_or_sync: PhantomData<*mut ()>,
 }
 
@@ -215,6 +233,7 @@ impl Backend {
             owner: thread::current().id(),
             abandoned: false,
             active_generation: None,
+            hud_initialized: false,
             _not_send_or_sync: PhantomData,
         })
     }
@@ -229,6 +248,7 @@ impl Backend {
         }
         unsafe { pavo_gles2_abandon(self.handle.as_ptr()) };
         self.active_generation = None;
+        self.hud_initialized = false;
         self.abandoned = true;
     }
 
@@ -361,6 +381,54 @@ impl Backend {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
                 fog_range.as_ptr(), max_distance,
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_hud(
+        &mut self,
+        frame: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+        framebuffer_size: [u32; 2],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        if !self.hud_initialized {
+            let ok = unsafe {
+                pavo_gles2_hud_initialize(
+                    handle,
+                    frame.atlas_rgba.as_ptr(),
+                    frame.atlas_width as i32,
+                    frame.atlas_height as i32,
+                    frame.glint_rgba.as_ptr(),
+                    frame.glint_width as i32,
+                    frame.glint_height as i32,
+                )
+            };
+            if ok != 1 {
+                return Err(self.native_error());
+            }
+            self.hud_initialized = true;
+        }
+        let mut portal = [0.0f32; 12];
+        portal[0..4].copy_from_slice(&frame.end_portal.sprites[0]);
+        portal[4..8].copy_from_slice(&frame.end_portal.sprites[1]);
+        portal[8] = frame.end_portal.game_time;
+        let ok = unsafe {
+            pavo_gles2_draw_hud(
+                handle,
+                frame.width,
+                frame.height,
+                frame.scale,
+                frame.glint_alpha,
+                portal.as_ptr(),
+                frame.vertices.as_ptr(),
+                frame.vertices.len(),
+                frame.runs.as_ptr(),
+                frame.runs.len(),
+                frame.patches.as_ptr(),
+                frame.patches.len(),
+                framebuffer_size[0] as i32,
+                framebuffer_size[1] as i32,
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -900,6 +968,18 @@ impl Runtime {
             retired_at.elapsed() < Duration::from_millis(600)
         });
         Ok(())
+    }
+
+    pub(crate) fn draw_hud(
+        &mut self,
+        generation: WindowGeneration,
+        frame: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+        framebuffer_size: [u32; 2],
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        self.ensure_context_current()?;
+        self.renderer.draw_hud(frame, framebuffer_size)
     }
 
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
