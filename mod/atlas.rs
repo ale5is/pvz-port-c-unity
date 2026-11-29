@@ -4076,7 +4076,7 @@ impl State {
     }
 
     pub fn open_list(&mut self, skip: Option<char>) {
-        self.list_back_to = match self.mode {
+        self.list_back_to = match &self.mode {
             Mode::Map => Back::Map,
             Mode::List => self.list_back_to,
             _ => Back::Game,
@@ -4090,7 +4090,7 @@ impl State {
 
     /// The settings screen, at `page`.
     pub fn open_settings(&mut self, page: Page) {
-        self.settings_back_to = match self.mode {
+        self.settings_back_to = match &self.mode {
             Mode::Map => Back::Map,
             Mode::List => Back::List,
             Mode::Settings(_) => self.settings_back_to,
