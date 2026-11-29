@@ -4209,6 +4209,16 @@ impl State {
         self.mode != Mode::Closed || self.close_requested || self.pause_menu_requested
     }
 
+    /// Android's system Back closes the Atlas overlay and resumes the world.
+    /// It is handled separately from Escape, which returns to the pause menu.
+    pub fn android_back(&mut self) -> bool {
+        if !self.owns_screen_input() {
+            return false;
+        }
+        self.close();
+        true
+    }
+
     /// The game's screen is (`ours`) or isn't the mod's: forget an open
     /// screen the game closed (Escape, another screen).
     pub fn sync_open(&mut self, ours: bool) {
@@ -4807,7 +4817,7 @@ impl State {
                 let size = self.screen_size;
                 let pan = 32.0;
                 match key {
-                    "key.keyboard.escape" => self.close(),
+                    "key.keyboard.escape" => self.close_to_pause_menu(),
                     k if k == pan_up => self.map.pan([0.0, pan]),
                     k if k == pan_down => self.map.pan([0.0, -pan]),
                     k if k == pan_left => self.map.pan([pan, 0.0]),
@@ -9590,29 +9600,11 @@ mod tests {
     }
 
     #[test]
-    fn android_back_closes_atlas_without_opening_pause_menu() {
+    fn android_back_closes_atlas_to_gameplay_without_opening_pause_menu() {
         let mut state = State::default();
         state.mode = Mode::Map;
 
-        state.key_with_controls(
-            "key.keyboard.escape",
-            false,
-            None,
-            [DEFAULT_MAP, DEFAULT_CREATE, DEFAULT_LIST, DEFAULT_SETTINGS],
-            [
-                DEFAULT_PAN_UP,
-                DEFAULT_PAN_DOWN,
-                DEFAULT_PAN_LEFT,
-                DEFAULT_PAN_RIGHT,
-                DEFAULT_WORLD_ZOOM_IN,
-                DEFAULT_WORLD_ZOOM_OUT,
-                DEFAULT_CENTRE,
-                DEFAULT_DRAW,
-                DEFAULT_UNDO,
-                DEFAULT_TELEPORT,
-            ],
-        );
-
+        assert!(state.android_back());
         assert_eq!(state.mode, Mode::Closed);
         assert!(state.close_requested);
         assert!(!state.pause_menu_requested);
@@ -9634,6 +9626,14 @@ mod tests {
 // packager requires every module source to be self-contained.
 pub(crate) mod bridge {
     use super as m;
+
+    /// Handles Android's BrowserBack event before Horizon routes it to pad_back.
+    pub(crate) fn android_back_api80(game: &mut crate::game::Game<'_>) -> bool {
+        if !game.native_on(m::ID) {
+            return false;
+        }
+        m::with(|state| state.android_back())
+    }
 
     pub(crate) fn key_api80(game: &mut crate::game::Game<'_>, key: &str, pressed: bool) {
         if !game.native_on(m::ID) {
