@@ -30,17 +30,51 @@ if old_fail in source:
 elif new_fail not in source:
     raise SystemExit("Could not uniquely locate EGL failure logger")
 
-old_config = '''        if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) != EGL_TRUE || count != 1) {
+old_config = '''        const EGLint attributes[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE
+        };
+        EGLint count = 0;
+        if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) != EGL_TRUE || count != 1) {
             fail(owner, "eglChooseConfig"); teardown(owner); delete owner; return nullptr;
         }'''
-new_config = '''        if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) != EGL_TRUE) {
-            fail(owner, "eglChooseConfig"); teardown(owner); delete owner; return nullptr;
+new_config = '''        const EGLint candidates[][15] = {
+            {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+             EGL_DEPTH_SIZE, 16, EGL_NONE},
+            {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 0,
+             EGL_DEPTH_SIZE, 16, EGL_NONE},
+            {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+             EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5, EGL_ALPHA_SIZE, 0,
+             EGL_DEPTH_SIZE, 0, EGL_NONE}
+        };
+        EGLint count = 0;
+        bool selected = false;
+        for (const auto& attributes : candidates) {
+            count = 0;
+            if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) == EGL_TRUE && count > 0) {
+                selected = true;
+                break;
+            }
+            (void)eglGetError();
         }
-        if (count != 1) {
-            owner->error = "eglChooseConfig found no RGBA8/depth16 ES2 window configuration";
+        if (!selected) {
+            owner->error = "No compatible ES2 EGL window config (RGBA8, RGB8 or RGB565)";
             __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
             teardown(owner); delete owner; return nullptr;
-        }'''
+        }
+        EGLint red = 0, green = 0, blue = 0, alpha = 0, depth = 0;
+        eglGetConfigAttrib(owner->display, owner->config, EGL_RED_SIZE, &red);
+        eglGetConfigAttrib(owner->display, owner->config, EGL_GREEN_SIZE, &green);
+        eglGetConfigAttrib(owner->display, owner->config, EGL_BLUE_SIZE, &blue);
+        eglGetConfigAttrib(owner->display, owner->config, EGL_ALPHA_SIZE, &alpha);
+        eglGetConfigAttrib(owner->display, owner->config, EGL_DEPTH_SIZE, &depth);
+        __android_log_print(ANDROID_LOG_INFO, "PavoEGL",
+            "Selected ES2 config: red=%d green=%d blue=%d alpha=%d depth=%d",
+            red, green, blue, alpha, depth);'''
 if old_config in source:
     source = source.replace(old_config, new_config)
 elif new_config not in source:
