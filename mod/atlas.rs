@@ -457,6 +457,7 @@ pub enum Action {
     Save,
     Cancel,
     Close,
+    ListBack,
     PauseMenu,
     /// The list, from the map.
     OpenList,
@@ -2954,6 +2955,8 @@ pub struct State {
     pub skip_char: Option<char>,
     pub close_requested: bool,
     pub pause_menu_requested: bool,
+    pub list_back_to: Back,
+    pub settings_back_to: Back,
     /// Options > Mods > Atlas and `/atlas`, read once.
     pub settings: Option<Settings>,
     /// Changed on the mod's own screen, not written yet.
@@ -3056,6 +3059,8 @@ impl Default for State {
             skip_char: None,
             close_requested: false,
             pause_menu_requested: false,
+            list_back_to: Back::Game,
+            settings_back_to: Back::Game,
             settings: None,
             settings_changed: false,
             slider: None,
@@ -4071,6 +4076,11 @@ impl State {
     }
 
     pub fn open_list(&mut self, skip: Option<char>) {
+        self.list_back_to = match self.mode {
+            Mode::Map => Back::Map,
+            Mode::List => self.list_back_to,
+            _ => Back::Game,
+        };
         self.mode = Mode::List;
         self.filter_focus = false;
         self.confirm_clear = false;
@@ -4080,6 +4090,12 @@ impl State {
 
     /// The settings screen, at `page`.
     pub fn open_settings(&mut self, page: Page) {
+        self.settings_back_to = match self.mode {
+            Mode::Map => Back::Map,
+            Mode::List => Back::List,
+            Mode::Settings(_) => self.settings_back_to,
+            _ => Back::Game,
+        };
         self.slider = None;
         self.mode = Mode::Settings(SettingsView {
             page,
@@ -4089,17 +4105,32 @@ impl State {
         });
     }
 
-    /// Back a page: the main page from the others, the game from it.
+    fn leave_list(&mut self) {
+        match self.list_back_to {
+            Back::Map => self.mode = Mode::Map,
+            Back::List => self.mode = Mode::List,
+            Back::Game => self.close(),
+        }
+    }
+
+    /// Back a page: return to the screen that opened settings from its main page.
     fn settings_back(&mut self) {
-        let Mode::Settings(v) = &mut self.mode else {
-            return;
+        let (search_empty, page) = match &self.mode {
+            Mode::Settings(view) => (view.search.is_empty(), view.page),
+            _ => return,
         };
-        if !v.search.is_empty() {
-            v.search.clear();
-            v.searching = false;
-            v.sub = 0;
-        } else if v.page == Page::Main {
-            self.close();
+        if !search_empty {
+            if let Mode::Settings(view) = &mut self.mode {
+                view.search.clear();
+                view.searching = false;
+                view.sub = 0;
+            }
+        } else if page == Page::Main {
+            match self.settings_back_to {
+                Back::Map => self.mode = Mode::Map,
+                Back::List => self.mode = Mode::List,
+                Back::Game => self.close(),
+            }
         } else {
             self.open_settings(Page::Main);
         }
@@ -4466,6 +4497,7 @@ impl State {
             Action::MapWaypoint(i) => self.open_edit(i, Back::Map),
             Action::Delete(i) => self.delete(i),
             Action::Close => self.close(),
+            Action::ListBack => self.leave_list(),
             Action::PauseMenu => self.close_to_pause_menu(),
             Action::Save => self.save(),
             Action::Cancel => {
@@ -4737,7 +4769,7 @@ impl State {
                     v.search.pop();
                     v.sub = 0;
                 }
-                k if k == settings_key && !v.searching => self.close(),
+                k if k == settings_key && !v.searching => self.settings_back(),
                 _ => {}
             },
             Mode::List if self.filter_focus => match key {
@@ -4748,7 +4780,7 @@ impl State {
                 _ => {}
             },
             Mode::List => match key {
-                "key.keyboard.escape" => self.close(),
+                "key.keyboard.escape" => self.leave_list(),
                 k if k == teleport_key => {
                     if let Some(i) = self.selected {
                         self.act(Action::Teleport(i), here);
@@ -4756,7 +4788,7 @@ impl State {
                 }
                 k if k == pan_up => self.scroll = self.scroll.saturating_sub(1),
                 k if k == pan_down => self.scroll += 1,
-                k if k == list_key => self.close(),
+                k if k == list_key => self.leave_list(),
                 k if k == map_key => self.open_map(here, key_char(k)),
                 k if k == create_key => {
                     if let Some(here) = here {
@@ -6271,7 +6303,7 @@ fn atlas_map_button(
             mc_button(out, [left + k as f32 * (bw + gap), size[1] - 45.0, bw, 18.0], label, action);
         }
         let done_w = 150.0_f32.min(w);
-        mc_button(out, [((size[0] - done_w) / 2.0).round(), size[1] - 24.0, done_w, 20.0], "Done", Some(Action::Close));
+        mc_button(out, [((size[0] - done_w) / 2.0).round(), size[1] - 24.0, done_w, 20.0], "Done", Some(Action::ListBack));
     }
 }
 
