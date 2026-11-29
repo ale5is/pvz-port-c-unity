@@ -3509,14 +3509,25 @@ impl Out<'_> {
 
     /// `text` cut to `max` pixels with an ellipsis.
     fn fit(&self, text: &str, max: f32) -> String {
+        if max <= 0.0 {
+            return String::new();
+        }
         if self.width(text) <= max {
             return text.to_owned();
         }
-        let mut cut: String = text.to_owned();
+        let mut cut = text.to_owned();
         while !cut.is_empty() && self.width(&format!("{cut}...")) > max {
             cut.pop();
         }
-        format!("{cut}...")
+        if self.width("...") <= max {
+            format!("{cut}...")
+        } else if self.width("..") <= max {
+            "..".to_owned()
+        } else if self.width(".") <= max {
+            ".".to_owned()
+        } else {
+            String::new()
+        }
     }
 
     fn button(&mut self, rect: [f32; 4], label: &str, action: Action, on: bool) {
@@ -3530,9 +3541,10 @@ impl Out<'_> {
             0xFFD5DDE6
         };
         self.draws.push(Draw::Nine(sprite, rect, tint));
-        let w = self.width(label);
+        let label = self.fit(label, rect[2] - 6.0);
+        let w = self.width(&label);
         let at = [(rect[0] + (rect[2] - w) / 2.0).round(), (rect[1] + (rect[3] - 8.0) / 2.0).round()];
-        self.text(label, at, INK);
+        self.text(&label, at, INK);
         self.widgets.push(Widget { rect, action });
     }
 
@@ -3607,7 +3619,15 @@ fn ink_on(rgb: u32) -> u32 {
 /// A waypoint on a map: its initial on a square of its colour, ringed in
 /// black (white when `hot`), `half` pixels from the middle to the side, its
 /// opacity `alpha` of 255.
-fn letter_marker(draws: &mut Vec<Draw>, at: [f32; 2], w: &Waypoint, half: f32, hot: bool, alpha: u32) {
+fn letter_marker(
+    draws: &mut Vec<Draw>,
+    at: [f32; 2],
+    w: &Waypoint,
+    half: f32,
+    hot: bool,
+    alpha: u32,
+    measure: &dyn Fn(&str) -> f32,
+) {
     let [x, y] = [at[0].round(), at[1].round()];
     let ring = if hot { 0xFF_FFFF } else { 0 };
     let color = if w.hidden { 0x77_7777 } else { w.color & RGB };
@@ -3615,8 +3635,19 @@ fn letter_marker(draws: &mut Vec<Draw>, at: [f32; 2], w: &Waypoint, half: f32, h
     draws.push(Draw::Fill([x - half - 1.0, y - half - 1.0, half * 2.0 + 2.0, half * 2.0 + 2.0], a | ring));
     draws.push(Draw::Fill([x - half, y - half, half * 2.0, half * 2.0], a | color));
     if half >= 3.5 {
-        let scale = half / 4.5;
-        draws.push(Draw::Label(initial(&w.name), [x - 2.2 * scale, y - 3.5 * scale], a | ink_on(color), scale, false));
+        let letter = initial(&w.name);
+        let available = (half * 2.0 - 2.0).max(1.0);
+        let scale = (half / 4.5)
+            .min(available / measure(&letter).max(1.0))
+            .min(available / 8.0);
+        let width = measure(&letter) * scale;
+        draws.push(Draw::Label(
+            letter,
+            [x - width / 2.0, y - 4.0 * scale],
+            a | ink_on(color),
+            scale,
+            false,
+        ));
     }
 }
 
@@ -5577,7 +5608,7 @@ impl State {
         let map_alpha = st.map_opacity.clamp(0, 100) as u32 * 255 / 100;
         for (w, c) in marks {
             if let Some((p, _)) = place(c[0] - here.pos[0], c[2] - here.pos[2], true) {
-                letter_marker(&mut draws, p, w, 4.0 * st.map_scale, false, map_alpha);
+                letter_marker(&mut draws, p, w, 4.0 * st.map_scale, false, map_alpha, measure);
             }
         }
 
@@ -5727,7 +5758,7 @@ impl State {
             if over {
                 hot = Some(i);
             }
-            letter_marker(&mut out.draws, at, w, 5.0, over, 255);
+            letter_marker(&mut out.draws, at, w, 5.0, over, 255, &|text| out.width(text));
             let name_w = out.width(&w.name);
             let top = at[1] - 16.0;
             out.fill([at[0] - name_w / 2.0 - 2.0, top - 1.0, name_w + 4.0, 10.0], LABEL_BG);
@@ -6135,7 +6166,7 @@ fn atlas_map_button(
                 out.fill(rect, if inside(rect, out.mouse) { 0x60445F78 } else { ROW_BG });
             }
             let mut marks = Vec::new();
-            letter_marker(&mut marks, [left + 11.0, ry + 11.0], wp, 5.0, false, 255);
+            letter_marker(&mut marks, [left + 11.0, ry + 11.0], wp, 5.0, false, 255, &|text| out.width(text));
             out.draws.extend(marks);
             let dim = dimension_label(&wp.dimension);
             let dist = match here {
