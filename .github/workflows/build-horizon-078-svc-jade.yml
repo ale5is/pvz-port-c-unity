@@ -103,6 +103,9 @@ jobs:
       - name: Audit Atlas source against Horizon 0.7.8 hooks API 80
         run: python scripts/check_atlas_api80.py
 
+      - name: Verify Android Back routes through Atlas before Horizon pause handling
+        run: python scripts/check_android_back_dispatch.py
+
       - name: Register Jade and Simple Voice Chat as built-in Android mods
         run: |
           python scripts/patch_bundled_native_mods.py horizon-source
