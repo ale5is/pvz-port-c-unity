@@ -30,7 +30,23 @@ SOURCE = """        if matches!(&event,WindowEvent::KeyboardInput {event,..} if 
 """
 
 
+def check_atlas_state_handler():
+    atlas = (ROOT / "mod/atlas.rs").read_text(encoding="utf-8")
+    required = [
+        "pub fn android_back(&mut self) -> bool",
+        "self.close();",
+        "pub(crate) fn android_back_api80(game: &mut crate::game::Game<'_>) -> bool",
+        "m::with(|state| state.android_back())",
+        '"key.keyboard.escape" => self.close_to_pause_menu(),',
+        "fn android_back_closes_atlas_to_gameplay_without_opening_pause_menu()",
+    ]
+    missing = [item for item in required if item not in atlas]
+    if missing:
+        raise SystemExit("Atlas Android Back state handler is incomplete: " + ", ".join(missing))
+
+
 def main():
+    check_atlas_state_handler()
     with tempfile.TemporaryDirectory(prefix="pavo-android-back-") as tmp:
         stage = Path(tmp)
         game = stage / "crates/horizon-client/src/game.rs"
