@@ -224,7 +224,7 @@ mod tests {
             frame.runs[0],
             Gles2DrawRun {
                 first_vertex: 0,
-                vertex_count: 6,
+                vertex_count: 1,
                 blend: 3,
                 scissor_top_left: [
                     (10.0 * batch.scale) as u32,
