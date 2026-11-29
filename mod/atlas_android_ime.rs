@@ -15,23 +15,63 @@ pub(super) fn poll(game: &mut crate::game::Game<'_>) {
         return;
     }
 
+    let here = crate::game::atlas_bridge::here(game);
     for output in crate::platform::poll() {
         match output {
             horizon_client::osk::Output::Text(text) => {
-                game.screen_chars_typed(Some(&text));
+                crate::game::atlas_mod::with(|state| {
+                    for c in text.chars() {
+                        state.char_typed(c);
+                    }
+                });
             }
             horizon_client::osk::Output::Backspace => {
-                game.screen_key_pressed(winit::keyboard::KeyCode::Backspace, false);
+                crate::game::atlas_mod::with(|state| {
+                    state.key("key.keyboard.backspace", false, here.as_ref(), [
+                        crate::game::atlas_mod::DEFAULT_MAP,
+                        crate::game::atlas_mod::DEFAULT_CREATE,
+                        crate::game::atlas_mod::DEFAULT_LIST,
+                        crate::game::atlas_mod::DEFAULT_SETTINGS,
+                    ]);
+                });
             }
             horizon_client::osk::Output::Enter => {
-                game.screen_key_pressed(winit::keyboard::KeyCode::Enter, false);
+                crate::game::atlas_mod::with(|state| {
+                    state.key("key.keyboard.enter", false, here.as_ref(), [
+                        crate::game::atlas_mod::DEFAULT_MAP,
+                        crate::game::atlas_mod::DEFAULT_CREATE,
+                        crate::game::atlas_mod::DEFAULT_LIST,
+                        crate::game::atlas_mod::DEFAULT_SETTINGS,
+                    ]);
+                });
             }
             horizon_client::osk::Output::Close => crate::platform::hide(),
             horizon_client::osk::Output::Key(winit::keyboard::KeyCode::Space) => {
-                game.screen_chars_typed(Some(" "));
+                crate::game::atlas_mod::with(|state| state.char_typed(' '));
             }
             horizon_client::osk::Output::Key(code) => {
-                game.screen_key_pressed(code, false);
+                let key = match code {
+                    winit::keyboard::KeyCode::Backspace => Some("key.keyboard.backspace"),
+                    winit::keyboard::KeyCode::Enter | winit::keyboard::KeyCode::NumpadEnter => Some("key.keyboard.enter"),
+                    winit::keyboard::KeyCode::Tab => Some("key.keyboard.tab"),
+                    winit::keyboard::KeyCode::Escape => Some("key.keyboard.escape"),
+                    winit::keyboard::KeyCode::Delete => Some("key.keyboard.delete"),
+                    winit::keyboard::KeyCode::ArrowUp => Some("key.keyboard.up"),
+                    winit::keyboard::KeyCode::ArrowDown => Some("key.keyboard.down"),
+                    winit::keyboard::KeyCode::ArrowLeft => Some("key.keyboard.left"),
+                    winit::keyboard::KeyCode::ArrowRight => Some("key.keyboard.right"),
+                    _ => None,
+                };
+                if let Some(key) = key {
+                    crate::game::atlas_mod::with(|state| {
+                        state.key(key, false, here.as_ref(), [
+                            crate::game::atlas_mod::DEFAULT_MAP,
+                            crate::game::atlas_mod::DEFAULT_CREATE,
+                            crate::game::atlas_mod::DEFAULT_LIST,
+                            crate::game::atlas_mod::DEFAULT_SETTINGS,
+                        ]);
+                    });
+                }
             }
         }
     }
