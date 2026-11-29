@@ -6,10 +6,18 @@ use std::time::{Duration, Instant};
 /// API-80 adapter: keep world discovery and chunk scanning independent of
 /// the newer Atlas rendering, networking and screen APIs.
 pub(super) fn frame(game: &mut Game<'_>) {
-    if m::with(|state| state.take_close()) {
-        if game.screen == crate::game::Screen::Paused && !game.pause_menu {
-            game.screen = crate::game::Screen::Playing;
-            game.capture(true);
+    let (close_screen, open_pause_menu) = m::with(|state| {
+        (state.take_close(), state.take_pause_menu_request())
+    });
+    if close_screen {
+        if game.screen == crate::game::Screen::Paused {
+            if open_pause_menu {
+                game.pause_menu = true;
+                game.capture(false);
+            } else if !game.pause_menu {
+                game.screen = crate::game::Screen::Playing;
+                game.capture(true);
+            }
         }
     }
 
