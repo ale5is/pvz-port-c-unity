@@ -25,7 +25,6 @@ adapter_source = r'''//! Safe CPU adapter from Horizon's native HUD batch to a G
 //! draw order, blend/depth runs and glyph patches so a separate GLES2 backend can consume
 //! the exact frame data without depending on wgpu types.
 use crate::{
-    font::Patch,
     hud::{Blend, EndPortalFill, HudAtlas, HudBatch},
 };
 
@@ -42,21 +41,24 @@ pub struct Gles2HudVertex {
     pub text: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Gles2Blend {
-    Alpha,
-    Invert,
-    Additive,
-    Depth { scissor_top_left: [u32; 4] },
-    Vignette,
-    EndPortal,
-}
-
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gles2DrawRun {
     pub first_vertex: u32,
     pub vertex_count: u32,
-    pub blend: Gles2Blend,
+    /// 0=alpha, 1=invert, 2=additive, 3=depth, 4=vignette, 5=end portal.
+    pub blend: u32,
+    pub scissor_top_left: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Gles2HudPatch {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: *const u8,
 }
 
 pub struct Gles2HudFrame<'a> {
@@ -75,19 +77,23 @@ pub struct Gles2HudFrame<'a> {
     pub glint_rgba: &'a [u8],
     pub vertices: Vec<Gles2HudVertex>,
     pub runs: Vec<Gles2DrawRun>,
-    pub patches: &'a [Patch],
+    pub patches: Vec<Gles2HudPatch>,
 }
 
-fn convert_blend(mode: Blend) -> Gles2Blend {
-    match mode {
-        Blend::Alpha => Gles2Blend::Alpha,
-        Blend::Invert => Gles2Blend::Invert,
-        Blend::Additive => Gles2Blend::Additive,
-        Blend::Depth([x, y, w, h]) => Gles2Blend::Depth {
-            scissor_top_left: [x, y, w, h],
-        },
-        Blend::Vignette => Gles2Blend::Vignette,
-        Blend::EndPortal => Gles2Blend::EndPortal,
+fn convert_blend(mode: Blend, range: std::ops::Range<u32>) -> Gles2DrawRun {
+    let (blend, scissor_top_left) = match mode {
+        Blend::Alpha => (0, [0; 4]),
+        Blend::Invert => (1, [0; 4]),
+        Blend::Additive => (2, [0; 4]),
+        Blend::Depth(clip) => (3, clip),
+        Blend::Vignette => (4, [0; 4]),
+        Blend::EndPortal => (5, [0; 4]),
+    };
+    Gles2DrawRun {
+        first_vertex: range.start,
+        vertex_count: range.end - range.start,
+        blend,
+        scissor_top_left,
     }
 }
 
@@ -110,11 +116,7 @@ pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a
     let runs = batch
         .runs()
         .into_iter()
-        .map(|(range, mode)| Gles2DrawRun {
-            first_vertex: range.start,
-            vertex_count: range.end - range.start,
-            blend: convert_blend(mode),
-        })
+        .map(|(range, mode)| convert_blend(mode, range))
         .collect();
 
     Gles2HudFrame {
@@ -133,7 +135,13 @@ pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a
         glint_rgba: &atlas.glint.0,
         vertices,
         runs,
-        patches: &batch.patches,
+        patches: batch.patches.iter().map(|patch| Gles2HudPatch {
+            x: patch.x,
+            y: patch.y,
+            width: patch.width,
+            height: patch.height,
+            rgba: patch.rgba.as_ptr(),
+        }).collect(),
     }
 }
 
@@ -183,25 +191,25 @@ mod tests {
         assert_eq!(frame.runs[0], Gles2DrawRun {
             first_vertex: 0,
             vertex_count: 1,
-            blend: Gles2Blend::Alpha,
+            blend: 0,
+            scissor_top_left: [0; 4],
         });
         assert_eq!(frame.runs[1], Gles2DrawRun {
             first_vertex: 1,
             vertex_count: 1,
-            blend: Gles2Blend::Additive,
+            blend: 2,
+            scissor_top_left: [0; 4],
         });
     }
 
     #[test]
     fn maps_every_horizon_blend_variant_without_dropping_it() {
-        assert_eq!(convert_blend(Blend::Alpha), Gles2Blend::Alpha);
-        assert_eq!(convert_blend(Blend::Invert), Gles2Blend::Invert);
-        assert_eq!(convert_blend(Blend::Additive), Gles2Blend::Additive);
-        assert_eq!(convert_blend(Blend::Depth([1, 2, 3, 4])), Gles2Blend::Depth {
-            scissor_top_left: [1, 2, 3, 4],
-        });
-        assert_eq!(convert_blend(Blend::Vignette), Gles2Blend::Vignette);
-        assert_eq!(convert_blend(Blend::EndPortal), Gles2Blend::EndPortal);
+        assert_eq!(convert_blend(Blend::Alpha, 0..6), Gles2DrawRun { first_vertex: 0, vertex_count: 6, blend: 0, scissor_top_left: [0; 4] });
+        assert_eq!(convert_blend(Blend::Invert, 0..6).blend, 1);
+        assert_eq!(convert_blend(Blend::Additive, 0..6).blend, 2);
+        assert_eq!(convert_blend(Blend::Depth([1, 2, 3, 4]), 0..6), Gles2DrawRun { first_vertex: 0, vertex_count: 6, blend: 3, scissor_top_left: [1, 2, 3, 4] });
+        assert_eq!(convert_blend(Blend::Vignette, 0..6).blend, 4);
+        assert_eq!(convert_blend(Blend::EndPortal, 0..6).blend, 5);
     }
 
     #[test]
@@ -214,7 +222,10 @@ mod tests {
         assert_eq!(frame.runs.len(), 1);
         assert_eq!(
             frame.runs[0].blend,
-            Gles2Blend::Depth {
+            Gles2DrawRun {
+                first_vertex: 0,
+                vertex_count: 6,
+                blend: 3,
                 scissor_top_left: [
                     (10.0 * batch.scale) as u32,
                     (20.0 * batch.scale) as u32,
