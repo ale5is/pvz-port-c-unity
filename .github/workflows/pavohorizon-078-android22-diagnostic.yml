@@ -442,7 +442,7 @@ jobs:
           grep -F "armeabi-v7a" "$GITHUB_WORKSPACE/dist/badging.txt"
           grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/badging.txt"
 
-          printf 'Horizon Android 0.7.8 commit: %s\\nABI: %s\\nRust target: %s\\nMinimum Android API: 22\\nPurpose: install/launch diagnostic only; GLES2 rendering and audio are not implemented in this build.\\n' \
+          printf 'Horizon Android 0.7.8 commit: %s\\nABI: %s\\nRust target: %s\\nMinimum Android API: 22\\nPurpose: native EGL/GLES2 surface probe only; Horizon game rendering and audio are not integrated in this build.\\n' \
             "$HORIZON_REV" "$ABI" "$RUST_TARGET" > "$GITHUB_WORKSPACE/dist/BUILD.txt"
           sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
 
