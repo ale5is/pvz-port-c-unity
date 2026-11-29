@@ -4203,12 +4203,6 @@ impl State {
         std::mem::take(&mut self.close_requested)
     }
 
-    /// Atlas owns keyboard input while its overlay is open, and until the
-    /// close request has been applied to the game's pause screen.
-    pub fn owns_screen_input(&self) -> bool {
-        self.mode != Mode::Closed || self.close_requested
-    }
-
     /// The game's screen is (`ours`) or isn't the mod's: forget an open
     /// screen the game closed (Escape, another screen).
     pub fn sync_open(&mut self, ours: bool) {
