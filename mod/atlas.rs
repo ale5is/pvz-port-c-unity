@@ -457,6 +457,7 @@ pub enum Action {
     Save,
     Cancel,
     Close,
+    PauseMenu,
     /// The list, from the map.
     OpenList,
     /// The map follows the player again.
@@ -1642,7 +1643,7 @@ settings! {
     icons: usize = 1, "icons", "Display Icons", Radar, Kind::Choice(ICON_MODES);
     icon_size: f32 = 1.0, "icon_size", "Entity Icon Scale", Radar,
         Kind::Slider { min: 50, max: 300, div: 100, unit: "x", zero: None };
-    names: usize = 0, "names", "Display Names", Radar, Kind::Choice(NAME_MODES);
+    names: usize = 1, "names", "Display Names", Radar, Kind::Choice(NAME_MODES);
     entity_limit: i32 = 1000, "entity_limit", "Entity Number", Radar,
         Kind::Slider { min: 10, max: 1000, div: 1, unit: "", zero: None };
     height_limit: i32 = 20, "height_limit", "Entity Height Limit", Radar,
@@ -1654,7 +1655,7 @@ settings! {
     main_entity: usize = 1, "main_entity", "Main Entity As", Radar, Kind::Choice(MAIN_ENTITY);
     arrow_scale: f32 = 1.5, "arrow_scale", "Arrow Scale", Radar,
         Kind::Slider { min: 50, max: 300, div: 100, unit: "x", zero: None };
-    arrow_color: usize = 0, "arrow_color", "Arrow Color", Radar, Kind::Choice(ARROW_COLORS);
+    arrow_color: usize = 4, "arrow_color", "Arrow Color", Radar, Kind::Choice(ARROW_COLORS);
     arrow_opacity: i32 = 100, "arrow_opacity", "Arrow Opacity", Radar,
         Kind::Slider { min: 10, max: 100, div: 1, unit: "", zero: None };
     hide_invisible: bool = true, "hide_invisible", "Hide Invisible Entities", Radar, Kind::Toggle;
@@ -2952,6 +2953,7 @@ pub struct State {
     /// after the screen opened and must not be typed into it.
     pub skip_char: Option<char>,
     pub close_requested: bool,
+    pub pause_menu_requested: bool,
     /// Options > Mods > Atlas and `/atlas`, read once.
     pub settings: Option<Settings>,
     /// Changed on the mod's own screen, not written yet.
@@ -3053,6 +3055,7 @@ impl Default for State {
             confirm_delete: None,
             skip_char: None,
             close_requested: false,
+            pause_menu_requested: false,
             settings: None,
             settings_changed: false,
             slider: None,
@@ -3658,6 +3661,7 @@ fn letter_marker(
 impl State {
     /// Back to nothing open (a screen closed by the game, or refused).
     pub fn reset(&mut self) {
+        self.pause_menu_requested = false;
         self.mode = Mode::Closed;
         self.confirm_delete = None;
         self.skip_char = None;
@@ -4153,6 +4157,16 @@ impl State {
         self.close_requested = true;
     }
 
+    pub fn close_to_pause_menu(&mut self) {
+        self.reset();
+        self.close_requested = true;
+        self.pause_menu_requested = true;
+    }
+
+    pub fn take_pause_menu_request(&mut self) -> bool {
+        std::mem::take(&mut self.pause_menu_requested)
+    }
+
     /// Whether the game should close the screen now (once).
     pub fn take_close(&mut self) -> bool {
         std::mem::take(&mut self.close_requested)
@@ -4452,6 +4466,7 @@ impl State {
             Action::MapWaypoint(i) => self.open_edit(i, Back::Map),
             Action::Delete(i) => self.delete(i),
             Action::Close => self.close(),
+            Action::PauseMenu => self.close_to_pause_menu(),
             Action::Save => self.save(),
             Action::Cancel => {
                 if let Mode::Edit(e) = &self.mode {
@@ -4754,7 +4769,7 @@ impl State {
                 let size = self.screen_size;
                 let pan = 32.0;
                 match key {
-                    "key.keyboard.escape" => self.close(),
+                    "key.keyboard.escape" => self.close_to_pause_menu(),
                     k if k == pan_up => self.map.pan([0.0, pan]),
                     k if k == pan_down => self.map.pan([0.0, -pan]),
                     k if k == pan_left => self.map.pan([pan, 0.0]),
@@ -5906,13 +5921,14 @@ impl State {
         let bottom_buttons = [
             ("Ptos", Action::OpenList, false),
             ("+", Action::CreateAtPointer, false),
+            ("Menu", Action::PauseMenu, false),
             ("Options", Action::GoPage(Page::Main), false),
             ("Undo", Action::UndoStroke, false),
             ("Draw", Action::ToggleDraw, self.draw.on),
         ];
-        let gap = 4.0;
-        let button_w = ((width - 16.0 - gap * 4.0) / 5.0).min(100.0);
-        let total = button_w * 5.0 + gap * 4.0;
+        let gap = 3.0;
+        let button_w = ((width - 16.0 - gap * 5.0) / 6.0).min(100.0);
+        let total = button_w * 6.0 + gap * 5.0;
         let mut bx = ((width - total) / 2.0).max(6.0);
         for (label, action, active) in bottom_buttons {
             Self::atlas_map_button(
