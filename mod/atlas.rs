@@ -5758,7 +5758,7 @@ impl State {
             if over {
                 hot = Some(i);
             }
-            letter_marker(&mut out.draws, at, w, 5.0, over, 255, &|text| out.width(text));
+            letter_marker(&mut out.draws, at, w, 5.0, over, 255, out.measure);
             let name_w = out.width(&w.name);
             let top = at[1] - 16.0;
             out.fill([at[0] - name_w / 2.0 - 2.0, top - 1.0, name_w + 4.0, 10.0], LABEL_BG);
@@ -6166,7 +6166,7 @@ fn atlas_map_button(
                 out.fill(rect, if inside(rect, out.mouse) { 0x60445F78 } else { ROW_BG });
             }
             let mut marks = Vec::new();
-            letter_marker(&mut marks, [left + 11.0, ry + 11.0], wp, 5.0, false, 255, &|text| out.width(text));
+            letter_marker(&mut marks, [left + 11.0, ry + 11.0], wp, 5.0, false, 255, out.measure);
             out.draws.extend(marks);
             let dim = dimension_label(&wp.dimension);
             let dist = match here {
