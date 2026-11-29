@@ -1,0 +1,313 @@
+#include "gles2_hud_renderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+
+namespace pavo {
+namespace {
+
+const char* kVertexShader =
+    "attribute vec2 a_position; attribute vec2 a_uv; attribute vec4 a_color;"
+    "attribute float a_depth; attribute vec2 a_glint_uv;"
+    "uniform vec4 u_screen; varying vec2 v_uv; varying vec4 v_color;"
+    "varying vec4 v_proj; varying vec2 v_glint_uv;"
+    "void main(){ vec2 p=a_position*u_screen.z;"
+    "vec4 clip=vec4(p.x/u_screen.x*2.0-1.0,1.0-p.y/u_screen.y*2.0,a_depth*2.0-1.0,1.0);"
+    "gl_Position=clip; v_uv=a_uv; v_color=a_color;"
+    "v_proj=vec4(clip.xy*0.5+0.5,clip.zw); v_glint_uv=a_glint_uv; }";
+
+const char* kFragmentShader =
+    "precision highp float; uniform sampler2D u_atlas; uniform sampler2D u_glint;"
+    "uniform vec4 u_portal[3]; uniform vec4 u_screen;"
+    "varying vec2 v_uv; varying vec4 v_color; varying vec4 v_proj; varying vec2 v_glint_uv;"
+    "vec3 portal_sample(vec4 r,vec4 p){ vec2 st=fract(p.xy/p.w);"
+    "return texture2D(u_atlas,r.xy+st*r.zw).rgb;}"
+    "vec4 portal_layer(vec4 p,float layer){"
+    "float a=radians((layer*layer*4321.0+layer*9.0)*2.0); float c=cos(a); float s=sin(a);"
+    "float k=(4.5-layer/4.0)*2.0;"
+    "vec4 v=vec4(k*(c*p.x-s*p.y),k*(s*p.x+c*p.y),p.z,p.w);"
+    "v=vec4(v.x+17.0/layer*v.w,v.y+(2.0+layer/1.5)*(u_portal[2].x*1.5)*v.w,v.z,v.w);"
+    "return vec4(0.5*v.x+0.25*v.w,0.5*v.y+0.25*v.w,v.z,v.w);}"
+    "void main(){"
+    "if(v_uv.x>=2.0){ float mask=texture2D(u_atlas,v_uv-vec2(2.0,0.0)).a;"
+    "if(mask<0.1) discard; vec4 g=u_screen.w*texture2D(u_glint,v_glint_uv);"
+    "gl_FragColor=vec4(g.rgb*g.rgb,mask); return;}"
+    "vec4 c=texture2D(u_atlas,v_uv)*v_color; if(c.a<0.004) discard; gl_FragColor=c; }";
+
+const char* kCrosshairShader =
+    "precision mediump float; uniform sampler2D u_atlas; varying vec2 v_uv;"
+    "varying vec4 v_color; void main(){ vec4 c=texture2D(u_atlas,v_uv)*v_color;"
+    "if(c.a==0.0) discard; gl_FragColor=c; }";
+
+const char* kPortalShader =
+    "precision highp float; uniform sampler2D u_atlas; uniform vec4 u_portal[3];"
+    "varying vec4 v_proj;"
+    "vec3 sample_rect(vec4 r,vec4 p){return texture2D(u_atlas,r.xy+fract(p.xy/p.w)*r.zw).rgb;}"
+    "vec4 layer_pos(vec4 p,float n){float a=radians((n*n*4321.0+n*9.0)*2.0);"
+    "float c=cos(a),s=sin(a),k=(4.5-n/4.0)*2.0;"
+    "vec4 v=vec4(k*(c*p.x-s*p.y),k*(s*p.x+c*p.y),p.z,p.w);"
+    "v=vec4(v.x+17.0/n*v.w,v.y+(2.0+n/1.5)*(u_portal[2].x*1.5)*v.w,v.z,v.w);"
+    "return vec4(0.5*v.x+0.25*v.w,0.5*v.y+0.25*v.w,v.z,v.w);}"
+    "void main(){vec3 c=sample_rect(u_portal[0],v_proj)*vec3(0.022087,0.098399,0.110818);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,1.0))*vec3(0.011892,0.095924,0.089485);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,2.0))*vec3(0.027636,0.101689,0.100326);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,3.0))*vec3(0.046564,0.109883,0.114838);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,4.0))*vec3(0.064901,0.117696,0.097189);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,5.0))*vec3(0.063761,0.086895,0.123646);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,6.0))*vec3(0.084817,0.111994,0.166380);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,7.0))*vec3(0.097489,0.154120,0.091064);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,8.0))*vec3(0.106152,0.131144,0.195191);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,9.0))*vec3(0.097721,0.110188,0.187229);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,10.0))*vec3(0.133516,0.138278,0.148582);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,11.0))*vec3(0.070006,0.243332,0.235792);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,12.0))*vec3(0.196766,0.142899,0.214696);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,13.0))*vec3(0.047281,0.315338,0.321970);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,14.0))*vec3(0.204675,0.390010,0.302066);"
+    "c+=sample_rect(u_portal[1],layer_pos(v_proj,15.0))*vec3(0.080955,0.314821,0.661491);"
+    "gl_FragColor=vec4(c,1.0);}";
+
+GLuint compile_shader(GLenum type, const char* source, std::string* error) {
+    GLuint shader = glCreateShader(type);
+    if (!shader) { *error = "glCreateShader failed"; return 0; }
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok != GL_TRUE) {
+        GLint length = 0; glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\0');
+        glGetShaderInfoLog(shader, length, nullptr, &log[0]);
+        *error = "HUD shader compile failed: " + log;
+        glDeleteShader(shader); return 0;
+    }
+    return shader;
+}
+
+} // namespace
+
+Gles2HudRenderer::~Gles2HudRenderer() { release(); }
+
+bool Gles2HudRenderer::create_program() {
+    GLuint vs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
+    if (!vs) return false;
+    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, kFragmentShader, &error_);
+    if (!fs) { glDeleteShader(vs); return false; }
+    program_ = glCreateProgram();
+    glAttachShader(program_, vs); glAttachShader(program_, fs);
+    glBindAttribLocation(program_, 0, "a_position");
+    glBindAttribLocation(program_, 1, "a_uv");
+    glBindAttribLocation(program_, 2, "a_color");
+    glBindAttribLocation(program_, 3, "a_depth");
+    glBindAttribLocation(program_, 4, "a_glint_uv");
+    glLinkProgram(program_);
+    glDeleteShader(vs); glDeleteShader(fs);
+    GLint linked = GL_FALSE; glGetProgramiv(program_, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE) {
+        GLint length = 0; glGetProgramiv(program_, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\0');
+        glGetProgramInfoLog(program_, length, nullptr, &log[0]);
+        error_ = "HUD program link failed: " + log; return false;
+    }
+    position_ = glGetAttribLocation(program_, "a_position");
+    uv_ = glGetAttribLocation(program_, "a_uv");
+    color_ = glGetAttribLocation(program_, "a_color");
+    depth_ = glGetAttribLocation(program_, "a_depth");
+    glint_uv_ = glGetAttribLocation(program_, "a_glint_uv");
+    screen_ = glGetUniformLocation(program_, "u_screen");
+    atlas_sampler_ = glGetUniformLocation(program_, "u_atlas");
+    glint_sampler_ = glGetUniformLocation(program_, "u_glint");
+    portal_ = glGetUniformLocation(program_, "u_portal");
+    if (position_ < 0 || uv_ < 0 || color_ < 0 || depth_ < 0 || glint_uv_ < 0 ||
+        screen_ < 0 || atlas_sampler_ < 0 || glint_sampler_ < 0 || portal_ < 0) {
+        error_ = "HUD shader attributes or uniforms are unavailable"; return false;
+    }
+    GLuint pvs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
+    GLuint pfs = compile_shader(GL_FRAGMENT_SHADER, kPortalShader, &error_);
+    if (!pvs || !pfs) { if (pvs) glDeleteShader(pvs); if (pfs) glDeleteShader(pfs); return false; }
+    portal_program_ = glCreateProgram();
+    glAttachShader(portal_program_, pvs); glAttachShader(portal_program_, pfs);
+    glBindAttribLocation(portal_program_, 0, "a_position");
+    glBindAttribLocation(portal_program_, 1, "a_uv");
+    glBindAttribLocation(portal_program_, 2, "a_color");
+    glBindAttribLocation(portal_program_, 3, "a_depth");
+    glBindAttribLocation(portal_program_, 4, "a_glint_uv");
+    glLinkProgram(portal_program_);
+    glDeleteShader(pvs); glDeleteShader(pfs);
+    GLint portal_linked = GL_FALSE; glGetProgramiv(portal_program_, GL_LINK_STATUS, &portal_linked);
+    if (portal_linked != GL_TRUE) {
+        GLint length = 0; glGetProgramiv(portal_program_, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\\0');
+        glGetProgramInfoLog(portal_program_, length, nullptr, &log[0]);
+        error_ = "End portal shader link failed: " + log; return false;
+    }
+    portal_screen_ = glGetUniformLocation(portal_program_, "u_screen");
+    portal_atlas_sampler_ = glGetUniformLocation(portal_program_, "u_atlas");
+    portal_uniform_ = glGetUniformLocation(portal_program_, "u_portal");
+    if (portal_screen_ < 0 || portal_atlas_sampler_ < 0 || portal_uniform_ < 0) {
+        error_ = "End portal shader uniforms are unavailable"; return false;
+    }
+    return true;
+}
+
+bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixels,
+                                     int width, int height, GLint wrap) {
+    if (!pixels || width <= 0 || height <= 0) { error_ = "Invalid HUD texture data"; return false; }
+    GLint maximum = 0; glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
+    if (width > maximum || height > maximum) { error_ = "HUD texture exceeds GL_MAX_TEXTURE_SIZE"; return false; }
+    glGenTextures(1, texture);
+    glBindTexture(GL_TEXTURE_2D, *texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    if (glGetError() != GL_NO_ERROR) { error_ = "HUD texture upload failed"; return false; }
+    return true;
+}
+
+bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+                                  const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
+    if (program_ || atlas_texture_ || glint_texture_) { error_ = "HUD renderer already initialized"; return false; }
+    if (!create_program()) { release(); return false; }
+    if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE) ||
+        !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT)) {
+        release(); return false;
+    }
+    glGenBuffers(1, &vertex_buffer_);
+    if (!vertex_buffer_) { error_ = "Could not allocate HUD vertex buffer"; release(); return false; }
+    atlas_width_ = atlas_width; atlas_height_ = atlas_height;
+    error_.clear(); return true;
+}
+
+bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height) {
+    if (!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_) {
+        error_ = "HUD renderer is not initialized"; return false;
+    }
+    if (framebuffer_width <= 0 || framebuffer_height <= 0 || !std::isfinite(frame.scale) ||
+        frame.scale <= 0.0f || (frame.vertex_count && !frame.vertices) ||
+        (frame.run_count && !frame.runs) || (frame.patch_count && !frame.patches)) {
+        error_ = "Invalid HUD frame"; return false;
+    }
+    for (std::size_t i = 0; i < frame.patch_count; ++i) {
+        const Gles2HudPatch& p = frame.patches[i];
+        if (!p.rgba || p.x > static_cast<std::uint32_t>(atlas_width_) ||
+            p.y > static_cast<std::uint32_t>(atlas_height_) ||
+            p.width > static_cast<std::uint32_t>(atlas_width_) - p.x ||
+            p.height > static_cast<std::uint32_t>(atlas_height_) - p.y) {
+            error_ = "HUD glyph patch is outside the atlas"; return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height,
+                        GL_RGBA, GL_UNSIGNED_BYTE, p.rgba);
+    }
+    if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
+    if (frame.vertex_count == 0) { error_.clear(); return true; }
+    if (frame.vertex_count > std::numeric_limits<GLsizei>::max()) {
+        error_ = "HUD vertex count exceeds GLES2 draw limits"; return false;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
+    const std::size_t bytes = frame.vertex_count * sizeof(Gles2HudVertex);
+    if (bytes > vertex_capacity_) {
+        vertex_capacity_ = std::max(bytes, std::max<std::size_t>(4096, vertex_capacity_ * 2));
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertex_capacity_), nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), frame.vertices);
+    glUseProgram(program_);
+    glUniform4f(screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
+                frame.scale, frame.glint_alpha);
+    glUniform4fv(portal_, 3, frame.end_portal);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+    glUniform1i(atlas_sampler_, 0);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, glint_texture_);
+    glUniform1i(glint_sampler_, 1);
+    glEnableVertexAttribArray(static_cast<GLuint>(position_));
+    glEnableVertexAttribArray(static_cast<GLuint>(uv_));
+    glEnableVertexAttribArray(static_cast<GLuint>(color_));
+    glEnableVertexAttribArray(static_cast<GLuint>(depth_));
+    glEnableVertexAttribArray(static_cast<GLuint>(glint_uv_));
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Gles2HudVertex));
+    glVertexAttribPointer(position_, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2HudVertex, position)));
+    glVertexAttribPointer(uv_, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2HudVertex, uv)));
+    glVertexAttribPointer(color_, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<const void*>(offsetof(Gles2HudVertex, color)));
+    glVertexAttribPointer(depth_, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2HudVertex, depth)));
+    glVertexAttribPointer(glint_uv_, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2HudVertex, glint_uv)));
+
+    glViewport(0, 0, framebuffer_width, framebuffer_height);
+    for (std::size_t i = 0; i < frame.run_count; ++i) {
+        const Gles2HudRun& run = frame.runs[i];
+        if (run.vertex_count == 0) continue;
+        if (run.first_vertex > frame.vertex_count ||
+            run.vertex_count > frame.vertex_count - run.first_vertex ||
+            run.vertex_count > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())) {
+            error_ = "HUD draw run exceeds vertex buffer"; return false;
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        if (run.blend == 5) {
+            glUseProgram(portal_program_);
+            glUniform4f(portal_screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
+                        frame.scale, frame.glint_alpha);
+            glUniform4fv(portal_uniform_, 3, frame.end_portal);
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+            glUniform1i(portal_atlas_sampler_, 0);
+        } else {
+            glUseProgram(program_);
+            glUniform4f(screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
+                        frame.scale, frame.glint_alpha);
+            glUniform4fv(portal_, 3, frame.end_portal);
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+            glUniform1i(atlas_sampler_, 0);
+            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, glint_texture_);
+            glUniform1i(glint_sampler_, 1);
+        }
+        switch (run.blend) {
+            case 1: glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ZERO); break;
+            case 2: glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE); break;
+            case 3: {
+                glEnable(GL_SCISSOR_TEST);
+                const GLint sx = static_cast<GLint>(run.scissor[0]);
+                const GLint sy = framebuffer_height - static_cast<GLint>(run.scissor[1] + run.scissor[3]);
+                glScissor(sx, std::max(0, sy), static_cast<GLsizei>(run.scissor[2]), static_cast<GLsizei>(run.scissor[3]));
+                glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
+                glClearDepthf(1.0f); glClear(GL_DEPTH_BUFFER_BIT);
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                break;
+            }
+            case 4: glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE); break;
+            case 5: glDisable(GL_BLEND); break;
+            default: glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+        }
+        glDrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first_vertex), static_cast<GLsizei>(run.vertex_count));
+    }
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisableVertexAttribArray(static_cast<GLuint>(position_));
+    glDisableVertexAttribArray(static_cast<GLuint>(uv_));
+    glDisableVertexAttribArray(static_cast<GLuint>(color_));
+    glDisableVertexAttribArray(static_cast<GLuint>(depth_));
+    glDisableVertexAttribArray(static_cast<GLuint>(glint_uv_));
+    if (glGetError() != GL_NO_ERROR) { error_ = "GLES2 HUD draw failed"; return false; }
+    error_.clear(); return true;
+}
+
+void Gles2HudRenderer::release() {
+    if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
+    if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
+    if (glint_texture_) glDeleteTextures(1, &glint_texture_);
+    if (program_) glDeleteProgram(program_);
+    if (portal_program_) glDeleteProgram(portal_program_);
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
+    vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
+}
+void Gles2HudRenderer::abandon_context() {
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
+    vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
+}
+
+} // namespace pavo

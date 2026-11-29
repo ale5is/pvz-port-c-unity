@@ -4,6 +4,7 @@ project(pavo_gles2_native LANGUAGES C CXX)
 add_library(
     pavo_gles2_native SHARED
     native_hud.cpp
+    gles2_hud_renderer.cpp
     gles2_terrain_renderer.cpp
     horizon_terrain_adapter.cpp
     horizon_gles2_bridge.cpp

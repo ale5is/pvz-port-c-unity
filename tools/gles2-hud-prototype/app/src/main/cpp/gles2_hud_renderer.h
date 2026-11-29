@@ -1,0 +1,73 @@
+#pragma once
+
+#include <GLES2/gl2.h>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace pavo {
+
+struct Gles2HudVertex {
+    float position[2];
+    float uv[2];
+    std::uint8_t color[4];
+    float depth;
+    float glint_uv[2];
+    float text;
+};
+
+struct Gles2HudRun {
+    std::uint32_t first_vertex;
+    std::uint32_t vertex_count;
+    std::uint32_t blend;
+    std::uint32_t scissor[4];
+};
+
+struct Gles2HudPatch {
+    std::uint32_t x, y, width, height;
+    const std::uint8_t* rgba;
+};
+
+struct Gles2HudFrame {
+    float gui_width, gui_height, scale, glint_alpha;
+    float end_portal[12];
+    const Gles2HudVertex* vertices;
+    std::size_t vertex_count;
+    const Gles2HudRun* runs;
+    std::size_t run_count;
+    const Gles2HudPatch* patches;
+    std::size_t patch_count;
+};
+
+class Gles2HudRenderer {
+public:
+    Gles2HudRenderer() = default;
+    ~Gles2HudRenderer();
+    bool initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+                    const std::uint8_t* glint_rgba, int glint_width, int glint_height);
+    bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
+    void release();
+    void abandon_context();
+    const char* last_error() const { return error_.c_str(); }
+
+private:
+    GLuint program_ = 0;
+    GLuint portal_program_ = 0;
+    GLuint vertex_buffer_ = 0;
+    GLuint atlas_texture_ = 0;
+    GLuint glint_texture_ = 0;
+    GLint position_ = -1, uv_ = -1, color_ = -1, depth_ = -1, glint_uv_ = -1;
+    GLint screen_ = -1, atlas_sampler_ = -1, glint_sampler_ = -1;
+    GLint portal_ = -1;
+    GLint portal_screen_ = -1, portal_atlas_sampler_ = -1, portal_uniform_ = -1;
+    std::size_t vertex_capacity_ = 0;
+    int atlas_width_ = 0, atlas_height_ = 0;
+    std::string error_;
+
+    bool create_program();
+    bool upload_texture(GLuint* texture, const std::uint8_t* pixels, int width, int height,
+                        GLint wrap);
+};
+
+} // namespace pavo
