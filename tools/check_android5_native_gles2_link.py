@@ -79,7 +79,8 @@ for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", 
         raise SystemExit(f"FAIL: Rust EGL owner missing {marker}")
     print(f"PASS: Rust EGL {marker}")
 
-runtime_resume = egl_text.split("pub(crate) fn resume", 1)[1].split("pub(crate) fn is_initialized", 1)[0]
+runtime_impl = egl_text.split("impl Runtime {", 1)[1]
+runtime_resume = runtime_impl.split("pub(crate) fn resume", 1)[1].split("pub(crate) fn is_initialized", 1)[0]
 resume_order = ("let generation = self.egl.resume(window)?;", "let context_changed = generation != self.context_generation;", "if context_changed {", "self.renderer = super::gles2_native::Backend::new()?;", "self.context_generation = generation;", "self.initialized = false;", "if self.initialized {" , "return Ok(context_changed);", "let restore = (|| -> Result<(), String> {", "if let Err(error) = restore {", "return Err(error);", "self.initialized = true;")
 if "self.renderer.upload_section(key, &solid, &translucent, &ranges)?;" not in egl_text or "self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });" not in egl_text:
     raise SystemExit("FAIL: terrain staging allocations are not moved into the recovery cache after successful upload")
