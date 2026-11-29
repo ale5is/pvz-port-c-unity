@@ -1,11 +1,12 @@
 fn atlas_screen_key_pressed(
     game: &crate::game::Game<'_>,
     screen: &crate::game::native_hooks::NativeScreenView<'_>,
-    _key: &str,
+    key: &str,
     _repeat: bool,
     _modifiers: u32,
     canceled: &mut bool,
 ) {
+    let _ = key;
     if !game.native_on("atlas") || screen.id != "paused" {
         return;
     }
