@@ -100,10 +100,11 @@ impl ApplicationHandler<()> for Probe {
     ) {
         match event {
             WindowEvent::RedrawRequested => {
-                let result = self.egl.as_ref()
-                    .ok_or_else(|| "EGL owner was not initialized".to_owned())
-                    .and_then(|egl| egl.begin_frame([0.025, 0.12, 0.24, 1.0]))
-                    .and_then(|()| self.egl.as_ref().expect("checked EGL owner").present());
+                let result = match self.egl.as_ref() {
+                    Some(egl) => egl.begin_frame([0.025, 0.12, 0.24, 1.0])
+                        .and_then(|()| egl.present()),
+                    None => Err("EGL owner was not initialized".to_owned()),
+                };
                 if let Err(error) = result {
                     log::error!("PAVO_GLES2_PROBE_FRAME_FAILED: {error}");
                     event_loop.exit();
