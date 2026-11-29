@@ -9,6 +9,10 @@ on:
       - 'patches/horizon-078/platform-dependency-split.py'
       - 'tools/check_android5_platform_dependencies.py'
       - 'patches/horizon-078/gles2-native-build.py'
+      - 'patches/horizon-078/gles2-probe-bootstrap.py'
+      - 'patches/horizon-078/gles2-egl-diagnostics.py'
+      - 'tools/check_android5_gles2_probe.py'
+      - 'tools/check_android5_egl_diagnostics.py'
       - 'tools/check_android5_native_gles2_link.py'
       - 'tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.*'
       - 'tools/check_android5_renderer_boundary.py'
@@ -161,8 +165,18 @@ jobs:
           python3 patches/horizon-078/platform-dependency-split.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_platform_dependencies.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Add native EGL and GPU-driver diagnostics
+        run: |
+          python3 patches/horizon-078/gles2-egl-diagnostics.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_egl_diagnostics.py "$GITHUB_WORKSPACE"
+
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Boot API-22 diagnostic through native EGL/GLES2
+        run: |
+          python3 patches/horizon-078/gles2-probe-bootstrap.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_gles2_probe.py "$RUNNER_TEMP/horizon-078"
 
       - name: Verify Android GLES2 native library linkage
         run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
