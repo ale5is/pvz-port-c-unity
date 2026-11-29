@@ -1,6 +1,7 @@
 #include "horizon_gles2_bridge.h"
 
 #include "horizon_terrain_adapter.h"
+#include "gles2_hud_renderer.h"
 
 #include <GLES2/gl2.h>
 #include <algorithm>
@@ -10,6 +11,7 @@
 
 struct PavoGles2Handle {
     pavo::Gles2TerrainRenderer renderer;
+    pavo::Gles2HudRenderer hud_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
     float uv_steps = 32768.0f;
@@ -40,12 +42,14 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     // release() is safe before initialization and after partial initialization:
     // it frees every GL name allocated before a later setup step failed.
     handle->renderer.release();
+    handle->hud_renderer.release();
     delete handle;
 }
 
 extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     if (!handle) return;
     handle->renderer.abandon_context();
+    handle->hud_renderer.abandon_context();
     handle->initialized = false;
     delete handle;
 }
@@ -208,6 +212,62 @@ extern "C" int pavo_gles2_update_atlas_layer(
     }
     handle->error.clear();
     return 1;
+}
+
+
+extern "C" int pavo_gles2_hud_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
+    if (!handle || !atlas_rgba || !glint_rgba) {
+        set_error(handle, "Invalid GLES2 HUD initialization arguments");
+        return 0;
+    }
+    if (!handle->hud_renderer.initialize(atlas_rgba, atlas_width, atlas_height,
+                                         glint_rgba, glint_width, glint_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_hud(
+    PavoGles2Handle* handle,
+    float gui_width, float gui_height, float scale, float glint_alpha,
+    const float end_portal[12],
+    const PavoGles2HudVertex* vertices, std::size_t vertex_count,
+    const PavoGles2HudRun* runs, std::size_t run_count,
+    const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height) {
+    if (!handle || !end_portal || (vertex_count && !vertices) ||
+        (run_count && !runs) || (patch_count && !patches)) {
+        set_error(handle, "Invalid GLES2 HUD frame arguments");
+        return 0;
+    }
+    pavo::Gles2HudFrame frame{};
+    frame.gui_width = gui_width;
+    frame.gui_height = gui_height;
+    frame.scale = scale;
+    frame.glint_alpha = glint_alpha;
+    std::copy(end_portal, end_portal + 12, frame.end_portal);
+    frame.vertices = vertices;
+    frame.vertex_count = vertex_count;
+    frame.runs = runs;
+    frame.run_count = run_count;
+    frame.patches = patches;
+    frame.patch_count = patch_count;
+    if (!handle->hud_renderer.draw(frame, framebuffer_width, framebuffer_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" void pavo_gles2_hud_release(PavoGles2Handle* handle) {
+    if (!handle) return;
+    handle->hud_renderer.release();
 }
 
 extern "C" const char* pavo_gles2_last_error(const PavoGles2Handle* handle) {

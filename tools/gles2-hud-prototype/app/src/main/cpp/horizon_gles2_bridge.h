@@ -3,8 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include "horizon_terrain_adapter.h"
+#include "gles2_hud_renderer.h"
 
 using PavoHorizonTerrainVertex = pavo::HorizonTerrainVertex;
+using PavoGles2HudVertex = pavo::Gles2HudVertex;
+using PavoGles2HudRun = pavo::Gles2HudRun;
+using PavoGles2HudPatch = pavo::Gles2HudPatch;
 
 #if defined(__cplusplus)
 extern "C" {
@@ -61,6 +65,19 @@ int pavo_gles2_update_atlas_layer(
     std::uint32_t layer,
     const std::uint8_t* rgba,
     std::size_t byte_count);
+int pavo_gles2_hud_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height);
+int pavo_gles2_draw_hud(
+    PavoGles2Handle* handle,
+    float gui_width, float gui_height, float scale, float glint_alpha,
+    const float end_portal[12],
+    const PavoGles2HudVertex* vertices, std::size_t vertex_count,
+    const PavoGles2HudRun* runs, std::size_t run_count,
+    const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height);
+void pavo_gles2_hud_release(PavoGles2Handle* handle);
 const char* pavo_gles2_last_error(const PavoGles2Handle* handle);
 
 #if defined(__cplusplus)
