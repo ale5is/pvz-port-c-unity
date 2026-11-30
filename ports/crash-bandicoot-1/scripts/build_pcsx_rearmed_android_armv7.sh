@@ -1,44 +1,50 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-WORK="\${ROOT}/.work/pcsx_rearmed"
-OUT="\${ROOT}/artifacts/android/armeabi-v7a"
-NDK="\${ANDROID_NDK_HOME:-\${ANDROID_NDK_ROOT:-}}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="${ROOT}/.work/pcsx_rearmed"
+OUT="${ROOT}/artifacts/android/armeabi-v7a"
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+if [[ -z "${NDK}" ]]; then
+  SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+  if [[ -n "${SDK}" && -d "${SDK}/ndk" ]]; then
+    NDK="$(find "${SDK}/ndk" -mindepth 2 -maxdepth 2 -name source.properties -print | sort -V | tail -n1 | xargs -r dirname)"
+  fi
+fi
 API=22
-if [[ -z "\${NDK}" || ! -d "\${NDK}/toolchains/llvm" ]]; then
+if [[ -z "${NDK}" || ! -d "${NDK}/toolchains/llvm" ]]; then
   echo "ERROR: Set ANDROID_NDK_HOME to an installed Android NDK (r27c recommended)." >&2
   exit 2
 fi
-TOOLBIN="\${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-CC="\${TOOLBIN}/armv7a-linux-androideabi\${API}-clang"
-CXX="\${TOOLBIN}/armv7a-linux-androideabi\${API}-clang++"
-if [[ ! -x "\${CC}" ]]; then echo "Missing API-\${API} ARMv7 compiler: \${CC}" >&2; exit 2; fi
-mkdir -p "\${ROOT}/.work" "\${OUT}"
-if [[ ! -d "\${WORK}/.git" ]]; then
-  git clone --recursive https://github.com/libretro/pcsx_rearmed.git "\${WORK}"
+TOOLBIN="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+CC="${TOOLBIN}/armv7a-linux-androideabi${API}-clang"
+CXX="${TOOLBIN}/armv7a-linux-androideabi${API}-clang++"
+if [[ ! -x "${CC}" ]]; then echo "Missing API-${API} ARMv7 compiler: ${CC}" >&2; exit 2; fi
+mkdir -p "${ROOT}/.work" "${OUT}"
+if [[ ! -d "${WORK}/.git" ]]; then
+  git clone --recursive https://github.com/libretro/pcsx_rearmed.git "${WORK}"
 else
-  git -C "\${WORK}" fetch --all --tags
-  git -C "\${WORK}" submodule update --init --recursive
+  git -C "${WORK}" fetch --all --tags
+  git -C "${WORK}" submodule update --init --recursive
 fi
-export PATH="\${TOOLBIN}:\${PATH}"
-cd "\${WORK}"
+export PATH="${TOOLBIN}:${PATH}"
+cd "${WORK}"
 make -f Makefile.libretro clean || true
 make -f Makefile.libretro -j"$(nproc)" \
-  platform=unix ARCH=arm LIBPTHREAD= HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 CC="\${CC}" CXX="\${CXX}" AS="\${CC}" CC_AS="\${CC}" \
+  platform=unix ARCH=arm LIBPTHREAD= HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 CC="${CC}" CXX="${CXX}" AS="${CC}" CC_AS="${CC}" \
   CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
   CXXFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
   LDFLAGS="-Wl,--no-undefined" DYNAREC=ari64 HAVE_NEON_ASM=0
-CORE="\${WORK}/pcsx_rearmed_libretro.so"
-if [[ ! -s "\${CORE}" ]]; then
-  echo "ERROR: Expected core output not found: \${CORE}" >&2
-  find "\${WORK}" -maxdepth 3 -name '*pcsx*libretro*.so' -print
+CORE="${WORK}/pcsx_rearmed_libretro.so"
+if [[ ! -s "${CORE}" ]]; then
+  echo "ERROR: Expected core output not found: ${CORE}" >&2
+  find "${WORK}" -maxdepth 3 -name '*pcsx*libretro*.so' -print
   exit 3
 fi
-"\${TOOLBIN}/llvm-readelf" -h "\${CORE}" | tee "\${OUT}/elf-header.txt"
-"\${TOOLBIN}/llvm-readelf" -d "\${CORE}" | tee "\${OUT}/elf-dynamic.txt"
-"\${TOOLBIN}/llvm-readelf" -h "\${CORE}" | grep -q 'Class:.*ELF32'
-"\${TOOLBIN}/llvm-readelf" -h "\${CORE}" | grep -q 'Machine:.*ARM'
-cp "\${CORE}" "\${OUT}/pcsx_rearmed_libretro.so"
-git -C "\${WORK}" rev-parse HEAD > "\${OUT}/upstream-commit.txt"
-sha256sum "\${OUT}/pcsx_rearmed_libretro.so" > "\${OUT}/SHA256SUMS"
-echo "PASS: ARMv7 ELF core built for Android API \${API}."
+"${TOOLBIN}/llvm-readelf" -h "${CORE}" | tee "${OUT}/elf-header.txt"
+"${TOOLBIN}/llvm-readelf" -d "${CORE}" | tee "${OUT}/elf-dynamic.txt"
+"${TOOLBIN}/llvm-readelf" -h "${CORE}" | grep -q 'Class:.*ELF32'
+"${TOOLBIN}/llvm-readelf" -h "${CORE}" | grep -q 'Machine:.*ARM'
+cp "${CORE}" "${OUT}/pcsx_rearmed_libretro.so"
+git -C "${WORK}" rev-parse HEAD > "${OUT}/upstream-commit.txt"
+sha256sum "${OUT}/pcsx_rearmed_libretro.so" > "${OUT}/SHA256SUMS"
+echo "PASS: ARMv7 ELF core built for Android API ${API}."
