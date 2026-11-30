@@ -23,12 +23,12 @@ Esto no equivale a crear un perfil provisional ni a copiar datos del perfil. Las
 
 ## Flujo propuesto
 
-1. Preparar una primera instalación Android de Crash usando el perfil oficial y las tablas/shaders disponibles. No declarar que la imagen es completa mientras falten las dos capturas.
-2. Ejecutar el juego hasta que aparezcan los dos archivos en Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture/.
+1. La primera ejecución debe seguir el procedimiento provisional de `docs/SHADER_CAPTURE_WORKFLOW.md`: worktree temporal del SHA fijado sin la carpeta del perfil Crash, primera pasada con `--no-push` para generar el perfil por encuesta y segunda pasada sin esa opción para instalar el juego. No intentar una instalación inicial con el perfil oficial mientras falten sus capturas.
+2. Ejecutar la build provisional en Android hasta que el compilador del juego genere los dos archivos en `Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture/`.
 3. Añadir en el launcher una acción específica "Exportar shaders de Crash". El código debe leer solo los dos nombres exactos dentro del directorio del title ID esperado.
-4. Generar ZIP en cache privado y entregar el destino al usuario mediante ACTION_CREATE_DOCUMENT. Sin permisos generales de almacenamiento ni ADB.
-5. En el PC, validar ZIP y cabeceras GLSLC; después instalar los archivos en la carpeta de extracción de la versión local que el script usa para glslc_capture/.
-6. Reejecutar el build oficial para que capture_glslc vea que el conjunto glslc_wanted ya está completo y reutilice los archivos. Confirmar en el log que aparece la reutilización, no "building the Mac host".
+4. Generar ZIP en cache privado y entregar el destino al usuario mediante `ACTION_CREATE_DOCUMENT`. Sin permisos generales de almacenamiento ni necesidad de usar ADB para extraer las capturas.
+5. En el PC, validar ZIP y cabeceras GLSLC; después instalar los archivos en la carpeta de extracción local de la versión que el script usa para `glslc_capture/`.
+6. Volver al checkout oficial, con el perfil Crash registrado intacto, y reejecutar el build para que `capture_glslc` vea que el conjunto `glslc_wanted` ya está completo y reutilice los archivos. Confirmar en el log que aparece la reutilización, no "building the Mac host".
 7. Continuar split, traducción Vulkan, host Android y empaquetado. Comparar hashes y claves del shader map.
 
 ## Contrato del ZIP
