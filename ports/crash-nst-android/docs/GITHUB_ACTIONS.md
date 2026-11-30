@@ -18,7 +18,7 @@ El perfil registrado necesita dos GLSLC generados al arrancar:
 - 5bd75993ec1facc2.glslc
 - 88e276f8d34c2fbc.glslc
 
-Upstream documenta que los archivos capturados en Android son byte a byte idénticos a los capturados en Mac. El build oficial intenta crear un host Mac para obtenerlos si faltan. Por eso, el camino alternativo no es un perfil provisional: es ejecutar Crash en Android, exportar esas dos capturas reales por SAF, validarlas localmente e instalarlas en la carpeta de extracción glslc_capture/ de la versión. El siguiente build debe informar que reutiliza las capturas y no que construye el host Mac.
+Upstream documenta que los archivos capturados en Android son byte a byte idénticos a los capturados en Mac. El build oficial intenta crear un host Mac para obtenerlos si faltan. Para el primer arranque se necesita un perfil provisional genuino generado por la encuesta oficial en un worktree temporal donde el perfil Crash registrado no esté presente; esto solo sirve para arrancar y capturar. Luego se exportan esas dos capturas reales por SAF, se validan localmente y se instalan en la carpeta de extracción glslc_capture/ de la versión. La build final se hace desde el checkout normal con el perfil Crash registrado y debe informar que reutiliza las capturas, no que construye el host Mac. La carpeta oficial nunca se modifica. Ver docs/SHADER_CAPTURE_WORKFLOW.md.
 
 Estado actual: validador e importación local implementados; integración SAF en Java y prueba con capturas reales pendientes. Ver docs/SAF_SHADER_EXPORT.md.
 
