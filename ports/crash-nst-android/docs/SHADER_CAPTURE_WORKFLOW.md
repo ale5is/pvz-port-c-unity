@@ -21,13 +21,13 @@ python3 ports/crash-nst-android/scripts/prepare_provisional_profile.py \
   --profile-root /ruta/crash-profiles
 ```
 
-En Windows se usa `python` en vez de `python3`. El script copia el perfil completo, incluido `game.tsv`, las tablas de shaders y los parches. No copia la ROM ni claves.
+En Windows se usa `python` en vez de `python3`. El script copia el perfil completo, incluido `game.tsv`, las tablas de shaders y los parches. No copia la ROM ni claves. El perfil de salida debe quedar fuera de la carpeta del checkout upstream.
 
 3. Compilar una primera APK sin instalarla automáticamente:
 
 **PowerShell**
 ```powershell
-.`build_provisional_windows.ps1` `
+.\ports\crash-nst-android\scripts\build_provisional_windows.ps1 `
   -UpstreamRoot "C:\\src\\droidplay-core" `
   -ProfileRoot "C:\\CrashNST\\profiles" `
   -GameFolder "D:\\Switch\\CrashNST" `
@@ -47,7 +47,7 @@ La primera APK puede tener elementos negros hasta que el juego compile los shade
 
 ## Etapa B — ejecutar y recuperar las capturas
 
-1. Instalar la APK provisional y copiar los archivos del juego al directorio de datos de DroidPlay, usando el instalador normal o transferencia manual.
+1. Instalar la APK provisional. El empaquetador se ejecutó con `--no-push`, por lo que no instala la app ni copia los datos del juego; esa parte se hace con la instalación normal de DroidPlay o con transferencia manual de los archivos de juego.
 2. Abrir Crash 1 y avanzar hasta la primera escena jugable. Los dos shaders de película se compilan antes del bumper de Activision.
 3. El runtime guarda las capturas en la carpeta `glslc_capture` del juego. La ubicación de datos externa de la app sigue el patrón:
 
@@ -64,7 +64,7 @@ Usar el perfil registrado original, no la copia provisional. La variable `DM_GLS
 
 **PowerShell**
 ```powershell
-.`build_final_with_captures_windows.ps1` `
+.\ports\crash-nst-android\scripts\build_final_with_captures_windows.ps1 `
   -UpstreamRoot "C:\\src\\droidplay-core" `
   -GameFolder "D:\\Switch\\CrashNST" `
   -ProdKeys "D:\\Switch\\prod.keys" `
