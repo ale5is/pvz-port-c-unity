@@ -32,5 +32,8 @@ jobs:
       - name: Check Python helper syntax
         run: python3 -m py_compile ports/crash-nst-android/scripts/*.py
 
+      - name: Test SAF capture ZIP validator with synthetic data
+        run: python3 -m unittest discover -s ports/crash-nst-android/tests -v
+
       - name: Check Linux final-build helper syntax
         run: bash -n ports/crash-nst-android/scripts/build_final_with_captures_linux.sh
