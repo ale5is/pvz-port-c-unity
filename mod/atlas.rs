@@ -6145,20 +6145,14 @@ fn atlas_map_button(
             }
         }
 
-        // Prev, Back, Next.
+        // Settings navigation uses the page controls and Android/system
+        // Back. Do not draw a second in-game Back button here.
         let y = size[1] - 26.0;
         let pw = 74.0;
         let prev = (sub > 0).then_some(Action::SubPage(-1));
         let next = (sub + 1 < pages).then_some(Action::SubPage(1));
         mc_button(out, [left, y, pw, 20.0], "<< Prev", prev);
         mc_button(out, [left + bw * 2.0 + gap - pw, y, pw, 20.0], "Next >>", next);
-        let back_w = 200.0_f32.min(bw * 2.0 + gap - pw * 2.0 - 8.0);
-        mc_button(
-            out,
-            [((size[0] - back_w) / 2.0).round(), y, back_w, 20.0],
-            "Back",
-            Some(Action::SettingsBack),
-        );
     }
 
     /// The waypoint screen, as Xaero's: the world and dimension on top, the
