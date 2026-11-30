@@ -5971,7 +5971,7 @@ impl State {
         let bottom_buttons = [
             ("Ptos", Action::OpenList, false),
             ("+", Action::CreateAtPointer, false),
-            ("Close", Action::Close, false),
+            ("Back", Action::Close, false),
             ("Options", Action::GoPage(Page::Main), false),
             ("Undo", Action::UndoStroke, false),
             ("Draw", Action::ToggleDraw, self.draw.on),
@@ -7559,6 +7559,38 @@ mod tests {
         t.color = [LAND | 0x5D_A040; 256];
         t.height = [height; 256];
         t
+    }
+
+    #[test]
+    fn waypoint_name_can_be_erased_and_map_back_closes_the_screen() {
+        let mut state = State::default();
+        state.mode = Mode::Edit(Editor {
+            index: None,
+            name: "Base".into(),
+            coords: ["10".into(), "64".into(), "-3".into()],
+            dimension: OVERWORLD.into(),
+            color: 0xFFFFFF,
+            hidden: false,
+            focus: Field::Name,
+            back: Back::Game,
+            error: None,
+            suggested: false,
+        });
+
+        // The visible Del control and Android/hardware Backspace share the
+        // same editing semantics: remove one trailing character.
+        state.act(Action::EraseChar, None);
+        assert_eq!(match &state.mode { Mode::Edit(e) => e.name.as_str(), _ => "" }, "Bas");
+        state.key("key.keyboard.backspace", false, None, KEYS);
+        assert_eq!(match &state.mode { Mode::Edit(e) => e.name.as_str(), _ => "" }, "Ba");
+
+        state.open_map(None, None);
+        let (_, widgets) = state.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
+        let close = widgets.iter().find(|w| w.action == Action::Close)
+            .expect("map toolbar Back button must dispatch Action::Close");
+        state.press(0, [close.rect[0] + 1.0, close.rect[1] + 1.0], &widgets, None);
+        assert_eq!(state.mode, Mode::Closed);
+        assert!(state.take_close(), "map close must request the game screen transition");
     }
 
     #[test]
