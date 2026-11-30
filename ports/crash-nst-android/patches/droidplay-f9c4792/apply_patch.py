@@ -7,7 +7,6 @@ The patch refuses a different upstream revision or a modified Launcher.java.
 """
 from __future__ import annotations
 import hashlib
-import shutil
 import subprocess
 import sys
 from pathlib import Path
