@@ -22,11 +22,11 @@ El código upstream también contempla perfiles provisionales: la app Android ca
 
 Limitación: la recuperación oficial usa ADB. La exportación SAF mediante ACTION_CREATE_DOCUMENT que existe para las partidas guardadas en LauncherSaves.java no está implementada para glslc_capture. No debemos afirmar que MTP/SAF funciona para estos archivos sin implementarlo y probarlo.
 
-## Corrección del workstream
+## Corrección aplicada al workstream
 
-El script local prepare_provisional_profile.py solo copia el perfil registrado a otra carpeta; no ejecuta el proceso upstream que genera/valida un perfil provisional ni demuestra que el empaquetador lo trate como provisional en todos sus pasos. La prueba sintética actual solo prueba la copia. Por tanto:
+Se retiraron prepare_provisional_profile.py y los dos wrappers build_provisional_* porque solo copiaban el perfil registrado a otra carpeta. Esa operación no ejecuta la encuesta/creación de perfil provisional de DroidPlay y no demuestra que el empaquetador lo trate como provisional. La prueba sintética anterior solo probaba la copia, no una build ni la captura.
 
-- No usar esa copia como prueba de que se puede evitar el requisito Mac.
+- No usar la copia del perfil oficial como método para evitar el requisito Mac.
 - No publicar una APK provisional construida con ese método como funcional.
 - No declarar resuelto el flujo sin verificar host_profile, run_time_missing, run_time_note, pull_captures y el modo de perfil que realmente selecciona la app de escritorio.
 - Mantener el dump y las claves fuera de CI y GitHub.
@@ -43,8 +43,8 @@ Agregar una acción de exportación de capturas al launcher Android, reutilizand
 6. En PC, validar el ZIP y extraer solo los archivos .glslc esperados al directorio de captura local.
 7. Añadir pruebas unitarias para ZIP/manifest y una prueba manual de exportación en Android 11.
 
-La acción SAF todavía no está implementada. Primero hay que preparar un parche pequeño y aislado para dm/android/java/org/nxnative/android, compilar la app y comprobar que el URI funciona con el proveedor de documentos del sistema.
+La acción SAF todavía no está implementada. El launcher ya demuestra que puede exportar partidas con ACTION_CREATE_DOCUMENT y ContentResolver, pero hay que crear una clase hermana para shaders, conectarla al menú de ajustes y compilar la APK. La implementación debe manejar URI cancelada, falta de espacio, cero capturas, escritura parcial y recreación de la Activity mientras el selector está abierto.
 
 ## Criterio de salida
 
-El flujo queda resuelto únicamente cuando una build provisional genuina captura los shaders en Android, el usuario puede exportarlos por SAF sin ADB, el PC valida los dos archivos, y la build final con el perfil oficial pasa la comprobación de tablas. Hasta entonces el estado es: investigación completada; implementación SAF pendiente.
+El flujo queda resuelto únicamente cuando una build provisional genuina captura los shaders en Android, el usuario puede exportarlos por SAF sin ADB, el PC valida el ZIP y las capturas, y la build final con el perfil oficial pasa la comprobación de tablas. Hasta entonces el estado es: auditoría de código completada; implementación SAF pendiente.
