@@ -9,17 +9,18 @@ ANCHOR = """            self.pad.touch.clear();
 """
 MARKER = "// Pavo: Android system Back closes Atlas map without invoking pad_back()."
 INSERT = f"""{MARKER}
-            let close_atlas_map = crate::game::atlas_mod::with(|state| {{
-                if !matches!(&state.mode, crate::game::atlas_mod::Mode::Map) {{
-                    return false;
-                }}
-                // Use the exact close action bound to the map's top-right X button.
-                state.act(crate::game::atlas_mod::Action::Close, None);
-                // This event path can return before atlas_bridge::frame consumes it.
-                // Consume the request here and perform the same screen transition now.
-                let _ = state.take_close();
-                true
-            }});
+            let close_atlas_map = self.native_on("atlas")
+                && crate::game::atlas_mod::with(|state| {{
+                    if !matches!(&state.mode, crate::game::atlas_mod::Mode::Map) {{
+                        return false;
+                    }}
+                    // Use the exact close action bound to the map's top-right X button.
+                    state.act(crate::game::atlas_mod::Action::Close, None);
+                    // This event path can return before atlas_bridge::frame consumes it.
+                    // Consume the request here and perform the same screen transition now.
+                    let _ = state.take_close();
+                    true
+                }});
             if close_atlas_map {{
                 self.pause_menu = false;
                 self.screen = crate::game::Screen::Playing;
