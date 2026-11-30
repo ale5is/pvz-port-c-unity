@@ -35,7 +35,7 @@ def main() -> int:
     if not launcher.is_file():
         raise SystemExit(f"Missing upstream file: {launcher}")
     raw = launcher.read_bytes()
-    blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\\0" + raw).hexdigest()
+    blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
     if blob != LAUNCHER_BLOB_SHA:
         raise SystemExit("Refusing patch: Launcher.java blob SHA does not match the audited upstream file")
 
@@ -49,8 +49,8 @@ def main() -> int:
     text = raw.decode("utf-8")
     text = replace_once(
         text,
-        "    LauncherSaves saves; LauncherRemove remove;\\n",
-        "    LauncherSaves saves; LauncherRemove remove; LauncherShaderCaptures shaderCaptures;\\n",
+        "    LauncherSaves saves; LauncherRemove remove;\n",
+        "    LauncherSaves saves; LauncherRemove remove; LauncherShaderCaptures shaderCaptures;\n",
         "launcher helper fields",
     )
     text = replace_once(
@@ -68,7 +68,7 @@ def main() -> int:
     text = replace_once(
         text,
         "        list.addView(saves.rows(game));",
-        "        View shaderRows = shaderCaptures.rows(game); if (shaderRows != null) list.addView(shaderRows);\\n        list.addView(saves.rows(game));",
+        "        View shaderRows = shaderCaptures.rows(game); if (shaderRows != null) list.addView(shaderRows);\n        list.addView(saves.rows(game));",
         "Crash-only settings row",
     )
 
