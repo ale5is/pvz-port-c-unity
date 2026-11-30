@@ -95,7 +95,8 @@ Esto **no es todavía un APK de juego**. Es el primer artefacto compilado del ru
 
 - La copia, las claves y los archivos extraídos permanecen en el equipo del usuario.
 - Ejecutar las herramientas oficiales de preparación contra el dump local.
-- Resolver los dos shaders GLSLC de runtime mediante el flujo provisional ya documentado: copiar el perfil oficial fuera de `dm/games`, compilar con `DM_GAMES_DIR` + `DM_GAMES_FIRST=1`, ejecutar el primer APK para que Android capture ambos shaders y exportar `glslc_capture` por USB/MTP. La build final usa `DM_GLSLC_CAPTURE` con el perfil registrado. Ver `docs/SHADER_CAPTURE_WORKFLOW.md`.
+- Para conseguir la primera ejecución sin copiar el perfil oficial, probar el flujo real de encuesta: aislar `DM_GAMES_DIR` en un directorio vacío, usar `DM_GAMES_FIRST=1` y ejecutar la build `--no-push`. El empaquetador debe detectar que no existe perfil y generar uno provisional mediante su survey oficial. Confirmar en el log que se creó `<title ID>_build/profile`; no reutilizar este perfil para la release.
+- Si la APK provisional arranca, jugar hasta que compile ambos GLSLC, exportarlos por SAF, validarlos e instalarlos en la carpeta `glslc_capture` de la extracción local. Restaurar el perfil oficial y comprobar que el build registrado reutiliza las capturas y omite la captura Mac. Si la build provisional no arranca, detenerse y auditar los requisitos del perfil antes de improvisar cambios. Ver `docs/SHADER_CAPTURE_WORKFLOW.md` y `docs/SAF_SHADER_EXPORT.md`.
 - No subir NSP/XCI/NCA, keys, PAK, IGZ, shader packs ni capturas derivadas a GitHub.
 
 ### 5.4 Primer arranque
