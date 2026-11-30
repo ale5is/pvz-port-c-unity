@@ -1,89 +1,50 @@
-# Flujo de captura GLSLC de Crash NST sin Mac ni conexión ADB
+# Auditoría del flujo GLSLC de Crash NST (DroidPlay Core f9c4792)
 
-## Por qué hace falta
+## Hallazgo confirmado en el código upstream
 
-Crash NST compila dos shaders de película en tiempo de ejecución con su propio GLSLC. El perfil oficial incluye esos shaders en sus tablas, por lo que una build Android normal en Windows/Linux se detiene si no encuentra las capturas que normalmente produce la build Mac.
+Crash NST compila dos shaders Bink durante el arranque mediante su propio GLSLC (subsdk0, llamado desde main). El perfil registrado dm/games/0100D1B006744000/game.tsv declara /glslc_capture/=runtime y exige esas capturas para que las tablas de shaders coincidan.
 
-Los nombres publicados por el perfil son:
-- `5bd75993ec1facc2.glslc` — vertex.
-- `88e276f8d34c2fbc.glslc` — pixel.
+En dm/host/hle_glslc.c, la función capture() escribe cada salida GLSLC válida como <FNV-1a>.glslc en DM_GLSLC_CAPTURE. En Android, dm/android/front_android.c establece por defecto esa ruta en:
 
-El propio runtime Android guarda las capturas en `glslc_capture/` cuando el juego las compila. Por eso existe una ruta provisional: construir una primera APK desde una copia externa del perfil, ejecutar el juego y luego incorporar las capturas a la build final.
+Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture
 
-## Etapa A — preparar perfil provisional
+El código cambia permisos de los archivos a lectura para otros usuarios, pero eso no equivale a una exportación SAF ni garantiza que un gestor MTP pueda entrar a Android/data.
 
-1. Clonar DroidPlay Core en una carpeta local y fijarlo al commit indicado en `upstream.lock`.
-2. Instalar los requisitos del empaquetador y comprobarlos con `python scripts/build_android_from_nsp.py --check`: Python y sus módulos (`lz4`, `capstone`, `fontTools`, `zbic`, `PySide6`, zstd), .NET SDK 10, Android SDK, NDK, CMake, build-tools, plataforma Android y JDK 17 o posterior. El preflight también comprueba que exista el ejecutable `adb` (`adb version`), pero no necesita un teléfono conectado ni ejecuta pruebas sobre él.
-3. Crear la copia provisional fuera del checkout:
+## Dos rutas distintas que no deben confundirse
 
-```bash
-python3 ports/crash-nst-android/scripts/prepare_provisional_profile.py \
-  --upstream-root /ruta/droidplay-core \
-  --profile-root /ruta/crash-profiles
-```
+### A. Perfil Crash registrado
 
-En Windows se usa `python` en vez de `python3`. El script copia el perfil completo, incluido `game.tsv`, las tablas de shaders y los parches. No copia la ROM ni claves. El perfil de salida debe quedar fuera de la carpeta del checkout upstream.
+Para el perfil oficial, el script upstream comprueba que estén todas las capturas que enumera shader_map.tsv. En Windows/Linux, si faltan, detiene la build y explica que hasta ahora solo la build Mac las captura. En Mac, el script ejecuta el juego en el host Mac y guarda las capturas. Esta es la ruta oficialmente documentada para el perfil registrado.
 
-4. Compilar una primera APK sin instalarla automáticamente:
+### B. Perfil provisional/derivado
 
-**PowerShell**
-```powershell
-.\ports\crash-nst-android\scripts\build_provisional_windows.ps1 `
-  -UpstreamRoot "C:\\src\\droidplay-core" `
-  -ProfileRoot "C:\\CrashNST\\profiles" `
-  -GameFolder "D:\\Switch\\CrashNST" `
-  -ProdKeys "D:\\Switch\\prod.keys"
-```
+El código upstream también contempla perfiles provisionales: la app Android captura los GLSLC al ejecutarlos y el empaquetador puede recuperar las capturas del teléfono mediante pull_captures(). El comando --update-shaders hace esa recuperación, traduce los shaders nuevos y actualiza los archivos del juego.
 
-**Linux**
-```bash
-bash ports/crash-nst-android/scripts/build_provisional_linux.sh \
-  /ruta/droidplay-core /ruta/crash-profiles \
-  /ruta/CarpetaNSP /ruta/prod.keys
-```
+Limitación: la recuperación oficial usa ADB. La exportación SAF mediante ACTION_CREATE_DOCUMENT que existe para las partidas guardadas en LauncherSaves.java no está implementada para glslc_capture. No debemos afirmar que MTP/SAF funciona para estos archivos sin implementarlo y probarlo.
 
-La variable `DM_GAMES_FIRST=1` hace que DroidPlay use primero el perfil externo. Como no está dentro de `dm/games`, el empaquetador lo trata como provisional y no bloquea la primera build por las dos capturas Mac.
+## Corrección del workstream
 
-La primera APK puede tener elementos negros hasta que el juego compile los shaders. Eso es esperado en esta etapa; no es una release final.
+El script local prepare_provisional_profile.py solo copia el perfil registrado a otra carpeta; no ejecuta el proceso upstream que genera/valida un perfil provisional ni demuestra que el empaquetador lo trate como provisional en todos sus pasos. La prueba sintética actual solo prueba la copia. Por tanto:
 
-## Etapa B — ejecutar y recuperar las capturas
+- No usar esa copia como prueba de que se puede evitar el requisito Mac.
+- No publicar una APK provisional construida con ese método como funcional.
+- No declarar resuelto el flujo sin verificar host_profile, run_time_missing, run_time_note, pull_captures y el modo de perfil que realmente selecciona la app de escritorio.
+- Mantener el dump y las claves fuera de CI y GitHub.
 
-1. Instalar la APK provisional. El empaquetador se ejecutó con `--no-push`, por lo que no instala la app ni copia los datos del juego; esa parte se hace con la instalación normal de DroidPlay o con transferencia manual de los archivos de juego.
-2. Abrir Crash 1 y avanzar hasta la primera escena jugable. Los dos shaders de película se compilan antes del bumper de Activision.
-3. El runtime guarda las capturas en la carpeta `glslc_capture` del juego. La ubicación de datos externa de la app sigue el patrón:
+## Siguiente implementación sin depender de ADB
 
-`Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture`
+Agregar una acción de exportación de capturas al launcher Android, reutilizando el patrón SAF que ya usa LauncherSaves.java:
 
-4. Copiar esa carpeta completa al PC mediante transferencia USB/MTP o un gestor de archivos que tenga acceso a los datos de la aplicación. No hace falta conectar el dispositivo por ADB ni leer características del teléfono; la transferencia se realiza por USB/MTP.
-5. Verificar que existan los dos archivos indicados y que no estén vacíos.
+1. Añadir una acción 'Exportar shaders de ejecución' en los ajustes del juego.
+2. Crear un ZIP temporal dentro del almacenamiento privado de la app con los archivos .glslc de ese title ID.
+3. Lanzar Intent.ACTION_CREATE_DOCUMENT con MIME application/zip.
+4. Copiar el ZIP al URI elegido usando ContentResolver.openOutputStream(); no solicitar permisos generales de almacenamiento.
+5. Incluir un manifiesto con title ID, cantidad, nombres, tamaños y hashes SHA-256; no incluir ROM, claves ni datos del juego.
+6. En PC, validar el ZIP y extraer solo los archivos .glslc esperados al directorio de captura local.
+7. Añadir pruebas unitarias para ZIP/manifest y una prueba manual de exportación en Android 11.
 
-Si Android 11 o el gestor de archivos bloquea el acceso a `Android/data`, el siguiente cambio será añadir una acción de exportación ZIP mediante el selector de documentos Android (SAF). No se recurrirá a subir la ROM ni las claves.
+La acción SAF todavía no está implementada. Primero hay que preparar un parche pequeño y aislado para dm/android/java/org/nxnative/android, compilar la app y comprobar que el URI funciona con el proveedor de documentos del sistema.
 
-## Etapa C — build final con el perfil oficial
+## Criterio de salida
 
-Usar el perfil registrado original, no la copia provisional. La variable `DM_GLSLC_CAPTURE` indica dónde están las capturas:
-
-**PowerShell**
-```powershell
-.\ports\crash-nst-android\scripts\build_final_with_captures_windows.ps1 `
-  -UpstreamRoot "C:\\src\\droidplay-core" `
-  -GameFolder "D:\\Switch\\CrashNST" `
-  -ProdKeys "D:\\Switch\\prod.keys" `
-  -CaptureFolder "D:\\CrashNST\\glslc_capture"
-```
-
-**Linux**
-```bash
-bash ports/crash-nst-android/scripts/build_final_with_captures_linux.sh \
-  /ruta/droidplay-core /ruta/CarpetaNSP \
-  /ruta/prod.keys /ruta/glslc_capture
-```
-
-Los scripts verifican ambos archivos, eliminan cualquier selección de perfil provisional heredada y llaman al empaquetador con `--no-push`. Así se obtiene la APK final sin instalar ni copiar automáticamente al teléfono. El preflight exige que `adb` esté instalado, pero `--no-push` no necesita un dispositivo conectado.
-
-## Protección de datos
-
-- El dump, `prod.keys`, archivos extraídos, PAK/IGZ, películas, texturas y shaders permanecen localmente.
-- No añadir ninguna captura a Git ni a GitHub Actions.
-- La carpeta `glslc_capture` solo se utiliza desde el equipo local para generar el SPIR-V final.
-- La APK provisional es de diagnóstico; no publicarla como release.
+El flujo queda resuelto únicamente cuando una build provisional genuina captura los shaders en Android, el usuario puede exportarlos por SAF sin ADB, el PC valida los dos archivos, y la build final con el perfil oficial pasa la comprobación de tablas. Hasta entonces el estado es: investigación completada; implementación SAF pendiente.
