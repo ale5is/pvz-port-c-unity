@@ -39,3 +39,5 @@ jobs:
 
       - name: Check Linux final-build helper syntax
         run: bash -n ports/crash-nst-android/scripts/build_final_with_captures_linux.sh
+      - name: Check Linux Java patch verifier syntax
+        run: bash -n ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh
