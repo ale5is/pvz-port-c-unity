@@ -18,13 +18,26 @@ El script upstream comprueba que estén todas las capturas enumeradas por shader
 
 ### B. Crear un perfil provisional genuino para la primera ejecución Android
 
-El script upstream solo crea un perfil provisional mediante su flujo de encuesta cuando no encuentra un perfil registrado para ese title ID. No se debe copiar el perfil oficial ni renombrarlo.
+El script upstream solo crea un perfil provisional mediante su encuesta cuando no encuentra un perfil registrado para ese title ID. No se debe copiar el perfil oficial ni renombrarlo.
 
-La ruta que debemos probar es aislar temporalmente el directorio de perfiles del repositorio mediante DM_GAMES_DIR apuntando a un directorio vacío y DM_GAMES_FIRST=1, y ejecutar el comando oficial de build con --no-push. El script debe informar que no hay perfil, ejecutar la encuesta, escribir su perfil provisional bajo <title ID>_build/profile y generar una build experimental. Esta APK puede no arrancar; es un intento controlado para comprobar si el perfil derivado permite llegar al código que compila los dos GLSLC.
+**Corrección importante de búsqueda de perfiles:** `DM_GAMES_DIR` agrega directorios a la búsqueda; no reemplaza `dm/games`. `DM_GAMES_FIRST=1` solo cambia el orden y tampoco oculta los perfiles incluidos en el checkout. Por tanto, apuntar `DM_GAMES_DIR` a una carpeta vacía NO fuerza la encuesta. El flujo siguiente usa un worktree desechable del commit fijado y elimina allí la carpeta del perfil Crash, sin tocar el checkout original ni crear un commit.
 
-Si arranca, instalar/ejecutar esa build provisional en Android y llegar al bumper de Activision para que genere ambos archivos. Exportar las capturas por SAF, validarlas localmente y luego ejecutar el build normal con el perfil oficial restaurado. No reutilizar el perfil provisional para la entrega final. La build final registrada debe mostrar que reutiliza las capturas y no intenta construir el host Mac.
+Preparación conceptual en una terminal Git (usar una ruta temporal nueva y sustituir las rutas locales; no incluir dump ni keys en Git):
 
-Este procedimiento todavía necesita una prueba real de build y arranque. Si el perfil de encuesta no conserva los requisitos especiales de Crash, se detiene y se estudia una modificación controlada del script upstream; no se declara que la primera APK funcione.
+```sh
+git worktree add --detach /ruta/temporal/droidplay-crash-survey f9c4792d9a86ba67381562739c069f40d037943f
+rm -rf /ruta/temporal/droidplay-crash-survey/dm/games/0100D1B006744000
+```
+
+En Windows, hacer la misma operación desde PowerShell: `git worktree add --detach <ruta-temporal> f9c4792d9a86ba67381562739c069f40d037943f` y eliminar únicamente `<ruta-temporal>\dm\games\0100D1B006744000` dentro de ese worktree. No borrar ni renombrar esa carpeta en el checkout normal.
+
+Primera pasada: desde el worktree temporal, ejecutar el script oficial contra la carpeta local que contiene la copia legal y sus claves, con `--no-push`. Como el perfil Crash no existe en ese worktree, el script debe decir que no encuentra perfil, ejecutar `bi.survey()`, escribir `<NSP folder>/<title ID>_build/profile/<title ID>/game.tsv` y generar el APK experimental. Verificar esos mensajes y la existencia del archivo; si no aparecen, detenerse. Esta primera pasada NO instala el APK ni copia archivos al teléfono.
+
+Segunda pasada: repetir el mismo comando desde el mismo worktree temporal, esta vez SIN `--no-push`, para que el script encuentre el perfil provisional que creó en la carpeta local del juego, lo trate como provisional e instale el APK y los archivos. Esto requiere el mecanismo de instalación/distribución admitido por la build local. Después iniciar Crash y llegar al bumper de Activision para que el compilador del juego genere las capturas GLSLC.
+
+Tras obtener ambas capturas, exportarlas por SAF, validarlas localmente y colocarlas en `<versión extraída>/glslc_capture/`. Solo entonces volver al checkout upstream normal, que conserva el perfil oficial, y ejecutar el build final. El log debe demostrar que reutiliza las capturas y no intenta construir el host Mac. No usar el perfil provisional para la entrega final.
+
+Este flujo aún necesita build, instalación y arranque reales. Si la encuesta no conserva los requisitos especiales de Crash, la build provisional no arranca o no genera ambos archivos, detenerse y auditar la causa; no declarar funcional la APK.
 
 ### B. Perfil provisional/derivado
 
