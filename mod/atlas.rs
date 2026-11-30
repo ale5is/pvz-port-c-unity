@@ -4801,7 +4801,10 @@ impl State {
                 let size = self.screen_size;
                 let pan = 32.0;
                 match key {
-                    "key.keyboard.escape" => self.close_to_pause_menu(),
+                    // Back/Escape only dismisses Atlas. Leaving the game in
+                    // its pause menu here prevents the normal gameplay key
+                    // handler from seeing M after the map has been closed.
+                    "key.keyboard.escape" => self.close(),
                     k if k == pan_up => self.map.pan([0.0, pan]),
                     k if k == pan_down => self.map.pan([0.0, -pan]),
                     k if k == pan_left => self.map.pan([pan, 0.0]),
@@ -7540,6 +7543,25 @@ mod tests {
         t.color = [LAND | 0x5D_A040; 256];
         t.height = [height; 256];
         t
+    }
+
+    #[test]
+    fn escape_closes_map_without_leaving_pause_menu_requested() {
+        let h = here(OVERWORLD);
+        let mut state = State::default();
+        state.open_map(Some(&h), None);
+
+        state.key("key.keyboard.escape", false, Some(&h), KEYS);
+
+        assert!(matches!(&state.mode, Mode::Closed));
+        assert!(state.take_close());
+        assert!(!state.take_pause_menu_request());
+
+        // After the normal close, opening Atlas again must remain possible.
+        state.open_map(Some(&h), None);
+        assert!(matches!(&state.mode, Mode::Map));
+        state.key(DEFAULT_MAP, false, Some(&h), KEYS);
+        assert!(matches!(&state.mode, Mode::Closed));
     }
 
     #[test]
