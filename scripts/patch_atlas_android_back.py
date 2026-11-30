@@ -24,14 +24,10 @@ INSERT = f"""{MARKER}
                 && crate::game::atlas_mod::with(|state| {{
                     matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
                 }});
-            let android_back = matches!(
-                event.logical_key,
-                winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
-            ) || (atlas_map_back
-                && matches!(
-                    event.logical_key,
-                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
-                ));
+            let android_back =
+                event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+                || (atlas_map_back
+                    && event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
             if android_back {{
                 if crate::platform::active() {{
                     crate::platform::hide();
