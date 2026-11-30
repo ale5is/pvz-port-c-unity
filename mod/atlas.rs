@@ -5931,11 +5931,13 @@ impl State {
             ("Ptos", Action::OpenList, false),
         ];
         let gap = 2.0;
-        // Share the available header width between all seven controls. The
-        // old 43px cap left unused space and forced labels to overlap/truncate
-        // on wide Android screens after GUI scaling.
+        // Reserve a dedicated close target at the far right. The other
+        // controls share only the remaining width and cannot overlap it.
         let left = 48.0_f32.min((width * 0.12).max(24.0));
-        let button_w = ((width - left - 5.0 - gap * 6.0) / 7.0).max(18.0);
+        let close_w = 20.0_f32.min((width - 4.0).max(12.0));
+        let close_x = (width - close_w - 3.0).max(left);
+        let controls_right = (close_x - 4.0).max(left);
+        let button_w = ((controls_right - left - gap * 6.0) / 7.0).max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -5947,6 +5949,13 @@ impl State {
             );
             x += button_w + gap;
         }
+        Self::atlas_map_button(
+            out,
+            [close_x, 3.0, close_w, 19.0],
+            "X",
+            live.then_some(Action::Close),
+            false,
+        );
 
         // Left edge: waypoint manager, follow, zoom in and zoom out.
         let left_buttons = [
@@ -5971,14 +5980,14 @@ impl State {
         let bottom_buttons = [
             ("Ptos", Action::OpenList, false),
             ("+", Action::CreateAtPointer, false),
-            ("Back", Action::Close, false),
             ("Options", Action::GoPage(Page::Main), false),
             ("Undo", Action::UndoStroke, false),
             ("Draw", Action::ToggleDraw, self.draw.on),
         ];
         let gap = 3.0;
-        let button_w = ((width - 16.0 - gap * 5.0) / 6.0).min(100.0);
-        let total = button_w * 6.0 + gap * 5.0;
+        let count = bottom_buttons.len() as f32;
+        let button_w = ((width - 16.0 - gap * (count - 1.0)) / count).min(100.0);
+        let total = button_w * count + gap * (count - 1.0);
         let mut bx = ((width - total) / 2.0).max(6.0);
         for (label, action, active) in bottom_buttons {
             Self::atlas_map_button(
