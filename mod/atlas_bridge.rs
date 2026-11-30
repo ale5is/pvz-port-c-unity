@@ -9,15 +9,16 @@ pub(super) fn frame(game: &mut Game<'_>) {
     let (close_screen, open_pause_menu) = m::with(|state| {
         (state.take_close(), state.take_pause_menu_request())
     });
-    if close_screen {
-        if game.screen == crate::game::Screen::Paused {
-            if open_pause_menu {
-                game.pause_menu = true;
-                game.capture(false);
-            } else if !game.pause_menu {
-                game.screen = crate::game::Screen::Playing;
-                game.capture(true);
-            }
+    if close_screen && game.screen == crate::game::Screen::Paused {
+        if open_pause_menu {
+            game.pause_menu = true;
+            game.capture(false);
+        } else {
+            // Atlas can be opened over the paused screen. Clear the pause-menu
+            // flag as well as closing Atlas, or the next M press reopens it.
+            game.pause_menu = false;
+            game.screen = crate::game::Screen::Playing;
+            game.capture(true);
         }
     }
 
