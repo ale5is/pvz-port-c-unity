@@ -48,7 +48,7 @@ Solo se reabrirá PanVK si una prueba estática demuestra que el driver stock fa
 - RomFS: 171 archivos, 5,21 GB.
 - Shaders: 1.635 (1.267 pixel, 367 vertex, 1 geometry).
 - 1.623 shaders provienen de los IGA dentro de `shaders_nx.pak`; 10 están en `main`; dos se compilan en runtime.
-- La guía de upstream indica que la preparación Android usa capturas de esos dos shaders tomadas de una build Mac. Hay que resolver el proceso de captura sin enviar la ROM a CI.
+- Resolver los dos shaders GLSLC de runtime mediante el flujo provisional ya documentado: copiar el perfil oficial fuera de dm/games, compilar con DM_GAMES_DIR + DM_GAMES_FIRST=1, ejecutar el primer APK para que Android capture ambos shaders y exportar glslc_capture por USB/MTP. La build final usa DM_GLSLC_CAPTURE con el perfil registrado. Ver docs/SHADER_CAPTURE_WORKFLOW.md.
 - Pool y reservas se documentan en `game.tsv`; no reducirlos arbitrariamente.
 
 ## 4. Fases de trabajo
