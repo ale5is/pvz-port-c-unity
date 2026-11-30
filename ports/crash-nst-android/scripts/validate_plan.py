@@ -11,6 +11,7 @@ REQUIRED = [
     ROOT / "docs" / "GITHUB_ACTIONS.md",
     ROOT / "docs" / "DROIDPLAY_CORE_BASELINE.md",
     ROOT / "docs" / "SHADER_CAPTURE_WORKFLOW.md",
+    ROOT / "docs" / "SAF_SHADER_EXPORT.md",
 ]
 FORBIDDEN_SUFFIXES = {
     # Switch dumps, keys, firmware and extracted executable/archive content
