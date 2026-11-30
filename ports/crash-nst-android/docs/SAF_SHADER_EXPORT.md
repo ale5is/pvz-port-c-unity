@@ -65,7 +65,21 @@ Aplicación en un checkout desechable del SHA fijado:
 ```sh
 python3 ports/crash-nst-android/patches/droidplay-f9c4792/apply_patch.py /ruta/droidplay-core
 ```
-No aplicar sobre el checkout principal de upstream ni actualizar el SHA sin revisar el diff. La clase y el patch todavía necesitan compilación contra el SDK fijado y prueba SAF real en Android.
+No aplicar sobre el checkout principal de upstream ni actualizar el SHA sin revisar el diff.
+
+Compilar todos los fuentes Java de DroidPlay más el nuevo helper con el mismo nivel de lenguaje y API usados por el empaquetador:
+
+Linux:
+```sh
+bash ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh /ruta/droidplay-core "$ANDROID_HOME"
+```
+
+Windows PowerShell:
+```powershell
+.\\ports\\crash-nst-android\\scripts\\verify_crash_java_patch_windows.ps1 -UpstreamRoot C:\\ruta\\droidplay-core -AndroidSdkRoot $env:ANDROID_HOME
+```
+
+Ambos verificadores aplican el patch al checkout indicado y compilan contra `platforms/android-35/android.jar`. Conviene usar una copia descartable del checkout upstream porque el patcher modifica `Launcher.java` y agrega el helper. La compilación y prueba SAF real en Android todavía están pendientes.
 
 ## Pruebas y límites
 
