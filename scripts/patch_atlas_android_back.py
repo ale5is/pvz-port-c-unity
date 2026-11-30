@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys
 
-OUTER = """        if matches!(&event,WindowEvent::KeyboardInput{event,..} if event.state==ElementState::Pressed && event.logical_key==winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack))
+OUTER = """        if matches!(&event,WindowEvent::KeyboardInput {event,..} if event.state==ElementState::Pressed && event.logical_key==winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack))
         {
 """
 OUTER_REPLACEMENT = """        if let WindowEvent::KeyboardInput { event, .. } = &event
