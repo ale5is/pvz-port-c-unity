@@ -31,6 +31,8 @@ jobs:
 
       - name: Check Python helper syntax
         run: python3 -m py_compile ports/crash-nst-android/scripts/*.py
+      - name: Check pinned DroidPlay patcher syntax
+        run: python3 -m py_compile ports/crash-nst-android/patches/droidplay-f9c4792/apply_patch.py
 
       - name: Test SAF capture ZIP validator with synthetic data
         run: python3 -m unittest discover -s ports/crash-nst-android/tests -v
