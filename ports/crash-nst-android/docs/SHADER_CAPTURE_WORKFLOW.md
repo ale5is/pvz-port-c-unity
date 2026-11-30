@@ -16,6 +16,16 @@ El código cambia permisos de los archivos a lectura para otros usuarios, pero e
 
 El script upstream comprueba que estén todas las capturas enumeradas por shader_map.tsv. Si faltan, su flujo normal construye un host Mac y captura los dos shaders. Sin embargo, el README oficial de Crash en el commit fijado confirma que los archivos capturados en Android y Mac son byte a byte idénticos. Esto permite una ruta alternativa sin Mac: una primera ejecución real en Android genera los dos GLSLC, se exportan y se colocan en la carpeta glslc_capture de la extracción local de la versión. Al repetir el build, capture_glslc debe reconocer que el conjunto requerido está completo y reutilizarlo. Hay que comprobarlo en el log de la build, no asumirlo.
 
+### B. Crear un perfil provisional genuino para la primera ejecución Android
+
+El script upstream solo crea un perfil provisional mediante su flujo de encuesta cuando no encuentra un perfil registrado para ese title ID. No se debe copiar el perfil oficial ni renombrarlo.
+
+La ruta que debemos probar es aislar temporalmente el directorio de perfiles del repositorio mediante DM_GAMES_DIR apuntando a un directorio vacío y DM_GAMES_FIRST=1, y ejecutar el comando oficial de build con --no-push. El script debe informar que no hay perfil, ejecutar la encuesta, escribir su perfil provisional bajo <title ID>_build/profile y generar una build experimental. Esta APK puede no arrancar; es un intento controlado para comprobar si el perfil derivado permite llegar al código que compila los dos GLSLC.
+
+Si arranca, instalar/ejecutar esa build provisional en Android y llegar al bumper de Activision para que genere ambos archivos. Exportar las capturas por SAF, validarlas localmente y luego ejecutar el build normal con el perfil oficial restaurado. No reutilizar el perfil provisional para la entrega final. La build final registrada debe mostrar que reutiliza las capturas y no intenta construir el host Mac.
+
+Este procedimiento todavía necesita una prueba real de build y arranque. Si el perfil de encuesta no conserva los requisitos especiales de Crash, se detiene y se estudia una modificación controlada del script upstream; no se declara que la primera APK funcione.
+
 ### B. Perfil provisional/derivado
 
 El código upstream también contempla perfiles provisionales: la app Android captura GLSLC al ejecutarlos y el empaquetador puede recuperar las capturas del teléfono mediante pull_captures(). El comando --update-shaders hace esa recuperación, traduce los shaders nuevos y actualiza los archivos del juego. Esa ruta oficial usa ADB; nuestra exportación SAF será una alternativa explícita, no un cambio en el formato de captura.
