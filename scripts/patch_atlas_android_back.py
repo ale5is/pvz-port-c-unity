@@ -131,17 +131,19 @@ def self_test() -> None:
     again, changed_again = patch_text(patched)
     assert not changed_again and again == patched
 
-    touch_fixture = (
-        TOUCH_CALL + "\n"
-        + TOUCH_ACTION + "\n"
-        + TOUCH_ACTION_2 + "\n"
-    )
+    touch_fixture = TOUCH_CALL + "\n"
     touch_patched, touch_changed = patch_touch_text(touch_fixture)
     assert touch_changed
-    assert touch_patched.count("screen_open()") == 3
+    assert touch_patched.count("screen_open()") == 1
     assert "Pavo: Atlas owns the touch-menu Back slot." in touch_patched
     touch_again, touch_changed_again = patch_touch_text(touch_patched)
     assert not touch_changed_again and touch_again == touch_patched
+
+    input_fixture = TOUCH_ACTION + "\n" + TOUCH_ACTION_2 + "\n"
+    input_patched, input_changed = patch_input_text(input_fixture)
+    assert input_changed and input_patched.count("screen_open()") == 2
+    input_again, input_changed_again = patch_input_text(input_patched)
+    assert not input_changed_again and input_again == input_patched
     print("Android Atlas Back patch self-test: passed (system Back + touch Back draw/hit-test, map-only, idempotent).")
 
 def main() -> None:
