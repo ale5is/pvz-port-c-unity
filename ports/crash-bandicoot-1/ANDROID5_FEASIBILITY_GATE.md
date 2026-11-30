@@ -128,3 +128,27 @@ The next implementation stage should be a dedicated, minimal Android frontend th
 - The 29 MiB APK size is only package size; it says nothing about runtime memory.
 - PCSX-ReARMed ARM/NEON support is promising for ARMv7, but the target's exact CPU capabilities and NEON availability must be confirmed before selecting NEON-specific builds.
 - Do not bundle BIOS or copyrighted game data. The user supplies their own legally obtained game dump and any legally required firmware.
+
+
+## 8. Input overlay behavior in the emulator candidate
+
+RetroArch already has Android-specific input code and supports gamepad hotplug/input polling. Its configuration contains `DEFAULT_OVERLAY_HIDE_WHEN_GAMEPAD_CONNECTED`, but the upstream default is `false`. This means the required behavior must be explicitly enabled/configured; it must not be assumed to happen automatically.
+
+A reported Android issue also documents cases where plugging a USB/Bluetooth gamepad or keyboard caused touchscreen input to stop registering. Therefore the target frontend must test both directions of the transition and must not equate “any external input device” with “physical gamepad connected”.
+
+Required implementation for the custom frontend/fork:
+1. Enable automatic overlay hiding when a controller is connected, then audit the Android input driver's actual connected-device classification.
+2. Hide only for a qualifying gamepad/joystick; keyboard-only, mouse-only, remote-only and virtual devices must not hide touch controls.
+3. Keep touch disabled while at least one qualifying gamepad remains connected.
+4. On last gamepad removal, re-enable touch overlay only if Android reports a touchscreen feature.
+5. On every transition, clear any active overlay pointer/button state to prevent stuck PS1 buttons.
+6. Keep a manual “touch controls” override only if it does not violate the requested automatic behavior; default behavior remains automatic.
+
+Sources:
+- RetroArch default overlay setting: https://github.com/libretro/RetroArch/blob/master/config.def.h
+- Android input driver: https://github.com/libretro/RetroArch/blob/master/input/drivers/android_input.c
+- Reported external-device/touch regression: https://github.com/libretro/RetroArch/issues/16210
+
+## 9. Current recommendation
+
+Proceed with a **custom, minimal RetroArch + PCSX-ReARMed Android 5.1 ARMv7/GLES2 build** as the first playable proof, not a full static-recompilation port. Use the RetroArch frontend only as a proven compatibility scaffold initially; once core boot, audio, video and input work on API 22, reduce/customize the launcher UI. Keep the static-recompilation route documented as a future separate project, not as a prerequisite for the first playable build.
