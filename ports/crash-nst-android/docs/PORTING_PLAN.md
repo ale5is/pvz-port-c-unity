@@ -108,11 +108,11 @@ Esto **no es todavía un APK de juego**. Es el primer artefacto compilado del ru
 
 ## 6. Rendimiento y calidad
 
-La prueba publicada de Crash en Adreno 840 informa 30 FPS y GPU p50 de 24,7–25,1 ms; el proceso usa 2,15–2,19 GB PSS. El G20 tiene GPU mucho más modesta y 3,4 GB informados por Android en una base pública. No se debe trasladar el resultado del Fold al G20.
+La prueba publicada de Crash en Adreno 840 informa 30 FPS y GPU p50 de 24,7–25,1 ms; el proceso usa 2,15–2,19 GB PSS. El G20 tiene GPU mucho más modesta y 3,4 GB informados por Android en una base pública. Notebookcheck registra 22,58 FPS en Basemark Vulkan Medium Native y 15,81 FPS en Vulkan Medium Offscreen 1080p; son pruebas sintéticas, pero confirman que 30 FPS será una meta exigente. No se debe trasladar el resultado del Fold al G20.
 
 Para 30 FPS el frame completo debe mantenerse dentro de 33,33 ms. El tiempo de GPU no incluye toda la carga de CPU, presentación y sistema. El primer objetivo de optimización es evitar OOM y fallos de imagen; después reducir compilación de pipelines, lecturas de memoria, presión de texturas y trabajo repetido.
 
-No hay todavía un `RENDER_SCALE` documentado para Crash. Los perfiles Rendimiento/Equilibrado/Calidad/Personalizado se implementarán únicamente cuando exista un punto de control verificable para resolución, filtros u otros efectos. No se mostrará un slider que no cambie nada.
+No hay todavía un `RENDER_SCALE` documentado para Crash. Se evaluará un perfil experimental `op_mode=handheld` para pedir el modo portátil de 720p a juegos que consultan el modo de operación; Crash no lo tiene configurado en su perfil y hay que comprobar que lo respete. Los perfiles Rendimiento/Equilibrado/Calidad/Personalizado se implementarán únicamente cuando exista un punto de control verificable para resolución, filtros u otros efectos. No se mostrará un slider que no cambie nada.
 
 ## 7. Criterios de parada
 
