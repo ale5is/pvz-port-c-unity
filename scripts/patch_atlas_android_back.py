@@ -112,6 +112,20 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
     source = source.replace(TOUCH_ACTION_2, TOUCH_ACTION_2_PATCHED, 1)
     return source, True
 
+def patch_input_text(source: str) -> tuple[str, bool]:
+    if "screen_open()" in source:
+        if source.count("screen_open()") != 2:
+            raise SystemExit("Atlas touch Back hit-test patch is only partially applied.")
+        return source, False
+    if source.count(TOUCH_ACTION) != 1 or source.count(TOUCH_ACTION_2) != 1:
+        raise SystemExit(
+            "Expected one auxiliary and one direct touch action call, found "
+            f"{source.count(TOUCH_ACTION)} and {source.count(TOUCH_ACTION_2)}."
+        )
+    source = source.replace(TOUCH_ACTION, TOUCH_ACTION_PATCHED, 1)
+    source = source.replace(TOUCH_ACTION_2, TOUCH_ACTION_2_PATCHED, 1)
+    return source, True
+
 def self_test() -> None:
     fixture = "before\n" + OUTER + ANCHOR + "after\n"
     patched, changed = patch_text(fixture)
@@ -164,14 +178,9 @@ def main() -> None:
         game.write_text(touch_patched, encoding="utf-8")
 
     source = android_input.read_text(encoding="utf-8")
-    if "screen_open()" not in source:
-        if source.count(TOUCH_ACTION) != 1 or source.count(TOUCH_ACTION_2) != 1:
-            raise SystemExit("Could not uniquely locate both Android touch Back hit-test call sites.")
-        source = source.replace(TOUCH_ACTION, TOUCH_ACTION_PATCHED, 1)
-        source = source.replace(TOUCH_ACTION_2, TOUCH_ACTION_2_PATCHED, 1)
-        android_input.write_text(source, encoding="utf-8")
-    elif source.count("screen_open()") != 2:
-        raise SystemExit("Atlas touch Back hit-test patch is only partially applied.")
+    input_patched, input_changed = patch_input_text(source)
+    if input_changed:
+        android_input.write_text(input_patched, encoding="utf-8")
 
     print(
         "Android Atlas Back: system Back/Escape interception and touch Back suppression " +
