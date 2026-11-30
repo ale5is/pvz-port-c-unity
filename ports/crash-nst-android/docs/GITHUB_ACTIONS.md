@@ -34,7 +34,7 @@ El script `scripts/audit_upstream.py` verifica title ID, versión base, perfil d
 
 ## Preparación local del juego
 
-El dump y las claves permanecen en el equipo del usuario. El flujo de DroidPlay para Crash documenta dos shaders GLSLC compilados durante la ejecución y una preparación Android basada en capturas de una build Mac. Antes de ofrecer un APK reproducible hay que resolver si el primer arranque Android puede generar y exportar esas capturas sin ADB ni subir archivos del juego.
+El dump y las claves permanecen en el equipo del usuario. El flujo de DroidPlay para Crash documenta dos shaders GLSLC compilados durante la ejecución. Para evitar depender de una build Mac, el workstream prepara una copia externa del perfil con `DM_GAMES_DIR` y `DM_GAMES_FIRST=1`: la primera APK provisional permite que el teléfono genere las capturas; luego se copian por USB/MTP y la build final usa `DM_GLSLC_CAPTURE`. Los comandos están en `docs/SHADER_CAPTURE_WORKFLOW.md`. Si Android 11 impide acceder a `Android/data`, el siguiente cambio será exportar un ZIP mediante SAF.
 
 ## Costes y seguridad
 
