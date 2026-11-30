@@ -2,7 +2,7 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
   push:
-    branches: [main, fix/pavohorizon-svc-launcher-settings, port/atlas-api80-core]
+    branches: [main, fix/pavohorizon-svc-launcher-settings, port/atlas-api80-core, fix/atlas-android-back-map]
     paths:
       - ".github/workflows/build-horizon-078-svc-jade.yml"
       - "scripts/build_android_port.py"
@@ -10,6 +10,7 @@ on:
       - "scripts/download_minecraft_libraries.py"
       - "scripts/restore_horizon_mixins_source.py"
       - "scripts/patch_bundled_native_mods.py"
+      - "scripts/patch_atlas_android_back.py"
       - "PAVO_VERSION"
       - "mod/**"
       - "mod/horizon-mixin.toml"
@@ -99,6 +100,11 @@ jobs:
       - name: Prepare pinned Minecraft 26.3 engine tables
         run: |
           python horizon-source/tools/android_prepare.py
+
+      - name: Route Android system Back to close only the Atlas map
+        run: |
+          python scripts/patch_atlas_android_back.py --self-test
+          python scripts/patch_atlas_android_back.py horizon-source
 
       - name: Audit Atlas source against Horizon 0.7.8 hooks API 80
         run: python scripts/check_atlas_api80.py
