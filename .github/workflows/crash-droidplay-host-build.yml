@@ -6,7 +6,9 @@ on:
     branches:
       - port/crash-nst-android
     paths:
-      - "ports/crash-nst-android/**"
+      - "ports/crash-nst-android/upstream.lock"
+      - "ports/crash-nst-android/scripts/audit_upstream.py"
+      - ".github/workflows/crash-droidplay-host-build.yml"
 
 permissions:
   contents: read
@@ -55,9 +57,9 @@ jobs:
           python ports/crash-nst-android/scripts/audit_upstream.py --upstream-root upstream
 
       - name: Configure Android ARM64 host
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          test -x "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
           cmake -G Ninja \
             -S upstream/dm/android \
             -B build/crash-android \
