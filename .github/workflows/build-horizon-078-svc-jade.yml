@@ -11,6 +11,7 @@ on:
       - "scripts/restore_horizon_mixins_source.py"
       - "scripts/patch_bundled_native_mods.py"
       - "scripts/patch_atlas_android_back.py"
+      - "android/HorizonActivity.java"
       - "PAVO_VERSION"
       - "mod/**"
       - "mod/horizon-mixin.toml"
