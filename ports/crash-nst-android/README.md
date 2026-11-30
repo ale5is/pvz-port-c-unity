@@ -4,7 +4,7 @@ Workstream aislado para ejecutar Crash Bandicoot N. Sane Trilogy en Android, con
 
 ## Base técnica elegida
 
-**DroidPlay Core v0.8.14**, commit fijado en [`upstream.lock`](upstream.lock). Su perfil oficial para Crash NST ya incluye el lector de archivos Alchemy IGA y la traducción de 1.635 shaders. En un Galaxy Z Fold 8 / Adreno 840, el autor documentó el arranque hasta N. Sanity Beach a 30 FPS, con audio y guardado. No se ha demostrado terminar un nivel ni ejecutar Crash 2/3, y no existe una prueba publicada en el Moto G20.
+**DroidPlay Core v0.8.14**, commit fijado en [`upstream.lock`](upstream.lock). Su perfil oficial para Crash NST ya incluye el lector de archivos Alchemy IGA y la traducción de 1.635 shaders. En una prueba histórica del 14-11-2026 (DroidPlay commit `4db3b789`), un Galaxy Z Fold 8 / Adreno 840 llegó a N. Sanity Beach a 30 FPS, con audio y guardado. Esa prueba es anterior a v0.8.14; la release fijada conserva el perfil, pero no vuelve a validar Crash explícitamente. No se ha demostrado terminar un nivel ni ejecutar Crash 2/3, y no existe una prueba publicada en el Moto G20.
 
 ## Objetivo
 
