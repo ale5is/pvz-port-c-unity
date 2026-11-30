@@ -1,0 +1,88 @@
+name: Crash NST - DroidPlay Android host build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - port/crash-nst-android
+    paths:
+      - "ports/crash-nst-android/**"
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64-host:
+    name: Build pinned Crash host (no game data)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout workstream
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned DroidPlay Core
+        uses: actions/checkout@v4
+        with:
+          repository: enjoyerofslop/droidplay-core
+          ref: f9c4792d9a86ba67381562739c069f40d037943f
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: "27.2.12479018"
+          cmake-version: "3.22.1"
+
+      - name: Install native build tools and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          python -m pip install --upgrade pip
+          python -m pip install lz4 capstone fonttools mako pyyaml
+
+      - name: Audit the exact upstream profile
+        run: |
+          python -m py_compile ports/crash-nst-android/scripts/audit_upstream.py
+          python ports/crash-nst-android/scripts/audit_upstream.py --upstream-root upstream
+
+      - name: Configure Android ARM64 host
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          cmake -G Ninja \
+            -S upstream/dm/android \
+            -B build/crash-android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DGAME=0100D1B006744000 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile host and loader
+        run: |
+          cmake --build build/crash-android --target dmhost_app nxloader dmhost_cli --parallel 2
+
+      - name: List build outputs
+        if: always()
+        run: |
+          find build/crash-android -type f \( -name "*.so" -o -name "dmhost" \) -print | sort
+
+      - name: Upload native host artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-droidplay-host-arm64-${{ github.sha }}
+          path: |
+            build/crash-android/**/*.so
+            build/crash-android/dmhost
+          if-no-files-found: error
+          retention-days: 14
