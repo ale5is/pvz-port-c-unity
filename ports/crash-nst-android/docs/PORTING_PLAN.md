@@ -1,264 +1,141 @@
-# Plan integral de portabilidad — Crash N. Sane Trilogy para Android
+# Plan de portabilidad — Crash N. Sane Trilogy para Android
 
-Fecha de planificación: 2026-11-29  
+Fecha de revisión: 2026-11-29  
 Rama: `port/crash-nst-android`  
 Repositorio anfitrión: `ale5is/pvz-port-c-unity`
 
-## 1. Resultado que se busca
+## 1. Objetivo
 
-Crear una aplicación Android ARM64 capaz de ejecutar la copia legal del usuario de Crash Bandicoot N. Sane Trilogy. El primer dispositivo de aceptación es un Motorola Moto G20 con Unisoc T700, GPU Mali-G52 MP1 y 4 GB de RAM.
+Preparar una build Android ARM64 del runtime que ya tiene soporte específico para Crash Bandicoot N. Sane Trilogy y adaptar la ruta gráfica/memoria al Motorola Moto G20 (Unisoc T700, Mali-G52 MP1, 4 GB RAM, Android 11).
 
-Objetivos:
-- Crash 1, Crash 2 y Crash 3.
-- 30 FPS como objetivo de la configuración predeterminada de rendimiento en el Moto G20.
-- 45/60 FPS opcionales cuando el hardware pueda sostenerlos.
-- Calidad gráfica configurable, con perfiles Rendimiento, Equilibrado, Calidad y Personalizado.
-- Guardados, audio, controles táctiles y mandos.
-- APK reproducible mediante GitHub Actions y publicación de APK propio en Releases.
+Objetivos de producto:
+- Ejecutar Crash 1, Crash 2 y Crash 3, validados por separado.
+- 30 FPS como meta inicial, no como promesa.
+- 45/60 FPS opcionales solo si el dispositivo puede sostenerlos.
+- Perfiles de calidad configurables solo para parámetros que el motor permita controlar realmente.
+- Controles táctiles, mandos, audio, guardado, pausa y reanudación.
+- Build reproducible y releases del APK propio, sin distribuir datos del juego.
 
-Los 30 FPS no se pueden prometer antes de ejecutar una prueba real en el G20. El primer hito no es el menú: es renderizar y controlar un tramo jugable de Crash 1.
+## 2. Decisión de arquitectura
 
-## 2. Decisión técnica inicial
+### Base primaria: DroidPlay Core v0.8.14
 
-### Ruta A — Runtime nativo Peanuts Native / nxnative
+Se fija `enjoyerofslop/droidplay-core` en el commit `f9c4792d9a86ba67381562739c069f40d037943f`. Su perfil Crash `0100D1B006744000` ya cubre el juego base 1.0.0 y documenta traducción de 1.635 shaders, lectura de archivos Alchemy IGA y ejecución hasta N. Sanity Beach.
 
-Es la ruta prioritaria porque ya existe un perfil de Crash para el runtime. El perfil identifica el juego como title ID `0100D1B006744000`, versión base 1.0.0, motor Vicarious Visions Alchemy, gráficos NVN, Havok, FMOD y Bink 2. La documentación del perfil informa una sesión de prueba en Galaxy Tab S8+ (Snapdragon 8 Gen 1 / Adreno 730), con 30 FPS de mediana en el límite de 30 y alrededor de 51.6 FPS en el límite de 60. No es una prueba del Moto G20.
+No se va a reconstruir Alchemy, Havok, FMOD ni NVN desde cero mientras esta base siga siendo viable.
 
-### Ruta B — PanVK sobre mali_kbase
+### GPU: driver stock primero
 
-Investigar primero el controlador Android PanVK-kbase actual y el perfil `g52-v7-jm`. El proyecto documenta Mali-G52, con pruebas en G52 MC2, pero no en el Moto G20 MP1. Hay que validar:
-- carga real del ICD en el proceso que ejecuta el juego;
-- versión/ABI de mali_kbase y acceso a `/dev/mali0`;
-- Vulkan y extensiones efectivamente expuestas;
-- mapeos de memoria colocados que necesita el runtime;
-- formatos de textura BC y coste de decodificación;
-- shader de geometría y cualquier característica ausente en Bifrost v7;
-- estabilidad después de suspensión, cambio de orientación y sesiones largas.
+El Moto G20 tiene Android 11/API 30, Vulkan 1.1.131 y driver Mali r25p1. El runtime crea una instancia Vulkan 1.1 y contiene adaptaciones para Mali. La prueba pública del driver stock en G20 aprobó 45/47 comprobaciones; geometryShader y tessellationShader aprobaron, pero timelineSemaphore produjo un crash y una prueba de estrés de memoria quedó inconclusa.
 
-PanProbe 41/41 es una señal útil, pero no sustituye la prueba de memoria colocada ni la prueba del juego.
+La build actual de DroidPlay no carga `DM_VK_DRIVER` en Mali: lo ignora y usa el driver del sistema. Esto es lo correcto como primer intento; no se modifica el filtro todavía.
 
-### Ruta C — Compatibilidad propia / reconstrucción parcial
+### PanVK: alternativa condicionada
 
-Solo si A+B quedan bloqueadas:
-- mantener el runtime original donde sea posible;
-- adaptar las interfaces gráficas o shaders que fallen;
-- estudiar IGZ, igArchive v12, PAK, Havok, audio y vídeo con herramientas específicas;
-- evaluar SDL3 para una capa nativa ligera;
-- evaluar Godot solo si hace falta reconstruir subsistemas de escenas/herramientas.
-No se debe asumir que Crash NST Maker convierte el juego entero a un proyecto Unity/Godot. Es una herramienta de inspección, edición y exportación de recursos.
+PanVK no será incluido por defecto:
+- Algunas builds G52 MC1 ganan Vulkan 1.3 y extensiones, pero dejan de anunciar geometryShader y tessellationShader.
+- El perfil Crash contiene un shader de geometría.
+- La build JimVulkan consultada apunta a Android API 31 y el G20 es API 30.
+- El perfil G52 del proyecto panvk-kbase-android tiene diferencias entre la tabla general y la matriz de perfiles; no se debe tratar una tabla familiar como validación del Moto G20.
 
-## 3. Fases, tareas, entregables y estimaciones
+Solo se reabrirá PanVK si una prueba estática demuestra que el driver stock falla en una función que Crash usa y existe una build PanVK que conserve esa función, sea compatible con API 30 y pueda cargarse de forma segura en el proceso.
 
-Las estimaciones son horas efectivas de ingeniería. No incluyen esperas por hardware, descargas, límites de GitHub Actions, revisión de upstream ni disponibilidad del usuario. Se indican rangos porque la compatibilidad Mali es incierta.
+## 3. Hechos técnicos del perfil Crash
 
-| Fase | Trabajo | Estimación |
-|---|---|---:|
-| 0. Aislamiento y auditoría | Revisar rama, separar directorio, registrar estado base, políticas de archivos y CI de planificación | 4–8 h |
-| 1. Auditoría del Moto G20 | Recoger Android/API, ABI, GPU ID, kernel, kbase UAPI, Vulkan, RAM, almacenamiento y drivers | 4–8 h |
-| 2. Auditoría del runtime | Fijar commit, estudiar requisitos Android, Vulkan, memoria, loader, shader pipeline y empaquetado | 8–16 h |
-| 3. Prueba PanVK | Construir/seleccionar paquete verificable, instalar en modo aislado, ejecutar PanProbe y readiness, recopilar logs | 8–20 h |
-| 4. Prueba mínima de runtime | Preparar app de diagnóstico, validar Vulkan, placed maps, formatos, presentación, input y audio | 8–20 h |
-| 5. Integración del perfil Crash | Fijar el perfil y herramientas upstream, comprobar versión del dump, preparar juego en PC local y validar shaders | 8–16 h |
-| 6. Primer arranque y nivel | Ejecutar splash, menú, cargar N. Sanity Beach, probar cámara, movimiento, salto, colisiones, audio y guardado | 12–24 h |
-| 7. Optimización Moto G20 | Perfilado CPU/GPU, resolución dinámica, memoria, caché de shaders, texturas, frame pacing y temperatura | 20–40 h |
-| 8. Calidad configurable | Perfiles, resolución, sombras, efectos, texturas, límite 30/45/60 y persistencia | 12–24 h |
-| 9. Trilogía completa | Validar Crash 1, 2 y 3, niveles representativos, jefes, cinemáticas, transiciones y guardados | 20–40 h |
-| 10. Controles y pulido | Táctil, mando Bluetooth, reasignación, audio, pausa, suspensión/reanudación y errores | 12–24 h |
-| 11. Release | QA, pruebas prolongadas, firmas, hashes, notas, artefactos y Release | 8–16 h |
+- Title ID: `0100D1B006744000`.
+- Versión base: 1.0.0 (v0).
+- Motor: Vicarious Visions Alchemy; Havok; FMOD; Bink; NVN; SDK 3.5.3.
+- RomFS: 171 archivos, 5,21 GB.
+- Shaders: 1.635 (1.267 pixel, 367 vertex, 1 geometry).
+- 1.623 shaders provienen de los IGA dentro de `shaders_nx.pak`; 10 están en `main`; dos se compilan en runtime.
+- La guía de upstream indica que la preparación Android usa capturas de esos dos shaders tomadas de una build Mac. Hay que resolver el proceso de captura sin enviar la ROM a CI.
+- Pool y reservas se documentan en `game.tsv`; no reducirlos arbitrariamente.
 
-**Total estimado si la ruta nativa funciona con adaptación acotada: 124–256 horas efectivas.** Para una persona trabajando unas 20 horas semanales, equivale aproximadamente a 6–13 semanas. A 40 horas semanales, 3–7 semanas. Es un rango de planificación, no una fecha prometida.
+## 4. Fases de trabajo
 
-Si hay que desarrollar una capa de compatibilidad gráfica importante, el trabajo puede crecer a 250–500 horas. Si el runtime no puede ejecutarse en el hardware y hay que reconstruir la lógica Alchemy del juego, el alcance puede superar varios meses y no hay garantía de que la fidelidad sea completa.
+| Fase | Trabajo | Entregable | Estimación |
+|---|---|---|---:|
+| 0 | Aislamiento del workstream | Rama y carpeta separadas, CI de planificación | Hecho |
+| 1 | Auditoría de upstream | SHA fijado, perfil Crash y requisitos verificados | 4–8 h |
+| 2 | Compatibilidad por fuentes públicas | Matriz G20 sin depender de ADB | Hecho parcialmente |
+| 3 | Build del host Android ARM64 | `libdmhost_<id>.so`, `libnxloader.so`, `dmhost` | 4–10 h |
+| 4 | Auditoría de shaders/runtime | Flujo de dos GLSLC runtime shaders y preparación legal local | 6–12 h |
+| 5 | APK local con dump del usuario | APK privado reproducible, sin subir datos del juego | 8–16 h |
+| 6 | Primer arranque y primer nivel | Crash 1 controlable, audio y guardado | 12–24 h |
+| 7 | Memoria y rendimiento | Perfil de CPU/GPU/RAM y estabilidad | 16–32 h |
+| 8 | Calidad y controles | Ajustes reales, touch y gamepad | 8–16 h |
+| 9 | Crash 2 y Crash 3 | Evidencia por título | 16–32 h |
+| 10 | Release | APK propio, hashes, notas y rollback | 6–12 h |
 
-## 4. Detalle de ejecución por fase
+Rango estimado para la ruta directa, si el driver stock sirve y el flujo de shaders se resuelve: **96–182 horas**. Adaptar PanVK o el kernel/runtime puede elevarlo por encima de 200 horas. Son horas de ingeniería, no una fecha garantizada.
 
-### Fase 0 — Aislar el trabajo
+## 5. Acciones que comienzan ahora
 
-1. Confirmar que el directorio padre contiene el proyecto PavoHorizon existente.
-2. Mantener Crash bajo `ports/crash-nst-android/`.
-3. No reutilizar ni modificar los workflows generales de Horizon.
-4. Crear workflows Crash específicos con filtros de rama y rutas.
-5. Añadir validación que rechace dumps, claves, firmware y recursos propietarios.
-6. Guardar commits pequeños y reversibles.
+### 5.1 Fijar y auditar upstream
 
-Criterio de salida: la rama compila sus validaciones documentales sin afectar workflows ni archivos existentes de PavoHorizon.
+- Guardar URL, tag y SHA en `upstream.lock`.
+- Descargar el commit exacto en CI.
+- Verificar que el perfil Crash exista y que sus parámetros no hayan cambiado.
+- Auditar el filtro de driver: en Mali se usa el driver stock.
+- Compilar el host Android ARM64 sin incluir ROM, keys ni assets.
 
-### Fase 1 — Diagnóstico del dispositivo
+### 5.2 Build CI sin datos propietarios
 
-Recopilar desde ADB, sin root:
-- `getprop ro.build.version.sdk`
-- `getprop ro.build.version.release`
-- `getprop ro.product.cpu.abi`
-- `getprop ro.soc.model`
-- `getprop ro.hardware`
-- `cat /sys/class/misc/mali0/device/gpuinfo` cuando exista y sea legible
-- `cat /proc/meminfo`
-- `dumpsys SurfaceFlinger`
-- información Vulkan mediante PanProbe/readiness check y logs de la app.
+GitHub Actions hará:
+- checkout de nuestro repositorio;
+- checkout del commit DroidPlay fijado;
+- validación de perfil;
+- configuración CMake con Android API 29 y ABI arm64-v8a;
+- compilación de `dmhost_app`, `nxloader` y `dmhost_cli`;
+- publicación de bibliotecas y logs como artifacts.
 
-No suponer que todos los nodos del kernel son legibles sin root. Si no lo son, usar las propiedades y diagnósticos que la app pueda obtener.
+Esto **no es todavía un APK de juego**. Es el primer artefacto compilado del runtime y permite detectar incompatibilidades de toolchain antes de preparar la copia legal.
 
-Criterio de salida: modelo exacto de GPU, Android API, driver, Vulkan, kbase y memoria documentados.
+### 5.3 Preparación local de la copia legal
 
-### Fase 2 — Auditar el runtime
+- La copia, las claves y los archivos extraídos permanecen en el equipo del usuario.
+- Ejecutar las herramientas oficiales de preparación contra el dump local.
+- Resolver los dos shaders GLSLC de runtime. La guía upstream usa capturas Mac; investigar si el host Android puede generar y exportar la captura en un primer arranque sin ADB.
+- No subir NSP/XCI/NCA, keys, PAK, IGZ, shader packs ni capturas derivadas a GitHub.
 
-1. Revisar el commit upstream que contiene el perfil Crash; no usar una rama móvil sin fijar SHA.
-2. Leer la guía de instalación, builder, GPU drivers, readiness y troubleshooting.
-3. Identificar el minSdk real y las funciones Android 13 que bloquean Android 11.
-4. Identificar todas las extensiones Vulkan requeridas y cuáles son obligatorias.
-5. Revisar placed memory maps y el contrato de memoria del host.
-6. Identificar la etapa que compila los 1.635 shaders y las 2 capturas GLSLC.
-7. Confirmar que el perfil base 1.0.0 coincide con la copia legal del usuario.
-8. No modificar binarios del juego ni datos de la copia original.
+### 5.4 Primer arranque
 
-Criterio de salida: lista de bloqueos y plan de adaptación con archivos y funciones concretos.
+- Empezar con el driver stock del Moto G20.
+- Confirmar que la app crea la instancia Vulkan 1.1, crea superficie/swapchain y dibuja una escena.
+- Confirmar que los 1.635 shaders se traducen/compilan en el camino del driver seleccionado.
+- Validar la geometría, texturas, películas, audio, guardado y reanudación.
+- Mantener PanVK fuera hasta que haya una razón técnica comprobada.
 
-### Fase 3 — PanVK
+## 6. Rendimiento y calidad
 
-1. Comparar el PanVK-kbase Android actual con la variante JimVulkan.
-2. Elegir una versión con release, commit, perfil G52 y SHA-256 verificables.
-3. Construir en GitHub Actions usando las instrucciones upstream y NDK fijado.
-4. No compilar una versión universal sin entender el perfil: comenzar por `g52-v7-jm`.
-5. Instalar el paquete en el teléfono mediante el mecanismo soportado por el loader.
-6. Ejecutar PanProbe completo y guardar el informe.
-7. Verificar que el runtime realmente carga PanVK, no el driver del sistema.
-8. Probar placed memory maps, texturas BC, shader geometry y presentación.
-9. Probar 10–20 minutos y recopilar log incluso si falla.
+La prueba publicada de Crash en Adreno 840 informa 30 FPS y GPU p50 de 24,7–25,1 ms; el proceso usa 2,15–2,19 GB PSS. El G20 tiene GPU mucho más modesta y 3,4 GB informados por Android en una base pública. No se debe trasladar el resultado del Fold al G20.
 
-Criterio de salida: Vulkan funcional y compatible con las necesidades del runtime, no solamente un cubo de demostración.
+Para 30 FPS el frame completo debe mantenerse dentro de 33,33 ms. El tiempo de GPU no incluye toda la carga de CPU, presentación y sistema. El primer objetivo de optimización es evitar OOM y fallos de imagen; después reducir compilación de pipelines, lecturas de memoria, presión de texturas y trabajo repetido.
 
-### Fase 4 — APK de diagnóstico y runtime
+No hay todavía un `RENDER_SCALE` documentado para Crash. Los perfiles Rendimiento/Equilibrado/Calidad/Personalizado se implementarán únicamente cuando exista un punto de control verificable para resolución, filtros u otros efectos. No se mostrará un slider que no cambie nada.
 
-1. Preparar una app Android ARM64 mínima que muestre GPU, driver, Vulkan y extensiones.
-2. Crear una prueba de superficie/presentación y carga de texturas.
-3. Añadir logs de memoria, errores Vulkan y tiempos por frame.
-4. Adaptar el cargador del runtime solo donde exista un bloqueo demostrado.
-5. Separar los cambios de compatibilidad Android 11 de los cambios de GPU.
-6. Mantener una vía para volver al driver del sistema.
-7. Compilar APK de diagnóstico en Actions y probarlo en el teléfono.
+## 7. Criterios de parada
 
-Criterio de salida: APK abre, identifica GPU y driver, presenta escena de prueba y no se cierra.
+Detener la ruta directa y reabrir alternativas si:
+- el driver stock no puede crear la instancia o el dispositivo;
+- el juego necesita una función Vulkan no disponible y el runtime no tiene adaptación;
+- el shader de geometría no puede ejecutarse;
+- el pico de memoria causa cierres repetidos;
+- el proceso de shaders runtime no puede resolverse sin distribuir datos propietarios.
 
-### Fase 5 — Perfil Crash y preparación
+No marcar "compatible", "jugable" ni "30 FPS" basándose solo en una compilación de CI o en un informe de otra GPU.
 
-1. Fijar el perfil upstream de Crash por SHA.
-2. Verificar title ID y versión exacta del dump.
-3. Usar el builder de PC/Linux cuando sea posible para evitar la preparación pesada en el teléfono.
-4. Los archivos de juego y las claves se quedan en el equipo del usuario.
-5. La preparación produce el pack local; no se sube a GitHub.
-6. Validar los shaders con las herramientas upstream.
-7. Registrar tamaño de pack, RAM pico, tiempo de preparación y errores.
+## 8. Estado
 
-Criterio de salida: el runtime reconoce el juego y completa la preparación sin shaders faltantes ni errores de perfil.
-
-### Fase 6 — Primer nivel jugable
-
-Pruebas ordenadas:
-1. splash y avisos legales;
-2. menú principal;
-3. carga de N. Sanity Beach;
-4. movimiento y salto;
-5. cámara y scroll;
-6. colisiones, cajas y enemigos;
-7. audio y música;
-8. checkpoint y guardado;
-9. volver al menú y reanudar.
-
-Criterio de salida: al menos 15 minutos de juego real sin cierre, bloqueo de GPU, corrupción visual grave ni pérdida de entrada.
-
-### Fase 7 — Rendimiento
-
-Medir en frío y en caliente:
-- FPS promedio, mediana y 1% low;
-- tiempo CPU/GPU por frame;
-- resolución interna;
-- memoria del proceso y memoria gráfica;
-- tiempo de carga y stutter de shader;
-- temperatura y throttling;
-- consumo energético.
-
-Orden de optimización:
-1. seleccionar perfil Low y 30 FPS;
-2. bajar resolución interna antes de tocar la lógica del juego;
-3. optimizar caché y compilación de shaders;
-4. reducir efectos costosos si el motor permite hacerlo;
-5. optimizar decodificación/almacenamiento de texturas;
-6. revisar sincronización y present;
-7. medir cada cambio A/B y conservar solo mejoras verificadas.
-
-Criterio de salida propuesto: promedio cercano a 30 FPS en el tramo de referencia, sin caídas sostenidas ni sobrecalentamiento. Publicar también los resultados reales si el objetivo no se alcanza.
-
-### Fase 8 — Opciones gráficas
-
-Perfiles iniciales:
-- Rendimiento: resolución interna baja/dinámica, sombras y efectos reducidos, objetivo 30 FPS.
-- Equilibrado: resolución y efectos intermedios.
-- Calidad: texturas y efectos superiores; no promete 30 FPS en G20.
-- Personalizado: resolución, texturas, sombras, efectos y límite de FPS.
-
-Los ajustes deben mapearse a opciones que el runtime y el juego realmente admitan. No añadir interruptores cosméticos que no cambien el renderizado.
-
-### Fase 9 — Crash 2 y Crash 3
-
-No asumir que el perfil de Crash 1 garantiza el resto:
-1. comprobar archivos y diferencias de niveles;
-2. verificar escenas, cinemáticas y jefes;
-3. comprobar memoria y transiciones;
-4. revisar shaders no vistos en Crash 1;
-5. validar guardados independientes;
-6. repetir pruebas de rendimiento.
-
-### Fase 10/11 — Entrada y publicación
-
-1. integrar controles táctiles y layout ajustable;
-2. probar mandos y reasignación;
-3. probar pausa, suspensión y reanudación;
-4. revisar audio, orientación y escalado;
-5. crear APK debug para testers;
-6. crear APK release firmado con secretos de firma protegidos;
-7. publicar checksum SHA-256, changelog y limitaciones conocidas;
-8. no adjuntar datos del juego.
-
-## 5. Riesgos y decisiones de parada
-
-| Riesgo | Consecuencia | Decisión |
-|---|---|---|
-| Android 11 no soportado | El runtime no arranca | Medir el coste de backport antes de tocar el juego |
-| PanVK no carga en kbase del G20 | No hay Vulkan compatible | Probar otra implementación o detener la ruta nativa |
-| Placed maps no disponibles | Pantalla negra o juego no listo | No seguir con niveles hasta resolverlo |
-| Geometry shader ausente | Pipeline inválido o render incorrecto | Probar emulación/alternativa; no ocultar el fallo |
-| 4 GB de RAM insuficientes | OOM o cierres | Medir pico real y reducir overhead; si no basta, declarar incompatibilidad |
-| GPU/CPU insuficientes para 30 FPS | Rendimiento por debajo del objetivo | Reducir resolución/efectos; si no alcanza, no prometer 30 |
-| Dump distinto de base 1.0.0 | Perfil incorrecto | Confirmar versión y adaptar perfil legalmente |
-| Acciones sin minutos o fallidas | CI no ejecuta | Priorizar workflows ligeros y conservar build local reproducible |
-
-Regla: después de las fases 1–4 se toma una decisión Go/No-Go. No invertir en la trilogía completa antes de demostrar el primer render y la viabilidad de memoria.
-
-## 6. Fuentes técnicas principales
-
-- Peanuts Native: https://github.com/igawa6/peanuts-native
-- Perfil Crash #623: https://github.com/igawa6/peanuts-native/pull/623
-- Guía de ejecución en teléfono: https://github.com/igawa6/peanuts-native/blob/main/docs/guides/getting-started.md
-- FAQ de drivers GPU: https://github.com/igawa6/peanuts-native/blob/main/peanuts/docs/FAQ.md
-- PanVK Android kbase: https://github.com/zenithblue-oss/panvk-kbase-android
-- PanVK Mali: https://github.com/JimVulkan/mali-panvk
-- Crash NST Maker: https://kishimisu.github.io/Crash-NST-Level-Editor/
-- Android NDK/CMake: https://developer.android.com/ndk/guides/cmake
-- GitHub Actions cache: https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching
-- GitHub Actions artifacts: https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts
-
-## 7. Estado de ejecución
-
-- [x] Rama secundaria creada.
-- [x] Repositorio anfitrión identificado como proyecto PavoHorizon existente.
-- [x] Workstream Crash aislado en un subdirectorio planificado.
-- [x] Herramientas principales investigadas.
-- [x] Riesgos Android 11, Mali y 4 GB documentados.
-- [x] Estimaciones iniciales documentadas.
-- [ ] Diagnóstico real del Moto G20 recibido.
-- [ ] PanProbe ejecutado en Moto G20.
-- [ ] Runtime readiness validado en Moto G20.
-- [ ] Primer APK de diagnóstico compilado.
-- [ ] Primer nivel jugable.
-- [ ] Objetivo de 30 FPS medido.
+- [x] Rama secundaria y aislamiento.
+- [x] Perfil Crash localizado en DroidPlay Core.
+- [x] Commit upstream fijado.
+- [x] Ficha pública del Moto G20 documentada.
+- [x] Driver stock del G20 investigado con informes públicos.
+- [ ] Auditoría automatizada de upstream en nuestro CI.
+- [ ] Build host Android ARM64 en Actions.
+- [ ] Resolución del flujo de shaders GLSLC runtime.
+- [ ] APK local con copia legal.
+- [ ] Primer render y primer nivel.
+- [ ] Memoria y rendimiento medidos.
 - [ ] Crash 2 y Crash 3 validados.
