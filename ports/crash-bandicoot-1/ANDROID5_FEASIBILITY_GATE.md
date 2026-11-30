@@ -99,3 +99,32 @@ This policy is a specification only; it has not yet been integrated into an Andr
 Do not import the complete upstream AndroidRuntimeHost into this repository yet. First perform a dependency-level ARMv7/API22 audit and a source/build audit of candidate PS1 emulator cores. Choose Route A only if the API22 runtime and ARMv7 native dependencies have a credible build path; otherwise implement a small dedicated Android 5.1 frontend around a compatible emulator core.
 
 This branch is an isolated engineering workspace inside the user's repository. It does not contain the commercial game, BIOS files, disc images, or copyrighted game assets. The user must supply their own legally obtained game dump.
+
+
+## 7. Emulator route candidate identified: RetroArch + PCSX-ReARMed
+
+A concrete fallback now has a credible compatibility path:
+
+- The RetroArch Android package published by F-Droid lists Android 4.1+ and `armeabi-v7a` support. This includes API 22 as a platform version, subject to testing the exact APK and device.
+- RetroArch's Android Gradle configuration has a 32-bit flavor with `armeabi-v7a` and `x86`, and its native build supports selecting GLES2 (`-lGLESv2`, `HAVE_OPENGLES2`) rather than requiring GLES3.
+- RetroArch's own Android build notes describe a minimum API level 9 for the older Ant build; its newer Phoenix build README states minimum API 16. Both are below API 22.
+- PCSX-ReARMed is explicitly ARM-oriented and documents an ARM MIPS-to-ARM recompiler and NEON optimizations. Its libretro build path is `make -f Makefile.libretro`.
+
+Evidence:
+- RetroArch Android package / API / ABI: https://f-droid.org/en/packages/com.retroarch/
+- RetroArch Android Gradle build variants and GLES2 switch: https://github.com/libretro/RetroArch/blob/master/pkg/android/phoenix/build.gradle and https://github.com/libretro/RetroArch/blob/master/pkg/android/phoenix-common/jni/Android.mk
+- RetroArch sideload build minimum API: https://github.com/libretro/RetroArch/blob/master/pkg/android/phoenix/sideload/README.md
+- PCSX-ReARMed ARM architecture and build notes: https://github.com/libretro/pcsx_rearmed (see upstream README / Makefile.libretro)
+
+### Decision
+
+Route B is now the leading feasibility candidate for the Philips TV, not yet a verified working port. It avoids the .NET 10/CoreCLR/API26 and ARM64-only native dependency stack. It also avoids requiring the Crash recompilation project to be rewritten for GLES2.
+
+The next implementation stage should be a dedicated, minimal Android frontend that embeds or launches a verified RetroArch/PCSX-ReARMed 32-bit build, rather than copying the full RetroArch UI. The frontend must keep the game image user-supplied and configure the core, controls and video backend. Before integration, inspect the exact PCSX-ReARMed core build options and confirm that its selected video output path works with GLES2 on the target. RetroArch's own GLES2 frontend support does not by itself prove that every core video plugin or renderer is GLES2-compatible.
+
+### Important constraints
+
+- The F-Droid APK being available for Android 4.1+ proves the frontend's declared compatibility, not performance on this TV.
+- The 29 MiB APK size is only package size; it says nothing about runtime memory.
+- PCSX-ReARMed ARM/NEON support is promising for ARMv7, but the target's exact CPU capabilities and NEON availability must be confirmed before selecting NEON-specific builds.
+- Do not bundle BIOS or copyrighted game data. The user supplies their own legally obtained game dump and any legally required firmware.
