@@ -73,8 +73,11 @@ def validate_archive(archive: Path) -> dict:
                 raise ExportError(f"invalid SHA-256 in manifest for {name}")
             if meta["sha256"] != digest:
                 raise ExportError(f"SHA-256 mismatch for {name}")
-            if not data:
-                raise ExportError(f"empty capture: {name}")
+            if len(data) < 0x48 or data[:4] != bytes.fromhex("91688619"):
+                raise ExportError(f"invalid GLSLC magic/header: {name}")
+            declared_size = int.from_bytes(data[0x44:0x48], "little")
+            if declared_size != len(data):
+                raise ExportError(f"GLSLC embedded length mismatch for {name}: {declared_size} != {len(data)}")
             verified[name] = {"size_bytes": len(data), "sha256": digest}
         return {"title_id": TITLE_ID, "files": verified}
 
@@ -83,18 +86,24 @@ def extract_verified(archive: Path, destination: Path) -> dict:
     destination.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "r") as zf:
         for name in sorted(REQUIRED):
+            target = destination / name
+            if target.exists() and target.read_bytes() != zf.read(name):
+                raise ExportError(f"refusing to overwrite a different existing capture: {target}")
             temp = destination / (name + ".tmp")
             temp.write_bytes(zf.read(name))
-            temp.replace(destination / name)
+            temp.replace(target)
     return report
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--extract-to", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--extract-to", type=Path, help="extract validated captures to a directory")
+    group.add_argument("--install-into", type=Path, help="install validated captures into a local extracted game version folder/glslc_capture")
     args = parser.parse_args()
     try:
-        report = extract_verified(args.archive, args.extract_to) if args.extract_to else validate_archive(args.archive)
+        destination = args.install_into / "glslc_capture" if args.install_into else args.extract_to
+        report = extract_verified(args.archive, destination) if destination else validate_archive(args.archive)
     except (ExportError, OSError, zipfile.BadZipFile) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
