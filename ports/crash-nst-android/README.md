@@ -1,43 +1,41 @@
-# Crash N. Sane Trilogy — Android port workstream
+# Crash N. Sane Trilogy — Android workstream
 
-This directory contains the isolated workstream for investigating and adapting Crash Bandicoot N. Sane Trilogy for Android, with the Motorola Moto G20 (Unisoc T700, Mali-G52 MP1, 4 GB RAM) as the minimum reference device.
+Workstream aislado para ejecutar Crash Bandicoot N. Sane Trilogy en Android, con el Motorola Moto G20 como dispositivo objetivo.
 
-## Non-negotiable goals
+## Base técnica elegida
 
-- First target: a reproducible Android ARM64 build and a diagnostic APK.
-- First game milestone: boot Crash 1 and render a playable level.
-- Performance target: 30 FPS at the default Low/Performance preset on the Moto G20, subject to hardware validation.
-- Optional targets: 45/60 FPS and higher visual quality on stronger devices.
-- Configurable resolution, textures, shadows, effects and frame-rate cap.
-- Keep Crash 1, Crash 2 and Crash 3 as separate test gates before declaring trilogy support.
+**DroidPlay Core v0.8.14**, commit fijado en [`upstream.lock`](upstream.lock). Su perfil oficial para Crash NST ya incluye el lector de archivos Alchemy IGA y la traducción de 1.635 shaders. En un Galaxy Z Fold 8 / Adreno 840, el autor documentó el arranque hasta N. Sanity Beach a 30 FPS, con audio y guardado. No se ha demostrado terminar un nivel ni ejecutar Crash 2/3, y no existe una prueba publicada en el Moto G20.
 
-## Repository boundaries
+## Objetivo
 
-The parent repository is the existing PavoHorizon/Horizon project. Do not place Crash code in its existing `android/`, `scripts/`, `mod/`, `.github/workflows/` or root documentation without an explicit shared-build reason. All Crash-specific source, scripts and documentation belong below `ports/crash-nst-android/`. The existing PavoHorizon `main` branch and its workflows must remain unchanged.
+- Ejecutar Crash 1, Crash 2 y Crash 3.
+- Meta inicial de 30 FPS; 45/60 FPS solo si se justifican con mediciones.
+- Calidad configurable únicamente mediante opciones que el runtime/juego soporte de verdad.
+- Controles táctiles y mando, audio, guardados y reanudación.
+- Compilación reproducible mediante GitHub Actions.
+- Mantener la ROM y las claves en el equipo del usuario.
 
-Branch: `port/crash-nst-android`
+## Dispositivo de referencia
 
-## Architecture decision (provisional)
+Moto G20: Unisoc T700, Mali-G52 MP1, 4 GB RAM, Android 11/API 30, ABI arm64-v8a, Vulkan stock 1.1.131 y kernel 4.14.193. FauxVkDB publica 45/47 pruebas aprobadas en el driver stock; geometryShader y tessellationShader pasan, una prueba de timeline semaphore falla y una prueba de estrés de memoria queda inconclusa. No hay benchmark de Crash en ese dispositivo.
 
-1. **Primary investigation: Peanuts Native / nxnative runtime.** A Crash profile already exists in the Peanuts Native development line. The upstream profile identifies title ID `0100D1B006744000`, base version 1.0.0, Alchemy/NVN, Havok, FMOD and Bink 2. It has been demonstrated on Snapdragon 8 Gen 1 / Adreno 730, not on Mali.
-2. **Graphics candidate: PanVK for Android Mali-kbase.** The current PanVK-kbase project documents Mali-G52 support and test runs on G52 MC2. The Moto G20's exact G52 MP1 + Unisoc kernel combination remains untested.
-3. **Fallback: targeted compatibility work or a partial Alchemy runtime reconstruction using legally extracted assets.** Do not start a full game reimplementation before the runtime and graphics feasibility gates fail with evidence.
-4. **SDL3/Godot are not assumed to be drop-in ports.** They are possible hosts for a future partial reconstruction, not engines that can directly load the full proprietary game logic.
+**Decisión:** probar primero el driver Mali de fábrica. Las builds PanVK consultadas no son un reemplazo automático: algunas pierden geometryShader/tessellationShader en G52 MC1, y el perfil Crash contiene un shader de geometría.
 
-## Important constraints
+## Límites y seguridad
 
-- The upstream Peanuts Native player guide currently documents Android 13+, Snapdragon/Adreno, Vulkan 1.3 and 12 GB RAM as its supported baseline. The Moto G20 is outside that baseline. Android 11 compatibility, Mali support and 4 GB memory must be treated as engineering work, not assumed.
-- PanVK support for the Mali-G52 family does not prove compatibility with this exact MP1 device, the vendor kbase ABI, placed memory maps, all required Vulkan features or Crash's shader set.
-- The Crash profile contains one geometry shader. PanVK v7/Bifrost feature gaps must be tested against the actual runtime path.
-- A successful GitHub Actions build is not a device test and cannot establish 30 FPS.
-- Never commit game dumps, keys, firmware, encrypted/decrypted ROM files, proprietary archives, extracted copyrighted assets, generated game packs or shader caches. GitHub Actions may compile our code and publish our own APK/log artifacts, but it must not receive the user's ROM or keys.
+- No modificar `main` ni archivos del workstream PavoHorizon.
+- Todo el trabajo Crash vive bajo `ports/crash-nst-android/`.
+- No subir ROM, XCI/NSP/NCA, claves, firmware, PAK/IGZ, texturas, películas, música, shaders ni packs derivados.
+- Un host compilado en CI no equivale a un APK de juego ni a una prueba en el G20.
+- No prometer 30 FPS antes de medirlo.
 
-## Planning documents
+## Documentos
 
-- [Detailed implementation plan and estimates](docs/PORTING_PLAN.md)
-- [Moto G20 compatibility gates](docs/MOTO_G20_COMPATIBILITY.md)
-- [GitHub Actions and release design](docs/GITHUB_ACTIONS.md)
+- [Auditoría del runtime DroidPlay Core](docs/DROIDPLAY_CORE_BASELINE.md)
+- [Plan de implementación](docs/PORTING_PLAN.md)
+- [Compatibilidad pública Moto G20](docs/MOTO_G20_COMPATIBILITY.md)
+- [Diseño de GitHub Actions](docs/GITHUB_ACTIONS.md)
 
-## Status
+## Estado actual
 
-Planning and upstream investigation only. No Crash runtime has been integrated, no APK has been built, and no Moto G20 performance test has been run.
+La investigación y la fijación del runtime están realizadas. Se está preparando la primera compilación automatizada del host Android ARM64. Todavía no hay APK de juego ni prueba de Crash en el Moto G20.
