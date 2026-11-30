@@ -12,9 +12,9 @@ Moto G20: Unisoc T700, Mali-G52 MP1, 4 GB RAM, Android 11/API 30 y ABI arm64-v8a
 
 ## Hallazgo sobre los shaders de ejecución
 
-El perfil registrado de Crash requiere dos salidas GLSLC que el juego compila al arrancar. El código upstream confirma que Android puede guardarlas en el directorio de datos de la app, pero el flujo oficial de compilación del perfil registrado exige las capturas Mac. Los perfiles provisionales pueden capturar shaders en el teléfono y recuperarlos con --update-shaders, que usa ADB. Nuestro objetivo es añadir exportación SAF para evitar esa dependencia; todavía no está implementada.
+El perfil registrado de Crash requiere dos salidas GLSLC que el juego compila al arrancar. El código upstream confirma que Android puede guardarlas en el directorio de datos de la app, pero el flujo oficial de compilación del perfil registrado exige las capturas Mac. Los perfiles provisionales genuinos pueden capturar shaders en el teléfono y recuperarlos con --update-shaders, que usa ADB. Nuestro objetivo es añadir exportación SAF para evitar esa dependencia; todavía no está implementada.
 
-**No usar el helper prepare_provisional_profile.py como si generara un perfil provisional real:** actualmente solo copia el perfil registrado. La prueba sintética del workflow valida únicamente esa copia.
+Durante la auditoría se retiraron tres scripts que copiaban el perfil oficial y lo presentaban como provisional: esa copia no ejecuta la encuesta/creación de perfil que realiza DroidPlay y no demuestra que el empaquetador la trate correctamente. No se debe usar ese procedimiento.
 
 Ver [auditoría del flujo GLSLC](docs/SHADER_CAPTURE_WORKFLOW.md) antes de intentar una build.
 
