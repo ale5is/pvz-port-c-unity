@@ -14,13 +14,11 @@ El código cambia permisos de los archivos a lectura para otros usuarios, pero e
 
 ### A. Perfil Crash registrado
 
-Para el perfil oficial, el script upstream comprueba que estén todas las capturas que enumera shader_map.tsv. En Windows/Linux, si faltan, detiene la build y explica que hasta ahora solo la build Mac las captura. En Mac, el script ejecuta el juego en el host Mac y guarda las capturas. Esta es la ruta oficialmente documentada para el perfil registrado.
+El script upstream comprueba que estén todas las capturas enumeradas por shader_map.tsv. Si faltan, su flujo normal construye un host Mac y captura los dos shaders. Sin embargo, el README oficial de Crash en el commit fijado confirma que los archivos capturados en Android y Mac son byte a byte idénticos. Esto permite una ruta alternativa sin Mac: una primera ejecución real en Android genera los dos GLSLC, se exportan y se colocan en la carpeta glslc_capture de la extracción local de la versión. Al repetir el build, capture_glslc debe reconocer que el conjunto requerido está completo y reutilizarlo. Hay que comprobarlo en el log de la build, no asumirlo.
 
 ### B. Perfil provisional/derivado
 
-El código upstream también contempla perfiles provisionales: la app Android captura los GLSLC al ejecutarlos y el empaquetador puede recuperar las capturas del teléfono mediante pull_captures(). El comando --update-shaders hace esa recuperación, traduce los shaders nuevos y actualiza los archivos del juego.
-
-Limitación: la recuperación oficial usa ADB. La exportación SAF mediante ACTION_CREATE_DOCUMENT que existe para las partidas guardadas en LauncherSaves.java no está implementada para glslc_capture. No debemos afirmar que MTP/SAF funciona para estos archivos sin implementarlo y probarlo.
+El código upstream también contempla perfiles provisionales: la app Android captura GLSLC al ejecutarlos y el empaquetador puede recuperar las capturas del teléfono mediante pull_captures(). El comando --update-shaders hace esa recuperación, traduce los shaders nuevos y actualiza los archivos del juego. Esa ruta oficial usa ADB; nuestra exportación SAF será una alternativa explícita, no un cambio en el formato de captura.
 
 ## Corrección aplicada al workstream
 
