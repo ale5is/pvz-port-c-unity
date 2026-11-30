@@ -24,7 +24,7 @@ export PATH="\${TOOLBIN}:\${PATH}"
 cd "\${WORK}"
 make -f Makefile.libretro clean || true
 make -f Makefile.libretro -j"$(nproc)" \
-  platform=unix CC="\${CC}" CXX="\${CXX}" AS="\${CC}" CC_AS="\${CC}" \
+  platform=unix ARCH=arm LIBPTHREAD= HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 CC="\${CC}" CXX="\${CXX}" AS="\${CC}" CC_AS="\${CC}" \
   CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
   CXXFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
   LDFLAGS="-Wl,--no-undefined" DYNAREC=ari64 HAVE_NEON_ASM=0
