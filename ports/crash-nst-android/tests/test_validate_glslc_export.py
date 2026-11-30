@@ -1,5 +1,6 @@
-import hashlib, json, tempfile, unittest, zipfile
+import hashlib, json, sys, tempfile, unittest, zipfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from validate_glslc_export import REQUIRED, TITLE_ID, ExportError, extract_verified, validate_archive
 
 class ExportValidationTests(unittest.TestCase):
