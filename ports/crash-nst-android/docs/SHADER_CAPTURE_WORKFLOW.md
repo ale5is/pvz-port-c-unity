@@ -39,7 +39,7 @@ Tras obtener ambas capturas, exportarlas por SAF, validarlas localmente y coloca
 
 Este flujo aún necesita build, instalación y arranque reales. Si la encuesta no conserva los requisitos especiales de Crash, la build provisional no arranca o no genera ambos archivos, detenerse y auditar la causa; no declarar funcional la APK.
 
-### B. Perfil provisional/derivado
+### C. Perfil provisional/derivado
 
 El código upstream también contempla perfiles provisionales: la app Android captura GLSLC al ejecutarlos y el empaquetador puede recuperar las capturas del teléfono mediante pull_captures(). El comando --update-shaders hace esa recuperación, traduce los shaders nuevos y actualiza los archivos del juego. Esa ruta oficial usa ADB; nuestra exportación SAF será una alternativa explícita, no un cambio en el formato de captura.
 
