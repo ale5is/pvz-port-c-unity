@@ -1,0 +1,51 @@
+import hashlib, json, tempfile, unittest, zipfile
+from pathlib import Path
+from validate_glslc_export import REQUIRED, TITLE_ID, ExportError, extract_verified, validate_archive
+
+class ExportValidationTests(unittest.TestCase):
+    def make_zip(self, root, title_id=TITLE_ID, corrupt_hash=False, missing=None):
+        files = {name: b"capture:" + name.encode() for name in REQUIRED}
+        if missing:
+            files.pop(missing)
+        entries = []
+        for name, data in files.items():
+            digest = hashlib.sha256(data).hexdigest()
+            entries.append({"name": name, "size_bytes": len(data), "sha256": "0" * 64 if corrupt_hash else digest})
+        manifest = {"schema_version": 1, "title_id": title_id, "files": entries}
+        path = root / "capture.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", json.dumps(manifest))
+            for name, data in files.items():
+                zf.writestr(name, data)
+        return path
+
+    def test_valid_archive(self):
+        with tempfile.TemporaryDirectory() as td:
+            result = validate_archive(self.make_zip(Path(td)))
+            self.assertEqual(result["title_id"], TITLE_ID)
+            self.assertEqual(set(result["files"]), REQUIRED)
+
+    def test_wrong_title_id_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ExportError):
+                validate_archive(self.make_zip(Path(td), title_id="0100000000000000"))
+
+    def test_hash_mismatch_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ExportError):
+                validate_archive(self.make_zip(Path(td), corrupt_hash=True))
+
+    def test_missing_capture_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ExportError):
+                validate_archive(self.make_zip(Path(td), missing=sorted(REQUIRED)[0]))
+
+    def test_extract_only_after_validation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out = root / "captures"
+            extract_verified(self.make_zip(root), out)
+            self.assertEqual({p.name for p in out.iterdir()}, REQUIRED)
+
+if __name__ == "__main__":
+    unittest.main()
