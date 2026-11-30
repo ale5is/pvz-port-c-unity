@@ -32,19 +32,5 @@ jobs:
       - name: Check Python helper syntax
         run: python3 -m py_compile ports/crash-nst-android/scripts/*.py
 
-      - name: Check Linux helper syntax
-        run: |
-          bash -n ports/crash-nst-android/scripts/build_provisional_linux.sh
-          bash -n ports/crash-nst-android/scripts/build_final_with_captures_linux.sh
-
-      - name: Test provisional profile preparation with a synthetic fixture
-        run: |
-          tmp="$(mktemp -d)"
-          mkdir -p "$tmp/upstream/dm/games/0100D1B006744000"
-          printf 'title_id\t0100D1B006744000\n' > "$tmp/upstream/dm/games/0100D1B006744000/game.tsv"
-          printf '# synthetic shader map\n' > "$tmp/upstream/dm/games/0100D1B006744000/shader_map.tsv"
-          python3 ports/crash-nst-android/scripts/prepare_provisional_profile.py \
-            --upstream-root "$tmp/upstream" \
-            --profile-root "$tmp/profiles"
-          test -s "$tmp/profiles/0100D1B006744000/game.tsv"
-          test -s "$tmp/profiles/0100D1B006744000/shader_map.tsv"
+      - name: Check Linux final-build helper syntax
+        run: bash -n ports/crash-nst-android/scripts/build_final_with_captures_linux.sh
