@@ -1,0 +1,42 @@
+name: Crash 1 - Android 5.1 ARMv7 core
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - port/crash1-android5-gamepad
+    paths:
+      - 'ports/crash-bandicoot-1/**'
+      - '.github/workflows/crash1-android5-core.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-pcsx-rearmed-armv7:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project branch
+        uses: actions/checkout@v4
+
+      - name: Install Android NDK r27c
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.2.12479018
+
+      - name: Build PCSX-ReARMed for API 22 / ARMv7
+        shell: bash
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          chmod +x ports/crash-bandicoot-1/scripts/build_pcsx_rearmed_android_armv7.sh
+          ports/crash-bandicoot-1/scripts/build_pcsx_rearmed_android_armv7.sh
+
+      - name: Upload ARMv7 core and ABI audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcsx-rearmed-android5-armv7
+          path: |
+            ports/crash-bandicoot-1/artifacts/android/armeabi-v7a/*
+          if-no-files-found: error
+          retention-days: 14
