@@ -65,12 +65,8 @@ INSERT = f"""{MARKER}
             }}
 """
 
-TOUCH_CALL = "self.pad.touch_ui.draw(&mut hud, &self.gui.atlas, self.pad_in_menu());"
-TOUCH_CALL_PATCHED = """self.pad.touch_ui.draw(
-                    &mut hud,
-                    &self.gui.atlas,
-                    self.pad_in_menu() && !crate::game::atlas_mod::screen_open(),
-                );"""
+TOUCH_CALL = ".draw(&mut hud, &self.gui.atlas, self.pad_in_menu());"
+TOUCH_CALL_PATCHED = ".draw(&mut hud, &self.gui.atlas, self.pad_in_menu() && !crate::game::atlas_mod::screen_open());"
 TOUCH_ACTION = ".action(batch.width, batch.height, point, self.pad_in_menu())"
 TOUCH_ACTION_PATCHED = ".action(batch.width, batch.height, point, self.pad_in_menu() && !crate::game::atlas_mod::screen_open())"
 TOUCH_ACTION_2 = ".action(b.width, b.height, p, self.pad_in_menu())"
