@@ -5898,8 +5898,10 @@ impl State {
         let settings = self.settings();
 
         // Top edge: map presentation, dimensions, overlays and close.
-        out.fill([0.0, 0.0, width, 25.0], 0xE0101722);
-        out.fill([0.0, height - 25.0, width, 25.0], 0xE0101722);
+        // Opaque edge bars: the pause screen is rendered before this hook.
+        // Translucent bars let its Back button and labels bleed through Atlas.
+        out.fill([0.0, 0.0, width, 25.0], 0xFF101722);
+        out.fill([0.0, height - 25.0, width, 25.0], 0xFF101722);
         out.fill([0.0, 25.0, width, 1.0], 0x8052677D);
         out.fill([0.0, height - 26.0, width, 1.0], 0x8052677D);
         out.text("ATLAS", [6.0, 8.0], INK);
@@ -5914,10 +5916,12 @@ impl State {
             ("Ptos", Action::OpenList, false),
         ];
         let gap = 2.0;
-        let left = 48.0;
-        let button_w = ((width - left - 5.0 - gap * 6.0) / 7.0).clamp(18.0, 43.0);
-        let total = button_w * 7.0 + gap * 6.0;
-        let mut x = (width - total - 4.0).max(left);
+        // Share the available header width between all seven controls. The
+        // old 43px cap left unused space and forced labels to overlap/truncate
+        // on wide Android screens after GUI scaling.
+        let left = 48.0_f32.min((width * 0.12).max(24.0));
+        let button_w = ((width - left - 5.0 - gap * 6.0) / 7.0).max(18.0);
+        let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
                 out,
