@@ -104,7 +104,7 @@ Por estas razones, el orden de evaluación es: **driver stock primero; PanVK sol
 
 El perfil documenta dos shaders GLSLC de las películas que el juego compila durante el arranque. La prueba publicada compara capturas Mac y Android byte por byte, y la guía de upstream indica que la preparación Android de este perfil usa capturas de una build Mac.
 
-Antes de construir el APK de juego hay que auditar el flujo exacto de captura y determinar si puede generarse desde una primera ejecución Android sin enviar el dump a CI. La ROM y sus claves permanecerán siempre en el equipo del usuario.
+El README del perfil confirma que las dos capturas GLSLC obtenidas en Android son byte a byte idénticas a las capturas Mac. El plan es ejecutar el juego en Android, exportar esos dos archivos reales por SAF y colocarlos localmente en la carpeta glslc_capture de la extracción. El build oficial debe entonces reutilizarlos sin construir el host Mac; esto aún debe verificarse con una ejecución real. La ROM y sus claves permanecerán siempre en el equipo del usuario.
 
 ## Decisiones para nuestro port
 
