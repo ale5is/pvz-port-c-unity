@@ -3125,6 +3125,12 @@ pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
+/// Whether Atlas currently owns the paused screen. Horizon's Android touch
+/// HUD uses this to avoid drawing or hit-testing its generic menu Back button.
+pub fn screen_open() -> bool {
+    with(|state| !matches!(&state.mode, Mode::Closed))
+}
+
 /// The letter a key name types (`key.keyboard.n` types `n`), if it is one.
 pub fn key_char(key: &str) -> Option<char> {
     let last = key.strip_prefix("key.keyboard.")?;
