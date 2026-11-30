@@ -99,13 +99,6 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
         "// Pavo: Atlas owns the touch-menu Back slot.\n                " + TOUCH_CALL_PATCHED,
         1,
     )
-    if source.count(TOUCH_ACTION) != 1 or source.count(TOUCH_ACTION_2) != 1:
-        raise SystemExit(
-            "Expected one auxiliary and one direct touch action call, found "
-            f"{source.count(TOUCH_ACTION)} and {source.count(TOUCH_ACTION_2)}."
-        )
-    source = source.replace(TOUCH_ACTION, TOUCH_ACTION_PATCHED, 1)
-    source = source.replace(TOUCH_ACTION_2, TOUCH_ACTION_2_PATCHED, 1)
     return source, True
 
 def patch_input_text(source: str) -> tuple[str, bool]:
