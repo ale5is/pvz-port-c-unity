@@ -1,70 +1,50 @@
-# GitHub Actions — compilación y publicación
+# GitHub Actions — runtime host y APK privado
 
 ## Objetivo
 
-Usar GitHub Actions para compilar código propio, ejecutar pruebas automatizadas y publicar APKs de diagnóstico y releases. No usar Actions para recibir ni procesar la ROM, claves, firmware o recursos extraídos del usuario.
+Usar Actions para validar el commit de DroidPlay Core fijado y compilar el host Android ARM64 sin datos del juego. El APK con la copia legal se prepara localmente; no se sube la ROM ni las claves.
 
-## Separación de responsabilidades
+## Workflows
 
-### GitHub Actions sí hará
-
-- Compilar Android ARM64 con Android SDK/NDK/CMake/Gradle fijados.
-- Compilar componentes nativos y herramientas de diagnóstico.
-- Ejecutar pruebas unitarias, validación de formatos y análisis estático.
-- Construir PanVK desde fuentes upstream fijadas a un commit y un perfil G52, si las licencias y el tiempo de runner lo permiten.
-- Guardar logs de compilación, hashes y APKs propios como artifacts.
-- Crear GitHub Release cuando se etiquete una versión estable.
-
-### GitHub Actions no hará
-
-- Descargar ni almacenar ROM, XCI, NSP, NCA, firmware o claves.
-- Recibir packs preparados derivados de la copia legal.
-- Publicar shaders, assets, música, vídeos o datos extraídos del juego.
-- Afirmar que un build pasó una prueba de dispositivo sin logs del dispositivo.
-
-## Workflows previstos
-
-| Workflow | Disparador | Función |
+| Workflow | Disparador | Resultado |
 |---|---|---|
-| `crash-plan-check.yml` | push/PR a rama Crash | Validar estructura y evitar archivos propietarios |
-| `crash-native-build.yml` | push/PR con cambios nativos | Compilar APK ARM64 y bibliotecas |
-| `crash-panvk-g52.yml` | manual o cambios PanVK | Construir/validar perfil Mali-G52 |
-| `crash-tests.yml` | push/PR | Tests unitarios, formatos y shaders de prueba no propietarios |
-| `crash-release.yml` | tag `crash-v*` | APK firmado, SHA-256, notas y Release |
+| `crash-plan-check.yml` | cambios de planificación | Valida estructura y evita archivos propietarios |
+| `crash-droidplay-host-build.yml` | cambios en el lockfile, auditor o workflow; manual | Compila `dmhost_app`, `nxloader` y `dmhost_cli` desde el SHA fijado |
 
-Los workflows nuevos deben usar filtros `paths` bajo `ports/crash-nst-android/**` para que los cambios cotidianos de PavoHorizon no ejecuten compilaciones de Crash. El workflow de planificación se limita a la rama `port/crash-nst-android` y a PRs hacia `main`.
+El host build no crea un APK de juego. Publica las bibliotecas nativas ARM64 y logs como artifact para comprobar que el código upstream y el NDK compilan juntos.
 
-## Toolchain reproducible
+## Toolchain fijado
 
-- Ubuntu runner compatible con las dependencias upstream.
-- JDK fijado por versión.
-- Android SDK platform y build-tools fijados.
-- NDK fijado por versión.
-- CMake/Ninja/Meson fijados según PanVK.
-- Rust toolchain fijado por `rust-toolchain.toml` o versión explícita.
-- Dependencias Git fijadas por SHA, nunca por `main` móvil.
-- Caché separada por SO, ABI, NDK, toolchain y hash de lockfiles.
+- DroidPlay Core: commit `f9c4792d9a86ba67381562739c069f40d037943f`.
+- ABI: `arm64-v8a`.
+- Plataforma Android de compilación: API 29, compatible por mínimo con el API 30 publicado del Moto G20.
+- Android NDK: r27.2.12479018.
+- CMake: 3.22.1.
+- Generador: Ninja.
+- Python: 3.12; dependencias del host `lz4`, `capstone`, `fonttools`, `mako` y `pyyaml`.
 
-La documentación Android recomienda NDK y CMake para compilar código nativo y enlazarlo con Gradle. GitHub distingue cachés de dependencias de artifacts: caché para acelerar dependencias/builds reutilizables; artifacts para APKs, logs y resultados de un workflow.
+El script `scripts/audit_upstream.py` verifica title ID, versión base, perfil de memoria, shader count, Vulkan 1.1 y la condición actual de carga de drivers Mali antes de compilar.
 
-## Seguridad y costes
+## Qué no hará Actions
 
-- Permisos mínimos, normalmente `contents: read` para CI.
-- No imprimir secretos en logs.
-- Firma de release mediante secretos protegidos solo en workflow de release.
-- No usar pull_request_target para compilar código no confiable con secretos.
-- Conservar hashes SHA-256 y procedencia de binarios.
-- Evitar compilar Mesa completa en cada push; usar workflow manual o cuando cambien fuentes/patches.
-- Si el límite de minutos o pagos de la cuenta bloquea Actions, mantener build reproducible local como alternativa y no fingir que CI se ejecutó.
+- No descarga ni procesa la ROM del usuario.
+- No recibe ni almacena keys, firmware, NSP/XCI/NCA, PAK/IGZ, películas, música, texturas, shaders o capturas derivadas.
+- No declara compatibilidad del Moto G20 ni 30 FPS.
+- No construye un APK de juego vacío que parezca una release funcional.
 
-## Prueba de dispositivo
+## Preparación local del juego
 
-El runner no reproduce el Moto G20. Para aceptación se deben adjuntar por separado:
-- modelo, Android, GPU ID y driver;
-- versión APK;
-- PanProbe/readiness;
-- logs del juego;
-- FPS, frame time, RAM y temperatura;
-- escena y duración exactas.
+El dump y las claves permanecen en el equipo del usuario. El flujo de DroidPlay para Crash documenta dos shaders GLSLC compilados durante la ejecución y una preparación Android basada en capturas de una build Mac. Antes de ofrecer un APK reproducible hay que resolver si el primer arranque Android puede generar y exportar esas capturas sin ADB ni subir archivos del juego.
 
-Solo entonces se puede marcar una fase como aprobada.
+## Costes y seguridad
+
+- `contents: read` solamente.
+- Checkout upstream en SHA inmutable.
+- Sin secretos en jobs de compilación.
+- Artifacts con retención de 14 días.
+- El workflow pesado solo se dispara al cambiar el lockfile, el auditor o el propio workflow, además de la ejecución manual.
+- Si Actions queda bloqueado por facturación/cuotas, el mismo CMake/Ninja se podrá ejecutar localmente con NDK instalado.
+
+## Criterio de éxito
+
+Éxito de CI significa únicamente que se compilaron los targets nativos del runtime. Para declarar un APK jugable se requiere el empaquetado local de la copia legal y evidencia separada del funcionamiento real del juego.
