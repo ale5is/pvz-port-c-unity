@@ -35,6 +35,7 @@ Moto G20: Unisoc T700, Mali-G52 MP1, 4 GB RAM, Android 11/API 30, ABI arm64-v8a,
 - [Plan de implementación](docs/PORTING_PLAN.md)
 - [Compatibilidad pública Moto G20](docs/MOTO_G20_COMPATIBILITY.md)
 - [Diseño de GitHub Actions](docs/GITHUB_ACTIONS.md)
+- [Captura GLSLC sin Mac ni ADB](docs/SHADER_CAPTURE_WORKFLOW.md)
 
 ## Estado actual
 
