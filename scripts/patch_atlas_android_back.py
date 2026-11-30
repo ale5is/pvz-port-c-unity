@@ -9,14 +9,21 @@ ANCHOR = """            self.pad.touch.clear();
 """
 MARKER = "// Pavo: Android system Back closes Atlas map without invoking pad_back()."
 INSERT = f"""{MARKER}
-            if self.native_on("atlas")
-                && crate::game::atlas_mod::with(|state| {{
-                    matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
-                }})
-            {{
-                crate::game::atlas_mod::with(|state| {{
-                    state.act(crate::game::atlas_mod::Action::Close, None);
-                }});
+            let close_atlas_map = crate::game::atlas_mod::with(|state| {{
+                if !matches!(&state.mode, crate::game::atlas_mod::Mode::Map) {{
+                    return false;
+                }}
+                // Use the exact close action bound to the map's top-right X button.
+                state.act(crate::game::atlas_mod::Action::Close, None);
+                // This event path can return before atlas_bridge::frame consumes it.
+                // Consume the request here and perform the same screen transition now.
+                let _ = state.take_close();
+                true
+            }});
+            if close_atlas_map {{
+                self.pause_menu = false;
+                self.screen = crate::game::Screen::Playing;
+                self.capture(true);
                 return;
             }}
 """
@@ -41,6 +48,9 @@ def self_test() -> None:
     assert patched.count(MARKER) == 1
     assert patched.index(MARKER) < patched.index("self.pad_back()")
     assert "Mode::Map" in patched and "Action::Close" in patched
+    assert "state.take_close()" in patched
+    assert "self.screen = crate::game::Screen::Playing" in patched
+    assert "self.capture(true)" in patched
     again, changed_again = patch_text(patched)
     assert not changed_again and again == patched
     print("Android Atlas Back patch self-test: passed (map-only, idempotent, exact anchor).")
