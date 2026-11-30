@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Route Android's system Back to closing only Atlas's full-screen map."""
+"""Route Android system Back (physical or soft navigation) through Atlas map close."""
 from pathlib import Path
 import sys
 
@@ -7,28 +7,56 @@ ANCHOR = """            self.pad.touch.clear();
             crate::platform::hide();
             if let Err(e) = self.pad_back() {
 """
-MARKER = "// Pavo: Android system Back closes Atlas map without invoking pad_back()."
+MARKER = "// Pavo: Android system Back and Escape share Atlas map close."
 INSERT = f"""{MARKER}
-            let close_atlas_map = self.native_on("atlas")
+            let atlas_map_back = self.native_on("atlas")
                 && crate::game::atlas_mod::with(|state| {{
-                    if !matches!(&state.mode, crate::game::atlas_mod::Mode::Map) {{
-                        return false;
-                    }}
-                    // Use the exact close action bound to the map's top-right X button.
-                    state.act(crate::game::atlas_mod::Action::Close, None);
-                    // This event path can return before atlas_bridge::frame consumes it.
-                    // Consume the request here and perform the same screen transition now.
-                    let _ = state.take_close();
-                    true
+                    matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
                 }});
-            if close_atlas_map {{
-                self.pause_menu = false;
-                self.screen = crate::game::Screen::Playing;
-                self.capture(true);
+            let android_back = matches!(
+                event.logical_key,
+                winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+            ) || (atlas_map_back
+                && matches!(
+                    event.logical_key,
+                    winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+                ));
+            if android_back {{
+                if crate::platform::active() {{
+                    crate::platform::hide();
+                    return;
+                }}
+                if self.pad.touch.editor.is_some() {{
+                    if self.pad.touch.request_editor_back() {{
+                        let _ = self.pad.touch.settings.save();
+                        self.settings.touch = self.pad.touch.settings.clone();
+                        self.pause = false;
+                    }}
+                    return;
+                }}
+                self.pad.touch.clear();
+                crate::platform::hide();
+                if atlas_map_back {{
+                    // Match the system Back transition exactly for both Android
+                    // navigation keys: consume Atlas' close request and leave
+                    // the paused overlay, rather than reopening it next frame.
+                    let close_requested = crate::game::atlas_mod::with(|state| {{
+                        state.act(crate::game::atlas_mod::Action::Close, None);
+                        state.take_close()
+                    }});
+                    if close_requested {{
+                        self.pause_menu = false;
+                        self.screen = crate::game::Screen::Playing;
+                        self.capture(true);
+                        return;
+                    }}
+                }}
+                if let Err(e) = self.pad_back() {{
+                    log::warn!("Android Back: {{e}}");
+                }}
                 return;
             }}
 """
-
 def patch_text(source: str) -> tuple[str, bool]:
     if MARKER in source:
         if source.count(MARKER) != 1:
@@ -48,13 +76,15 @@ def self_test() -> None:
     assert changed
     assert patched.count(MARKER) == 1
     assert patched.index(MARKER) < patched.index("self.pad_back()")
+    assert "NamedKey::BrowserBack" in patched
+    assert "NamedKey::Escape" in patched
     assert "Mode::Map" in patched and "Action::Close" in patched
     assert "state.take_close()" in patched
     assert "self.screen = crate::game::Screen::Playing" in patched
     assert "self.capture(true)" in patched
     again, changed_again = patch_text(patched)
     assert not changed_again and again == patched
-    print("Android Atlas Back patch self-test: passed (map-only, idempotent, exact anchor).")
+    print("Android Atlas Back patch self-test: passed (physical + soft Back, map-only, idempotent).")
 
 def main() -> None:
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
@@ -72,7 +102,7 @@ def main() -> None:
         game.write_text(patched, encoding="utf-8")
     print(
         "Android system Back: " +
-        ("Atlas map-only interception installed." if changed else "map-only interception already present.")
+        ("Atlas map Back/Escape interception installed." if changed else "map-only interception already present.")
     )
 
 if __name__ == "__main__":
