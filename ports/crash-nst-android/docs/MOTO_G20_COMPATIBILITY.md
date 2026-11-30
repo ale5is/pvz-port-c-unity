@@ -65,6 +65,16 @@ Las pruebas comparativas públicas de PanVK en Mali-G52 muestran:
 
 El perfil de Crash documenta un shader de geometría. Por tanto, no se debe elegir PanVK solo porque exponga Vulkan 1.3. Hay que comprobar primero qué características concretas necesita el juego y si el runtime puede emularlas.
 
+## Rendimiento publicado del Moto G20
+
+Notebookcheck registra para el Moto G20:
+- Basemark GPU 1.2 Vulkan Medium Offscreen 1080p: **15,81 FPS**.
+- Basemark GPU Vulkan Medium Native: **22,58 FPS**.
+- Vulkan Simple Offscreen 1280×720: **104,6 FPS** (escena simple; no representa un juego completo).
+- 3DMark Wild Life: **719 puntos**.
+
+Son benchmarks sintéticos y no predicen directamente Crash NST, pero muestran que la GPU tiene poco margen. La referencia de 30 FPS en Adreno 840 no es transferible al G52 MP1.
+
 ## Objetivo de rendimiento
 
 - Objetivo de diseño: 30 FPS.
@@ -72,7 +82,7 @@ El perfil de Crash documenta un shader de geometría. Por tanto, no se debe eleg
 - Referencia de Crash en Adreno 840: GPU p50 24,7–25,1 ms en N. Sanity Beach, con CPU, presentación y demás trabajo todavía por sumar.
 - El G20 tiene una GPU de entrada Mali-G52 MP1; no existe una medición pública de Crash NST en este teléfono.
 
-Conclusión de rendimiento: 30 FPS es una meta exigente y no demostrada. No se debe prometer ni descartar sin medir. El perfil actual de Crash no documenta un control de render scale; no se añadirá un selector de resolución fingido. Primero hay que localizar un punto de control real de resolución en el juego o en el host.
+Conclusión de rendimiento: 30 FPS es una meta muy exigente y no demostrada; con el modo por defecto puede ser poco probable. No se debe prometer ni descartar sin medir. El runtime permite presentar `op_mode=handheld` (720p) a juegos que consultan el modo de operación, pero el perfil Crash actual no lo fija ni tenemos evidencia de que Crash ajuste su resolución al consultarlo. Se estudiará como perfil experimental para el G20, no como ajuste confirmado. El perfil actual de Crash no documenta un control `render_base`/`RENDER_SCALE`; no se añadirá un selector de resolución fingido.
 
 ## Matriz de aceptación
 
