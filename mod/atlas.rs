@@ -450,6 +450,8 @@ pub enum Action {
     Toggle(usize),
     Delete(usize),
     Focus(Field),
+    /// Remove the last character from the currently focused editor field.
+    EraseChar,
     Color(u32),
     CycleDimension,
     ToggleHidden,
@@ -4511,6 +4513,18 @@ impl State {
                     e.focus = field;
                 }
             }
+            Action::EraseChar => {
+                if let Mode::Edit(e) = &mut self.mode {
+                    let focus = e.focus;
+                    if focus == Field::Name && e.suggested {
+                        e.name.clear();
+                    } else {
+                        e.field(focus).pop();
+                    }
+                    e.suggested = false;
+                    e.error = None;
+                }
+            }
             Action::Color(color) => {
                 if let Mode::Edit(e) = &mut self.mode {
                     e.color = color;
@@ -5877,7 +5891,8 @@ impl State {
             None => "Drag to move, tap +/- or [ / ] to zoom, B for a waypoint here, Space to centre, D to draw".into(),
         };
         let hint = out.fit(&hint, (size[0] - 40.0).max(1.0));
-        out.text(&hint, [34.0, size[1] - 31.0], MUTED);
+        // Keep the hint completely above the opaque bottom toolbar.
+        out.text(&hint, [34.0, (size[1] - 36.0).max(27.0)], MUTED);
         if live && self.share_asks() {
             self.draw_share_ask(out, size);
         }
@@ -5956,7 +5971,7 @@ impl State {
         let bottom_buttons = [
             ("Ptos", Action::OpenList, false),
             ("+", Action::CreateAtPointer, false),
-            ("Menu", Action::PauseMenu, false),
+            ("Close", Action::Close, false),
             ("Options", Action::GoPage(Page::Main), false),
             ("Undo", Action::UndoStroke, false),
             ("Draw", Action::ToggleDraw, self.draw.on),
@@ -6365,7 +6380,8 @@ fn draw_editor(out: &mut Out<'_>, size: [f32; 2], e: &Editor) {
     }
 
     out.text("Name", [left, py + 20.0], MUTED);
-    text_field(out, [left, py + 30.0, inner, 14.0], &e.name, e.focus == Field::Name, Field::Name);
+    text_field(out, [left, py + 30.0, inner - 24.0, 14.0], &e.name, e.focus == Field::Name, Field::Name);
+    out.button([left + inner - 22.0, py + 30.0, 22.0, 14.0], "Del", Action::EraseChar, false);
 
     let third = (inner - 8.0) / 3.0;
     for (i, (field, label)) in [(Field::X, "X"), (Field::Y, "Y"), (Field::Z, "Z")]
