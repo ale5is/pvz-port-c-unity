@@ -1,4 +1,4 @@
-# Flujo de captura GLSLC de Crash NST sin Mac ni ADB
+# Flujo de captura GLSLC de Crash NST sin Mac ni conexión ADB
 
 ## Por qué hace falta
 
@@ -13,7 +13,8 @@ El propio runtime Android guarda las capturas en `glslc_capture/` cuando el jueg
 ## Etapa A — preparar perfil provisional
 
 1. Clonar DroidPlay Core en una carpeta local y fijarlo al commit indicado en `upstream.lock`.
-2. Crear la copia provisional fuera del checkout:
+2. Instalar los requisitos del empaquetador y comprobarlos con `python scripts/build_android_from_nsp.py --check`: Python y sus módulos (`lz4`, `capstone`, `fontTools`, `zbic`, `PySide6`, zstd), .NET SDK 10, Android SDK, NDK, CMake, build-tools, plataforma Android y JDK 17 o posterior. El preflight también comprueba que exista el ejecutable `adb` (`adb version`), pero no necesita un teléfono conectado ni ejecuta pruebas sobre él.
+3. Crear la copia provisional fuera del checkout:
 
 ```bash
 python3 ports/crash-nst-android/scripts/prepare_provisional_profile.py \
@@ -23,7 +24,7 @@ python3 ports/crash-nst-android/scripts/prepare_provisional_profile.py \
 
 En Windows se usa `python` en vez de `python3`. El script copia el perfil completo, incluido `game.tsv`, las tablas de shaders y los parches. No copia la ROM ni claves. El perfil de salida debe quedar fuera de la carpeta del checkout upstream.
 
-3. Compilar una primera APK sin instalarla automáticamente:
+4. Compilar una primera APK sin instalarla automáticamente:
 
 **PowerShell**
 ```powershell
@@ -53,7 +54,7 @@ La primera APK puede tener elementos negros hasta que el juego compile los shade
 
 `Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture`
 
-4. Copiar esa carpeta completa al PC mediante transferencia USB/MTP o un gestor de archivos que tenga acceso a los datos de la aplicación. No hace falta leer características del dispositivo con ADB.
+4. Copiar esa carpeta completa al PC mediante transferencia USB/MTP o un gestor de archivos que tenga acceso a los datos de la aplicación. No hace falta conectar el dispositivo por ADB ni leer características del teléfono; la transferencia se realiza por USB/MTP.
 5. Verificar que existan los dos archivos indicados y que no estén vacíos.
 
 Si Android 11 o el gestor de archivos bloquea el acceso a `Android/data`, el siguiente cambio será añadir una acción de exportación ZIP mediante el selector de documentos Android (SAF). No se recurrirá a subir la ROM ni las claves.
@@ -78,7 +79,7 @@ bash ports/crash-nst-android/scripts/build_final_with_captures_linux.sh \
   /ruta/prod.keys /ruta/glslc_capture
 ```
 
-Los scripts verifican ambos archivos, eliminan cualquier selección de perfil provisional heredada y llaman al empaquetador con `--no-push`. Así se obtiene la APK final sin instalar ni copiar automáticamente por ADB.
+Los scripts verifican ambos archivos, eliminan cualquier selección de perfil provisional heredada y llaman al empaquetador con `--no-push`. Así se obtiene la APK final sin instalar ni copiar automáticamente al teléfono. El preflight exige que `adb` esté instalado, pero `--no-push` no necesita un dispositivo conectado.
 
 ## Protección de datos
 
