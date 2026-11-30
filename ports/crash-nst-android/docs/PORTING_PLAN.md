@@ -95,7 +95,7 @@ Esto **no es todavía un APK de juego**. Es el primer artefacto compilado del ru
 
 - La copia, las claves y los archivos extraídos permanecen en el equipo del usuario.
 - Ejecutar las herramientas oficiales de preparación contra el dump local.
-- Resolver los dos shaders GLSLC de runtime. La guía upstream usa capturas Mac; investigar si el host Android puede generar y exportar la captura en un primer arranque sin ADB.
+- Resolver los dos shaders GLSLC de runtime mediante el flujo provisional ya documentado: copiar el perfil oficial fuera de `dm/games`, compilar con `DM_GAMES_DIR` + `DM_GAMES_FIRST=1`, ejecutar el primer APK para que Android capture ambos shaders y exportar `glslc_capture` por USB/MTP. La build final usa `DM_GLSLC_CAPTURE` con el perfil registrado. Ver `docs/SHADER_CAPTURE_WORKFLOW.md`.
 - No subir NSP/XCI/NCA, keys, PAK, IGZ, shader packs ni capturas derivadas a GitHub.
 
 ### 5.4 Primer arranque
