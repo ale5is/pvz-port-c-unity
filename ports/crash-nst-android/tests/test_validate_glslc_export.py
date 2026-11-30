@@ -5,7 +5,14 @@ from validate_glslc_export import REQUIRED, TITLE_ID, ExportError, extract_verif
 
 class ExportValidationTests(unittest.TestCase):
     def make_zip(self, root, title_id=TITLE_ID, corrupt_hash=False, missing=None):
-        files = {name: b"capture:" + name.encode() for name in REQUIRED}
+        files = {}
+        for name in REQUIRED:
+            payload = b"synthetic-test-payload:" + name.encode()
+            data = bytearray(0x48 + len(payload))
+            data[:4] = bytes.fromhex("91688619")
+            data[0x44:0x48] = len(data).to_bytes(4, "little")
+            data[0x48:] = payload
+            files[name] = bytes(data)
         if missing:
             files.pop(missing)
         entries = []
@@ -40,6 +47,24 @@ class ExportValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaises(ExportError):
                 validate_archive(self.make_zip(Path(td), missing=sorted(REQUIRED)[0]))
+
+    def test_invalid_glslc_header_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = self.make_zip(root)
+            with zipfile.ZipFile(path, "r") as zf:
+                manifest = json.loads(zf.read("manifest.json"))
+                files = {name: zf.read(name) for name in REQUIRED}
+            bad_name = sorted(REQUIRED)[0]
+            files[bad_name] = b"not-a-glslc" + files[bad_name][11:]
+            entries = []
+            for name, data in files.items():
+                entries.append({"name": name, "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+            manifest["files"] = entries
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("manifest.json", json.dumps(manifest))
+                for name, data in files.items(): zf.writestr(name, data)
+            with self.assertRaises(ExportError): validate_archive(path)
 
     def test_extract_only_after_validation(self):
         with tempfile.TemporaryDirectory() as td:
