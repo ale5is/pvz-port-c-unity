@@ -29,6 +29,8 @@ El RomFS documentado tiene 171 archivos y 5,21 GB: 166 archivos IGA `.pak`, dos 
 
 ## Alcance real de la prueba publicada
 
+La prueba específica de Crash fue realizada el **14-11-2026** sobre DroidPlay Core `main` en el commit `4db3b789`, antes de la release v0.8.14. El commit que fijamos (`f9c4792d9a86ba67381562739c069f40d037943f`, v0.8.14, 25-11-2026) conserva el perfil, pero sus notas de release no dicen que Crash se haya vuelto a probar de forma específica. Por eso el primer build con v0.8.14 debe considerarse una revalidación, no asumir que la prueba histórica cubre automáticamente el nuevo commit.
+
 En un Samsung Galaxy Z Fold 8 con Snapdragon 8 Elite Gen 5 / Adreno 840, Android 17 y Vulkan 1.4, el autor documenta:
 
 - Arranque, avisos, bumper de Activision e introducción de Vicarious Visions.
@@ -41,7 +43,7 @@ En un Samsung Galaxy Z Fold 8 con Snapdragon 8 Elite Gen 5 / Adreno 840, Android
 - 2,15–2,19 GB PSS, de los cuales 0,81 GB eran gráficos.
 - Audio sin underruns reportados.
 
-**No está demostrado:** completar un nivel manualmente, jugar Crash 2 o Crash 3, ni ejecutar en Mali-G52 MP1 o en un dispositivo de 4 GB.
+**No está demostrado:** completar un nivel manualmente, jugar Crash 2 o Crash 3, ni ejecutar en Mali-G52 MP1 o en un dispositivo de 4 GB. El autor aclara que el nivel no fue completado y que Crash 2/3 no se probaron.
 
 ## Android: API y driver
 
