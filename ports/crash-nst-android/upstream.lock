@@ -1,0 +1,7 @@
+# Pinned upstream runtime for the Crash NST workstream
+repository=https://github.com/enjoyerofslop/droidplay-core
+tag=v0.8.14
+commit=f9c4792d9a86ba67381562739c069f40d037943f
+crash_title_id=0100D1B006744000
+crash_base_version=1.0.0
+android_min_platform=android-29
