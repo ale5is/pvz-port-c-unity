@@ -40,6 +40,7 @@ def main() -> int:
     check("Crash base version", "build\tv0\t1.0.0" in profile, "base 1.0.0")
     check("Crash profile memory pool", "app_pool\t0xCD500000" in profile, "app_pool 0xCD500000")
     check("Crash rewritten module memory", "mem_used\t0x5c00000" in profile, "mem_used 0x5c00000")
+    check("Crash runtime shader group", "shader_groups\t/archives/=archives /glslc_capture/=runtime" in profile, "IGA and runtime GLSLC shader groups")
     check("Shader count documented", "1,635 shaders" in game_readme, "1,635")
     check("All Crash shaders translated for Vulkan", "all 1,635 translate for Vulkan" in game_readme, "upstream README claim")
     check("Android build API baseline", "-DANDROID_PLATFORM=android-29" in android_readme, "android-29")
