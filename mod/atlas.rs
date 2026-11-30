@@ -5912,12 +5912,11 @@ impl State {
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
             ("Info", Action::GoPage(Page::Info), settings.time),
             ("Ptos", Action::OpenList, false),
-            ("X", Action::Close, false),
         ];
         let gap = 2.0;
         let left = 48.0;
-        let button_w = ((width - left - 5.0 - gap * 7.0) / 8.0).clamp(18.0, 43.0);
-        let total = button_w * 8.0 + gap * 7.0;
+        let button_w = ((width - left - 5.0 - gap * 6.0) / 7.0).clamp(18.0, 43.0);
+        let total = button_w * 7.0 + gap * 6.0;
         let mut x = (width - total - 4.0).max(left);
         for (label, action, active) in buttons {
             Self::atlas_map_button(
