@@ -3,6 +3,17 @@
 from pathlib import Path
 import sys
 
+OUTER = """        if matches!(&event,WindowEvent::KeyboardInput{event,..} if event.state==ElementState::Pressed && event.logical_key==winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack))
+        {
+"""
+OUTER_REPLACEMENT = """        if let WindowEvent::KeyboardInput { event, .. } = &event
+            && event.state == ElementState::Pressed
+            && (event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+                || (event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+                    && self.native_on("atlas")
+                    && crate::game::atlas_mod::with(|state| matches!(&state.mode, crate::game::atlas_mod::Mode::Map))))
+        {
+"""
 ANCHOR = """            self.pad.touch.clear();
             crate::platform::hide();
             if let Err(e) = self.pad_back() {
@@ -62,19 +73,22 @@ def patch_text(source: str) -> tuple[str, bool]:
         if source.count(MARKER) != 1:
             raise SystemExit("Android Atlas Back patch marker occurs more than once.")
         return source, False
+    outer_count = source.count(OUTER)
     count = source.count(ANCHOR)
-    if count != 1:
+    if outer_count != 1 or count != 1:
         raise SystemExit(
-            "Android Atlas Back patch: expected one pinned BrowserBack/pad_back anchor, "
-            f"found {count}; refusing to modify another input path."
+            "Android Atlas Back patch: expected one pinned BrowserBack condition and pad_back anchor, "
+            f"found condition={outer_count}, anchor={count}; refusing to modify another input path."
         )
+    source = source.replace(OUTER, OUTER_REPLACEMENT, 1)
     return source.replace(ANCHOR, INSERT + ANCHOR, 1), True
 
 def self_test() -> None:
-    fixture = "before\n" + ANCHOR + "after\n"
+    fixture = "before\n" + OUTER + ANCHOR + "after\n"
     patched, changed = patch_text(fixture)
     assert changed
     assert patched.count(MARKER) == 1
+    assert patched.index(OUTER_REPLACEMENT) < patched.index(MARKER)
     assert patched.index(MARKER) < patched.index("self.pad_back()")
     assert "NamedKey::BrowserBack" in patched
     assert "NamedKey::Escape" in patched
