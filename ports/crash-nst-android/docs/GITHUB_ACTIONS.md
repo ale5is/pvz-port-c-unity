@@ -1,50 +1,44 @@
-# GitHub Actions — runtime host y APK privado
+# GitHub Actions — runtime host y validación local de capturas
 
 ## Objetivo
-
-Usar Actions para validar el commit de DroidPlay Core fijado y compilar el host Android ARM64 sin datos del juego. El APK con la copia legal se prepara localmente; no se sube la ROM ni las claves.
+Auditar el commit fijado de DroidPlay Core y compilar el host Android ARM64 sin datos del juego. El APK con la copia legal y las capturas reales se prepara localmente; no se suben ROM, claves ni archivos derivados.
 
 ## Workflows
-
 | Workflow | Disparador | Resultado |
 |---|---|---|
-| `crash-plan-check.yml` | cambios de planificación | Valida estructura y evita archivos propietarios |
-| `crash-droidplay-host-build.yml` | cambios en el lockfile, auditor o workflow; manual | Compila `dmhost_app`, `nxloader` y `dmhost_cli` desde el SHA fijado |
+| crash-plan-check.yml | cambios del workstream | Valida estructura, higiene, sintaxis y pruebas del validador ZIP |
+| crash-droidplay-host-build.yml | lockfile, auditor o workflow; manual | Compila dmhost_app, nxloader y dmhost_cli desde el SHA fijado |
 
-El host build no crea un APK de juego. Publica las bibliotecas nativas ARM64 y logs como artifact para comprobar que el código upstream y el NDK compilan juntos.
+El host build no crea un APK de juego. Publica bibliotecas nativas ARM64 como artifact.
 
-## Toolchain fijado
+## Toolchain
+- DroidPlay Core: f9c4792d9a86ba67381562739c069f40d037943f.
+- ABI arm64-v8a; plataforma Android API 29.
+- Android NDK r27.2.12479018; CMake 3.22.1; Ninja.
+- Python 3.12; lz4, capstone, fonttools, mako y pyyaml.
 
-- DroidPlay Core: commit `f9c4792d9a86ba67381562739c069f40d037943f`.
-- ABI: `arm64-v8a`.
-- Plataforma Android de compilación: API 29, compatible por mínimo con el API 30 publicado del Moto G20.
-- Android NDK: r27.2.12479018.
-- CMake: 3.22.1.
-- Generador: Ninja.
-- Python: 3.12; dependencias del host `lz4`, `capstone`, `fonttools`, `mako` y `pyyaml`.
-
-El script `scripts/audit_upstream.py` verifica title ID, versión base, perfil de memoria, shader count, Vulkan 1.1 y la condición actual de carga de drivers Mali antes de compilar.
+El auditor verifica title ID, versión base, memoria, shaders, Vulkan 1.1, driver Mali y SHA upstream.
 
 ## Qué no hará Actions
-
 - No descarga ni procesa la ROM del usuario.
-- No recibe ni almacena keys, firmware, NSP/XCI/NCA, PAK/IGZ, películas, música, texturas, shaders o capturas derivadas.
+- No recibe keys, firmware, NSP/XCI/NCA, PAK/IGZ, películas, música, texturas, shaders ni capturas reales.
 - No declara compatibilidad del Moto G20 ni 30 FPS.
-- No construye un APK de juego vacío que parezca una release funcional.
+- No construye un APK vacío que parezca una release funcional.
 
-## Preparación local del juego
+## Flujo local
+El perfil registrado de Crash requiere dos GLSLC de ejecución. No se puede evitar el requisito Mac copiando el perfil oficial y etiquetándolo como provisional: esa técnica fue auditada y descartada porque no realiza la encuesta ni deriva un perfil provisional genuino.
 
-El dump y las claves permanecen en el equipo del usuario. El flujo de DroidPlay para Crash documenta dos shaders GLSLC compilados durante la ejecución. Para evitar depender de una build Mac, el workstream prepara una copia externa del perfil con `DM_GAMES_DIR` y `DM_GAMES_FIRST=1`: la primera APK provisional permite que el teléfono genere las capturas; luego se copian por USB/MTP y la build final usa `DM_GLSLC_CAPTURE`. Los comandos están en `docs/SHADER_CAPTURE_WORKFLOW.md`. Si Android 11 impide acceder a `Android/data`, el siguiente cambio será exportar un ZIP mediante SAF.
+DroidPlay contempla perfiles provisionales genuinos y recuperación de capturas desde el teléfono, pero el comando upstream --update-shaders usa ADB. Nuestra alternativa es añadir exportación SAF. El estado y el contrato del ZIP están en docs/SAF_SHADER_EXPORT.md; la integración Android sigue pendiente.
 
-## Costes y seguridad
+Cuando el teléfono exporte un ZIP real, se valida y extrae localmente:
+python ports/crash-nst-android/scripts/validate_glslc_export.py capture.zip --extract-to /ruta/local/glslc_capture
 
-- `contents: read` solamente.
-- Checkout upstream en SHA inmutable.
-- Sin secretos en jobs de compilación.
-- Artifacts con retención de 14 días.
-- El workflow pesado solo se dispara al cambiar el lockfile, el auditor o el propio workflow, además de la ejecución manual.
-- Si Actions queda bloqueado por facturación/cuotas, el mismo CMake/Ninja se podrá ejecutar localmente con NDK instalado.
+CI utiliza bytes sintéticos para probar el validador, nunca capturas del juego.
+
+## Seguridad y costes
+- contents: read; checkout upstream en SHA inmutable; sin secretos en jobs.
+- Artifacts nativos con retención de 14 días.
+- Si Actions queda bloqueado por facturación/cuotas, CMake/Ninja puede ejecutarse localmente con el NDK fijado.
 
 ## Criterio de éxito
-
-Éxito de CI significa únicamente que se compilaron los targets nativos del runtime. Para declarar un APK jugable se requiere el empaquetado local de la copia legal y evidencia separada del funcionamiento real del juego.
+CI verde significa que auditoría, pruebas sintéticas y/o compilación del host pasaron. No significa que SAF funcione en Android, que Crash sea jugable ni que el Moto G20 sostenga 30 FPS.
