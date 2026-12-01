@@ -23,7 +23,12 @@ fn atlas_screen_mouse_pressed(
         };
         let editing = matches!(&state.mode, crate::game::atlas_mod::Mode::Edit(_));
         state.press(button, screen.mouse, &widgets, here.as_ref());
-        state.pointer_buttons.insert(button);
+        // A close action resets the modal state inside press(). Do not
+        // reintroduce a captured button after that reset: Android may omit
+        // the matching pointer-up when Back or a screen transition follows.
+        if !matches!(&state.mode, crate::game::atlas_mod::Mode::Closed) {
+            state.pointer_buttons.insert(button);
+        }
         let text = focused.and_then(|field| {
             let crate::game::atlas_mod::Mode::Edit(editor) = &state.mode else {
                 return None;
