@@ -4544,10 +4544,13 @@ impl State {
     /// Bound scan bookkeeping as the player travels; the persistent tiles are
     /// not removed, only their in-memory "last scanned" entries.
     pub fn forget_far_biome_scans(&mut self, centre: (i32, i32), radius: i32) {
-        if self.biome_scans.len() < 4096 { return; }
-        self.biome_scans.retain(|(_, (x, z)), _| {
-            (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
-        });
+        if self.biome_scans.len() >= 4096 {
+            self.biome_scans.retain(|(_, (x, z)), _| {
+                (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
+            });
+        }
+        // Partial tiles must be pruned even before completed scan bookkeeping
+        // reaches its larger threshold: they carry several KiB each.
         self.biome_progress.retain(|(_, (x, z)), _| {
             (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
         });
