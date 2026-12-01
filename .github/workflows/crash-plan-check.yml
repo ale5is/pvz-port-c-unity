@@ -41,3 +41,33 @@ jobs:
         run: bash -n ports/crash-nst-android/scripts/build_final_with_captures_linux.sh
       - name: Check Linux Java patch verifier syntax
         run: bash -n ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh
+  compile-pinned-android-java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout this branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install the pinned Android compile platform
+        run: sdkmanager "platforms;android-35"
+
+      - name: Check out the exact DroidPlay Core source
+        env:
+          UPSTREAM_COMMIT: f9c4792d9a86ba67381562739c069f40d037943f
+        run: |
+          git clone --filter=blob:none https://github.com/enjoyerofslop/droidplay-core.git "$RUNNER_TEMP/droidplay-core"
+          git -C "$RUNNER_TEMP/droidplay-core" checkout --detach "$UPSTREAM_COMMIT"
+
+      - name: Apply the guarded Crash patch and compile every Android Java source
+        run: |
+          bash ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh \\
+            "$RUNNER_TEMP/droidplay-core" "$ANDROID_HOME"
