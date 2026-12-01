@@ -727,6 +727,8 @@ pub struct BiomeStore {
     pub dir: Option<PathBuf>,
     chunks: HashMap<(i32, i32), Box<BiomeTile>>,
     missing: HashSet<(i32, i32)>,
+    /// A failed read is not evidence that a saved biome tile is absent.
+    unreadable: HashSet<(i32, i32)>,
     dirty: HashSet<(i32, i32)>,
     used: HashMap<(i32, i32), u64>,
     clock: u64,
@@ -747,6 +749,7 @@ impl BiomeStore {
     fn can_put(&mut self, chunk: (i32, i32)) -> bool {
         if self.chunks.contains_key(&chunk) { return true; }
         self.load(chunk);
+        if self.unreadable.contains(&chunk) { return false; }
         if self.chunks.contains_key(&chunk) { return true; }
         while self.chunks.len() >= MAX_BIOME_TILES {
             let oldest = self.used.iter()
@@ -795,16 +798,25 @@ impl BiomeStore {
             return;
         };
         let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
+            Ok(bytes) => {
+                self.unreadable.remove(&chunk);
+                bytes
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.unreadable.remove(&chunk);
                 self.missing.insert(chunk);
                 return;
             }
             // A transient permission/device error is not proof that this
-            // explored chunk is absent. Leave it retryable on a later frame.
-            Err(_) => return,
+            // explored chunk is absent. Leave it retryable and block writes
+            // until a later read succeeds, avoiding replacement by an empty tile.
+            Err(_) => {
+                self.unreadable.insert(chunk);
+                return;
+            }
         };
         if let Some(tile) = decode_biome_tile(&bytes) {
+            self.unreadable.remove(&chunk);
             self.chunks.insert(chunk, Box::new(tile));
             self.touch(chunk);
             self.trim();
@@ -837,8 +849,10 @@ impl BiomeStore {
     }
     pub fn put(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
         self.load(chunk);
+        if self.unreadable.contains(&chunk) { return false; }
         if self.chunks.get(&chunk).is_some_and(|old| **old == tile) { return false; }
         self.missing.remove(&chunk);
+        self.unreadable.remove(&chunk);
         self.chunks.insert(chunk, Box::new(tile));
         self.dirty.insert(chunk);
         self.touch(chunk);
