@@ -745,7 +745,7 @@ impl BiomeStore {
     fn trim(&mut self) {
         while self.chunks.len() > MAX_BIOME_TILES {
             let oldest = self.used.iter()
-                .filter(|(chunk, _)| !self.dirty.contains(chunk))
+                .filter(|(chunk, _)| !self.dirty.contains(*chunk))
                 .min_by_key(|(_, used)| **used)
                 .map(|(chunk, _)| *chunk)
                 .or_else(|| self.used.iter().min_by_key(|(_, used)| **used).map(|(chunk, _)| *chunk));
