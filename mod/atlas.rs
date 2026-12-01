@@ -5178,7 +5178,15 @@ impl State {
     pub fn tile_stamp(&mut self, key: TileKey) -> u64 {
         let [x0, z0, x1, z1] = key.blocks();
         let sky = self.shading(key.cut).sky.to_bits();
-        self.view_maps().store(key.cut).view_stamp(x0, z0, x1, z1) ^ u64::from(sky) << 40
+        let store = self.view_maps().store(key.cut);
+        // Looking up a stamp must never spend the frame's region-read budget.
+        // Otherwise the stamp pass loads the regions first and leaves no reads
+        // for compose_tile, so distant tiles stay partial and are redrawn blank.
+        let budget = store.view_budget.take();
+        store.view_budget = Some(0);
+        let stamp = store.view_stamp(x0, z0, x1, z1);
+        store.view_budget = budget;
+        stamp ^ u64::from(sky) << 40
     }
 
     /// The day time `ticks` now, None where there is no sky (or no clock):
