@@ -344,7 +344,13 @@ fn upload_map_tiles(game: &mut Game<'_>) {
             return Vec::new();
         }
         state.begin_map_frame();
-        state.map.tiles(state.screen_size, state.map_cut(), state.gui_scale)
+        let active = state.map_cut();
+        let mut tiles = Vec::new();
+        if active != m::Cut::Surface && state.settings().surface_above_caves {
+            tiles.extend(state.map.tiles(state.screen_size, m::Cut::Surface, state.gui_scale));
+        }
+        tiles.extend(state.map.tiles(state.screen_size, active, state.gui_scale));
+        tiles
     });
     if tiles.is_empty() {
         return;
