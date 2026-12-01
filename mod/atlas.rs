@@ -10725,7 +10725,12 @@ mod biome_store_persistence_tests {
         assert!(maps.put_biome(Cut::Below(63), (0, 0), cave));
         assert_eq!(maps.biome_colour_at(Cut::Surface, 0, 0, 1), Some(0x11_2233));
         assert_eq!(maps.biome_colour_at(Cut::Below(63), 0, 0, 1), Some(0x44_5566));
-        assert_ne!(maps.biome_revision(Cut::Surface), maps.biome_revision(Cut::Below(63)));
+        let mut changed_surface = BiomeTile::default();
+        changed_surface.biome[0] = 3;
+        changed_surface.grass[0] = 0x77_8899;
+        assert!(maps.put_biome(Cut::Surface, (0, 0), changed_surface));
+        assert_eq!(maps.biome_revision(Cut::Surface), 2);
+        assert_eq!(maps.biome_revision(Cut::Below(63)), 1);
         assert!(maps.save());
 
         let mut reopened = Maps::default();
