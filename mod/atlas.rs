@@ -1199,7 +1199,7 @@ impl Store {
                     height += i64::from(column.1);
                     depth += u64::from(column.2);
                     light += u64::from(column.3);
-                    walls += u32::from(column.0 & WALL != 0);
+                    walls += if column.0 & WALL != 0 { 1 } else { 0 };
                 }
             }
         }
