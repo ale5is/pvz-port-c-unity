@@ -591,7 +591,7 @@ impl MapMode {
     pub const ALL: [MapMode; 3] = [MapMode::Auto, MapMode::Cave, MapMode::Layer];
     pub fn label(self) -> &'static str {
         match self {
-            MapMode::Auto => "Surface",
+            MapMode::Auto => "Auto",
             MapMode::Cave => "Cave",
             MapMode::Layer => "Layer",
         }
@@ -604,14 +604,35 @@ pub fn band_top(y: i32) -> i32 {
     y.div_euclid(CUT_DEPTH) * CUT_DEPTH + CUT_DEPTH - 1
 }
 
-/// The cut both maps show. Surface mode is independent of player height,
-/// light and ceilings: every visit contributes to one continuous JourneyMap-style
-/// surface map. Cave and Layer remain explicit alternatives.
-pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, _covered: bool, _ceiling: bool) -> Cut {
+/// JourneyMap-style automatic map selection: surface above ground, a
+/// persistent 16-block cave slice under a roof, and explicit manual modes.
+pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, covered: bool, ceiling: bool) -> Cut {
     match mode {
-        MapMode::Auto => Cut::Surface,
-        MapMode::Cave => Cut::Below(band_top(head)),
+        MapMode::Auto if !covered && !ceiling => Cut::Surface,
+        MapMode::Auto | MapMode::Cave => Cut::Below(band_top(head)),
         MapMode::Layer => Cut::Below(layer_y),
+    }
+}
+
+/// All cartography cuts worth scanning for one loaded chunk. Surface and
+/// every vertical cave slice are mapped even when the player is elsewhere;
+/// the active cut comes first so the currently visible map stays responsive.
+pub fn cuts_for_chunk(min_y: i32, top: i32, active: Cut) -> Vec<Cut> {
+    let mut cuts = vec![active];
+    if active != Cut::Surface {
+        cuts.push(Cut::Surface);
+    }
+    let mut y = band_top(min_y);
+    let last = band_top(top.max(min_y));
+    while y <= last {
+        let cut = Cut::Below(y);
+        if !cuts.contains(&cut) {
+            cuts.push(cut);
+        }
+        y += CUT_DEPTH;
+    }
+    if !cuts.contains(&Cut::Surface) {
+        cuts.push(Cut::Surface);
     }
 }
 
@@ -1639,7 +1660,7 @@ const ALIGNMENTS: &[(&str, &str)] = &[("center", "Center"), ("left", "Left"), ("
 const NORTH_COLORS: &[(&str, &str)] = &[("default", "Default"), ("red", "Red"), ("yellow", "Yellow"), ("blue", "Blue")];
 const NORTH_RGB: [u32; 4] = [INK, 0xFF5555, 0xFFFF55, 0x5599FF];
 const DISTANCE_MODES: &[(&str, &str)] = &[("off", "OFF"), ("looking", "Looking At"), ("always", "Always")];
-const MODES: &[(&str, &str)] = &[("auto", "Surface"), ("cave", "Cave"), ("layer", "Layer")];
+const MODES: &[(&str, &str)] = &[("auto", "Auto"), ("cave", "Cave"), ("layer", "Layer")];
 const CORNER_CHOICES: &[(&str, &str)] = &[
     ("top_left", "Top Left"),
     ("top_right", "Top Right"),
@@ -9659,6 +9680,28 @@ mod tests {
         assert_eq!(s.mode, Mode::Map);
         s.key("key.keyboard.escape", false, None, KEYS);
         assert!(s.take_close());
+    }
+
+    #[test]
+    fn atlas_scans_surface_and_every_cave_slice_without_standing_in_them() {
+        let cuts = cuts_for_chunk(-64, 319, Cut::Below(47));
+        assert_eq!(cuts[0], Cut::Below(47));
+        assert_eq!(cuts[1], Cut::Surface);
+        for y in (-49..=319).step_by(16) {
+            assert!(cuts.contains(&Cut::Below(y)));
+        }
+        assert_eq!(
+            cuts_for_chunk(-64, 319, Cut::Surface).first(),
+            Some(&Cut::Surface)
+        );
+    }
+
+    #[test]
+    fn auto_map_changes_view_without_losing_the_other_saved_layers() {
+        assert_eq!(cut_for(MapMode::Auto, 64, 70, false, false), Cut::Surface);
+        assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Below(31));
+        assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Below(111));
+        assert_eq!(cut_for(MapMode::Cave, 64, 70, false, false), Cut::Below(79));
     }
 
     #[test]
