@@ -276,7 +276,7 @@ pub(super) fn atlas_native_hud(
             || settings.show_mobs
             || settings.show_items
             || settings.show_others);
-    let show_info = settings.coords || settings.facing || settings.dimension_line || settings.chunk_line || settings.light_line || settings.weather_line;
+    let show_info = settings.coords || settings.biome || settings.facing || settings.dimension_line || settings.chunk_line || settings.light_line || settings.weather_line;
     if !show_info && !settings.time && !show_radar && !settings.on_map {
         return;
     }
@@ -462,6 +462,11 @@ pub(super) fn atlas_native_hud(
     if settings.coords {
         info_lines.push(format!("X: {:.0}  Y: {:.0}  Z: {:.0}", player.x, player.y, player.z));
     }
+    if settings.biome {
+        if let Some(name) = crate::game::atlas_bridge::current_biome_name(game, block_x, block_y, block_z) {
+            info_lines.push(format!("Biome: {name}"));
+        }
+    }
     if settings.facing {
         // Horizon yaw 0 faces south and 90 faces west.
         const DIRECTIONS: [&str; 8] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"];
@@ -487,21 +492,25 @@ pub(super) fn atlas_native_hud(
         info_lines.push(format!("Weather: {label}"));
     }
     if !info_lines.is_empty() {
-        let width = info_lines.iter().map(|line| game.native_text_width(line)).fold(0.0_f32, f32::max).min(220.0) + 10.0;
-        let height = info_lines.len() as f32 * 12.0 + 6.0;
+        let scale = settings.info_scale.clamp(0.4, 1.5);
+        let width = info_lines.iter().map(|line| game.native_text_width(line) * scale).fold(0.0_f32, f32::max).min(220.0) + 10.0;
+        let height = info_lines.len() as f32 * 12.0 * scale + 6.0;
         let (x, y) = corners.place(minimap.corner, width, height);
         let alpha = (settings.info_bg.clamp(0, 100) * 255 / 100) as u32;
         if alpha > 0 {
             game.native_fill(batch, [x, y, width, height], (alpha << 24) | 0x00101010);
         }
         for (index, line) in info_lines.iter().enumerate() {
-            let text_width = game.native_text_width(line);
+            let text_width = game.native_text_width(line) * scale;
             let tx = match settings.info_align {
                 1 => x + 5.0,
                 2 => x + width - 5.0 - text_width,
                 _ => x + (width - text_width) * 0.5,
             };
-            game.native_text(batch, line, [tx, y + 3.0 + index as f32 * 12.0], 0xFFFFFFFF, true);
+            let ty = y + 3.0 + index as f32 * 12.0 * scale;
+            let start = batch.vertices.len();
+            game.native_text(batch, line, [tx, ty], 0xFFFFFFFF, true);
+            batch.scale_since(start, tx, ty, scale, scale);
         }
     }
 }

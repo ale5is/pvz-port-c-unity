@@ -34,6 +34,8 @@ EXPECTED = {
     "corner": "settings.corner",
     "color_mode": "settings.color_mode",
     "info_coordinates": "settings.coords",
+    "info_biome": "settings.biome",
+    "info_scale": "settings.info_scale",
     "info_facing": "settings.facing",
     "info_dimension": "settings.dimension_line",
     "info_chunk": "settings.chunk_line",

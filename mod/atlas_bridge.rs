@@ -157,6 +157,14 @@ fn upload_minimap(game: &mut Game<'_>, x: f64, z: f64, yaw: f32) {
 
 /// A chunk is converted into 256 cached columns only when its world revision
 /// changes. Zoom and minimap size never trigger this scan.
+/// Resolve the player's current biome from the already-loaded chunk only.
+/// The minimap information panel must never load or generate a chunk.
+pub(super) fn current_biome_name(game: &Game<'_>, x: i32, y: i32, z: i32) -> Option<String> {
+    let chunk = game.world.chunks.get(&(x >> 4, z >> 4))?;
+    let biome_id = chunk.biome(x & 15, y, z & 15);
+    Some(world_biomes!(game).get(biome_id).name.clone())
+}
+
 fn scan_loaded_chunks(
     game: &Game<'_>,
     cut: m::Cut,
