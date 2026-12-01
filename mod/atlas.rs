@@ -1093,27 +1093,126 @@ struct Overview {
     columns: Vec<Column>,
     /// Which chunks were seen, a bit each.
     seen: [u64; REGION_CHUNKS / 64],
+    /// Exact summaries for aligned 8x8 chunk areas (one per map texel at
+    /// the farthest zoom). This keeps sparse explored chunks visible without
+    /// 64 hash lookups for every world-map pixel.
+    coarse8: [Option<Column>; 16],
     revision: u64,
     used: u64,
 }
 
 impl Overview {
     fn of(region: &Region) -> Self {
-        let mut o = Self { columns: vec![(0, 0, 0, 0); REGION_CHUNKS], seen: [0; REGION_CHUNKS / 64], revision: region.revision, used: 0 };
+        let mut o = Self {
+            columns: vec![(0, 0, 0, 0); REGION_CHUNKS],
+            seen: [0; REGION_CHUNKS / 64],
+            coarse8: [None; 16],
+            revision: region.revision,
+            used: 0,
+        };
         for (i, chunk) in region.chunks.iter().enumerate() {
             if let Some(t) = chunk {
-                o.set(i, t.column(8, 8));
+                o.columns[i] = t.column(8, 8);
+                o.seen[i / 64] |= 1 << (i % 64);
             }
         }
+        o.rebuild_coarse8();
         o
     }
+
     fn set(&mut self, i: usize, column: Column) {
         self.columns[i] = column;
         self.seen[i / 64] |= 1 << (i % 64);
+        let x = (i % REGION as usize) / 8 * 8;
+        let z = (i / REGION as usize) / 8 * 8;
+        let index = (z / 8) * 4 + x / 8;
+        self.coarse8[index] = self.aggregate8(x, z);
     }
+
     fn get(&self, i: usize) -> Option<Column> {
         (self.seen[i / 64] >> (i % 64) & 1 == 1).then(|| self.columns[i])
     }
+
+    fn get8(&self, x: i32, z: i32) -> Option<Column> {
+        if x < 0 || z < 0 || x >= REGION || z >= REGION || x % 8 != 0 || z % 8 != 0 {
+            return None;
+        }
+        self.coarse8[((z / 8) * 4 + x / 8) as usize]
+    }
+
+    fn aggregate8(&self, x: usize, z: usize) -> Option<Column> {
+        let mut columns = [(0, 0, 0, 0); 64];
+        let mut len = 0;
+        for dz in 0..8 {
+            for dx in 0..8 {
+                let i = (z + dz) * REGION as usize + x + dx;
+                if let Some(column) = self.get(i) {
+                    columns[len] = column;
+                    len += 1;
+                }
+            }
+        }
+        aggregate_columns(columns[..len].iter().copied())
+    }
+
+    fn rebuild_coarse8(&mut self) {
+        for z in (0..REGION as usize).step_by(8) {
+            for x in (0..REGION as usize).step_by(8) {
+                let index = (z / 8) * 4 + x / 8;
+                self.coarse8[index] = self.aggregate8(x, z);
+            }
+        }
+    }
+}
+
+fn aggregate_columns(columns: impl IntoIterator<Item = Column>) -> Option<Column> {
+    let mut seen = 0u32;
+    let mut kinds = [0u32; 128];
+    let mut walls = 0u32;
+    let mut rgb = [0u64; 3];
+    let mut height = 0i64;
+    let mut depth = 0u64;
+    let mut sky_light = 0u64;
+    let mut block_light = 0u64;
+
+    for column in columns {
+        seen += 1;
+        let kind = ((column.0 & KIND) >> 24) as usize;
+        if kind == 0 {
+            continue;
+        }
+        kinds[kind] += 1;
+        let [_, red, green, blue] = column.0.to_be_bytes();
+        rgb[0] += u64::from(red);
+        rgb[1] += u64::from(green);
+        rgb[2] += u64::from(blue);
+        height += i64::from(column.1);
+        depth += u64::from(column.2);
+        sky_light += u64::from((column.3 >> 4) & 15);
+        block_light += u64::from(column.3 & 15);
+        walls += u32::from(column.0 & WALL != 0);
+    }
+
+    if seen == 0 {
+        return None;
+    }
+    let count: u32 = kinds.iter().sum();
+    if count == 0 {
+        return Some((0, 0, 0, 0));
+    }
+    let kind = kinds.iter().enumerate().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k as u32);
+    let average = |sum: u64| ((sum + u64::from(count / 2)) / u64::from(count)) as u32;
+    let color = (kind << 24)
+        | (average(rgb[0]) << 16)
+        | (average(rgb[1]) << 8)
+        | average(rgb[2])
+        | if walls * 2 >= count { WALL } else { 0 };
+    Some((
+        color,
+        (height / i64::from(count)) as i16,
+        (depth / u64::from(count)) as u8,
+        average_packed_light(sky_light, block_light, count),
+    ))
 }
 const MAGIC: &[u8; 4] = b"ATL4";
 /// The previous format with block light only, still read.
@@ -1514,72 +1613,40 @@ impl Store {
         let z0 = z - step / 2;
         let x1 = x0 + step - 1;
         let z1 = z0 + step - 1;
-        let mut seen = 0u32;
-        let mut kinds = [0u32; 128];
-        let mut walls = 0u32;
-        let mut rgb = [0u64; 3];
-        let mut height = 0i64;
-        let mut depth = 0u64;
-        let mut sky_light = 0u64;
-        let mut block_light = 0u64;
-
-        // At distant zoom levels one texel can cover thousands of chunks.
-        // Exhaustively walking that area for every screen pixel makes a
-        // 128x128 map redraw scale with the explored world's size. Sample a
-        // deterministic grid of at most 4x4 chunk overviews instead. Close
-        // zooms still sample every covered chunk, preserving small details.
         let first_cx = x0.div_euclid(16);
         let first_cz = z0.div_euclid(16);
+
+        // At the farthest zoom a texel is exactly an aligned 8x8 chunk
+        // square. Use its pre-aggregated region summary so a single explored
+        // chunk anywhere in that square remains visible at O(1) per texel.
+        if step == 128 {
+            let local_x = first_cx.rem_euclid(REGION);
+            let local_z = first_cz.rem_euclid(REGION);
+            if local_x % 8 == 0 && local_z % 8 == 0 {
+                let region = (region_of(first_cx), region_of(first_cz));
+                return self.overview(region).and_then(|o| o.get8(local_x, local_z));
+            }
+        }
+
+        // Closer zooms cover at most 4x4 chunks per texel, so sample every
+        // covered chunk exactly rather than approximating with a grid.
         let chunks_x = (x1.div_euclid(16) - first_cx + 1).max(1);
         let chunks_z = (z1.div_euclid(16) - first_cz + 1).max(1);
         let samples_x = chunks_x.min(4);
         let samples_z = chunks_z.min(4);
+        let mut columns = Vec::with_capacity((samples_x * samples_z) as usize);
 
-        for sz in 0..samples_z {
-            let cz = first_cz + overview_sample_offset(sz, chunks_z, samples_z);
-            for sx in 0..samples_x {
-                let cx = first_cx + overview_sample_offset(sx, chunks_x, samples_x);
-                let r = (region_of(cx), region_of(cz));
-                let Some(column) = self.overview(r).and_then(|o| o.get(region_index(cx, cz))) else {
-                    continue;
-                };
-                seen += 1;
-                let kind = ((column.0 & KIND) >> 24) as usize;
-                if kind != 0 {
-                    kinds[kind] += 1;
-                    let [_, red, green, blue] = column.0.to_be_bytes();
-                    rgb[0] += u64::from(red);
-                    rgb[1] += u64::from(green);
-                    rgb[2] += u64::from(blue);
-                    height += i64::from(column.1);
-                    depth += u64::from(column.2);
-                    sky_light += u64::from((column.3 >> 4) & 15);
-                    block_light += u64::from(column.3 & 15);
-                    walls += if column.0 & WALL != 0 { 1 } else { 0 };
+        for cz in 0..chunks_z {
+            for cx in 0..chunks_x {
+                let chunk_x = first_cx + cx;
+                let chunk_z = first_cz + cz;
+                let region = (region_of(chunk_x), region_of(chunk_z));
+                if let Some(column) = self.overview(region).and_then(|o| o.get(region_index(chunk_x, chunk_z))) {
+                    columns.push(column);
                 }
             }
         }
-
-        if seen == 0 {
-            return None;
-        }
-        let count: u32 = kinds.iter().sum();
-        if count == 0 {
-            return Some((0, 0, 0, 0));
-        }
-        let kind = kinds.iter().enumerate().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k as u32);
-        let average = |sum: u64| ((sum + u64::from(count / 2)) / u64::from(count)) as u32;
-        let color = (kind << 24)
-            | (average(rgb[0]) << 16)
-            | (average(rgb[1]) << 8)
-            | average(rgb[2])
-            | if walls * 2 >= count { WALL } else { 0 };
-        Some((
-            color,
-            (height / i64::from(count)) as i16,
-            (depth / u64::from(count)) as u8,
-            average_packed_light(sky_light, block_light, count),
-        ))
+        aggregate_columns(columns)
     }
 
     /// Region `r`'s overview: kept, else made from it in memory or read.
