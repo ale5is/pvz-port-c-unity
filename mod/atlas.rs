@@ -9669,6 +9669,55 @@ mod tests {
     }
 
     #[test]
+    fn world_map_hud_controls_stay_separate_on_mobile_and_desktop_sizes() {
+        let mut state = State::default();
+        state.open_map(Some(&here(OVERWORLD)), None);
+        let controls = [
+            Action::Opt(6),
+            Action::CycleMapMode,
+            Action::CycleMapDimension,
+            Action::GoPage(Page::Radar),
+            Action::GoPage(Page::Overlay),
+            Action::GoPage(Page::Info),
+            Action::Close,
+            Action::Centre,
+            Action::ZoomIn,
+            Action::ZoomOut,
+            Action::OpenList,
+            Action::CreateAtPointer,
+            Action::GoPage(Page::Main),
+            Action::UndoStroke,
+            Action::ToggleDraw,
+        ];
+        for size in [[240.0, 135.0], [320.0, 180.0], [427.0, 240.0], [640.0, 360.0]] {
+            let (_, widgets) = state.screen(size, [0.0, 0.0], Some(&here(OVERWORLD)), &measure);
+            let rects: Vec<_> = controls
+                .iter()
+                .map(|action| {
+                    widgets
+                        .iter()
+                        .find(|widget| widget.action == *action)
+                        .unwrap_or_else(|| panic!("missing {action:?} at {size:?}"))
+                        .rect
+                })
+                .collect();
+            for i in 0..rects.len() {
+                for j in i + 1..rects.len() {
+                    let a = rects[i];
+                    let b = rects[j];
+                    let overlap = a[0] < b[0] + b[2]
+                        && a[0] + a[2] > b[0]
+                        && a[1] < b[1] + b[3]
+                        && a[1] + a[3] > b[1];
+                    assert!(!overlap, "Atlas HUD controls {i} and {j} overlap at {size:?}: {a:?} / {b:?}");
+                }
+            }
+            let close = rects[6];
+            assert!(close[0] + close[2] >= size[0] - 4.0, "X must stay at the upper-right edge: {close:?}");
+        }
+    }
+
+    #[test]
     fn world_map_tiles_cover_the_screen_at_a_pixel_or_more() {
         assert_eq!(map_level(0.25), 0);
         assert_eq!(map_level(1.0), 0);
