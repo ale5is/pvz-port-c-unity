@@ -7850,6 +7850,36 @@ mod tests {
     }
 
     #[test]
+    fn editing_a_waypoint_renames_it_without_a_destructive_editor_button() {
+        let mut s = State::default();
+        s.waypoints.push(Waypoint {
+            name: "Old base".into(),
+            pos: [12, 64, -8],
+            dimension: OVERWORLD.into(),
+            ..Waypoint::default()
+        });
+        s.open_edit(0, Back::Map);
+        let measure = |t: &str| t.chars().count() as f32 * 6.0;
+        let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
+        assert!(widgets.iter().any(|w| w.action == Action::Focus(Field::Name)));
+        assert!(!widgets.iter().any(|w| matches!(w.action, Action::Delete(_))));
+
+        s.act(Action::Focus(Field::Name), None);
+        for _ in 0.."Old base".chars().count() {
+            s.act(Action::EraseChar, None);
+        }
+        for c in "New base".chars() {
+            s.char_typed(c);
+        }
+        s.act(Action::Save, None);
+
+        assert_eq!(s.waypoints.len(), 1);
+        assert_eq!(s.waypoints[0].name, "New base");
+        assert_eq!(s.waypoints[0].pos, [12, 64, -8]);
+        assert_eq!(s.mode, Mode::Map);
+    }
+
+    #[test]
     fn bad_coordinates_are_refused() {
         let mut s = State::default();
         s.open_create(&here(OVERWORLD), Back::List, None);
