@@ -45,8 +45,8 @@ def main() -> None:
     ),
     (
         "atlas",
-        "Horizon Atlas",
-        "A minimap, explored-world map and waypoint navigation",
+        "JourneyMap",
+        "JourneyMap minimap, explored-world map, layers and waypoint navigation",
     ),
 ];'''
     source = replace_once(source, old_end, new_end, "Android bundled native mod entries")
