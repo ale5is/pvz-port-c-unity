@@ -918,11 +918,13 @@ impl Default for Shading {
 pub struct ShadedChunk {
     pub rgba: [[u8; 4]; 256],
     pub kind: [u8; 256],
+    /// Captured packed sky/block light, shared by both map compositors.
+    pub light: [u8; 256],
 }
 
 /// Chunk `chunk` of `store`, shaded with its surface kind retained.
 fn shade_chunk(store: &mut Store, chunk: (i32, i32), how: Shading) -> Rc<ShadedChunk> {
-    let mut out = ShadedChunk { rgba: [[0u8; 4]; 256], kind: [0u8; 256] };
+    let mut out = ShadedChunk { rgba: [[0u8; 4]; 256], kind: [0u8; 256], light: [0u8; 256] };
     let mut column = |x: i32, z: i32| store.column(x, z);
     for z in 0..16 {
         for x in 0..16 {
@@ -931,7 +933,10 @@ fn shade_chunk(store: &mut Store, chunk: (i32, i32), how: Shading) -> Rc<ShadedC
             let index = (z * 16 + x) as usize;
             if let Some(rgba) = shaded(&mut column, wx, wz, 1, how) {
                 out.rgba[index] = rgba;
-                out.kind[index] = column(wx, wz).map_or(0, |c| ((c.0 & KIND) >> 24) as u8);
+                if let Some(c) = column(wx, wz) {
+                    out.kind[index] = ((c.0 & KIND) >> 24) as u8;
+                    out.light[index] = c.3;
+                }
             }
         }
     }
@@ -4733,7 +4738,8 @@ impl State {
                     let Some((c, h, ..)) = store.column(x, z) else {
                         continue;
                     };
-                    let dark = i32::from(light(x, i32::from(h) + 1, z)) < st.light_level;
+                    let packed_light = last.as_ref().map_or(0, |l| l.1.light[((z & 15) * 16 + (x & 15)) as usize]);
+                    let dark = i32::from(packed_light) < st.light_level;
                     if c & KIND == LAND && c & WALL == 0 && dark {
                         tint(&mut self.mini_image, o, [230, 30, 30]);
                     }
@@ -5922,6 +5928,29 @@ impl State {
                     out[offset] = (f32::from(r) * shade).clamp(0.0, 255.0) as u8;
                     out[offset + 1] = (f32::from(g) * shade).clamp(0.0, 255.0) as u8;
                     out[offset + 2] = (f32::from(b) * shade).clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        if self.settings().light_overlay {
+            let level = self.settings().light_level;
+            let n = 1i32 << key.level;
+            let [x0, z0, ..] = key.blocks();
+            let store = self.view_maps().store(key.cut);
+            let far = key.level >= OVERVIEW_LEVEL;
+            for j in 0..MAP_TEXELS {
+                for i in 0..MAP_TEXELS {
+                    let offset = ((j * MAP_TEXELS + i) * 4) as usize;
+                    if out[offset + 3] == 0 { continue; }
+                    let (x, z) = (x0 + i * n + n / 2, z0 + j * n + n / 2);
+                    let column = if far {
+                        store.overview_area_column(x, z, n)
+                    } else {
+                        store.view_column(x, z)
+                    };
+                    let Some((color, _, _, packed_light)) = column else { continue; };
+                    if color & KIND == LAND && color & WALL == 0 && i32::from(packed_light) < level {
+                        tint(&mut out, offset, [230, 30, 30]);
+                    }
                 }
             }
         }
