@@ -172,9 +172,7 @@ pub(super) fn atlas_native_hud(
     let Some(minimap) = game.native_minimap_now() else {
         return;
     };
-    if minimap.corner != horizon_client::extras::Corner::TopRight
-        || !game.native_corner_shown(minimap.corner)
-    {
+    if !game.native_corner_shown(minimap.corner) {
         return;
     }
 
@@ -191,23 +189,38 @@ pub(super) fn atlas_native_hud(
     };
     let size = minimap.size;
     let half = size * 0.5;
-    let reserved = {
-        let effects = &game.potions.effects.list;
-        if effects.is_empty() {
-            0.0
-        } else {
-            let harmful = effects.iter().any(|effect| {
-                horizon_client::brewing::effect(effect.id)
-                    .is_some_and(|info| {
-                        info.category != horizon_client::brewing::Category::Beneficial
-                    })
-            });
-            if harmful { 50.0 } else { 25.0 }
+    let reserved = match minimap.corner {
+        horizon_client::extras::Corner::TopRight => {
+            let effects = &game.potions.effects.list;
+            if effects.is_empty() {
+                0.0
+            } else {
+                let harmful = effects.iter().any(|effect| {
+                    horizon_client::brewing::effect(effect.id)
+                        .is_some_and(|info| {
+                            info.category != horizon_client::brewing::Category::Beneficial
+                        })
+                });
+                if harmful { 50.0 } else { 25.0 }
+            }
         }
+        // Android reserves this strip for the touch HUD before placing
+        // corner overlays, matching Game::draw_extras.
+        horizon_client::extras::Corner::TopLeft => 26.0,
+        horizon_client::extras::Corner::BottomLeft
+        | horizon_client::extras::Corner::BottomRight => 0.0,
     };
     let center = [
-        batch.width - 2.0 - half,
-        reserved + 2.0 + half,
+        if minimap.corner.left() {
+            2.0 + half
+        } else {
+            batch.width - 2.0 - half
+        },
+        if minimap.corner.top() {
+            reserved + 2.0 + half
+        } else {
+            batch.height - 2.0 - half
+        },
     ];
     // Use the exact grid that composed the Atlas minimap texture. Horizon's
     // native zoom can differ from Atlas' configured zoom, so rebuilding this
