@@ -3032,6 +3032,10 @@ struct Left {
     dir: PathBuf,
     stores: HashMap<Cut, Store>,
     biomes: HashMap<Cut, BiomeStore>,
+    cut_used: HashMap<Cut, u64>,
+    cut_clock: u64,
+    biome_used: HashMap<Cut, u64>,
+    biome_clock: u64,
     portals: ChunkMarks,
     new_chunks: ChunkMarks,
 }
@@ -3073,6 +3077,10 @@ impl Maps {
                 dir: old,
                 stores,
                 biomes,
+                cut_used: std::mem::take(&mut self.cut_used),
+                cut_clock: std::mem::replace(&mut self.cut_clock, 0),
+                biome_used: std::mem::take(&mut self.biome_used),
+                biome_clock: std::mem::replace(&mut self.biome_clock, 0),
                 portals: std::mem::take(&mut self.portals),
                 new_chunks: std::mem::take(&mut self.new_chunks),
             });
@@ -3084,6 +3092,10 @@ impl Maps {
             let l = self.left.swap_remove(i);
             self.stores = l.stores;
             self.biomes = l.biomes;
+            self.cut_used = l.cut_used;
+            self.cut_clock = l.cut_clock;
+            self.biome_used = l.biome_used;
+            self.biome_clock = l.biome_clock;
             for st in self.stores.values_mut() {
                 st.next_revision = st.next_revision.max(self.next_revision);
             }
