@@ -2705,6 +2705,12 @@ fn tint(image: &mut [u8], o: usize, rgb: [u16; 3]) {
     }
 }
 
+/// The same light-level rule is used by the minimap and the explored map.
+#[inline]
+fn light_overlay_dark(color: u32, packed_light: u8, level: i32) -> bool {
+    color & KIND == LAND && color & WALL == 0 && i32::from(packed_light) < level
+}
+
 /// Draws the chunk borders on a composed minimap image, `width` texels wide
 /// in colour `GRID_RGB[color]`.
 pub fn tint_grid(grid: &MiniGrid, color: usize, width: i32, image: &mut [u8]) {
@@ -4619,7 +4625,7 @@ impl State {
     }
 
     /// `update_minimap`, with `light` for the block light at a position.
-    pub fn update_minimap_lit(&mut self, x: f64, z: f64, yaw: f32, light: &dyn Fn(i32, i32, i32) -> u8) -> bool {
+    pub fn update_minimap_lit(&mut self, x: f64, z: f64, yaw: f32, _light: &dyn Fn(i32, i32, i32) -> u8) -> bool {
         let seed = self.seed;
         let st = self.settings();
         // Another dimension's map (switched on the world map): where the
@@ -4735,12 +4741,11 @@ impl State {
                 for i in 0..n {
                     let o = (j * n + i) * 4;
                     let (x, z) = grid.block(i, j);
-                    let Some((c, h, ..)) = store.column(x, z) else {
+                    let Some((c, _, ..)) = store.column(x, z) else {
                         continue;
                     };
                     let packed_light = last.as_ref().map_or(0, |l| l.1.light[((z & 15) * 16 + (x & 15)) as usize]);
-                    let dark = i32::from(packed_light) < st.light_level;
-                    if c & KIND == LAND && c & WALL == 0 && dark {
+                    if light_overlay_dark(c, packed_light, st.light_level) {
                         tint(&mut self.mini_image, o, [230, 30, 30]);
                     }
                 }
@@ -5948,7 +5953,7 @@ impl State {
                         store.view_column(x, z)
                     };
                     let Some((color, _, _, packed_light)) = column else { continue; };
-                    if color & KIND == LAND && color & WALL == 0 && i32::from(packed_light) < level {
+                    if light_overlay_dark(color, packed_light, level) {
                         tint(&mut out, offset, [230, 30, 30]);
                     }
                 }
@@ -9883,6 +9888,19 @@ mod tests {
         s.change_settings(Settings { light_level: 0, ..st });
         assert!(s.update_minimap_lit(8.5, 8.5, 0.0, &|_, _, _| 0));
         assert_eq!(s.mini_image, plain);
+    }
+
+    #[test]
+    fn light_overlay_uses_the_same_persisted_packed_light_rule_for_both_maps() {
+        let land = LAND | 0x00336699;
+        let wall = WALL | LAND | 0x00336699;
+        assert!(light_overlay_dark(land, 0, 1));
+        assert!(light_overlay_dark(land, 1, 2));
+        assert!(!light_overlay_dark(land, 2, 2));
+        // Propagated sky occupies the high nibble and suppresses the dark mark.
+        assert!(!light_overlay_dark(land, 0x10, 1));
+        assert!(!light_overlay_dark(wall, 0, 1));
+        assert!(!light_overlay_dark(WATER | 0x00336699, 0, 1));
     }
 
     #[test]
