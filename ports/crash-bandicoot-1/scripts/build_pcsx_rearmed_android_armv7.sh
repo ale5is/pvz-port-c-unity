@@ -33,7 +33,7 @@ export CXX="${CXX}"
 export AS="${CC}"
 export CC_AS="${CC}"
 # Android API 22 predates bionic ftello/fseeko (introduced in API 24). PS1 disc images are below 2 GiB, so use the API-22-compatible stdio calls for this build.
-export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -Dftello=ftell -Dfseeko=fseek"
+export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -Dftello=ftell -Dfseeko=fseek -DHAVE_bgr888_to_x"
 export CXXFLAGS="${CFLAGS}"
 export LDFLAGS="-Wl,--no-undefined"
 cd "${WORK}"
