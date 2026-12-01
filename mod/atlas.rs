@@ -1,4 +1,4 @@
-// Horizon Atlas: a minimap, a world map and waypoints that share one map of
+// JourneyMap for PavoHorizon: a minimap, a world map and waypoints that share one map of
 // the world. Every chunk the player loads is scanned into map columns (the
 // map item's colours, heights and water depths) and kept on disk per world or
 // server and per dimension, so the world map shows everywhere you have been.
@@ -26,8 +26,8 @@ pub const ID: &str = "atlas";
 pub const NAME: &str = "JourneyMap";
 pub const VERSION: &str = "0.3.0";
 pub const DESCRIPTION: &str = "JourneyMap: a live minimap, an explored world map, configurable layers and waypoints. M opens the map, B makes a waypoint, U lists them.";
-/// Where bugs and ideas go: the last button of Options > Mods > Atlas.
-pub const ISSUES_URL: &str = "https://github.com/MrCloudy2/horizon-atlas/issues";
+/// Where bugs and ideas go: the last button of Options > Mods > JourneyMap.
+pub const ISSUES_URL: &str = "https://github.com/ale5is/pvz-port-c-unity/issues";
 const REPORT_LABEL: &str = "Report an Issue";
 /// The file the settings are kept in, in the mod's folder.
 pub const SETTINGS_FILE: &str = "settings.txt";
@@ -576,7 +576,7 @@ impl Cut {
     }
 }
 
-/// How the maps choose their cut (Options > Mods > Atlas, `/atlas mode`).
+/// How the maps choose their cut (Options > Mods > JourneyMap, `/atlas mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapMode {
     /// One continuous top-down surface map, regardless of player height.
@@ -2028,7 +2028,7 @@ settings! {
     north_color: usize = 0, "north_color", "North Compass Color", Waypoints, Kind::Choice(NORTH_COLORS);
 }
 
-/// What Options > Mods > Atlas shows: the main switches. The rest are on the
+/// What Options > Mods > JourneyMap shows: the main switches. The rest are on the
 /// settings screen.
 const QUICK: [&str; 5] = ["minimap", "mode", "dots", "labels", "rotate"];
 
@@ -2262,7 +2262,7 @@ impl Settings {
         Ok(())
     }
 
-    /// The buttons of Options > Mods > Atlas.
+    /// The buttons of Options > Mods > JourneyMap.
     pub fn labels(&self) -> Vec<String> {
         let mut out = vec!["All settings: press Y in the game".to_owned()];
         for key in QUICK {
@@ -2294,7 +2294,7 @@ impl Settings {
             [] | ["help"] => {
                 let pages: Vec<&str> = HELP_PAGES.iter().map(|p| p.0).collect();
                 let lines = [
-                    "Atlas commands (Tab completes them):".to_owned(),
+                    "JourneyMap commands (Tab completes them):".to_owned(),
                     "  /atlas <setting>: what it is and what it takes".to_owned(),
                     "  /atlas <setting> <value>: change it, e.g. /atlas zoom 2".to_owned(),
                     "  /atlas mode layer <y>: the maps at one height".to_owned(),
@@ -2316,31 +2316,31 @@ impl Settings {
                 }
                 None => {
                     let pages: Vec<&str> = HELP_PAGES.iter().map(|p| p.0).collect();
-                    (format!("Atlas: no page {page}; pages: {}", pages.join(", ")), false)
+                    (format!("JourneyMap: no page {page}; pages: {}", pages.join(", ")), false)
                 }
             },
             ["mode", m, y] => {
                 let before = *self;
                 match self.set("mode", m).and_then(|()| self.set("layer", y)) {
-                    Ok(()) => (format!("Atlas: mode {m}, layer Y {y}"), true),
+                    Ok(()) => (format!("JourneyMap: mode {m}, layer Y {y}"), true),
                     Err(e) => {
                         *self = before;
-                        (format!("Atlas: {e}"), false)
+                        (format!("JourneyMap: {e}"), false)
                     }
                 }
             }
             [key, value] => match self.set(key, value) {
-                Ok(()) => (format!("Atlas: {key} {value}"), true),
-                Err(e) => (format!("Atlas: {e}"), false),
+                Ok(()) => (format!("JourneyMap: {key} {value}"), true),
+                Err(e) => (format!("JourneyMap: {e}"), false),
             },
             [key] => match Opt::index(key) {
                 Some(i) => {
                     let o = OPTS[i];
-                    (format!("Atlas: {key} ({}) is {}; it takes {}", o.label, o.stored(self.raw(i)), o.takes()), false)
+                    (format!("JourneyMap: {key} ({}) is {}; it takes {}", o.label, o.stored(self.raw(i)), o.takes()), false)
                 }
-                None => (format!("Atlas: no setting {key} (/atlas help)"), false),
+                None => (format!("JourneyMap: no setting {key} (/atlas help)"), false),
             },
-            _ => ("Atlas: /atlas help lists the settings".into(), false),
+            _ => ("JourneyMap: /atlas help lists the settings".into(), false),
         }
     }
 
@@ -3296,7 +3296,7 @@ pub struct State {
     pub pause_menu_requested: bool,
     pub list_back_to: Back,
     pub settings_back_to: Back,
-    /// Options > Mods > Atlas and `/atlas`, read once.
+    /// Options > Mods > JourneyMap and `/atlas`, read once.
     pub settings: Option<Settings>,
     /// Changed on the mod's own screen, not written yet.
     pub settings_changed: bool,
@@ -4110,28 +4110,28 @@ impl State {
     /// Sets (or with `off`, forgets) this world's seed and keeps it.
     pub fn set_seed(&mut self, text: &str) -> String {
         let (Some(dir), Some(key)) = (self.dir.clone(), self.world.clone()) else {
-            return "Atlas: join a world first".into();
+            return "JourneyMap: join a world first".into();
         };
         let path = dir.join(seed_file(&key));
         if text.is_empty() {
             return match self.seed {
-                Some(seed) => format!("Atlas: this world's seed is {seed}"),
-                None => "Atlas: no seed set (/atlas seed <seed>)".into(),
+                Some(seed) => format!("JourneyMap: this world's seed is {seed}"),
+                None => "JourneyMap: no seed set (/atlas seed <seed>)".into(),
             };
         }
         self.mini_key = None;
         if text == "off" {
             self.seed = None;
             let _ = std::fs::remove_file(path);
-            return "Atlas: seed forgotten".into();
+            return "JourneyMap: seed forgotten".into();
         }
         let Some(seed) = parse_seed(text) else {
-            return "Atlas: /atlas seed <seed>".into();
+            return "JourneyMap: /atlas seed <seed>".into();
         };
         self.seed = Some(seed);
         let _ = std::fs::create_dir_all(&dir).and_then(|()| write_whole(&path, seed.to_string().as_bytes()));
         let hint = if self.settings().slime { "" } else { " (turn on with /atlas slime on)" };
-        format!("Atlas: seed {seed} for slime chunks{hint}")
+        format!("JourneyMap: seed {seed} for slime chunks{hint}")
     }
 
     /// New settings, to be written by the next hook that can.
@@ -4994,7 +4994,7 @@ impl State {
     /// What to say back.
     pub fn answer_share(&mut self, yes: bool) -> String {
         let (Some(dir), Some(key)) = (self.dir.clone(), self.world.clone()) else {
-            return "Atlas: join a server first".into();
+            return "JourneyMap: join a server first".into();
         };
         self.share_answer = Some(yes);
         if !yes {
@@ -5004,9 +5004,9 @@ impl State {
         let text = if yes { "on" } else { "off" };
         let _ = std::fs::create_dir_all(&dir).and_then(|()| write_whole(&dir.join(download_file(&key)), text.as_bytes()));
         if yes {
-            "Atlas: downloading this server's map (/atlas download never to stop)".into()
+            "JourneyMap: downloading this server's map (/atlas download never to stop)".into()
         } else {
-            "Atlas: this server's map won't be downloaded (/atlas download to change that)".into()
+            "JourneyMap: this server's map won't be downloaded (/atlas download to change that)".into()
         }
     }
 
@@ -5019,7 +5019,7 @@ impl State {
         if !self.share_asks() || std::mem::replace(&mut self.share_told, true) {
             return None;
         }
-        Some("Atlas: this server shares its map. Open the world map (M) to download it.".into())
+        Some("JourneyMap: this server shares its map. Open the world map (M) to download it.".into())
     }
 
     /// The world map's question about the server's map, centred near the top.
@@ -5434,7 +5434,7 @@ impl State {
         let to = next_dimension(&self.shown_dimension());
         self.show_dimension(to, Some(here));
         self.mini_key = None;
-        format!("Atlas: the maps show {}", dimension_label(&self.shown_dimension()))
+        format!("JourneyMap: the maps show {}", dimension_label(&self.shown_dimension()))
     }
 
     /// The dimension the world map shows.
@@ -6367,7 +6367,7 @@ impl State {
 
         // Top edge: map presentation, dimensions, overlays and close.
         // Opaque edge bars: the pause screen is rendered before this hook.
-        // Translucent bars let its Back button and labels bleed through Atlas.
+        // Translucent bars let its Back button and labels bleed through JourneyMap.
         out.fill([0.0, 0.0, width, 25.0], 0xFF101722);
         out.fill([0.0, height - 25.0, width, 25.0], 0xFF101722);
         out.fill([0.0, 25.0, width, 1.0], 0x8052677D);
@@ -6473,7 +6473,7 @@ fn atlas_map_button(
             0xFF1B2D45
         },
     );
-    // Atlas can run at very small GUI scales (especially on Android).
+    // JourneyMap can run at very small GUI scales (especially on Android).
     // Prefer a complete short caption over an ellipsized word that looks
     // clipped inside the narrow toolbar buttons.
     let available = (rect[2] - 8.0).max(0.0);
@@ -6626,7 +6626,7 @@ fn atlas_map_button(
         }
 
         // Keep navigation reachable with touch: Prev / Back / Next.
-        // Back returns to the parent settings page, or to Atlas map from Main.
+        // Back returns to the parent settings page, or to JourneyMap map from Main.
         let y = size[1] - 26.0;
         let pw = 74.0_f32.min((bw - 4.0).max(44.0));
         let prev = (sub > 0).then_some(Action::SubPage(-1));
@@ -6958,8 +6958,8 @@ pub fn hit(widgets: &[Widget], at: [f32; 2]) -> Option<Action> {
 
 // ---- Map sharing -------------------------------------------------------------
 //
-// A Horizon server running Atlas can send the map of every chunk it has had
-// loaded to the players who run Atlas too. It doesn't send colours: for each
+// A Horizon server running JourneyMap can send the map of every chunk it has had
+// loaded to the players who run JourneyMap too. It doesn't send colours: for each
 // column it keeps the few block states a map column is made of (from the top
 // down through what can be seen through, water included, to the ground), with
 // the column's biome and block light, so each player colours them with their
@@ -9095,7 +9095,7 @@ mod tests {
         assert!(s.update_minimap(h.pos[0], h.pos[2], 0.0));
         let own = s.mini_image[mid(&s)..mid(&s) + 4].to_vec();
         // The key: the Nether's map, where the player would be there (21, 21).
-        assert_eq!(s.switch_dimension(&h), "Atlas: the maps show Nether");
+        assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show Nether");
         assert_eq!(s.mini_here(&h).map(|m| m.pos), Some([21.0, 70.0, 21.0]));
         assert!(s.update_minimap(h.pos[0], h.pos[2], 0.0));
         let there = s.mini_image[mid(&s)..mid(&s) + 4].to_vec();
@@ -9116,9 +9116,9 @@ mod tests {
         assert!(s.mini_here(&h).is_none());
         s.settings = None;
         // The End: the same place, unscaled.
-        assert_eq!(s.switch_dimension(&h), "Atlas: the maps show The End");
+        assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show The End");
         assert_eq!(s.mini_here(&h).map(|m| m.pos), Some(h.pos));
-        assert_eq!(s.switch_dimension(&h), "Atlas: the maps show Overworld");
+        assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show Overworld");
         assert!(s.map_shown.is_none());
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -9384,16 +9384,16 @@ mod tests {
         assert_eq!(parse_seed(""), None);
         let dir = std::env::temp_dir().join(format!("atlas-seed-{}", std::process::id()));
         let mut s = State::default();
-        assert_eq!(s.command("seed 5"), "Atlas: join a world first");
+        assert_eq!(s.command("seed 5"), "JourneyMap: join a world first");
         s.load_world(Some("world-a".into()), dir.clone());
-        assert!(s.command("seed 12345").starts_with("Atlas: seed 12345"));
+        assert!(s.command("seed 12345").starts_with("JourneyMap: seed 12345"));
         s.load_world(Some("world-b".into()), dir.clone());
         assert_eq!(s.seed, None);
         s.load_world(Some("world-a".into()), dir.clone());
         assert_eq!(s.seed, Some(12345));
-        assert_eq!(s.command("slime on"), "Atlas: slime on");
+        assert_eq!(s.command("slime on"), "JourneyMap: slime on");
         assert!(s.settings().slime && s.take_changed_settings().is_some());
-        assert_eq!(s.command("seed off"), "Atlas: seed forgotten");
+        assert_eq!(s.command("seed off"), "JourneyMap: seed forgotten");
         assert_eq!(s.seed, None);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -9651,7 +9651,7 @@ mod tests {
         let s = Settings::read(|_| None);
         assert_eq!(s, Settings::default());
         let mut s = s;
-        assert_eq!(s.command("size 30"), ("Atlas: size 30".to_string(), true));
+        assert_eq!(s.command("size 30"), ("JourneyMap: size 30".to_string(), true));
         assert!(!s.command("size 120").1);
         assert!(s.command("mode layer -20").1);
         assert!(!s.command("mode layer high").1);
@@ -9667,7 +9667,7 @@ mod tests {
         let i = Opt::index("zoom").unwrap();
         assert_eq!(OPTS[i].text(back.raw(i)), "Blocks per Pixel: 2");
         let mut back = back;
-        assert_eq!(back.command("zoom").0, "Atlas: zoom (Blocks per Pixel) is 2; it takes 0.25, 0.5, 1, 2, 4, 8 or 16");
+        assert_eq!(back.command("zoom").0, "JourneyMap: zoom (Blocks per Pixel) is 2; it takes 0.25, 0.5, 1, 2, 4, 8 or 16");
         // Help: the commands, then any page's settings with their values.
         let help = back.command("").0;
         assert!(help.lines().count() >= 6 && help.contains("/atlas help <page>"), "{help}");
@@ -10141,7 +10141,7 @@ mod tests {
                         && a[0] + a[2] > b[0]
                         && a[1] < b[1] + b[3]
                         && a[1] + a[3] > b[1];
-                    assert!(!overlap, "Atlas HUD controls {i} and {j} overlap at {size:?}: {a:?} / {b:?}");
+                    assert!(!overlap, "JourneyMap HUD controls {i} and {j} overlap at {size:?}: {a:?} / {b:?}");
                 }
             }
             let close = rects[6];
@@ -10358,7 +10358,7 @@ pub(crate) mod bridge {
             return;
         }
 
-        // Once Atlas owns the paused screen, the published API-80 mouse
+        // Once JourneyMap owns the paused screen, the published API-80 mouse
         // hooks handle clicks. Keyboard events still arrive through native_key.
         if game.screen == crate::game::Screen::Paused {
             let here = crate::game::atlas_bridge::here(game);
