@@ -286,9 +286,9 @@ def patch_input_text(source: str) -> tuple[str, bool]:
                     state.pointer_buttons.clear();
                 });
             }
-            self.pad.touch_ui.cancel()
-            self.android_release_touch_keys(True)
-            return Ok(True)
+            self.pad.touch_ui.cancel();
+            self.android_release_touch_keys(true);
+            return Ok(true);
 """,
             1,
         )
@@ -415,13 +415,13 @@ pub(super) fn android_poll_keyboard(&mut self) {
         if self.pad.touch_ui.virtual_mouse {
         let direct = self.pad.touch_ui.direct_pointer(t.id, p, t.phase);
         if t.phase == TouchPhase::Cancelled:
-            self.pad.touch_ui.cancel()
-            self.android_release_touch_keys(True)
-            return Ok(True)
+            self.pad.touch_ui.cancel();
+            self.android_release_touch_keys(true);
+            return Ok(true);
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
-    assert input_patched.count("screen_open()") == 3
+    assert input_patched.count("screen_open()") == 4
     assert ".filter(|_| !crate::game::atlas_mod::screen_open())" in input_patched
     assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
     assert "crate::game::atlas_android_ime::poll(self);" in input_patched
