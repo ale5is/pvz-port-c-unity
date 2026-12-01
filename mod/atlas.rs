@@ -8,8 +8,10 @@
 // pointer is. Both maps show the same cut of the world: the surface, or a
 // cave or layer cross-section, each kept on disk on its own.
 //
-// This file is both the mod's Cargo library (its tests) and the module the
-// bundle adds to the game; it uses only std, and the hooks hand it plain data.
+// This is the module the Android bundle injects into Horizon's game crate.
+// The active-core integration-test target includes this same file as a module,
+// so its portable state, storage and rendering logic is tested without a fake
+// game implementation; the API-80 bridge is excluded only in that test build.
 //
 // Built on Waypoints by Nirokx (MIT): the waypoint list, the form, the
 // storage and the labels in the world. The map columns, their shading and the
