@@ -216,6 +216,47 @@ def patch_input_text(source: str) -> tuple[str, bool]:
     elif source.count(ime_marker) != 1:
         raise SystemExit("Atlas Android IME marker occurs more than once.")
 
+    drag_marker = "Pavo: Atlas routes finger drags through the map's pointer capture."
+    if drag_marker not in source:
+        menu_anchor = """    pub(super) fn android_menu_touch(
+        &mut self,
+        t: &Touch,
+        events: &dyn super::event_loop::EventLoopCtl,
+        id: WindowId,
+    ) {
+        self.android_sync_pointer();
+        if self.pad.touch_ui.virtual_mouse {
+"""
+        direct_anchor = "        let direct = self.pad.touch_ui.direct_pointer(t.id, p, t.phase);"
+        if source.count(menu_anchor) != 1 or source.count(direct_anchor) != 1:
+            raise SystemExit(
+                "Expected one Android menu-touch entry and one direct-pointer decision, found "
+                f"{source.count(menu_anchor)} and {source.count(direct_anchor)}."
+            )
+        source = source.replace(
+            menu_anchor,
+            """    pub(super) fn android_menu_touch(
+        &mut self,
+        t: &Touch,
+        events: &dyn super::event_loop::EventLoopCtl,
+        id: WindowId,
+    ) {
+        self.android_sync_pointer();
+        // Pavo: Atlas routes finger drags through the map's pointer capture.
+        let atlas_screen_open = crate::game::atlas_mod::screen_open();
+        if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {
+""",
+            1,
+        )
+        source = source.replace(
+            direct_anchor,
+            "        let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);",
+            1,
+        )
+        changed = True
+    elif source.count(drag_marker) != 1:
+        raise SystemExit("Atlas touch-drag marker occurs more than once.")
+
     release_marker = "Pavo: release Atlas-owned virtual keys even when they are configured as custom keys."
     if release_marker not in source:
         release_anchor = """    pub(super) fn android_menu_touch(
@@ -326,6 +367,14 @@ pub(super) fn android_poll_keyboard(&mut self) {
         self.android_custom_events();
     }
     pub(super) fn android_menu_touch(
+        &mut self,
+        t: &Touch,
+        events: &dyn super::event_loop::EventLoopCtl,
+        id: WindowId,
+    ) {
+        self.android_sync_pointer();
+        if self.pad.touch_ui.virtual_mouse {
+        let direct = self.pad.touch_ui.direct_pointer(t.id, p, t.phase);
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
@@ -336,6 +385,9 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "android_release_atlas_touch_keys" in input_patched
     assert "self.android_release_touch_keys(false);" in input_patched
     assert "self.keys.remove(&key);" in input_patched
+    assert "let atlas_screen_open = crate::game::atlas_mod::screen_open();" in input_patched
+    assert "if self.pad.touch_ui.virtual_mouse && !atlas_screen_open" in input_patched
+    assert "let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays/actions and IME routing; idempotent).")
