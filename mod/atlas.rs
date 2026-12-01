@@ -1165,6 +1165,67 @@ impl Store {
         self.overview(r)?.get(region_index(cx, cz))
     }
 
+    /// A zoomed-out texel represents an area, not just the one chunk at its
+    /// centre. Blend every explored chunk overview covered by that texel so
+    /// distant paths and explored terrain remain visible at every zoom.
+    pub fn overview_area_column(&mut self, x: i32, z: i32, step: i32) -> Option<Column> {
+        let step = step.max(16);
+        let x0 = x - step / 2;
+        let z0 = z - step / 2;
+        let x1 = x0 + step - 1;
+        let z1 = z0 + step - 1;
+        let mut seen = 0u32;
+        let mut kinds = [0u32; 128];
+        let mut walls = 0u32;
+        let mut rgb = [0u64; 3];
+        let mut height = 0i64;
+        let mut depth = 0u64;
+        let mut light = 0u64;
+
+        for cz in (z0 >> 4)..=(z1 >> 4) {
+            for cx in (x0 >> 4)..=(x1 >> 4) {
+                let r = (region_of(cx), region_of(cz));
+                let Some(column) = self.overview(r).and_then(|o| o.get(region_index(cx, cz))) else {
+                    continue;
+                };
+                seen += 1;
+                let kind = ((column.0 & KIND) >> 24) as usize;
+                if kind != 0 {
+                    kinds[kind] += 1;
+                    let [_, red, green, blue] = column.0.to_be_bytes();
+                    rgb[0] += u64::from(red);
+                    rgb[1] += u64::from(green);
+                    rgb[2] += u64::from(blue);
+                    height += i64::from(column.1);
+                    depth += u64::from(column.2);
+                    light += u64::from(column.3);
+                    walls += u32::from(column.0 & WALL != 0);
+                }
+            }
+        }
+
+        if seen == 0 {
+            return None;
+        }
+        let count: u32 = kinds.iter().sum();
+        if count == 0 {
+            return Some((0, 0, 0, 0));
+        }
+        let kind = kinds.iter().enumerate().max_by_key(|(_, n)| *n).map_or(0, |(k, _)| k as u32);
+        let average = |sum: u64| ((sum + u64::from(count / 2)) / u64::from(count)) as u32;
+        let color = (kind << 24)
+            | (average(rgb[0]) << 16)
+            | (average(rgb[1]) << 8)
+            | average(rgb[2])
+            | if walls * 2 >= count { WALL } else { 0 };
+        Some((
+            color,
+            (height / i64::from(count)) as i16,
+            (depth / u64::from(count)) as u8,
+            (light / u64::from(count)) as u8,
+        ))
+    }
+
     /// Region `r`'s overview: kept, else made from it in memory or read.
     fn overview(&mut self, r: (i32, i32)) -> Option<&mut Overview> {
         self.clock += 1;
@@ -2389,7 +2450,13 @@ pub fn compose_map_tile(store: &mut Store, key: TileKey, how: Shading, out: &mut
     out.clear();
     out.resize((MAP_TEXELS * MAP_TEXELS * 4) as usize, 0);
     let far = key.level >= OVERVIEW_LEVEL;
-    let mut column = |x: i32, z: i32| if far { store.overview_column(x, z) } else { store.view_column(x, z) };
+    let mut column = |x: i32, z: i32| {
+        if far {
+            store.overview_area_column(x, z, n)
+        } else {
+            store.view_column(x, z)
+        }
+    };
     for j in 0..MAP_TEXELS {
         for i in 0..MAP_TEXELS {
             let (x, z) = (x0 + i * n + n / 2, z0 + j * n + n / 2);
