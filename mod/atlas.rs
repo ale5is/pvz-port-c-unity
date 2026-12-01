@@ -10628,7 +10628,7 @@ mod tests {
                 _ => base,
             };
             let plain = everything(base);
-            let skip = GAME_SIDE.iter().any(|g| g.0 == o.key) || more.contains(&o.key) || timed.contains(&o.key);
+            let skip = GAME_SIDE.iter().any(|g| g.0 == o.key) || timed.contains(&o.key);
             if skip {
                 continue;
             }
