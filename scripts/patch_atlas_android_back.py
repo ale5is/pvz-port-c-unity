@@ -266,10 +266,11 @@ def patch_input_text(source: str) -> tuple[str, bool]:
 
     cancel_marker = "Pavo: cancel Atlas pointer capture when Android cancels a finger drag."
     if cancel_marker not in source:
-        cancel_anchor = """        if t.phase == TouchPhase.Cancelled:
-            self.pad.touch_ui.cancel()
-            self.android_release_touch_keys(True)
-            return Ok(True)
+        cancel_anchor = """        if t.phase == TouchPhase.Cancelled {
+            self.pad.touch_ui.cancel();
+            self.android_release_touch_keys(true);
+            return Ok(true);
+        }
 """
         if source.count(cancel_anchor) != 1:
             raise SystemExit(
@@ -278,7 +279,7 @@ def patch_input_text(source: str) -> tuple[str, bool]:
             )
         source = source.replace(
             cancel_anchor,
-            """        if t.phase == TouchPhase.Cancelled:
+            """        if t.phase == TouchPhase::Cancelled {
             // Pavo: cancel Atlas pointer capture when Android cancels a finger drag.
             if crate::game::atlas_mod::screen_open() {
                 crate::game::atlas_mod::with(|state| {
@@ -289,6 +290,7 @@ def patch_input_text(source: str) -> tuple[str, bool]:
             self.pad.touch_ui.cancel();
             self.android_release_touch_keys(true);
             return Ok(true);
+        }
 """,
             1,
         )
