@@ -4624,7 +4624,9 @@ impl State {
         self.update_minimap_lit(x, z, yaw, &|_, _, _| 15)
     }
 
-    /// `update_minimap`, with `light` for the block light at a position.
+    /// Compatibility entry point for the old live-light callback. Light
+    /// overlay samples now come from the same persisted packed-light columns
+    /// as the world map, so both views remain consistent across unloaded areas.
     pub fn update_minimap_lit(&mut self, x: f64, z: f64, yaw: f32, _light: &dyn Fn(i32, i32, i32) -> u8) -> bool {
         let seed = self.seed;
         let st = self.settings();
