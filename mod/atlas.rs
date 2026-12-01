@@ -1505,10 +1505,27 @@ impl Store {
         let mut rgb = [0u64; 3];
         let mut height = 0i64;
         let mut depth = 0u64;
-        let mut light = 0u64;
+        let mut sky_light = 0u64;
+        let mut block_light = 0u64;
 
-        for cz in (z0 >> 4)..=(z1 >> 4) {
-            for cx in (x0 >> 4)..=(x1 >> 4) {
+        // At distant zoom levels one texel can cover thousands of chunks.
+        // Exhaustively walking that area for every screen pixel makes a
+        // 128x128 map redraw scale with the explored world's size. Sample a
+        // deterministic grid of at most 4x4 chunk overviews instead. Close
+        // zooms still sample every covered chunk, preserving small details.
+        let first_cx = x0.div_euclid(16);
+        let first_cz = z0.div_euclid(16);
+        let chunks_x = (x1.div_euclid(16) - first_cx + 1).max(1);
+        let chunks_z = (z1.div_euclid(16) - first_cz + 1).max(1);
+        let stride_x = (chunks_x + 3) / 4;
+        let stride_z = (chunks_z + 3) / 4;
+        let samples_x = chunks_x.min(4);
+        let samples_z = chunks_z.min(4);
+
+        for sz in 0..samples_z {
+            let cz = first_cz + (sz * stride_z + stride_z / 2).min(chunks_z - 1);
+            for sx in 0..samples_x {
+                let cx = first_cx + (sx * stride_x + stride_x / 2).min(chunks_x - 1);
                 let r = (region_of(cx), region_of(cz));
                 let Some(column) = self.overview(r).and_then(|o| o.get(region_index(cx, cz))) else {
                     continue;
@@ -1523,7 +1540,8 @@ impl Store {
                     rgb[2] += u64::from(blue);
                     height += i64::from(column.1);
                     depth += u64::from(column.2);
-                    light += u64::from(column.3);
+                    sky_light += u64::from((column.3 >> 4) & 15);
+                    block_light += u64::from(column.3 & 15);
                     walls += if column.0 & WALL != 0 { 1 } else { 0 };
                 }
             }
@@ -1547,7 +1565,8 @@ impl Store {
             color,
             (height / i64::from(count)) as i16,
             (depth / u64::from(count)) as u8,
-            (light / u64::from(count)) as u8,
+            ((((sky_light + u64::from(count / 2)) / u64::from(count)).min(15) as u8) << 4)
+                | ((block_light + u64::from(count / 2)) / u64::from(count)).min(15) as u8,
         ))
     }
 
@@ -5961,6 +5980,13 @@ impl State {
                 }
             }
         }
+        // Layer reads above can consume the remaining per-frame region budget.
+        // Do not cache a partially overlaid image as complete: the next frame
+        // must retry it after the missing regions become available.
+        let complete = {
+            let store = self.view_maps().store(key.cut);
+            !std::mem::take(&mut store.view_short)
+        };
         (out, complete)
     }
 
