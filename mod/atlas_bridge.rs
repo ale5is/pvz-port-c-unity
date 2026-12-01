@@ -345,6 +345,7 @@ fn scan_biomes(game: &Game<'_>, player_x: f64, player_z: f64) {
             break;
         }
     }
+    m::with(|state| state.forget_far_biome_scans((cx, cz), 64));
 }
 
 /// Player position shared by the minimap, world map and waypoint controls.
