@@ -175,8 +175,8 @@ def patch_input_text(source: str) -> tuple[str, bool]:
         )
         source = source.replace(
             second,
-            "            // " + touch_marker + "\\n"
-            "            && !crate::game::atlas_mod::screen_open()\\n"
+            "            // " + touch_marker + "\n"
+            "            && !crate::game::atlas_mod::screen_open()\n"
             + second,
             1,
         )
@@ -185,16 +185,16 @@ def patch_input_text(source: str) -> tuple[str, bool]:
         raise SystemExit("Atlas touch input marker occurs more than once.")
 
     if ime_marker not in source:
-        ime_anchor = "pub(super) fn android_poll_keyboard(&mut self) {\\n        self.android_custom_events();"
+        ime_anchor = "pub(super) fn android_poll_keyboard(&mut self) {\n        self.android_custom_events();"
         if source.count(ime_anchor) != 1:
             raise SystemExit(
                 "Expected one Android keyboard polling entry point, "
                 f"found {source.count(ime_anchor)}."
             )
         ime_replacement = (
-            "pub(super) fn android_poll_keyboard(&mut self) {\\n"
-            "        // " + ime_marker + "\\n"
-            "        crate::game::atlas_android_ime::poll(self);\\n"
+            "pub(super) fn android_poll_keyboard(&mut self) {\n"
+            "        // " + ime_marker + "\n"
+            "        crate::game::atlas_android_ime::poll(self);\n"
             "        self.android_custom_events();"
         )
         source = source.replace(ime_anchor, ime_replacement, 1)
