@@ -10537,6 +10537,8 @@ mod tests {
             s.face_slot = Some(1);
             let mut t = grass(100);
             t.height[5] = 106;
+            // A sloped water edge, so Block Transparency changes its tint.
+            t.height[8] = 90;
             // Under sea level, for Terrain Depth.
             t.height[40] = 50;
             t.color[9] = WATER | 0x3F_76E4;
