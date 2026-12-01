@@ -10647,7 +10647,7 @@ mod biome_store_persistence_tests {
 
         assert!(state.update_minimap(0.0, 0.0, 0.0));
         assert!(!state.update_minimap(0.0, 0.0, 0.0), "unchanged biome data should keep the composed minimap");
-        state.put_biome_scan((0, 0), 1, BiomeTile::default());
+        state.put_biome_scan(Cut::Surface, (0, 0), 1, BiomeTile::default());
 
         let after = state.tile_stamp(tile);
         assert_ne!(before, after, "world-map tile stamp must include biome-data revision");
@@ -10706,6 +10706,33 @@ mod biome_store_persistence_tests {
         assert!(skylight_at_night[0] < skylight_at_day[0], "propagated skylight must follow the day/night brightness");
         assert_eq!(torch, block_light_at_night, "block light must remain independent of the day/night clock");
         assert!(unlit[0] > dark[0] && unlit[1] > dark[1] && unlit[2] > dark[2]);
+    }
+
+    #[test]
+    fn biome_tiles_are_isolated_between_surface_and_cave_cuts() {
+        let dir = std::env::temp_dir().join(format!("journeymap-cut-biomes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut maps = Maps::default();
+        maps.open(Some(dir.clone()));
+
+        let mut surface = BiomeTile::default();
+        surface.biome[0] = 1;
+        surface.grass[0] = 0x11_2233;
+        let mut cave = BiomeTile::default();
+        cave.biome[0] = 2;
+        cave.grass[0] = 0x44_5566;
+        assert!(maps.put_biome(Cut::Surface, (0, 0), surface));
+        assert!(maps.put_biome(Cut::Below(63), (0, 0), cave));
+        assert_eq!(maps.biome_colour_at(Cut::Surface, 0, 0, 1), Some(0x11_2233));
+        assert_eq!(maps.biome_colour_at(Cut::Below(63), 0, 0, 1), Some(0x44_5566));
+        assert_ne!(maps.biome_revision(Cut::Surface), maps.biome_revision(Cut::Below(63)));
+        assert!(maps.save());
+
+        let mut reopened = Maps::default();
+        reopened.open(Some(dir.clone()));
+        assert_eq!(reopened.biome_colour_at(Cut::Surface, 0, 0, 1), Some(0x11_2233));
+        assert_eq!(reopened.biome_colour_at(Cut::Below(63), 0, 0, 1), Some(0x44_5566));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
