@@ -3481,8 +3481,6 @@ pub struct State {
     /// When each loaded chunk was last scanned for a cut, and the world's
     /// revision then.
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
-    /// Terrain scans are tracked independently of biome scans.
-    pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
     /// Partial terrain tiles are private until all 256 columns are scanned.
     scan_progress: HashMap<(Cut, (i32, i32)), (u64, usize, Tile)>,
     /// Biome scans are tracked independently of terrain cuts.
