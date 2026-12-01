@@ -731,6 +731,7 @@ pub struct BiomeStore {
     dirty: HashSet<(i32, i32)>,
     used: HashMap<(i32, i32), u64>,
     clock: u64,
+    pub revision: u64,
 }
 const MAX_BIOME_TILES: usize = 512;
 
@@ -782,6 +783,16 @@ impl BiomeStore {
         self.load(chunk);
         self.chunks.get(&chunk).map(|tile| (**tile).clone())
     }
+
+    /// The biome's real grass tint at a world block coordinate. Avoids
+    /// cloning the 256-column tile for every map pixel.
+    pub fn grass_at(&mut self, x: i32, z: i32) -> Option<u32> {
+        let chunk = (x.div_euclid(16), z.div_euclid(16));
+        self.load(chunk);
+        self.touch(chunk);
+        let index = (z.rem_euclid(16) * 16 + x.rem_euclid(16)) as usize;
+        self.chunks.get(&chunk).map(|tile| tile.grass[index] & RGB)
+    }
     pub fn put(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
         self.load(chunk);
         if self.chunks.get(&chunk).is_some_and(|old| **old == tile) { return false; }
@@ -789,6 +800,7 @@ impl BiomeStore {
         self.chunks.insert(chunk, Box::new(tile));
         self.dirty.insert(chunk);
         self.touch(chunk);
+        self.revision = self.revision.wrapping_add(1);
         self.trim();
         true
     }
@@ -1872,6 +1884,7 @@ settings! {
     mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
     map_light: usize = 0, "map_light", "Surface Lighting", BlockMap, Kind::Choice(MAP_LIGHT_MODES);
     topography: bool = false, "topography", "Map Topography", BlockMap, Kind::Toggle;
+    biome_map: bool = false, "biome_map", "Biome Colour Map", BlockMap, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
@@ -5431,7 +5444,12 @@ impl State {
         store.view_budget = Some(0);
         let stamp = store.view_stamp(x0, z0, x1, z1);
         store.view_budget = budget;
-        stamp ^ u64::from(sky) << 40
+        let biome_revision = if self.settings().biome_map {
+            self.view_maps().biomes.revision
+        } else {
+            0
+        };
+        stamp ^ (u64::from(sky) << 40) ^ biome_revision.rotate_left(17) ^ u64::from(self.settings().biome_map)
     }
 
     /// The day time `ticks` now, None where there is no sky (or no clock):
@@ -5466,10 +5484,37 @@ impl State {
     pub fn compose_tile(&mut self, key: TileKey) -> (Vec<u8>, bool) {
         let mut out = Vec::new();
         let how = self.shading(key.cut);
-        let store = self.view_maps().store(key.cut);
-        store.view_short = false;
-        compose_map_tile(store, key, how, &mut out);
-        (out, !std::mem::take(&mut store.view_short))
+        let complete = {
+            let store = self.view_maps().store(key.cut);
+            store.view_short = false;
+            compose_map_tile(store, key, how, &mut out);
+            !std::mem::take(&mut store.view_short)
+        };
+        if self.settings().biome_map {
+            let n = 1i32 << key.level;
+            let [x0, z0, ..] = key.blocks();
+            let biomes = &mut self.view_maps().biomes;
+            for j in 0..MAP_TEXELS {
+                for i in 0..MAP_TEXELS {
+                    let offset = ((j * MAP_TEXELS + i) * 4) as usize;
+                    if out[offset + 3] == 0 { continue; }
+                    let x = x0 + i * n + n / 2;
+                    let z = z0 + j * n + n / 2;
+                    let Some(colour) = biomes.grass_at(x, z) else { continue; };
+                    let [r, g, b] = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8];
+                    // Preserve the terrain's existing light/relief contrast
+                    // while replacing its hue with the world's biome tint.
+                    let old_luma = (u16::from(out[offset]) * 54
+                        + u16::from(out[offset + 1]) * 183
+                        + u16::from(out[offset + 2]) * 19) / 256;
+                    let shade = (old_luma as f32 / 144.0).clamp(0.38, 1.35);
+                    out[offset] = (f32::from(r) * shade).clamp(0.0, 255.0) as u8;
+                    out[offset + 1] = (f32::from(g) * shade).clamp(0.0, 255.0) as u8;
+                    out[offset + 2] = (f32::from(b) * shade).clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        (out, complete)
     }
 
     /// The block under the world map's GUI pixel `at`: x, the height the
@@ -6276,6 +6321,7 @@ impl State {
         let buttons = [
             ("Light", Action::Opt(6), settings.lighting),
             (mode_label, Action::CycleMapMode, settings.mode != MapMode::Auto),
+            ("Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "biome_map").unwrap_or(0)), settings.biome_map),
             ("Dim", Action::CycleMapDimension, false),
             ("Radar", Action::GoPage(Page::Radar), settings.dots),
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
@@ -6288,7 +6334,7 @@ impl State {
         let close_w = 20.0_f32.min((width - 4.0).max(12.0));
         let close_x = (width - close_w - 3.0).max(left);
         let controls_right = (close_x - 4.0).max(left);
-        let button_w = ((controls_right - left - gap * 5.0) / 6.0).max(12.0);
+        let button_w = ((controls_right - left - gap * 6.0) / 7.0).max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -6376,6 +6422,7 @@ fn atlas_map_button(
     let available = (rect[2] - 8.0).max(0.0);
     let compact: &[&str] = match label {
         "Light" => &["Luz", "L"],
+        "Biome" => &["Biome", "Bio", "B"],
         "Auto" => &["Auto", "A"],
         "Surface" => &["Surf", "S"],
         "Cave" => &["Cave", "C"],
