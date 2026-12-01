@@ -2124,6 +2124,7 @@ settings! {
     map_light: usize = 0, "map_light", "Surface Lighting", Layers, Kind::Choice(MAP_LIGHT_MODES);
     topography: bool = false, "topography", "Map Topography", Layers, Kind::Toggle;
     biome_map: bool = false, "biome_map", "Biome Colour Map", Layers, Kind::Toggle;
+    cave_biome_map: bool = false, "cave_biome_map", "Cave Biome Colour Map", Layers, Kind::Toggle;
     show_water: bool = true, "show_water", "Water Layer", Layers, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
@@ -4571,7 +4572,7 @@ impl State {
         let settings = self.settings.get_or_insert_with(|| Settings::read(get));
         // Older/manual settings files may have both colour palettes enabled.
         // Keep the stored configuration deterministic when first loaded.
-        let normalized = settings.biome_map && settings.topography;
+        let normalized = (settings.biome_map || settings.cave_biome_map) && settings.topography;
         if normalized {
             settings.topography = false;
             self.settings_changed = true;
@@ -4657,11 +4658,12 @@ impl State {
         // Commands and settings screens share this path. If both palettes
         // were requested together, prefer the one newly enabled; on a
         // conflicting imported configuration, biome takes precedence.
-        if st.biome_map && st.topography {
-            if st.biome_map != old.biome_map {
+        if (st.biome_map || st.cave_biome_map) && st.topography {
+            if st.biome_map != old.biome_map || st.cave_biome_map != old.cave_biome_map {
                 st.topography = false;
             } else {
                 st.biome_map = false;
+                st.cave_biome_map = false;
             }
         }
         // What the scan reads: the loaded chunks are scanned again.
@@ -4922,6 +4924,7 @@ impl State {
         let n = self.mini_n;
         let grid = mini_grid(x, z, yaw, turning, bpp, n);
         let slime = seed.filter(|_| st.slime);
+        let biome_enabled = st.biome_map || (matches!(cut, Cut::Below(_)) && st.cave_biome_map);
         // The blocks the image can reach.
         let reach = (n as f64 * grid.bpp * std::f64::consts::SQRT_2 / 2.0).ceil() as i32 + 2;
         let (bx, bz) = (x.floor() as i32, z.floor() as i32);
@@ -4941,7 +4944,7 @@ impl State {
             show_water: st.show_water,
             cut,
             stamp,
-            biome_revision: st.biome_map.then_some(maps.biome_revision(cut)),
+            biome_revision: biome_enabled.then_some(maps.biome_revision(cut)),
             slime,
             undiscovered: st.undiscovered,
             grid: (st.chunk_grid, st.grid_width),
@@ -4990,7 +4993,7 @@ impl State {
             if !st.show_water && kind == 2 {
                 rgba = [0; 4];
             }
-            if rgba != [0; 4] && st.biome_map {
+            if rgba != [0; 4] && biome_enabled {
                 if let Some(colour) = biomes.get_mut(&cut).and_then(|store| store.colour_at(x, z, kind)) {
                     let luma = (u16::from(rgba[0]) * 54 + u16::from(rgba[1]) * 183 + u16::from(rgba[2]) * 19) / 256;
                     let shade = (luma as f32 / 144.0).clamp(0.38, 1.35);
@@ -5406,13 +5409,15 @@ impl State {
                 // Biome colours and elevation palette are alternative map
                 // colour layers. Keep their selection exclusive so the
                 // toolbar never reports two competing active layers.
-                if next == 1 && OPTS[i].key == "biome_map" {
+                if next == 1 && matches!(OPTS[i].key, "biome_map" | "cave_biome_map") {
                     if let Some(topo) = OPTS.iter().position(|opt| opt.key == "topography") {
                         st.put(topo, 0);
                     }
                 } else if next == 1 && OPTS[i].key == "topography" {
-                    if let Some(biome) = OPTS.iter().position(|opt| opt.key == "biome_map") {
-                        st.put(biome, 0);
+                    for key in ["biome_map", "cave_biome_map"] {
+                        if let Some(biome) = OPTS.iter().position(|opt| opt.key == key) {
+                            st.put(biome, 0);
+                        }
                     }
                 }
                 self.change_settings(st);
@@ -6132,12 +6137,14 @@ impl State {
         store.view_budget = Some(0);
         let stamp = store.view_stamp(x0, z0, x1, z1);
         store.view_budget = budget;
-        let biome_revision = if self.settings().biome_map {
+        let settings = self.settings();
+        let biome_enabled = settings.biome_map || (matches!(key.cut, Cut::Below(_)) && settings.cave_biome_map);
+        let biome_revision = if biome_enabled {
             self.view_maps().biome_revision(key.cut)
         } else {
             0
         };
-        stamp ^ (u64::from(sky) << 40) ^ biome_revision.rotate_left(17) ^ u64::from(self.settings().biome_map)
+        stamp ^ (u64::from(sky) << 40) ^ biome_revision.rotate_left(17) ^ u64::from(biome_enabled)
     }
 
     /// The day time `ticks` now, None where there is no sky (or no clock):
@@ -6180,7 +6187,7 @@ impl State {
         let mut kinds = Vec::new();
         let how = self.shading(key.cut);
         let settings = self.settings();
-        let biome_map = settings.biome_map;
+        let biome_map = settings.biome_map || (matches!(key.cut, Cut::Below(_)) && settings.cave_biome_map);
         let base_complete = {
             let store = self.view_maps().store(key.cut);
             store.view_short = false;
@@ -7094,6 +7101,7 @@ impl State {
             ("Light", Action::Opt(Opt::index("lighting").expect("lighting setting is registered")), settings.lighting),
             (mode_label, Action::CycleMapMode, settings.mode != MapMode::Auto),
             ("Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "biome_map").unwrap_or(0)), settings.biome_map),
+            ("Cave Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "cave_biome_map").unwrap_or(0)), settings.cave_biome_map),
             ("Topo", Action::Opt(OPTS.iter().position(|opt| opt.key == "topography").unwrap_or(0)), settings.topography),
             ("Dim", Action::CycleMapDimension, false),
             // These are quick layer switches, not links to settings pages:
@@ -10458,6 +10466,21 @@ mod tests {
         let settings = loaded.settings_with(|_| Some("biome_map=true\ntopography=true\n".into()));
         assert!(settings.biome_map);
         assert!(!settings.topography, "conflicting persisted palettes normalize on load");
+    }
+
+    #[test]
+    fn cave_biome_layer_is_independent_and_persisted() {
+        let mut state = State::default();
+        let cave = Opt::index("cave_biome_map").expect("Cave Biome Colour Map is registered");
+        assert_eq!(OPTS[cave].page, Page::Layers);
+        assert!(!state.settings().cave_biome_map);
+        state.act(Action::Opt(cave), None);
+        assert!(state.settings().cave_biome_map);
+        assert!(!state.settings().topography);
+        let saved = state.settings().to_text();
+        let loaded = Settings::read(|key: &str| (key == SETTINGS_FILE).then(|| saved.clone()));
+        assert!(loaded.cave_biome_map, "the cave biome layer survives reload");
+        assert!(!loaded.biome_map, "the cave-only layer does not enable surface biome tint");
     }
 
     #[test]

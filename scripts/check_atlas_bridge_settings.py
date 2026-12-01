@@ -53,6 +53,7 @@ CORE_EXPECTED = {
     "blend_foliage": "settings.blend_foliage",
     "blend_water": "settings.blend_water",
     "show_water": "settings.show_water",
+    "cave_biome_map": "settings.cave_biome_map",
     "show_crops": "settings.show_crops",
 }
 for key, marker in CORE_EXPECTED.items():
