@@ -260,37 +260,30 @@ def patch_input_text(source: str) -> tuple[str, bool]:
         raise SystemExit("Atlas touch-drag marker occurs more than once.")
 
     cancel_marker = "Pavo: cancel Atlas pointer capture when Android cancels a finger drag."
-    if cancel_marker not in source:
-        cancel_anchor = """        if t.phase == TouchPhase.Cancelled {
-            self.pad.touch_ui.cancel();
-            self.android_release_touch_keys(true);
-            return Ok(true);
-        }
-"""
-        if source.count(cancel_anchor) != 1:
+    aux_start = source.find("pub(super) fn android_aux_touch(")
+    menu_start = source.find("pub(super) fn android_menu_touch(", aux_start + 1)
+    if aux_start < 0 or menu_start < 0:
+        raise SystemExit("Could not isolate the pinned Android auxiliary-touch handler.")
+    aux_source = source[aux_start:menu_start]
+    if cancel_marker not in aux_source:
+        cancel_anchor = "        if t.phase == TouchPhase::Cancelled {\n"
+        if aux_source.count(cancel_anchor) != 1:
             raise SystemExit(
-                "Expected one Android cancelled-touch release path, "
-                f"found {source.count(cancel_anchor)}."
+                "Expected one Android cancelled-touch branch inside android_aux_touch, "
+                f"found {aux_source.count(cancel_anchor)}."
             )
-        source = source.replace(
-            cancel_anchor,
-            """        if t.phase == TouchPhase::Cancelled {
-            // Pavo: cancel Atlas pointer capture when Android cancels a finger drag.
+        cancel_insert = cancel_anchor + """            // Pavo: cancel Atlas pointer capture when Android cancels a finger drag.
             if crate::game::atlas_mod::screen_open() {
                 crate::game::atlas_mod::with(|state| {
                     state.release(0);
                     state.pointer_buttons.clear();
                 });
             }
-            self.pad.touch_ui.cancel();
-            self.android_release_touch_keys(true);
-            return Ok(true);
-        }
-""",
-            1,
-        )
+"""
+        aux_source = aux_source.replace(cancel_anchor, cancel_insert, 1)
+        source = source[:aux_start] + aux_source + source[menu_start:]
         changed = True
-    elif source.count(cancel_marker) != 1:
+    elif aux_source.count(cancel_marker) != 1:
         raise SystemExit("Atlas cancelled-touch marker occurs more than once.")
 
     release_marker = "Pavo: release Atlas-owned virtual keys even when they are configured as custom keys."
