@@ -267,7 +267,6 @@ def self_test() -> None:
     assert "Mode::Settings(_) => state.act(Action::SettingsBack, None)" in patched
     assert "Mode::Map => state.act(Action::Close, None)" in patched
     assert "self.android_release_atlas_touch_keys();" in patched
-    assert "self.android_release_touch_keys(false);" in content
     assert "state.take_close()" in patched
     assert "self.screen = crate::game::Screen::Playing" in patched
     assert "self.capture(true)" in patched
@@ -335,6 +334,7 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
     assert "crate::game::atlas_android_ime::poll(self);" in input_patched
     assert "android_release_atlas_touch_keys" in input_patched
+    assert "self.android_release_touch_keys(false);" in input_patched
     assert "self.keys.remove(&key);" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
