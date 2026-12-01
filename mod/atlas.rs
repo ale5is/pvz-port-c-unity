@@ -10898,7 +10898,7 @@ mod tests {
         // source-level wiring is checked by scripts/check_atlas_bridge_settings.py
         // because the mixin bundler requires every support module to be
         // self-contained and does not accept include_str! references.
-        const GAME_SIDE: [&str; 24] = [
+        const GAME_SIDE: [&str; 21] = [
             "server_folder",
             "auto_cave",
             "cave_nether",
@@ -10914,9 +10914,6 @@ mod tests {
             "minimap",
             "corner",
             "color_mode",
-            "blend_grass",
-            "blend_foliage",
-            "blend_water",
             "flowers",
             "plants",
             "leaves",
