@@ -6036,7 +6036,30 @@ fn atlas_map_button(
             0xFF1B2D45
         },
     );
-    let shown = out.fit(label, rect[2] - 6.0);
+    // Atlas can run at very small GUI scales (especially on Android).
+    // Prefer a complete short caption over an ellipsized word that looks
+    // clipped inside the narrow toolbar buttons.
+    let available = (rect[2] - 8.0).max(0.0);
+    let compact: &[&str] = match label {
+        "Light" => &["Luz", "L"],
+        "Mode" => &["Mode", "M"],
+        "Dim" => &["Dim", "D"],
+        "Radar" => &["Radar", "Rad", "R"],
+        "Grid" => &["Grid", "G"],
+        "Info" => &["Info", "I"],
+        "Ptos" => &["WP", "P"],
+        "Options" => &["Opts", "Opt", "O"],
+        "Undo" => &["Undo", "U"],
+        "Draw" => &["Draw", "D"],
+        "Me" => &["Me", "M"],
+        _ => &[],
+    };
+    let shown = compact
+        .iter()
+        .copied()
+        .find(|candidate| out.width(candidate) <= available)
+        .map(str::to_owned)
+        .unwrap_or_else(|| out.fit(label, available));
     let text_width = out.width(&shown);
     out.text(
         &shown,
