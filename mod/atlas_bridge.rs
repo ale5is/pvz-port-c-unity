@@ -88,7 +88,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
         return;
     };
     let Some(player) = game.player.as_ref() else {
-        m::with(|state| state.save_now_and_then(10.0));
+        m::with(|state| state.save_now_and_then(1.0));
         return;
     };
     let head = (native_player.y + f64::from(player.dimensions.eye_height)).floor() as i32;
