@@ -2133,6 +2133,7 @@ settings! {
     blend_grass: bool = true, "blend_grass", "Blend Grass", BlockMap, Kind::Toggle;
     blend_foliage: bool = true, "blend_foliage", "Blend Foliage", BlockMap, Kind::Toggle;
     blend_water: bool = true, "blend_water", "Blend Water", BlockMap, Kind::Toggle;
+    show_crops: bool = true, "show_crops", "Show Crops", BlockMap, Kind::Toggle;
     auto_cave: usize = 0, "auto_cave", "Auto Cave Mode", BlockMap, Kind::Choice(AUTO_CAVE);
     cave_nether: bool = true, "cave_nether", "Cave Mode in the Nether", BlockMap, Kind::Toggle;
     cave_depth: i32 = 30, "cave_depth", "Cave Mode Depth", BlockMap,
@@ -2618,8 +2619,17 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
             ":oxeye_daisy", ":cornflower", ":lily_of_the_valley", ":wither_rose",
             ":sunflower", ":lilac", ":rose_bush", ":peony", ":torchflower",
         ].iter().any(|id| name.ends_with(id));
+    let crop = scan_has_class(classes, "CropBlock")
+        || scan_has_class(classes, "StemBlock")
+        || scan_has_class(classes, "NetherWartBlock")
+        || name.ends_with("_wheat")
+        || name.ends_with("_carrots")
+        || name.ends_with("_potatoes")
+        || name.ends_with("_beetroots")
+        || name.ends_with("_melon_stem")
+        || name.ends_with("_pumpkin_stem")
+        || name.ends_with("_nether_wart");
     let plant = scan_has_class(classes, "BushBlock")
-        || scan_has_class(classes, "CropBlock")
         || scan_has_class(classes, "GrowingPlantBlock")
         || scan_has_class(classes, "SaplingBlock")
         || scan_has_class(classes, "CactusBlock")
@@ -2632,9 +2642,7 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
         || scan_has_class(classes, "FungusBlock")
         || scan_has_class(classes, "MushroomBlock")
         || scan_has_class(classes, "VineBlock")
-        || scan_has_class(classes, "NetherWartBlock")
         || scan_has_class(classes, "CocoaBlock")
-        || scan_has_class(classes, "StemBlock")
         || scan_has_class(classes, "PetalsBlock")
         || scan_has_class(classes, "AzaleaBlock")
         || name.ends_with("_sapling")
@@ -2643,7 +2651,6 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
         || name.contains("cactus")
         || name.contains("kelp")
         || name.contains("seagrass")
-        || name.contains("nether_wart")
         || name.contains("mushroom")
         || name.contains("roots")
         || name.contains("vines");
@@ -2655,7 +2662,8 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
         && name.ends_with(":obsidian");
 
     (!settings.flowers && flower)
-        || (!settings.plants && plant && !flower)
+        || (!settings.show_crops && crop)
+        || (!settings.plants && plant && !flower && !crop)
         || (!settings.leaves && leaves)
         || (!settings.stained_glass && stained_glass)
         || obsidian_roof
@@ -10268,6 +10276,13 @@ mod tests {
             64,
             &Settings { plants: true, ..base },
         ));
+        assert!(!scan_block_is_filtered("minecraft:wheat", &["CropBlock"], 64, &base));
+        assert!(scan_block_is_filtered(
+            "minecraft:wheat",
+            &["CropBlock"],
+            64,
+            &Settings { show_crops: false, ..base },
+        ));
         assert!(!scan_block_is_filtered("minecraft:oak_leaves", &["LeavesBlock"], 64, &base));
         assert!(scan_block_is_filtered(
             "minecraft:oak_leaves",
@@ -10898,7 +10913,7 @@ mod tests {
         // source-level wiring is checked by scripts/check_atlas_bridge_settings.py
         // because the mixin bundler requires every support module to be
         // self-contained and does not accept include_str! references.
-        const GAME_SIDE: [&str; 24] = [
+        const GAME_SIDE: [&str; 25] = [
             "server_folder",
             "auto_cave",
             "cave_nether",
@@ -10917,6 +10932,7 @@ mod tests {
             "blend_grass",
             "blend_foliage",
             "blend_water",
+            "show_crops",
             "flowers",
             "plants",
             "leaves",
