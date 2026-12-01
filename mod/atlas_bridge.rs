@@ -281,11 +281,11 @@ fn scan_loaded_chunks(
                         tile.height[index] = y as i16;
                         let wx = key.0 * 16 + x;
                         let wz = key.1 * 16 + z;
-                        tile.light[index] = game
-                            .world
-                            .light(wx, y + 1, wz)
-                            .max(game.world.light(wx, y, wz))
-                            & 15;
+                        let above = game.world.light(wx, y + 1, wz);
+                        let at_block = game.world.light(wx, y, wz);
+                        let sky = (above >> 4).max(at_block >> 4) & 15;
+                        let block = (above & 15).max(at_block & 15);
+                        tile.light[index] = (sky << 4) | block;
                         break;
                     }
                 }
