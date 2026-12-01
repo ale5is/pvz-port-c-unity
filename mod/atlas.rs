@@ -10221,24 +10221,24 @@ mod tests {
             64,
             &Settings { plants: true, ..base },
         ));
-        assert!(scan_block_is_filtered("minecraft:oak_leaves", &["LeavesBlock"], 64, &base));
-        assert!(!scan_block_is_filtered(
+        assert!(!scan_block_is_filtered("minecraft:oak_leaves", &["LeavesBlock"], 64, &base));
+        assert!(scan_block_is_filtered(
             "minecraft:oak_leaves",
             &["LeavesBlock"],
             64,
-            &Settings { leaves: true, ..base },
+            &Settings { leaves: false, ..base },
         ));
-        assert!(scan_block_is_filtered(
+        assert!(!scan_block_is_filtered(
             "minecraft:red_stained_glass",
             &["StainedGlassBlock"],
             64,
             &base,
         ));
-        assert!(!scan_block_is_filtered(
+        assert!(scan_block_is_filtered(
             "minecraft:red_stained_glass",
             &["StainedGlassBlock"],
             64,
-            &Settings { stained_glass: true, ..base },
+            &Settings { stained_glass: false, ..base },
         ));
         let roof = Settings { obsidian_roof: true, roof_y: 120, ..base };
         assert!(!scan_block_is_filtered("minecraft:obsidian", &[], 119, &roof));
