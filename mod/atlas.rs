@@ -865,16 +865,24 @@ impl Default for Shading {
 }
 
 /// A chunk's 256 columns as the maps show them, all zero where unseen.
-pub type ShadedChunk = [[u8; 4]; 256];
+#[derive(Clone, Debug)]
+pub struct ShadedChunk {
+    pub rgba: [[u8; 4]; 256],
+    pub kind: [u8; 256],
+}
 
-/// Chunk `chunk` of `store`, shaded.
+/// Chunk `chunk` of `store`, shaded with its surface kind retained.
 fn shade_chunk(store: &mut Store, chunk: (i32, i32), how: Shading) -> Rc<ShadedChunk> {
-    let mut out = [[0u8; 4]; 256];
+    let mut out = ShadedChunk { rgba: [[0u8; 4]; 256], kind: [0u8; 256] };
     let mut column = |x: i32, z: i32| store.column(x, z);
     for z in 0..16 {
         for x in 0..16 {
-            if let Some(rgba) = shaded(&mut column, chunk.0 * 16 + x, chunk.1 * 16 + z, 1, how) {
-                out[(z * 16 + x) as usize] = rgba;
+            let wx = chunk.0 * 16 + x;
+            let wz = chunk.1 * 16 + z;
+            let index = (z * 16 + x) as usize;
+            if let Some(rgba) = shaded(&mut column, wx, wz, 1, how) {
+                out.rgba[index] = rgba;
+                out.kind[index] = column(wx, wz).map_or(0, |c| ((c.0 & KIND) >> 24) as u8);
             }
         }
     }
@@ -2605,6 +2613,8 @@ pub struct MiniKey {
     pub cut: Cut,
     /// The store's stamp over what the image shows.
     pub stamp: u64,
+    /// Biome data revision, only when biome colours are displayed.
+    pub biome_revision: Option<u64>,
     /// The seed slime chunks were shown for.
     pub slime: Option<i64>,
     pub undiscovered: i32,
@@ -4314,6 +4324,7 @@ impl State {
             rotate: turning,
             cut,
             stamp,
+            biome_revision: st.biome_map.then_some(maps.biomes.revision),
             slime,
             undiscovered: st.undiscovered,
             grid: (st.chunk_grid, st.grid_width),
@@ -4344,7 +4355,9 @@ impl State {
         // Xaero's minimap is coloured as its world map, block for block
         // (measured at noon and at midnight).
         let maps = if is_other { &mut self.other_maps } else { &mut self.maps };
-        let store = maps.store(cut);
+        maps.store(cut);
+        let Maps { stores, biomes, .. } = maps;
+        let store = stores.get_mut(&cut).expect("cut store was just opened");
         let cache = &mut self.shade_cache;
         // Rows of texels stay in one chunk for a while: remember the last.
         let mut last: Option<((i32, i32), Rc<ShadedChunk>)> = None;
@@ -4354,7 +4367,18 @@ impl State {
                 let shaded = cache.entry(chunk).or_insert_with(|| shade_chunk(store, chunk, how));
                 last = Some((chunk, shaded.clone()));
             }
-            let rgba = last.as_ref().map_or([0; 4], |l| l.1[((z & 15) * 16 + (x & 15)) as usize]);
+            let index = ((z & 15) * 16 + (x & 15)) as usize;
+            let mut rgba = last.as_ref().map_or([0; 4], |l| l.1.rgba[index]);
+            if rgba != [0; 4] && st.biome_map {
+                let kind = last.as_ref().map_or(0, |l| l.1.kind[index]);
+                if let Some(colour) = biomes.colour_at(x, z, kind) {
+                    let luma = (u16::from(rgba[0]) * 54 + u16::from(rgba[1]) * 183 + u16::from(rgba[2]) * 19) / 256;
+                    let shade = (luma as f32 / 144.0).clamp(0.38, 1.35);
+                    rgba[0] = (f32::from((colour >> 16) as u8) * shade).clamp(0.0, 255.0) as u8;
+                    rgba[1] = (f32::from((colour >> 8) as u8) * shade).clamp(0.0, 255.0) as u8;
+                    rgba[2] = (f32::from(colour as u8) * shade).clamp(0.0, 255.0) as u8;
+                }
+            }
             (rgba != [0; 4]).then_some(rgba)
         };
         compose_minimap(&grid, st.round, st.undiscovered, &mut pixel, &mut self.mini_image);
