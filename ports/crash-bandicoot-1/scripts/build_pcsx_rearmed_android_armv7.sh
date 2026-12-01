@@ -27,13 +27,17 @@ else
   git -C "${WORK}" submodule update --init --recursive
 fi
 export PATH="${TOOLBIN}:${PATH}"
-# Keep these as environment variables, not make command-line overrides:
-# Makefile.libretro appends mandatory include paths and feature defines.
-export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__"
+# Export the Android compiler so configure/probes never fall back to host x86_64 cc.
+export CC="${CC}"
+export CXX="${CXX}"
+export AS="${CC}"
+export CC_AS="${CC}"
+# Feature-test macros expose ftello/fseeko in Android's libc headers.
+export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64"
 export CXXFLAGS="${CFLAGS}"
 export LDFLAGS="-Wl,--no-undefined"
 cd "${WORK}"
-make -f Makefile.libretro clean || true
+make -f Makefile.libretro clean platform=unix ARCH=arm CC="${CC}" CXX="${CXX}" AS="${CC}" CC_AS="${CC}" DYNAREC=ari64 BUILTIN_GPU=peops HAVE_NEON_ASM=0 || true
 make -f Makefile.libretro -j"$(nproc)" \
   platform=unix ARCH=arm LIBPTHREAD= HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 CC="${CC}" CXX="${CXX}" AS="${CC}" CC_AS="${CC}" \
   DYNAREC=ari64 HAVE_NEON_ASM=0 BUILTIN_GPU=peops USE_MINIZ=1 USE_LIBRETRO_VFS=0 NDRC_THREAD=0 USE_ASYNC_GPU=0 USE_ASYNC_SPU=0
