@@ -7942,6 +7942,25 @@ mod tests {
     }
 
     #[test]
+    fn map_has_one_waypoint_entry_and_touch_back_returns_from_settings() {
+        let mut s = State::default();
+        s.open_map(None, None);
+        let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
+        assert_eq!(
+            widgets.iter().filter(|w| w.action == Action::OpenList).count(),
+            1,
+            "the map must expose Puntos only once"
+        );
+
+        s.act(Action::GoPage(Page::Main), None);
+        let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
+        let back = widgets.iter().find(|w| w.action == Action::SettingsBack)
+            .expect("settings must expose a touch Back button");
+        s.press(0, [back.rect[0] + 1.0, back.rect[1] + 1.0], &widgets, None);
+        assert_eq!(s.mode, Mode::Map, "Back from settings returns to the map");
+    }
+
+    #[test]
     fn screens_draw_and_clicks_find_their_buttons() {
         let mut s = State::default();
         s.waypoints.push(Waypoint {
