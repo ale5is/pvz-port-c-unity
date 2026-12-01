@@ -64,12 +64,13 @@ class ShaderPatchContractTests(unittest.TestCase):
         self.assertIn("replace_once(", self.patcher)
         self.assertIn("expected one", self.patcher)
 
-    def test_activity_result_request_code_does_not_collide_with_save_picker(self):
+    def test_activity_result_dispatch_preserves_save_picker(self):
         self.assertIn("static final int EXPORT = 24", self.java)
-        self.assertIn("EXPORT = 21, IMPORT_FILE = 22, IMPORT_FOLDER = 23", 
-                      (ROOT / "README.md").read_text(encoding="utf-8") if False else self.patcher)
+        self.assertIn(
+            "!saves.result(req, res, data) && !shaderCaptures.result(req, res, data)",
+            self.patcher,
+        )
         self.assertIn("if (request != EXPORT) return false;", self.java)
-        self.assertIn("LauncherSaves.EXPORT", self.java) if False else None
 
     def test_source_is_not_written_back_or_deleted(self):
         self.assertNotIn("FileOutputStream", self.java)
