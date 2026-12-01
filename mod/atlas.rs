@@ -10610,6 +10610,22 @@ mod biome_store_persistence_tests {
     use super::*;
 
     #[test]
+    fn biome_updates_invalidate_minimap_and_world_map_images() {
+        let mut state = State::default();
+        state.change_settings(Settings { biome_map: true, topography: false, ..state.settings() });
+        let tile = TileKey { cut: Cut::Surface, level: 0, x: 0, z: 0 };
+        let before = state.tile_stamp(tile);
+
+        assert!(state.update_minimap(0.0, 0.0, 0.0));
+        assert!(!state.update_minimap(0.0, 0.0, 0.0), "unchanged biome data should keep the composed minimap");
+        state.put_biome_scan((0, 0), 1, BiomeTile::default());
+
+        let after = state.tile_stamp(tile);
+        assert_ne!(before, after, "world-map tile stamp must include biome-data revision");
+        assert!(state.update_minimap(0.0, 0.0, 0.0), "new biome data must recompose the minimap");
+    }
+
+    #[test]
     fn surface_lighting_mode_invalidates_shared_shading_cache() {
         let mut s = State::default();
         let cached = Rc::new(ShadedChunk {
