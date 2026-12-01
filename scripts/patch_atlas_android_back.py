@@ -96,7 +96,7 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
 
     anchors = [
         "            self.android_sync_pointer();\n            // Draw the virtual mouse pointer",
-        "            if self.pad.touch_ui.virtual_mouse {",
+        "            if self.pad.touch_ui.virtual_mouse {\n                horizon_client::touch_ui::draw_pointer(",
         "            if (in_menu || !self.ui.hide_gui)",
         "            if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
         "            let touch_controls_hidden = !crate::touch_visible()\n                && self.pad.touch.hud_opacity_scale <= 0.01\n                && self.pad.touch.editor.is_none();",
@@ -116,7 +116,8 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
     )
     source = source.replace(
         anchors[1],
-        "            if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {",
+        "            if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {\n"
+        "                horizon_client::touch_ui::draw_pointer(",
         1,
     )
     source = source.replace(
@@ -232,7 +233,9 @@ def self_test() -> None:
     touch_fixture = """            self.android_sync_pointer();
             // Draw the virtual mouse pointer
             if self.pad.touch_ui.virtual_mouse {
-                draw_pointer();
+                horizon_client::touch_ui::draw_pointer(
+                    &mut hud,
+                );
             }
             if (in_menu || !self.ui.hide_gui) {
                 self.pad.touch.draw();
