@@ -10241,15 +10241,15 @@ mod tests {
             &Settings { stained_glass: false, ..base },
         ));
         let roof = Settings { obsidian_roof: true, roof_y: 120, ..base };
-        assert!(!scan_block_is_filtered("minecraft:obsidian", &[], 119, &roof));
-        assert!(scan_block_is_filtered("minecraft:obsidian", &[], 120, &roof));
+        assert!(!scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 119, &roof));
+        assert!(scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 120, &roof));
     }
 
     #[test]
     fn accurate_block_colors_use_biome_tints_and_vanilla_mode_does_not() {
         let base = Settings::default();
         assert_eq!(
-            scan_block_color("minecraft:grass_block", &[], 0x445566, false, 0x112233, 0, 0, &base),
+            scan_block_color("minecraft:grass_block", &[] as &[&str], 0x445566, false, 0x112233, 0, 0, &base),
             0x112233,
         );
         assert_eq!(
@@ -10257,12 +10257,12 @@ mod tests {
             0x223344,
         );
         assert_eq!(
-            scan_block_color("minecraft:water", &[], 0x445566, true, 0, 0, 0x334455, &base),
+            scan_block_color("minecraft:water", &[] as &[&str], 0x445566, true, 0, 0, 0x334455, &base),
             0x334455,
         );
         let vanilla = Settings { color_mode: 1, ..base };
         assert_eq!(
-            scan_block_color("minecraft:grass_block", &[], 0x445566, false, 0x112233, 0, 0, &vanilla),
+            scan_block_color("minecraft:grass_block", &[] as &[&str], 0x445566, false, 0x112233, 0, 0, &vanilla),
             0x445566,
         );
     }
