@@ -10784,12 +10784,15 @@ mod tests {
         let mut state = State::default();
         state.open_map(Some(&here(OVERWORLD)), None);
         let controls = [
-            Action::Opt(6),
+            Action::Opt(Opt::index("lighting").unwrap()),
             Action::CycleMapMode,
+            Action::Opt(Opt::index("biome_map").unwrap()),
+            Action::Opt(Opt::index("topography").unwrap()),
             Action::CycleMapDimension,
-            Action::GoPage(Page::Radar),
-            Action::GoPage(Page::Overlay),
-            Action::GoPage(Page::Info),
+            Action::Opt(Opt::index("dots").unwrap()),
+            Action::Opt(Opt::index("chunk_grid").unwrap()),
+            Action::Opt(Opt::index("time").unwrap()),
+            Action::GoPage(Page::Layers),
             Action::Close,
             Action::Centre,
             Action::ZoomIn,
