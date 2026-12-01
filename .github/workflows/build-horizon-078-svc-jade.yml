@@ -131,7 +131,7 @@ jobs:
         run: cargo test --manifest-path mod/atlas-upstream/Cargo.toml
 
       - name: Run adapted PavoHorizon JourneyMap core logic tests
-        run: cargo test --manifest-path mod/atlas-active-tests/Cargo.toml
+        run: cargo test --manifest-path mod/atlas-active-tests/Cargo.toml -- --test-threads=1
 
       - name: Require persistent signing key for updateable APKs
         env:
