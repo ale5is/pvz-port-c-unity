@@ -163,11 +163,6 @@ fn scan_loaded_chunks(
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
     let revision = game.world.revision;
     let air = game.world.air.0;
-    let cuts = if cut == m::Cut::Surface {
-        [Some(m::Cut::Surface), None]
-    } else {
-        [Some(cut), Some(m::Cut::Surface)]
-    };
     let started = Instant::now();
     let budget = Duration::from_micros(2500);
 
@@ -188,7 +183,9 @@ fn scan_loaded_chunks(
                         chunk.min_y() + section as i32 * 16 + 15
                     });
 
-                for current_cut in cuts.into_iter().flatten() {
+                // Map the surface and every 16-block cave slice for this chunk,
+        // even when the player is currently at a different height.
+        for current_cut in m::cuts_for_chunk(chunk.min_y(), top, cut) {
                     let interval = if current_cut == cut { 1.0 } else { 5.0 };
                     if !m::with(|state| state.wants_scan(current_cut, key, revision, interval)) {
                         continue;
