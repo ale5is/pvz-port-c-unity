@@ -10,10 +10,15 @@ pub(super) fn frame(game: &mut Game<'_>) {
         (state.take_close(), state.take_pause_menu_request())
     });
     if close_screen {
-        // X, Android Back and waypoint teleport all leave Atlas through this
-        // close request. Release virtual keys even when M is a custom key.
+        // Use Horizon's original non-cancelling touch release path. This is
+        // the path that previously fixed the stuck M key: it dispatches the
+        // real key-up through Android's input state instead of only removing
+        // Atlas' bookkeeping. X, Back and waypoint teleport share this close.
         #[cfg(target_os = "android")]
-        game.android_release_atlas_touch_keys();
+        game.android_release_touch_keys(false);
+        // Flush map data immediately on leaving Atlas, so recently explored
+        // regions are not lost if the game is closed before the next save tick.
+        m::with(|state| state.save_now_and_then(0.0));
     }
     if close_screen && game.screen == crate::game::Screen::Paused {
         if open_pause_menu {
@@ -79,7 +84,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     });
 
     let Some(native_player) = native_player else {
-        m::with(|state| state.save_now_and_then(10.0));
+        m::with(|state| state.save_now_and_then(1.0));
         return;
     };
     let Some(player) = game.player.as_ref() else {
