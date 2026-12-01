@@ -41,7 +41,7 @@ INSERT = f"""{MARKER}
                 }}
                 self.pad.touch.clear();
                 if atlas_back {{
-                    self.android_release_atlas_touch_keys();
+                    self.android_release_touch_keys(false);
                     // Follow Atlas' navigation hierarchy using Android Back.
                     let close_requested = crate::game::atlas_mod::with(|state| {{
                         use crate::game::atlas_mod::{{Action, Mode}};
@@ -266,7 +266,7 @@ def self_test() -> None:
     assert "screen_open()" in patched
     assert "Mode::Settings(_) => state.act(Action::SettingsBack, None)" in patched
     assert "Mode::Map => state.act(Action::Close, None)" in patched
-    assert "self.android_release_atlas_touch_keys();" in patched
+    assert "self.android_release_touch_keys(false);" in patched
     assert "state.take_close()" in patched
     assert "self.screen = crate::game::Screen::Playing" in patched
     assert "self.capture(true)" in patched
