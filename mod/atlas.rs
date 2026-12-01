@@ -5556,14 +5556,10 @@ impl State {
         }
     }
 
-    /// How the maps shade columns of `cut` now: lit by the sky on the
-    /// surface; in caves and cuts by day, always.
-    pub fn shading(&self, cut: Cut) -> Shading {
+    /// Current sky brightness for every map cut. Captured per-column sky
+    /// propagation determines how much of this reaches caves and overhangs.
+    pub fn shading(&self, _cut: Cut) -> Shading {
         let settings = self.settings();
-        // Cave and layer cuts have no global sky contribution: their
-        // columns are lit by the captured in-world block-light value. Using
-        // full daylight here made every underground map look illuminated,
-        // even where no torch or other light source existed.
         let sky = match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky };
         Shading { sky, ..settings.shading() }
     }
@@ -8892,14 +8888,14 @@ mod tests {
         t.color[5] = WATER | 0x3F_76E4;
         t.depth[5] = 4;
         t.height[17] = -12;
-        t.light[17] = 13;
+        t.light[17] = 0xD7;
         assert!(store.put(-1, 33, t.clone()));
         assert!(!store.put(-1, 33, t.clone()), "the same tile again is no change");
         assert!(store.has(-1, 33));
         assert!(!store.has(0, 33));
         // Chunk (-1, 33) is blocks x -16..-1, z 528..543.
         assert_eq!(store.column(-16 + 5, 528), Some((WATER | 0x3F_76E4, 70, 4, 0)));
-        assert_eq!(store.column(-16 + 1, 529), Some((LAND | 0x5D_A040, -12, 0, 13)));
+        assert_eq!(store.column(-16 + 1, 529), Some((LAND | 0x5D_A040, -12, 0, 0xD7)));
         assert_eq!(store.column(5, 528), None);
         let before = store.stamp(-16, 528, -1, 543);
         store.put(-1, 33, grass(71));
@@ -8926,6 +8922,13 @@ mod tests {
         let tile = read.chunks[0].as_deref().unwrap();
         assert_eq!((tile.color, tile.height, tile.depth), (t.color, t.height, t.depth));
         assert_eq!(tile.light, [0; 256]);
+
+        // ATL3 already stored the legacy light byte. Keep its low-nibble
+        // block-light meaning without inventing captured sky light.
+        let mut atl3 = encode_region(&region);
+        atl3[..4].copy_from_slice(MAGIC_3);
+        let read = decode_region(&atl3, 0).unwrap();
+        assert_eq!(read.chunks[0].as_deref().unwrap().light, t.light);
     }
 
     #[test]
