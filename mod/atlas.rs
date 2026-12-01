@@ -3081,6 +3081,7 @@ impl Maps {
         for st in self.stores.values_mut() {
             all &= st.save();
         }
+        all &= self.biomes.save();
         if let Some(dir) = &self.dir {
             for (marks, file) in [(&mut self.portals, PORTALS_FILE), (&mut self.new_chunks, NEW_CHUNKS_FILE)] {
                 all &= marks.save(dir, file);
@@ -10302,5 +10303,30 @@ pub(crate) mod bridge {
             game.screen = crate::game::Screen::Paused;
             game.capture(false);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod biome_storage_tests {
+    use super::*;
+
+    #[test]
+    fn biome_tile_round_trips_all_ids_and_colours() {
+        let mut tile = BiomeTile::default();
+        for i in 0..256 {
+            tile.biome[i] = (i as u16).wrapping_mul(13);
+            tile.grass[i] = 0x120000 | i as u32;
+            tile.foliage[i] = 0x340000 | i as u32;
+            tile.dry_foliage[i] = 0x560000 | i as u32;
+            tile.water[i] = 0x780000 | i as u32;
+        }
+        assert_eq!(decode_biome_tile(&encode_biome_tile(&tile)), Some(tile));
+    }
+
+    #[test]
+    fn biome_tile_rejects_unknown_versions_and_truncated_payloads() {
+        assert!(decode_biome_tile(b"BAD!").is_none());
+        assert!(decode_biome_tile(b"JMB1\x00").is_none());
     }
 }
