@@ -10455,6 +10455,19 @@ mod tests {
     }
 
     #[test]
+    fn water_layer_is_independent_and_persisted() {
+        let mut state = State::default();
+        assert!(state.settings().show_water, "water remains visible by default");
+        let water = Opt::index("show_water").expect("Water Layer setting is registered");
+        assert_eq!(OPTS[water].page, Page::Layers);
+        state.act(Action::Opt(water), None);
+        assert!(!state.settings().show_water, "the layer toggle hides water");
+        let saved = state.settings().to_text();
+        let loaded = Settings::read(|key: &str| (key == SETTINGS_FILE).then(|| saved.clone()));
+        assert!(!loaded.show_water, "the layer choice survives reload");
+    }
+
+    #[test]
     fn block_map_settings_shade_the_map() {
         let (flat, strong) = (
             Shading { slopes: 0, terrain_depth: false, lighting: false, ..Shading::default() },
