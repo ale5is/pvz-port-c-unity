@@ -127,8 +127,11 @@ jobs:
           echo "ORG_GRADLE_PROJECT_pavoVersionCode=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "PavoHorizon version=$VERSION versionCode=$VERSION_CODE"
 
-      - name: Run Horizon Atlas core logic tests
+      - name: Run vendored upstream Atlas core logic tests
         run: cargo test --manifest-path mod/atlas-upstream/Cargo.toml
+
+      - name: Run adapted PavoHorizon JourneyMap core logic tests
+        run: cargo test --manifest-path mod/atlas-active-tests/Cargo.toml
 
       - name: Require persistent signing key for updateable APKs
         env:
