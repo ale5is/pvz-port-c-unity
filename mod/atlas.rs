@@ -2069,7 +2069,7 @@ fn number_text(v: i32, div: i32) -> String {
 }
 
 /// The settings pages by the word `/atlas help` takes.
-pub const HELP_PAGES: [(&str, Page); 8] = [
+pub const HELP_PAGES: [(&str, Page); 9] = [
     ("minimap", Page::Main),
     ("view", Page::View),
     ("blockmap", Page::BlockMap),
@@ -10068,6 +10068,19 @@ mod tests {
         let view = find(&w, &Action::GoPage(Page::View)).unwrap();
         s.press(0, [view[0] + 1.0, view[1] + 1.0], &w, None);
         assert!(matches!(&s.mode, Mode::Settings(v) if v.page == Page::View));
+        let layers = find(&w, &Action::GoPage(Page::Layers)).expect("main settings must link to Map Layers");
+        s.press(0, [layers[0] + 1.0, layers[1] + 1.0], &w, None);
+        assert!(matches!(&s.mode, Mode::Settings(v) if v.page == Page::Layers));
+        let layer_keys = ["map_light", "topography", "biome_map", "slopes", "terrain_depth", "transparency", "light_overlay", "light_level"];
+        for key in layer_keys {
+            let i = Opt::index(key).expect("layer option must remain registered");
+            assert_eq!(OPTS[i].page, Page::Layers, "{key} belongs in Map Layers");
+        }
+        for key in ["mode", "always_map_caves", "always_map_surface", "layer", "flowers", "leaves"] {
+            let i = Opt::index(key).expect("block-map option must remain registered");
+            assert_eq!(OPTS[i].page, Page::BlockMap, "{key} belongs in Block Map");
+        }
+        s.open_settings(Page::View);
         // A slider follows the pointer while dragged.
         let size_opt = Opt::index("size").unwrap();
         let (_, w) = s.screen(size, [0.0, 0.0], None, &measure);
