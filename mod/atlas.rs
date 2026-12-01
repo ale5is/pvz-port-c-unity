@@ -11045,7 +11045,20 @@ mod tests {
             let i = Opt::index(key).expect("layer option must remain registered");
             assert_eq!(OPTS[i].page, Page::Layers, "{key} belongs in Map Layers");
         }
-        for key in ["mode", "always_map_caves", "always_map_surface", "layer", "flowers", "leaves"] {
+        for key in [
+            "mode",
+            "always_map_caves",
+            "always_map_surface",
+            "layer",
+            "flowers",
+            "plants",
+            "leaves",
+            "stained_glass",
+            "blend_grass",
+            "blend_foliage",
+            "blend_water",
+            "show_crops",
+        ] {
             let i = Opt::index(key).expect("block-map option must remain registered");
             assert_eq!(OPTS[i].page, Page::BlockMap, "{key} belongs in Block Map");
         }
