@@ -7,6 +7,7 @@ on:
       - ".github/workflows/build-horizon-078-svc-jade.yml"
       - "scripts/build_android_port.py"
       - "scripts/check_atlas_api80.py"
+      - "scripts/check_atlas_bridge_settings.py"
       - "scripts/download_minecraft_libraries.py"
       - "scripts/restore_horizon_mixins_source.py"
       - "scripts/patch_bundled_native_mods.py"
