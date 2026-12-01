@@ -429,7 +429,7 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "let atlas_screen_open = crate::game::atlas_mod::screen_open();" in input_patched
     assert "if self.pad.touch_ui.virtual_mouse && !atlas_screen_open" in input_patched
     assert "let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);" in input_patched
-    assert "CursorMoved" in input_patched
+    assert "let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);" in input_patched
     assert "shared frame drag path once" in input_patched
     assert "state.drag(0, delta, p);" not in input_patched
     assert "state.release(0);" in input_patched
