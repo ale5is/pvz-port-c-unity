@@ -9219,6 +9219,19 @@ mod tests {
         assert_ne!(s.tile_stamp(key), dark);
         s.set_day_time(None);
         assert_eq!(s.sky, 15.0, "no clock, no sky: day");
+        s.change_settings(Settings { map_light: 1, ..s.settings() });
+        assert_eq!(s.shading(Cut::Surface).sky, 15.0, "forced day");
+        s.change_settings(Settings { map_light: 2, ..s.settings() });
+        assert_eq!(s.shading(Cut::Surface).sky, 0.0, "forced night");
+        assert_eq!(s.shading(Cut::Below(31)).sky, 15.0, "cave slice remains independently lit");
+        assert_ne!(topography_rgb(16), topography_rgb(17), "contour at eight-block interval");
+        assert_ne!(topography_rgb(16), topography_rgb(40), "elevation bands differ");
+        let topo = Shading { topography: true, lighting: false, ..flat };
+        assert_ne!(
+            shade(LAND | 0x808080, 16, None, None, 1, 15, topo),
+            shade(LAND | 0x808080, 17, None, None, 1, 15, topo),
+            "topographic mode uses elevation palette and contour lines"
+        );
         // Auto waits for the timer; other modes don't.
         let mut s = State::default();
         s.want_cut(Cut::Below(31));
