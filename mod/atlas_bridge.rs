@@ -170,7 +170,7 @@ fn scan_loaded_chunks(
     let budget = Duration::from_micros(2500);
     // Prune partial and completed bookkeeping even on frames that hit the
     // time budget early; otherwise a long-running walk could grow this map.
-    m::with(|state| state.forget_far_scans((cx, cz), 64));
+    m::with(|state| state.forget_far_scans((cx, cz), 16));
 
     // Every loaded chunk is eligible for discovery. Restricting this to
     // the current minimap reach left gaps whenever the player moved before
@@ -381,7 +381,7 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
             break;
         }
     }
-    m::with(|state| state.forget_far_biome_scans((cx, cz), 64));
+    m::with(|state| state.forget_far_biome_scans((cx, cz), 16));
 }
 
 /// Player position shared by the minimap, world map and waypoint controls.
