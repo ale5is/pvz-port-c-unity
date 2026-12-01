@@ -111,7 +111,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
     }
-    m::with(|state| state.save_now_and_then(10.0));
+    m::with(|state| state.save_now_and_then(1.0));
 }
 
 /// Compose Atlas' persistent tile cache into the exact sprite Horizon draws.
