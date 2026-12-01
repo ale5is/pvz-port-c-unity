@@ -63,6 +63,13 @@ class ShaderPatchContractTests(unittest.TestCase):
             self.assertIn(anchor, self.patcher)
         self.assertIn("replace_once(", self.patcher)
         self.assertIn("expected one", self.patcher)
+        for replacement in (
+            "LauncherShaderCaptures shaderCaptures;",
+            "shaderCaptures = new LauncherShaderCaptures(this);",
+            "!saves.result(req, res, data) && !shaderCaptures.result(req, res, data)",
+            "View shaderRows = shaderCaptures.rows(game); if (shaderRows != null) list.addView(shaderRows);",
+        ):
+            self.assertIn(replacement, self.patcher)
 
     def test_activity_result_dispatch_preserves_save_picker(self):
         self.assertIn("static final int EXPORT = 24", self.java)
