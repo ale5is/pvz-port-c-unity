@@ -9528,6 +9528,29 @@ mod tests {
     }
 
     #[test]
+    fn terrain_cache_admission_stops_when_every_dirty_region_cannot_be_saved() {
+        let base = std::env::temp_dir().join(format!("atlas-test-cache-pressure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut store = Store { dir: Some(base.clone()), ..Store::default() };
+        // Make every resident dirty region unwritable: a directory occupies
+        // the filename where the atomic region replacement must be installed.
+        for i in 0..MAX_REGIONS as i32 {
+            let key = (i, 0);
+            std::fs::create_dir(base.join(format!("r.{i}.0.atl"))).unwrap();
+            let mut region = Region::new(i as u64 + 1);
+            region.dirty = true;
+            region.used = i as u64 + 1;
+            store.regions.insert(key, region);
+        }
+        assert_eq!(store.regions.len(), MAX_REGIONS);
+        assert!(!store.can_put(10_000, 10_000),
+            "background scanning must pause rather than grow dirty region RAM without bound");
+        assert_eq!(store.regions.len(), MAX_REGIONS);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn a_region_that_cant_be_written_is_kept_and_tried_again() {
         let base = std::env::temp_dir().join(format!("atlas-test-unwritable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
