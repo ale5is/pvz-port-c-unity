@@ -2124,6 +2124,7 @@ settings! {
     map_light: usize = 0, "map_light", "Surface Lighting", Layers, Kind::Choice(MAP_LIGHT_MODES);
     topography: bool = false, "topography", "Map Topography", Layers, Kind::Toggle;
     biome_map: bool = false, "biome_map", "Biome Colour Map", Layers, Kind::Toggle;
+    show_water: bool = true, "show_water", "Water Layer", Layers, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
@@ -6172,15 +6173,14 @@ impl State {
         let mut out = Vec::new();
         let mut kinds = Vec::new();
         let how = self.shading(key.cut);
-        let biome_map = self.settings().biome_map;
+        let settings = self.settings();
+        let biome_map = settings.biome_map;
         let base_complete = {
             let store = self.view_maps().store(key.cut);
             store.view_short = false;
-            if biome_map {
-                compose_map_tile_with_kinds(store, key, how, &mut out, Some(&mut kinds));
-            } else {
-                compose_map_tile(store, key, how, &mut out);
-            }
+            // Retain the surface kind even when biome colours are disabled:
+            // the independent Water Layer must not trigger another world scan.
+            compose_map_tile_with_kinds(store, key, how, &mut out, Some(&mut kinds));
             !std::mem::take(&mut store.view_short)
         };
         if biome_map {
@@ -6242,6 +6242,16 @@ impl State {
                     if light_overlay_dark(color, packed_light, level) {
                         tint(&mut out, offset, [230, 30, 30]);
                     }
+                }
+            }
+        }
+        // Water is an independently switchable map layer. Its kind is already
+        // present in the terrain tile, so toggling it never re-scans chunks.
+        if !settings.show_water {
+            for (pixel, kind) in kinds.iter().enumerate() {
+                if *kind == 2 {
+                    let alpha = pixel * 4 + 3;
+                    if alpha < out.len() { out[alpha] = 0; }
                 }
             }
         }
