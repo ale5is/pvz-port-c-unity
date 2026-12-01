@@ -11273,6 +11273,35 @@ mod biome_store_persistence_tests {
     }
 
     #[test]
+    fn every_block_scan_setting_discards_stale_terrain_and_biome_progress() {
+        let base = Settings::default();
+        let variants = [
+            Settings { color_mode: 1, ..base },
+            Settings { flowers: !base.flowers, ..base },
+            Settings { plants: !base.plants, ..base },
+            Settings { leaves: !base.leaves, ..base },
+            Settings { stained_glass: !base.stained_glass, ..base },
+            Settings { obsidian_roof: !base.obsidian_roof, ..base },
+            Settings { roof_y: base.roof_y - 1, ..base },
+            Settings { cave_depth: base.cave_depth + 1, ..base },
+        ];
+        for next in variants {
+            let mut state = State::default();
+            let cut = Cut::Below(31);
+            let chunk = (2, 3);
+            state.scans.insert((cut, chunk), (1, Instant::now()));
+            state.put_scan_progress(cut, chunk, 2, 64, Tile::blank(0));
+            state.biome_scans.insert((cut, chunk), (1, Instant::now()));
+            state.put_biome_progress(cut, chunk, 2, 64, BiomeTile::default());
+            state.change_settings(next);
+            assert!(state.scans.is_empty(), "terrain scan cache survived {next:?}");
+            assert!(state.scan_progress.is_empty(), "partial terrain survived {next:?}");
+            assert!(state.biome_scans.is_empty(), "biome scan cache survived {next:?}");
+            assert!(state.biome_progress.is_empty(), "partial biome survived {next:?}");
+        }
+    }
+
+    #[test]
     fn partial_terrain_scans_resume_and_publish_only_when_complete() {
         let mut state = State::default();
         let cut = Cut::Surface;
