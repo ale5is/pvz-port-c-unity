@@ -6135,6 +6135,7 @@ fn atlas_map_button(
     let available = (rect[2] - 8.0).max(0.0);
     let compact: &[&str] = match label {
         "Light" => &["Luz", "L"],
+        "Auto" => &["Auto", "A"],
         "Surface" => &["Surf", "S"],
         "Cave" => &["Cave", "C"],
         "Layer" => &["Layer", "L"],
@@ -9013,9 +9014,9 @@ mod tests {
     #[test]
     fn modes_choose_the_cut_and_cuts_keep_their_own_maps() {
         assert_eq!(cut_for(MapMode::Auto, 64, 70, false, false), Cut::Surface);
-        assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Surface);
-        assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Surface);
-        assert_eq!(cut_for(MapMode::Auto, 64, -48, true, true), Cut::Surface);
+        assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Below(31));
+        assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Below(111));
+        assert_eq!(cut_for(MapMode::Auto, 64, -48, true, true), Cut::Below(-33));
         assert_eq!(cut_for(MapMode::Cave, 64, -3, false, false), Cut::Below(-1));
         assert_eq!(cut_for(MapMode::Layer, 40, 100, false, false), Cut::Below(40));
         let mut maps = Maps::default();
