@@ -215,118 +215,97 @@ fn scan_loaded_chunks(
                 continue;
             }
 
-            let mut tile = m::Tile::blank(chunk.min_y() as i16);
-            for z in 0..16 {
-                for x in 0..16 {
-                    let mut y = top;
-                    let mut wall_color = None;
+            // Resume this chunk at its first unfinished column. Partial data is
+            // never visible to either compositor; only the completed tile is
+            // published, so a frame budget cannot create checkerboard maps.
+            let (mut next, mut tile) = m::with(|state| {
+                state.take_scan_progress(current_cut, key, revision, chunk.min_y() as i16)
+            });
+            while next < 256 {
+                let x = (next % 16) as i32;
+                let z = (next / 16) as i32;
+                let mut y = top;
+                let mut wall_color = None;
 
-                    if let m::Cut::Below(cut_y) = current_cut {
-                        if cut_y <= top {
-                            let floor = (cut_y - cave_depth.max(1)).max(chunk.min_y());
-                            y = cut_y;
-                            while y > floor {
-                                let id = chunk.get(x, y, z);
-                                let Some(block) = facts.states.get(id as usize) else {
-                                    break;
-                                };
-                                let state = horizon_world::registry::BlockStateId(id);
-                                if facts.is_air(state)
-                                    || block.fluid != Fluid::None
-                                    || block.map_color == 0
-                                {
-                                    break;
-                                }
-                                if wall_color.is_none() {
-                                    wall_color = Some(
-                                        MAP_COLORS
-                                            .get(usize::from(block.map_color))
-                                            .copied()
-                                            .unwrap_or(0)
-                                            & 0x00FF_FFFF,
-                                    );
-                                }
-                                y -= 1;
+                if let m::Cut::Below(cut_y) = current_cut {
+                    if cut_y <= top {
+                        let floor = (cut_y - cave_depth.max(1)).max(chunk.min_y());
+                        y = cut_y;
+                        while y > floor {
+                            let id = chunk.get(x, y, z);
+                            let Some(block) = facts.states.get(id as usize) else { break; };
+                            let state = horizon_world::registry::BlockStateId(id);
+                            if facts.is_air(state) || block.fluid != Fluid::None || block.map_color == 0 {
+                                break;
                             }
-                            if y == floor {
-                                let index = (z * 16 + x) as usize;
-                                tile.color[index] = m::WALL
-                                    | m::LAND
-                                    | wall_color.unwrap_or(0x0030_3030);
-                                tile.height[index] = cut_y as i16;
-                                continue;
+                            if wall_color.is_none() {
+                                wall_color = Some(
+                                    MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0) & 0x00FF_FFFF,
+                                );
                             }
+                            y -= 1;
                         }
-                    }
-
-                    while y > chunk.min_y() {
-                        let id = chunk.get(x, y, z);
-                        let Some(block) = facts.states.get(id as usize) else {
-                            y -= 1;
-                            continue;
-                        };
-                        if facts.is_air(horizon_world::registry::BlockStateId(id))
-                            || block.map_color == 0
-                        {
-                            y -= 1;
+                        if y == floor {
+                            tile.color[next] = m::WALL | m::LAND | wall_color.unwrap_or(0x0030_3030);
+                            tile.height[next] = cut_y as i16;
+                            next += 1;
+                            if started.elapsed() >= budget { break; }
                             continue;
                         }
-                        let mut color = MAP_COLORS
-                            .get(usize::from(block.map_color))
-                            .copied()
-                            .unwrap_or(0)
-                            & 0x00FF_FFFF;
-                        let index = (z * 16 + x) as usize;
-
-                        // Match Horizon's own minimap / vanilla MapItem scan:
-                        // a fluid column uses the fluid tint unless the block
-                        // above it is sturdy on its upper face (waterlogged
-                        // grass, slabs, etc.). Keep its full vertical depth so
-                        // the shared minimap/world-map compositor can shade it.
-                        let mut depth = 0u8;
-                        let fluid = block.fluid;
-                        if fluid != Fluid::None {
-                            let mut below = y - 1;
-                            while below > chunk.min_y() {
-                                let below_id = chunk.get(x, below, z);
-                                let Some(below_block) = facts.states.get(below_id as usize) else {
-                                    break;
-                                };
-                                if below_block.fluid == Fluid::None {
-                                    break;
-                                }
-                                depth = depth.saturating_add(1);
-                                below -= 1;
-                            }
-                            depth = depth.saturating_add(1);
-                            if block.sturdy_full >> 1 & 1 == 0 {
-                                color = match fluid {
-                                    Fluid::Water => MAP_COLORS[12],
-                                    Fluid::Lava => MAP_COLORS[4],
-                                    Fluid::None => color,
-                                } & 0x00FF_FFFF;
-                            }
-                        }
-
-                        tile.color[index] = if fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0 {
-                            m::WATER | color
-                        } else {
-                            m::LAND | color
-                        };
-                        tile.height[index] = y as i16;
-                        tile.depth[index] = depth;
-                        let wx = key.0 * 16 + x;
-                        let wz = key.1 * 16 + z;
-                        let above = game.world.light(wx, y + 1, wz);
-                        let at_block = game.world.light(wx, y, wz);
-                        let sky = (above >> 4).max(at_block >> 4) & 15;
-                        let block = (above & 15).max(at_block & 15);
-                        tile.light[index] = (sky << 4) | block;
-                        break;
                     }
                 }
+
+                while y > chunk.min_y() {
+                    let id = chunk.get(x, y, z);
+                    let Some(block) = facts.states.get(id as usize) else { y -= 1; continue; };
+                    if facts.is_air(horizon_world::registry::BlockStateId(id)) || block.map_color == 0 {
+                        y -= 1;
+                        continue;
+                    }
+                    let mut color = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0) & 0x00FF_FFFF;
+                    let mut depth = 0u8;
+                    let fluid = block.fluid;
+                    if fluid != Fluid::None {
+                        let mut below = y - 1;
+                        while below > chunk.min_y() {
+                            let below_id = chunk.get(x, below, z);
+                            let Some(below_block) = facts.states.get(below_id as usize) else { break; };
+                            if below_block.fluid == Fluid::None { break; }
+                            depth = depth.saturating_add(1);
+                            below -= 1;
+                        }
+                        depth = depth.saturating_add(1);
+                        if block.sturdy_full >> 1 & 1 == 0 {
+                            color = match fluid {
+                                Fluid::Water => MAP_COLORS[12],
+                                Fluid::Lava => MAP_COLORS[4],
+                                Fluid::None => color,
+                            } & 0x00FF_FFFF;
+                        }
+                    }
+                    tile.color[next] = if fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0 {
+                        m::WATER | color
+                    } else { m::LAND | color };
+                    tile.height[next] = y as i16;
+                    tile.depth[next] = depth;
+                    let wx = key.0 * 16 + x;
+                    let wz = key.1 * 16 + z;
+                    let above = game.world.light(wx, y + 1, wz);
+                    let at_block = game.world.light(wx, y, wz);
+                    let sky = (above >> 4).max(at_block >> 4) & 15;
+                    let block = (above & 15).max(at_block & 15);
+                    tile.light[next] = (sky << 4) | block;
+                    break;
+                }
+                next += 1;
+                // At least one column advances for an eligible chunk each
+                // frame; subsequent chunks wait once the 2.5 ms budget expires.
+                if started.elapsed() >= budget { break; }
             }
-            m::with(|state| state.put_scan(current_cut, key, revision, tile));
+            m::with(|state| state.put_scan_progress(current_cut, key, revision, next, tile));
+            if started.elapsed() >= budget {
+                return;
+            }
             if started.elapsed() >= budget {
                 return;
             }
