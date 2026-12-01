@@ -263,7 +263,9 @@ fn scan_loaded_chunks(
                     }
                 }
 
-                while y > chunk.min_y() {
+                // Chunk min_y is a valid block coordinate too; include it
+                // rather than silently dropping a floor at the bottom edge.
+                while y >= chunk.min_y() {
                     let id = chunk.get(x, y, z);
                     let Some(block) = facts.states.get(id as usize) else { y -= 1; continue; };
                     if facts.is_air(horizon_world::registry::BlockStateId(id)) || block.map_color == 0 {
@@ -275,10 +277,13 @@ fn scan_loaded_chunks(
                     let fluid = block.fluid;
                     if fluid != Fluid::None {
                         let mut below = y - 1;
-                        while below > chunk.min_y() {
+                        while below >= chunk.min_y() {
                             let below_id = chunk.get(x, below, z);
                             let Some(below_block) = facts.states.get(below_id as usize) else { break; };
-                            if below_block.fluid == Fluid::None { break; }
+                            // Only contiguous blocks of the same fluid add
+                            // depth. Water over lava (or vice versa) is not
+                            // one continuous body for map shading.
+                            if below_block.fluid != fluid { break; }
                             depth = depth.saturating_add(1);
                             below -= 1;
                         }
