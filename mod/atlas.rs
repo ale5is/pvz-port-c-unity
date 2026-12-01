@@ -6416,9 +6416,16 @@ fn draw_editor(out: &mut Out<'_>, size: [f32; 2], e: &Editor) {
 
     let title = if e.index.is_some() { "Edit waypoint" } else { "New waypoint" };
     out.text(title, [left, py + 6.0], INK);
-    // Deletion stays in the waypoint list, where it has a two-tap confirmation.
-    // Keeping it out of the edit form prevents an accidental destructive tap
-    // while selecting or renaming the name field on small touch screens.
+    // Keep waypoint deletion separate from clearing the name field.
+    if let Some(i) = e.index {
+        let delete_w = out.width("Delete") + 8.0;
+        out.button(
+            [left + inner - delete_w, py + 4.0, delete_w, 12.0],
+            "Delete",
+            Action::Delete(i),
+            false,
+        );
+    }
 
     out.text("Name", [left, py + 20.0], MUTED);
     text_field(out, [left, py + 30.0, inner - 32.0, 14.0], &e.name, e.focus == Field::Name, Field::Name);
@@ -7883,7 +7890,7 @@ mod tests {
     }
 
     #[test]
-    fn editing_a_waypoint_renames_it_without_a_destructive_editor_button() {
+    fn editing_a_waypoint_keeps_delete_separate_from_clearing_the_name() {
         let mut s = State::default();
         s.waypoints.push(Waypoint {
             name: "Old base".into(),
@@ -7895,7 +7902,7 @@ mod tests {
         let measure = |t: &str| t.chars().count() as f32 * 6.0;
         let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
         assert!(widgets.iter().any(|w| w.action == Action::Focus(Field::Name)));
-        assert!(!widgets.iter().any(|w| matches!(&w.action, Action::Delete(_))));
+        assert!(widgets.iter().any(|w| matches!(&w.action, Action::Delete(0))));
 
         s.key(
             "key.keyboard.backspace",
