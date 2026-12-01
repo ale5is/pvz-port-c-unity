@@ -428,8 +428,8 @@ pub(super) fn paint(
 /// deliberately share the Spanish translation table.
 pub(super) fn atlas_localized_text(text: &str, language: &str) -> String {
     const ES: &[(&str, &str)] = &[
-        ("ATLAS", "ATLAS"), ("DAY", "DÍA"), ("NIGHT", "NOCHE"), ("WORLD MAP", "MAPA DEL MUNDO"), ("Mode", "Modo"), ("Light", "Luz"), ("Radar", "Radar"), ("Grid", "Cuadrícula"), ("Info", "Info"), ("WP", "Puntos"), ("Me", "Yo"), ("Find", "Buscar"), ("Follow", "Seguir"), ("Undo", "Deshacer"),
-        ("Dim", "Dimensión"), ("Draw", "Dibujar"), ("Waypoints", "Puntos de ruta"),
+        ("ATLAS", "ATLAS"), ("DAY", "DÍA"), ("NIGHT", "NOCHE"), ("WORLD MAP", "MAPA DEL MUNDO"), ("Mode", "Modo"), ("Light", "Luz"), ("Radar", "Radar"), ("Grid", "Cuad."), ("Info", "Info"), ("WP", "Puntos"), ("Me", "Yo"), ("Find", "Buscar"), ("Follow", "Seguir"), ("Undo", "Deshacer"),
+        ("Dim", "Dim."), ("Draw", "Dibujar"), ("Waypoints", "Puntos de ruta"),
         ("Settings", "Ajustes"), ("Scale", "Escala"), ("Search", "Buscar"),
         ("Search...", "Buscar..."), ("Minimap", "Minimapa"), ("Position", "Posición"),
         ("Size", "Tamaño"), ("Shape", "Forma"), ("Rotate With Player", "Girar con jugador"),
