@@ -746,7 +746,22 @@ impl BiomeStore {
     /// dirty tiles if the device cannot write their cache to disk.
     fn can_put(&mut self, chunk: (i32, i32)) -> bool {
         if self.chunks.contains_key(&chunk) { return true; }
-        self.trim();
+        self.load(chunk);
+        if self.chunks.contains_key(&chunk) { return true; }
+        while self.chunks.len() >= MAX_BIOME_TILES {
+            let oldest = self.used.iter()
+                .filter(|(key, _)| !self.dirty.contains(*key))
+                .min_by_key(|(_, used)| **used)
+                .map(|(key, _)| *key)
+                .or_else(|| self.used.iter().min_by_key(|(_, used)| **used).map(|(key, _)| *key));
+            let Some(oldest) = oldest else { break; };
+            if self.dirty.contains(&oldest) {
+                if self.write(oldest).is_err() { return false; }
+                self.dirty.remove(&oldest);
+            }
+            self.chunks.remove(&oldest);
+            self.used.remove(&oldest);
+        }
         self.chunks.len() < MAX_BIOME_TILES
     }
 
@@ -1321,7 +1336,7 @@ impl Store {
     /// region cache while preserving dirty data when storage is unavailable.
     fn can_put(&mut self, cx: i32, cz: i32) -> bool {
         let r = (region_of(cx), region_of(cz));
-        if self.regions.contains_key(&r) { return true; }
+        if self.region(r).is_some() { return true; }
         if self.unreadable.contains(&r) { return false; }
         self.trim();
         self.regions.len() < MAX_REGIONS
@@ -4422,6 +4437,10 @@ impl State {
         self.maps.store(cut).can_put(chunk.0, chunk.1)
     }
 
+    pub fn can_biome_scan(&mut self, cut: Cut, chunk: (i32, i32)) -> bool {
+        self.maps.can_put_biome(cut, chunk)
+    }
+
     pub fn put_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: Tile) -> bool {
         if !self.can_scan(cut, chunk) { return false; }
         self.scans.insert((cut, chunk), (revision, Instant::now()));
@@ -4446,7 +4465,8 @@ impl State {
     /// Retains a partial tile or atomically publishes all 256 scanned columns.
     pub fn put_scan_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: Tile) {
         if next >= 256 {
-            if self.put_scan(cut, chunk, revision, tile.clone()) {
+            if self.can_scan(cut, chunk) {
+                self.put_scan(cut, chunk, revision, tile);
                 self.scan_progress.remove(&(cut, chunk));
             } else {
                 // Keep the completed tile pending; retry after a cache slot
@@ -4478,7 +4498,8 @@ impl State {
     /// Keeps an incomplete scan for the next frame, or publishes it atomically.
     pub fn put_biome_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: BiomeTile) {
         if next >= 256 {
-            if self.put_biome_scan(cut, chunk, revision, tile.clone()) {
+            if self.can_put_biome(cut, chunk) {
+                self.put_biome_scan(cut, chunk, revision, tile);
                 self.biome_progress.remove(&(cut, chunk));
             } else {
                 self.biome_progress.insert((cut, chunk), (revision, 256, tile));
