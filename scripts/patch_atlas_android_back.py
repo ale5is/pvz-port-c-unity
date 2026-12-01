@@ -99,11 +99,12 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
         "            if self.pad.touch_ui.virtual_mouse {",
         "            if (in_menu || !self.ui.hide_gui)",
         "            if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
+        "            let touch_controls_hidden = !crate::touch_visible()\\n                && self.pad.touch.hud_opacity_scale <= 0.01\\n                && self.pad.touch.editor.is_none();",
         "                self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style",
         "                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());",
     ]
     counts = [source.count(anchor) for anchor in anchors]
-    if counts != [1, 1, 1, 1, 1, 1]:
+    if counts != [1, 1, 1, 1, 1, 1, 1]:
         raise SystemExit(f"Expected unique Atlas touch overlay anchors, found {counts}.")
 
     source = source.replace(
@@ -128,6 +129,14 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
         "            if !atlas_screen_open && !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
         1,
     )
+    source = source.replace(
+        anchors[4],
+        "            let touch_controls_hidden = crate::game::atlas_mod::screen_open()\\n"
+        "                || (!crate::touch_visible()\\n"
+        "                    && self.pad.touch.hud_opacity_scale <= 0.01\\n"
+        "                    && self.pad.touch.editor.is_none());",
+        1,
+    )
     # The separate touch utility strip owns the P/More controls and floating pod.
     source = source.replace(
         anchors[4],
@@ -136,7 +145,7 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
         1,
     )
     source = source.replace(
-        anchors[5],
+        anchors[6],
         "                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());",
         1,
     )
@@ -247,9 +256,10 @@ def self_test() -> None:
 """
     touch_patched, touch_changed = patch_touch_text(touch_fixture)
     assert touch_changed
-    assert touch_patched.count("screen_open()") == 2
+    assert touch_patched.count("screen_open()") == 3
     assert "if self.pad.touch_ui.virtual_mouse && !atlas_screen_open" in touch_patched
     assert "if !atlas_screen_open && (in_menu || !self.ui.hide_gui)" in touch_patched
+    assert "let touch_controls_hidden = crate::game::atlas_mod::screen_open()" in touch_patched
     assert "if !crate::game::atlas_mod::screen_open()" in touch_patched
     touch_again, touch_changed_again = patch_touch_text(touch_patched)
     assert not touch_changed_again and touch_again == touch_patched
