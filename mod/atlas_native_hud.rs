@@ -134,7 +134,12 @@ pub(super) fn atlas_native_hud(
     batch: &mut horizon_client::hud::HudBatch,
     corners: &mut horizon_client::extras_hud::Corners,
 ) {
-    if !game.native_on("atlas") || !game.native_playing() {
+    if !game.native_on("atlas") {
+        return;
+    }
+    let hide_under_screen =
+        crate::game::atlas_mod::with(|state| state.settings().hide_under_screen);
+    if hide_under_screen && !game.native_playing() {
         return;
     }
 
