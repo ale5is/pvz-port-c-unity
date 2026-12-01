@@ -107,7 +107,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     );
     m::with(|state| state.want_cut(cut));
     scan_loaded_chunks(game, cut, settings.cave_depth, settings.always_map_caves, settings.always_map_surface, native_player.x, native_player.z);
-    scan_biomes(game, native_player.x, native_player.z);
+    scan_biomes(game, cut, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
@@ -339,7 +339,7 @@ fn scan_loaded_chunks(
 /// four resolved colours are stored separately from terrain tiles. This reads
 /// only chunks already present in the client world; it never requests/generates
 /// chunks and has its own small frame budget.
-fn scan_biomes(game: &Game<'_>, player_x: f64, player_z: f64) {
+fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
     let facts = game.res.facts();
     let biomes = world_biomes!(game);
     let revision = game.world.revision;
@@ -351,24 +351,29 @@ fn scan_biomes(game: &Game<'_>, player_x: f64, player_z: f64) {
     let budget = Duration::from_micros(1800);
     for (key, chunk) in chunks {
         let key = *key;
-        if !m::with(|state| state.wants_biome_scan(key, revision, 5.0)) {
+        if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
             continue;
         }
         let mut tile = m::BiomeTile::default();
         for z in 0..16 {
             for x in 0..16 {
-                let surface = chunk.world_surface(x, z, |id| {
-                    facts.is_air(horizon_world::registry::BlockStateId(id))
+                let wx = key.0 * 16 + x;
+                let wz = key.1 * 16 + z;
+                // Use the exact height stored by this cut's terrain scan.
+                // If the column has not been mapped yet, fall back to the
+                // selected cut (or the world surface for the surface map).
+                let y = m::with(|state| state.biome_sample_y(cut, wx, wz)).unwrap_or_else(|| match cut {
+                    m::Cut::Surface => chunk.world_surface(x, z, |id| {
+                        facts.is_air(horizon_world::registry::BlockStateId(id))
+                    }) - 1,
+                    m::Cut::Below(height) => height,
                 });
-                let y = surface - 1;
                 if y < chunk.min_y() {
                     continue;
                 }
                 let id = chunk.biome(x, y, z);
                 let biome = biomes.get(id);
                 let index = (z * 16 + x) as usize;
-                let wx = key.0 * 16 + x;
-                let wz = key.1 * 16 + z;
                 tile.biome[index] = id;
                 tile.grass[index] = biomes.grass(id, f64::from(wx), f64::from(wz));
                 tile.foliage[index] = biome.foliage;
@@ -376,7 +381,7 @@ fn scan_biomes(game: &Game<'_>, player_x: f64, player_z: f64) {
                 tile.water[index] = biome.water;
             }
         }
-        m::with(|state| state.put_biome_scan(key, revision, tile));
+        m::with(|state| state.put_biome_scan(cut, key, revision, tile));
         if started.elapsed() >= budget {
             break;
         }
