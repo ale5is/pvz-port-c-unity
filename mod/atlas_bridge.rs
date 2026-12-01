@@ -172,109 +172,132 @@ fn scan_loaded_chunks(
     let mut loaded_chunks: Vec<_> = game.world.chunks.iter().collect();
     loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
-    for (key, chunk) in loaded_chunks {
-        let key = *key;
-        let top = (0..chunk.sections.len())
-                    .rev()
-                    .find(|&section| {
-                        chunk.sections.get(section).is_some_and(|part| !part.is_uniform(air))
-                    })
-                    .map_or(chunk.min_y(), |section| {
-                        chunk.min_y() + section as i32 * 16 + 15
-                    });
+    // Process one cut across all loaded chunks before moving to the next.
+    // Maps keeps only a few cut stores open; cut-major order avoids opening
+    // and evicting the same store once per chunk when all cave layers map.
+    let chunk_info: Vec<_> = loaded_chunks
+        .iter()
+        .map(|(_, chunk)| {
+            let top = (0..chunk.sections.len())
+                .rev()
+                .find(|&section| {
+                    chunk.sections.get(section).is_some_and(|part| !part.is_uniform(air))
+                })
+                .map_or(chunk.min_y(), |section| {
+                    chunk.min_y() + section as i32 * 16 + 15
+                });
+            (top, m::cuts_for_chunk(chunk.min_y(), top, cut))
+        })
+        .collect();
 
-                // Map the surface and every 16-block cave slice for this chunk,
-        // even when the player is currently at a different height.
-        for current_cut in m::cuts_for_chunk(chunk.min_y(), top, cut) {
-                    let interval = if current_cut == cut { 1.0 } else { 5.0 };
-                    if !m::with(|state| state.wants_scan(current_cut, key, revision, interval)) {
-                        continue;
-                    }
+    let mut cuts = vec![cut];
+    if !cuts.contains(&m::Cut::Surface) {
+        cuts.push(m::Cut::Surface);
+    }
+    for (_, chunk_cuts) in &chunk_info {
+        for &candidate in chunk_cuts {
+            if !cuts.contains(&candidate) {
+                cuts.push(candidate);
+            }
+        }
+    }
 
-                    let mut tile = m::Tile::blank(chunk.min_y() as i16);
-                    for z in 0..16 {
-                        for x in 0..16 {
-                            let mut y = top;
-                            let mut wall_color = None;
+    for current_cut in cuts {
+        for (entry, (top, eligible)) in loaded_chunks.iter().zip(chunk_info.iter()) {
+            if !eligible.contains(&current_cut) {
+                continue;
+            }
+            let (key_ref, chunk) = *entry;
+            let key = *key_ref;
+            let top = *top;
+            let interval = if current_cut == cut { 1.0 } else { 5.0 };
+            if !m::with(|state| state.wants_scan(current_cut, key, revision, interval)) {
+                continue;
+            }
 
-                            if let m::Cut::Below(cut_y) = current_cut {
-                                if cut_y <= top {
-                                    let floor = (cut_y - cave_depth.max(1)).max(chunk.min_y());
-                                    y = cut_y;
-                                    while y > floor {
-                                        let id = chunk.get(x, y, z);
-                                        let Some(block) = facts.states.get(id as usize) else {
-                                            break;
-                                        };
-                                        let state = horizon_world::registry::BlockStateId(id);
-                                        if facts.is_air(state)
-                                            || block.fluid != Fluid::None
-                                            || block.map_color == 0
-                                        {
-                                            break;
-                                        }
-                                        if wall_color.is_none() {
-                                            wall_color = Some(
-                                                MAP_COLORS
-                                                    .get(usize::from(block.map_color))
-                                                    .copied()
-                                                    .unwrap_or(0)
-                                                    & 0x00FF_FFFF,
-                                            );
-                                        }
-                                        y -= 1;
-                                    }
-                                    if y == floor {
-                                        let index = (z * 16 + x) as usize;
-                                        tile.color[index] = m::WALL
-                                            | m::LAND
-                                            | wall_color.unwrap_or(0x0030_3030);
-                                        tile.height[index] = cut_y as i16;
-                                        continue;
-                                    }
-                                }
-                            }
+            let mut tile = m::Tile::blank(chunk.min_y() as i16);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let mut y = top;
+                    let mut wall_color = None;
 
-                            while y > chunk.min_y() {
+                    if let m::Cut::Below(cut_y) = current_cut {
+                        if cut_y <= top {
+                            let floor = (cut_y - cave_depth.max(1)).max(chunk.min_y());
+                            y = cut_y;
+                            while y > floor {
                                 let id = chunk.get(x, y, z);
                                 let Some(block) = facts.states.get(id as usize) else {
-                                    y -= 1;
-                                    continue;
+                                    break;
                                 };
-                                if facts.is_air(horizon_world::registry::BlockStateId(id))
+                                let state = horizon_world::registry::BlockStateId(id);
+                                if facts.is_air(state)
+                                    || block.fluid != Fluid::None
                                     || block.map_color == 0
                                 {
-                                    y -= 1;
-                                    continue;
+                                    break;
                                 }
-                                let color = MAP_COLORS
-                                    .get(usize::from(block.map_color))
-                                    .copied()
-                                    .unwrap_or(0)
-                                    & 0x00FF_FFFF;
+                                if wall_color.is_none() {
+                                    wall_color = Some(
+                                        MAP_COLORS
+                                            .get(usize::from(block.map_color))
+                                            .copied()
+                                            .unwrap_or(0)
+                                            & 0x00FF_FFFF,
+                                    );
+                                }
+                                y -= 1;
+                            }
+                            if y == floor {
                                 let index = (z * 16 + x) as usize;
-                                tile.color[index] = m::LAND | color;
-                                tile.height[index] = y as i16;
-                                let wx = key.0 * 16 + x;
-                                let wz = key.1 * 16 + z;
-                                tile.light[index] = game
-                                    .world
-                                    .light(wx, y + 1, wz)
-                                    .max(game.world.light(wx, y, wz))
-                                    & 15;
-                                break;
+                                tile.color[index] = m::WALL
+                                    | m::LAND
+                                    | wall_color.unwrap_or(0x0030_3030);
+                                tile.height[index] = cut_y as i16;
+                                continue;
                             }
                         }
                     }
-                    m::with(|state| state.put_scan(current_cut, key, revision, tile));
-                    if started.elapsed() >= budget {
-                        return;
+
+                    while y > chunk.min_y() {
+                        let id = chunk.get(x, y, z);
+                        let Some(block) = facts.states.get(id as usize) else {
+                            y -= 1;
+                            continue;
+                        };
+                        if facts.is_air(horizon_world::registry::BlockStateId(id))
+                            || block.map_color == 0
+                        {
+                            y -= 1;
+                            continue;
+                        }
+                        let color = MAP_COLORS
+                            .get(usize::from(block.map_color))
+                            .copied()
+                            .unwrap_or(0)
+                            & 0x00FF_FFFF;
+                        let index = (z * 16 + x) as usize;
+                        tile.color[index] = m::LAND | color;
+                        tile.height[index] = y as i16;
+                        let wx = key.0 * 16 + x;
+                        let wz = key.1 * 16 + z;
+                        tile.light[index] = game
+                            .world
+                            .light(wx, y + 1, wz)
+                            .max(game.world.light(wx, y, wz))
+                            & 15;
+                        break;
                     }
                 }
+            }
+            m::with(|state| state.put_scan(current_cut, key, revision, tile));
+            if started.elapsed() >= budget {
+                return;
+            }
+        }
     }
     m::with(|state| state.forget_far_scans((cx, cz), 64));
 }
-
 
 /// Player position shared by the minimap, world map and waypoint controls.
 pub(super) fn here(game: &Game<'_>) -> Option<m::Here> {
