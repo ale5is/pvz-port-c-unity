@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Verify API-80 JourneyMap settings are consumed by the injected game bridge.
+
+Kept outside mod/atlas.rs because Horizon's mixin packager requires every
+support module to be self-contained and rejects include_str!/external sources.
+"""
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+MOD = ROOT / "mod"
+
+SOURCES = (
+    "atlas_bridge.rs",
+    "atlas_native_hud.rs",
+    "atlas_native_minimap.rs",
+)
+source = "\n".join((MOD / name).read_text(encoding="utf-8") for name in SOURCES)
+
+EXPECTED = {
+    "server_folder": "settings.server_folder",
+    "auto_cave": "settings.auto_cave",
+    "cave_nether": "settings.cave_nether",
+    "cave_depth": "settings.cave_depth",
+    "always_map_caves": "settings.always_map_caves",
+    "always_map_surface": "settings.always_map_surface",
+    "surface_above_caves": "state.settings().surface_above_caves",
+    "layer": "settings.layer_y",
+    "hide_under_screen": "settings.hide_under_screen",
+    "hide_under_f3": "settings.hide_under_f3",
+    "hide_invisible": "settings.hide_invisible",
+    "entity_limit": "settings.entity_limit",
+    "minimap": "settings.minimap",
+    "corner": "settings.corner",
+}
+missing = [f"{key}: {marker}" for key, marker in EXPECTED.items() if marker not in source]
+for key, marker in EXPECTED.items():
+    print(("PASS: " if marker in source else "FAIL: ") + f"{key} -> {marker}")
+
+bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
+for marker in (
+    "scan_loaded_chunks(game, cut, settings,",
+    "m::scan_block_is_filtered",
+    "m::scan_block_color",
+):
+    if marker not in bridge:
+        missing.append(f"scanner wiring: {marker}")
+    print(("PASS: " if marker in bridge else "FAIL: ") + marker)
+
+if missing:
+    raise SystemExit("JourneyMap API-80 bridge settings are not wired: " + "; ".join(missing))
+print("JourneyMap API-80 bridge settings checks passed.")
