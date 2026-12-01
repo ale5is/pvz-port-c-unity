@@ -6082,7 +6082,7 @@ impl State {
         out.fill([0.0, height - 25.0, width, 25.0], 0xFF101722);
         out.fill([0.0, 25.0, width, 1.0], 0x8052677D);
         out.fill([0.0, height - 26.0, width, 1.0], 0x8052677D);
-        out.text("ATLAS", [6.0, 8.0], INK);
+        out.text("JOURNEYMAP", [6.0, 8.0], INK);
 
         let mode_label = settings.mode.label();
         let buttons = [
