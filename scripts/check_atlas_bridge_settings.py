@@ -38,6 +38,7 @@ EXPECTED = {
     "info_dimension": "settings.dimension_line",
     "info_chunk": "settings.chunk_line",
     "info_light": "settings.light_line",
+    "info_weather": "settings.weather_line",
     "info_background": "settings.info_bg",
     "info_alignment": "settings.info_align",
 }

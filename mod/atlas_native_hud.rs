@@ -276,7 +276,7 @@ pub(super) fn atlas_native_hud(
             || settings.show_mobs
             || settings.show_items
             || settings.show_others);
-    let show_info = settings.coords || settings.facing || settings.dimension_line || settings.chunk_line || settings.light_line;
+    let show_info = settings.coords || settings.facing || settings.dimension_line || settings.chunk_line || settings.light_line || settings.weather_line;
     if !show_info && !settings.time && !show_radar && !settings.on_map {
         return;
     }
@@ -480,6 +480,11 @@ pub(super) fn atlas_native_hud(
     if settings.light_line {
         let packed = game.world.light(block_x, block_y, block_z);
         info_lines.push(format!("Light: sky {} / block {}", packed >> 4, packed & 15));
+    }
+    if settings.weather_line {
+        let weather = game.world.weather;
+        let label = if weather.thundering { "Thunder" } else if weather.raining { "Rain" } else { "Clear" };
+        info_lines.push(format!("Weather: {label}"));
     }
     if !info_lines.is_empty() {
         let width = info_lines.iter().map(|line| game.native_text_width(line)).fold(0.0_f32, f32::max).min(220.0) + 10.0;
