@@ -10582,8 +10582,12 @@ mod tests {
         // These settings are consumed by the game-facing bridge rather than
         // the portable renderer below. Check the real injected source files,
         // not a stale list of strings copied into this test.
-        let bridge = [include_str!("atlas_bridge.rs"), include_str!("atlas_native_hud.rs")].concat();
-        const GAME_SIDE: [(&str, &str); 12] = [
+        let bridge = [
+            include_str!("atlas_bridge.rs"),
+            include_str!("atlas_native_hud.rs"),
+            include_str!("atlas_native_minimap.rs"),
+        ].concat();
+        const GAME_SIDE: [(&str, &str); 14] = [
             ("server_folder", "settings.server_folder"),
             ("auto_cave", "settings.auto_cave"),
             ("cave_nether", "settings.cave_nether"),
@@ -10596,6 +10600,8 @@ mod tests {
             ("hide_under_f3", "settings.hide_under_f3"),
             ("hide_invisible", "settings.hide_invisible"),
             ("entity_limit", "settings.entity_limit"),
+            ("minimap", "settings.minimap"),
+            ("corner", "settings.corner"),
         ];
         let mut dead = Vec::new();
         for (key, use_of) in GAME_SIDE {
