@@ -5890,6 +5890,9 @@ impl State {
             let n = 1i32 << key.level;
             let [x0, z0, ..] = key.blocks();
             let biomes = self.view_maps();
+            // A 128 px map tile normally touches at most 8x8 biome chunks.
+            // Load/touch each 256-column biome tile once, not once per pixel.
+            let mut biome_tiles: HashMap<(i32, i32), Option<BiomeTile>> = HashMap::new();
             for j in 0..MAP_TEXELS {
                 for i in 0..MAP_TEXELS {
                     let pixel = (j * MAP_TEXELS + i) as usize;
@@ -5897,7 +5900,18 @@ impl State {
                     if out[offset + 3] == 0 { continue; }
                     let x = x0 + i * n + n / 2;
                     let z = z0 + j * n + n / 2;
-                    let Some(colour) = biomes.biome_colour_at(key.cut, x, z, kinds[pixel]) else { continue; };
+                    let chunk = (x.div_euclid(16), z.div_euclid(16));
+                    if !biome_tiles.contains_key(&chunk) {
+                        let tile = biomes.biome_tile(key.cut, chunk);
+                        biome_tiles.insert(chunk, tile);
+                    }
+                    let Some(tile) = biome_tiles.get(&chunk).and_then(Option::as_ref) else { continue; };
+                    let index = (z.rem_euclid(16) * 16 + x.rem_euclid(16)) as usize;
+                    let colour = match kinds[pixel] {
+                        2 => tile.water[index],
+                        3 => tile.foliage[index],
+                        _ => tile.grass[index],
+                    };
                     let [r, g, b] = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8];
                     // Preserve the terrain's existing light/relief contrast
                     // while replacing its hue with the world's biome tint.
