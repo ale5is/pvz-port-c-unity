@@ -10150,7 +10150,8 @@ mod tests {
         assert_eq!(lit(13), (137.2f32 * 22.0 / 24.0).round() as u8);
         assert_eq!(lit(15), flat_at);
         assert_eq!(shade(LAND | 0x808080, 70, None, None, 1, 0, Shading { lighting: false, ..night })[0], flat_at);
-        assert_eq!(shade(LAND | 0x808080, 70, None, None, 1, 0, Shading { sky: 15.0, ..night })[0], flat_at);
+        assert_eq!(shade(LAND | 0x808080, 70, None, None, 1, 0xF0, Shading { sky: 15.0, ..night })[0], flat_at,
+            "full captured skylight is restored to day brightness");
         // The time of day reshades the surface, not cuts.
         let mut s = State::default();
         s.set_day_time(Some(18000));
@@ -10865,7 +10866,7 @@ mod tests {
                     assert!(!overlap, "JourneyMap HUD controls {i} and {j} overlap at {size:?}: {a:?} / {b:?}");
                 }
             }
-            let close = rects[6];
+            let close = rects[9];
             assert!(close[0] + close[2] >= size[0] - 4.0, "X must stay at the upper-right edge: {close:?}");
         }
     }
