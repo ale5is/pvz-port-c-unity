@@ -15,7 +15,7 @@ fn atlas_native_minimap(
     let gui = horizon_client::hud::HudBatch::new([physical.width, physical.height]);
     let gui_size = [gui.width, gui.height];
 
-    let (enabled, corner, size, rotate, blocks_per_pixel, round) =
+    let (enabled, hide_under_screen, corner, size, rotate, blocks_per_pixel, round) =
         crate::game::atlas_mod::with(|state| {
             let settings = state.settings();
             let corner = match settings.corner.min(3) {
@@ -26,6 +26,7 @@ fn atlas_native_minimap(
             };
             (
                 settings.minimap,
+                settings.hide_under_screen,
                 corner,
                 state.mini_side(gui_size),
                 state.turning(),
@@ -33,7 +34,7 @@ fn atlas_native_minimap(
                 settings.round,
             )
         });
-    if !enabled {
+    if !enabled || (hide_under_screen && !game.native_playing()) {
         return;
     }
 
