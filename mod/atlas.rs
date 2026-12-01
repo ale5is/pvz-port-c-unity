@@ -10842,6 +10842,26 @@ mod biome_store_persistence_tests {
     }
 
     #[test]
+    fn terrain_and_biome_cut_caches_evict_the_least_recently_used_cut() {
+        let cuts = [Cut::Below(0), Cut::Below(16), Cut::Below(32), Cut::Below(48), Cut::Below(64)];
+        let mut maps = Maps::default();
+        for cut in &cuts[..4] { let _ = maps.store(*cut); }
+        let _ = maps.store(cuts[0]);
+        let _ = maps.store(cuts[4]);
+        assert!(maps.stores.contains_key(&cuts[0]));
+        assert!(!maps.stores.contains_key(&cuts[1]));
+        assert!(maps.stores.contains_key(&cuts[4]));
+
+        let mut maps = Maps::default();
+        for cut in &cuts[..4] { let _ = maps.biome_store(*cut); }
+        let _ = maps.biome_store(cuts[0]);
+        let _ = maps.biome_store(cuts[4]);
+        assert!(maps.biomes.contains_key(&cuts[0]));
+        assert!(!maps.biomes.contains_key(&cuts[1]));
+        assert!(maps.biomes.contains_key(&cuts[4]));
+    }
+
+    #[test]
     fn biome_store_persists_chunks_independently() {
         let dir = std::env::temp_dir().join(format!("journeymap-biomes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
