@@ -3206,7 +3206,7 @@ impl Maps {
     /// Height represented by this map column; biome tint must come from that
     /// exact floor/surface rather than always sampling the world's surface.
     pub fn biome_sample_y(&mut self, cut: Cut, x: i32, z: i32) -> Option<i32> {
-        self.store(cut).column(x, z).filter(|c| c.0 & KIND != 0).map(|c| i32::from(c.1))
+        self.store(cut).column(x, z).map(|c| i32::from(c.1))
     }
 
     /// Writes what changed of every cut, and the portals: true when all of
