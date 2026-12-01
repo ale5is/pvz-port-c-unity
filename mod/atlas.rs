@@ -5944,7 +5944,6 @@ impl State {
             ("Radar", Action::GoPage(Page::Radar), settings.dots),
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
             ("Info", Action::GoPage(Page::Info), settings.time),
-            ("Ptos", Action::OpenList, false),
         ];
         let gap = 2.0;
         // Reserve a dedicated close target at the far right. The other
@@ -5953,7 +5952,7 @@ impl State {
         let close_w = 20.0_f32.min((width - 4.0).max(12.0));
         let close_x = (width - close_w - 3.0).max(left);
         let controls_right = (close_x - 4.0).max(left);
-        let button_w = ((controls_right - left - gap * 6.0) / 7.0).max(12.0);
+        let button_w = ((controls_right - left - gap * 5.0) / 6.0).max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -5975,7 +5974,6 @@ impl State {
 
         // Left edge: waypoint manager, follow, zoom in and zoom out.
         let left_buttons = [
-            ("Ptos", Action::OpenList, false),
             ("Me", Action::Centre, self.map.follow),
             ("+", Action::ZoomIn, false),
             ("−", Action::ZoomOut, false),
@@ -6184,13 +6182,19 @@ fn atlas_map_button(
             }
         }
 
-        // Settings navigation uses the page controls and Android/system
-        // Back. Do not draw a second in-game Back button here.
+        // Keep navigation reachable with touch: Prev / Back / Next.
+        // Back returns to the parent settings page, or to Atlas map from Main.
         let y = size[1] - 26.0;
-        let pw = 74.0;
+        let pw = 74.0_f32.min((bw - 4.0).max(44.0));
         let prev = (sub > 0).then_some(Action::SubPage(-1));
         let next = (sub + 1 < pages).then_some(Action::SubPage(1));
         mc_button(out, [left, y, pw, 20.0], "<< Prev", prev);
+        mc_button(
+            out,
+            [((size[0] - pw) / 2.0).round(), y, pw, 20.0],
+            "Back",
+            Some(Action::SettingsBack),
+        );
         mc_button(out, [left + bw * 2.0 + gap - pw, y, pw, 20.0], "Next >>", next);
     }
 
@@ -9477,6 +9481,8 @@ mod tests {
         let size = [427.0, 240.0];
         let find = |w: &[Widget], a: &Action| w.iter().find(|x| x.action == *a).map(|x| x.rect);
         let (_, w) = s.screen(size, [0.0, 0.0], None, &measure);
+        let back = find(&w, &Action::SettingsBack).expect("settings need a touch Back button");
+        assert!(back[1] > size[1] - 30.0);
         let view = find(&w, &Action::GoPage(Page::View)).unwrap();
         s.press(0, [view[0] + 1.0, view[1] + 1.0], &w, None);
         assert!(matches!(&s.mode, Mode::Settings(v) if v.page == Page::View));
