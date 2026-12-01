@@ -9469,9 +9469,13 @@ mod tests {
         let dir = blocker.join("overworld");
         let other = root.join("nether");
         let mut maps = Maps::default();
-        maps.open(Some(dir.clone()));
+        // Seed dirty in-memory data first, then attach the deliberately broken
+        // path. A read through a path whose parent is a file is correctly
+        // treated as unreadable and must not be overwritten with an empty map.
         maps.store(Cut::Surface).put(0, 0, grass(64));
         assert!(maps.portals.put((1, 1), NETHER_PORTAL));
+        maps.dir = Some(dir.clone());
+        maps.stores.get_mut(&Cut::Surface).unwrap().dir = Some(dir.join(Cut::Surface.folder()));
         assert!(!maps.save());
         // Changing dimension while the storage fails keeps the changes.
         maps.open(Some(other.clone()));
@@ -9721,14 +9725,17 @@ mod tests {
         let dir = base.join("map");
         std::fs::write(&dir, b"not a folder").unwrap();
         let mut store = Store::default();
-        store.open(Some(dir.clone()));
+        // Populate the cache before attaching the broken destination. The
+        // unreadable-path guard must refuse reads, not prevent us testing
+        // whether already-dirty regions survive a failed write.
         store.put(0, 0, grass(70));
-        assert!(!store.save(), "the failed write is reported");
-        assert!(store.regions.values().all(|r| r.dirty), "and the region still counts as changed");
-        // Filling the store past its limit forgets no unsaved region.
         for i in 1..MAX_REGIONS as i32 + 5 {
             store.put(i * REGION, 0, grass(70));
         }
+        store.dir = Some(dir.clone());
+        assert!(!store.save(), "the failed write is reported");
+        assert!(store.regions.values().all(|r| r.dirty), "and the region still counts as changed");
+
         assert_eq!(store.regions_loaded(), MAX_REGIONS + 5);
         assert_eq!(store.column(3, 3), Some((LAND | 0x5D_A040, 70, 0, 0)));
         // Once the folder can be written, the next save writes everything.
@@ -9900,7 +9907,11 @@ mod tests {
         assert_eq!(cut_for(MapMode::Auto, 64, -48, true, true), Cut::Below(-33));
         assert_eq!(cut_for(MapMode::Cave, 64, -3, false, false), Cut::Below(-1));
         assert_eq!(cut_for(MapMode::Layer, 40, 100, false, false), Cut::Below(40));
+        let dir = std::env::temp_dir().join(format!("atlas-cut-lru-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let mut maps = Maps::default();
+        maps.open(Some(dir.clone()));
         maps.store(Cut::Surface).put(0, 0, grass(64));
         assert!(maps.store(Cut::Surface).column(3, 3).is_some());
         assert!(maps.store(Cut::Below(31)).column(3, 3).is_none());
@@ -9909,6 +9920,8 @@ mod tests {
             maps.store(Cut::Below(y * 16 + 15));
         }
         assert!(maps.store(Cut::Surface).column(3, 3).is_some());
+        let _ = maps.save();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -10046,8 +10059,8 @@ mod tests {
     #[test]
     fn block_map_settings_shade_the_map() {
         let (flat, strong) = (
-            Shading { slopes: 0, terrain_depth: false, ..Shading::default() },
-            Shading { slopes: 2, terrain_depth: false, ..Shading::default() },
+            Shading { slopes: 0, terrain_depth: false, lighting: false, ..Shading::default() },
+            Shading { slopes: 2, terrain_depth: false, lighting: false, ..Shading::default() },
         );
         let at = |how, n, nw| shade(LAND | 0x808080, 70, n, nw, 1, 0, how)[0];
         let flat_at = at(flat, Some(68), Some(68));
@@ -11246,8 +11259,8 @@ mod biome_store_persistence_tests {
         resumed.grass[255] = 0x654321;
         state.put_biome_progress(cut, chunk, 10, 256, resumed);
         assert!(!state.biome_progress.contains_key(&(cut, chunk)));
-        assert_eq!(state.maps.biome_colour_at(cut, 0, 0, 1), Some(0x123456));
-        assert_eq!(state.maps.biome_colour_at(cut, 15, 15, 1), Some(0x654321));
+        assert_eq!(state.maps.biome_colour_at(cut, 64, -32, 1), Some(0x123456));
+        assert_eq!(state.maps.biome_colour_at(cut, 79, -17, 1), Some(0x654321));
     }
 
     #[test]
