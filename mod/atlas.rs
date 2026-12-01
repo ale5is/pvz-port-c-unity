@@ -5926,7 +5926,7 @@ impl State {
             for (key, dst) in self.map.tiles(size, Cut::Surface, self.gui_scale) {
                 if let Some(&slot) = self.images.slots.get(&key) {
                     let t = MAP_TEXELS as f32;
-                    out.draws.push(Draw::Image(slot, [0.0, 0.0, t, t], dst, 0x6500_0000));
+                    out.draws.push(Draw::Image(slot, [0.0, 0.0, t, t], dst, 0x65FF_FFFF));
                 }
             }
         }
