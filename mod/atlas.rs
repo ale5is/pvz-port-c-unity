@@ -3209,6 +3209,19 @@ impl Maps {
         self.store(cut).column(x, z).map(|c| i32::from(c.1))
     }
 
+    /// Heights for all 256 columns, fetched under one state lock per chunk.
+    pub fn biome_sample_heights(&mut self, cut: Cut, chunk: (i32, i32)) -> Option<[i32; 256]> {
+        let store = self.store(cut);
+        let mut heights = [0; 256];
+        for z in 0..16 {
+            for x in 0..16 {
+                let column = store.column(chunk.0 * 16 + x, chunk.1 * 16 + z)?;
+                heights[(z * 16 + x) as usize] = i32::from(column.1);
+            }
+        }
+        Some(heights)
+    }
+
     /// Writes what changed of every cut, and the portals: true when all of
     /// it was.
     pub fn save(&mut self) -> bool {
@@ -4298,6 +4311,10 @@ impl State {
 
     pub fn biome_sample_y(&mut self, cut: Cut, x: i32, z: i32) -> Option<i32> {
         self.maps.biome_sample_y(cut, x, z)
+    }
+
+    pub fn biome_sample_heights(&mut self, cut: Cut, chunk: (i32, i32)) -> Option<[i32; 256]> {
+        self.maps.biome_sample_heights(cut, chunk)
     }
 
     /// Bound scan bookkeeping as the player travels; the persistent tiles are
