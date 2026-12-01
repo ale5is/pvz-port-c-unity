@@ -6495,7 +6495,7 @@ impl State {
     pub fn minimap_hud(
         &self,
         gui: [f32; 2],
-        _at: [f32; 2],
+        at: [f32; 2],
         real: &Here,
         info: &MiniInfo,
         dots: &[Dot],
@@ -6523,11 +6523,13 @@ impl State {
         let at = if self.enlarged && st.center_enlarged {
             [(gui[0] - bw) / 2.0, (gui[1] - bh) / 2.0]
         } else {
+            // The host anchor remains the top-left reference; other corners
+            // mirror that anchor across the GUI edges.
             match st.corner.min(3) {
-                0 => [2.0, 2.0],
-                1 => [gui[0] - bw - 2.0, 2.0],
-                2 => [2.0, gui[1] - bh - 2.0],
-                _ => [gui[0] - bw - 2.0, gui[1] - bh - 2.0],
+                0 => at,
+                1 => [gui[0] - bw - at[0], at[1]],
+                2 => [at[0], gui[1] - bh - at[1]],
+                _ => [gui[0] - bw - at[0], gui[1] - bh - at[1]],
             }
         };
         let x = (at[0] + (bw - side) / 2.0).round();
