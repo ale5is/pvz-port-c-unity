@@ -258,7 +258,21 @@ fn scan_loaded_chunks(
                                 y -= 1;
                                 continue;
                             }
-                            if facts.is_air(state) || block.fluid != Fluid::None || block.map_color == 0 {
+                            if facts.is_air(state) || block.fluid != Fluid::None {
+                                break;
+                            }
+                            let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
+                            let base_color = m::scan_block_color(
+                                block.name.as_ref(),
+                                block.classes.as_ref(),
+                                vanilla,
+                                false,
+                                0,
+                                0,
+                                0,
+                                &settings,
+                            );
+                            if base_color == 0 {
                                 break;
                             }
                             if wall_color.is_none() {
@@ -275,7 +289,6 @@ fn scan_loaded_chunks(
                                 } else {
                                     (0, 0, 0)
                                 };
-                                let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
                                 wall_color = Some(m::scan_block_color(
                                     block.name.as_ref(),
                                     block.classes.as_ref(),
@@ -309,7 +322,22 @@ fn scan_loaded_chunks(
                         block.classes.as_ref(),
                         y,
                         &settings,
-                    ) || facts.is_air(horizon_world::registry::BlockStateId(id)) || block.map_color == 0 {
+                    ) || facts.is_air(horizon_world::registry::BlockStateId(id)) {
+                        y -= 1;
+                        continue;
+                    }
+                    let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
+                    let base_color = m::scan_block_color(
+                        block.name.as_ref(),
+                        block.classes.as_ref(),
+                        vanilla,
+                        false,
+                        0,
+                        0,
+                        0,
+                        &settings,
+                    );
+                    if base_color == 0 {
                         y -= 1;
                         continue;
                     }
@@ -327,7 +355,6 @@ fn scan_loaded_chunks(
                     } else {
                         (0, 0, 0)
                     };
-                    let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
                     let exposed_water = fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0;
                     let mut color = m::scan_block_color(
                         block.name.as_ref(),
