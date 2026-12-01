@@ -99,7 +99,7 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
         "            if self.pad.touch_ui.virtual_mouse {",
         "            if (in_menu || !self.ui.hide_gui)",
         "            if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
-        "            let touch_controls_hidden = !crate::touch_visible()\\n                && self.pad.touch.hud_opacity_scale <= 0.01\\n                && self.pad.touch.editor.is_none();",
+        "            let touch_controls_hidden = !crate::touch_visible()\n                && self.pad.touch.hud_opacity_scale <= 0.01\n                && self.pad.touch.editor.is_none();",
         "                self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style",
         "                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());",
     ]
@@ -131,15 +131,15 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
     )
     source = source.replace(
         anchors[4],
-        "            let touch_controls_hidden = crate::game::atlas_mod::screen_open()\\n"
-        "                || (!crate::touch_visible()\\n"
-        "                    && self.pad.touch.hud_opacity_scale <= 0.01\\n"
+        "            let touch_controls_hidden = crate::game::atlas_mod::screen_open()\n"
+        "                || (!crate::touch_visible()\n"
+        "                    && self.pad.touch.hud_opacity_scale <= 0.01\n"
         "                    && self.pad.touch.editor.is_none());",
         1,
     )
     # The separate touch utility strip owns the P/More controls and floating pod.
     source = source.replace(
-        anchors[4],
+        anchors[5],
         "                if !crate::game::atlas_mod::screen_open() {\n"
         "                    self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style",
         1,
@@ -240,6 +240,9 @@ def self_test() -> None:
             if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {
                 draw_goy_hud();
             }
+            let touch_controls_hidden = !crate::touch_visible()
+                && self.pad.touch.hud_opacity_scale <= 0.01
+                && self.pad.touch.editor.is_none();
             self.android_sync_pointer();
             if self.pad.touch.editor.is_none() {
                 self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style
