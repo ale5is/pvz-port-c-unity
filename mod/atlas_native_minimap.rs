@@ -6,20 +6,40 @@ fn atlas_native_minimap(
         return;
     }
 
-    let (enlarged, rotate, blocks_per_pixel, round) =
+    // Use the actual GUI dimensions so Atlas' percentage size setting behaves
+    // identically at every resolution and GUI scale.
+    let Some(window) = game.window.as_ref() else {
+        return;
+    };
+    let physical = window.inner_size();
+    let gui = horizon_client::hud::HudBatch::new([physical.width, physical.height]);
+    let gui_size = [gui.width, gui.height];
+
+    let (enabled, corner, size, rotate, blocks_per_pixel, round) =
         crate::game::atlas_mod::with(|state| {
-            let rotate = state.turning();
+            let settings = state.settings();
+            let corner = match settings.corner.min(3) {
+                0 => horizon_client::extras::Corner::TopLeft,
+                1 => horizon_client::extras::Corner::TopRight,
+                2 => horizon_client::extras::Corner::BottomLeft,
+                _ => horizon_client::extras::Corner::BottomRight,
+            };
             (
-                state.enlarged,
-                rotate,
+                settings.minimap,
+                corner,
+                state.mini_side(gui_size),
+                state.turning(),
                 state.mini_zoom(),
-                state.settings().round,
+                settings.round,
             )
         });
+    if !enabled {
+        return;
+    }
 
     *minimap = Some(crate::game::native_hooks::NativeMinimap {
-        corner: horizon_client::extras::Corner::TopRight,
-        size: if enlarged { 160.0 } else { 96.0 },
+        corner,
+        size,
         blocks_per_pixel,
         rotate,
         round,
