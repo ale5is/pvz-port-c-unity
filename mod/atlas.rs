@@ -676,6 +676,109 @@ impl Tile {
     }
 }
 
+/// Independent biome data for one explored chunk, separate from terrain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BiomeTile {
+    pub biome: [u16; 256],
+    pub grass: [u32; 256],
+    pub foliage: [u32; 256],
+    pub dry_foliage: [u32; 256],
+    pub water: [u32; 256],
+}
+const BIOME_TILE_RAW_BYTES: usize = 256 * 18;
+
+fn encode_biome_tile(tile: &BiomeTile) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(BIOME_TILE_RAW_BYTES);
+    for i in 0..256 {
+        raw.extend_from_slice(&tile.biome[i].to_le_bytes());
+        for colour in [tile.grass[i], tile.foliage[i], tile.dry_foliage[i], tile.water[i]] {
+            raw.extend_from_slice(&colour.to_le_bytes());
+        }
+    }
+    let mut out = b"JMB1".to_vec();
+    out.extend(pack(&raw));
+    out
+}
+
+fn decode_biome_tile(bytes: &[u8]) -> Option<BiomeTile> {
+    if bytes.get(..4)? != b"JMB1" { return None; }
+    let raw = unpack(bytes.get(4..)?, BIOME_TILE_RAW_BYTES)?;
+    if raw.len() != BIOME_TILE_RAW_BYTES { return None; }
+    let mut tile = BiomeTile::default();
+    let mut at = 0;
+    for i in 0..256 {
+        tile.biome[i] = u16::from_le_bytes(raw.get(at..at + 2)?.try_into().ok()?);
+        at += 2;
+        tile.grass[i] = u32::from_le_bytes(raw.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+        tile.foliage[i] = u32::from_le_bytes(raw.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+        tile.dry_foliage[i] = u32::from_le_bytes(raw.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+        tile.water[i] = u32::from_le_bytes(raw.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+    }
+    Some(tile)
+}
+
+/// Lazy per-chunk biome persistence. These files do not overlap the ATL
+/// terrain regions and can be loaded, saved and recomposed independently.
+#[derive(Debug, Default)]
+pub struct BiomeStore {
+    pub dir: Option<PathBuf>,
+    chunks: HashMap<(i32, i32), Box<BiomeTile>>,
+    missing: HashSet<(i32, i32)>,
+    dirty: HashSet<(i32, i32)>,
+}
+impl BiomeStore {
+    fn path(&self, chunk: (i32, i32)) -> Option<PathBuf> {
+        Some(self.dir.as_ref()?.join(format!("c.{}.{}.jmb", chunk.0, chunk.1)))
+    }
+    fn load(&mut self, chunk: (i32, i32)) {
+        if self.chunks.contains_key(&chunk) || self.missing.contains(&chunk) { return; }
+        let tile = self.path(chunk)
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| decode_biome_tile(&bytes));
+        if let Some(tile) = tile {
+            self.chunks.insert(chunk, Box::new(tile));
+        } else {
+            self.missing.insert(chunk);
+        }
+    }
+    pub fn get(&mut self, chunk: (i32, i32)) -> Option<BiomeTile> {
+        self.load(chunk);
+        self.chunks.get(&chunk).map(|tile| (**tile).clone())
+    }
+    pub fn put(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
+        self.load(chunk);
+        if self.chunks.get(&chunk).is_some_and(|old| **old == tile) { return false; }
+        self.missing.remove(&chunk);
+        self.chunks.insert(chunk, Box::new(tile));
+        self.dirty.insert(chunk);
+        true
+    }
+    fn write(&self, chunk: (i32, i32)) -> std::io::Result<()> {
+        let Some(path) = self.path(chunk) else { return Ok(()); };
+        let Some(tile) = self.chunks.get(&chunk) else { return Ok(()); };
+        if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+        let tmp = path.with_extension("jmb.tmp");
+        let result = std::fs::write(&tmp, encode_biome_tile(tile))
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        if result.is_err() { let _ = std::fs::remove_file(&tmp); }
+        result
+    }
+    pub fn save(&mut self) -> bool {
+        if self.dir.is_none() { self.dirty.clear(); return true; }
+        let dirty: Vec<_> = self.dirty.iter().copied().collect();
+        let mut all = true;
+        for chunk in dirty {
+            if self.write(chunk).is_ok() { self.dirty.remove(&chunk); }
+            else { all = false; }
+        }
+        all
+    }
+}
+
 /// How columns are shaded (Block Map Settings).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shading {
@@ -2813,6 +2916,8 @@ pub struct Maps {
     /// Folders switched away from while some of their changes couldn't be
     /// written: saved again with the rest until they are, or taken back.
     left: Vec<Left>,
+    /// Biome IDs and resolved colours, independent from terrain.
+    pub biomes: BiomeStore,
     /// What the server shares of this map.
     pub shared: ShareClient,
     shared_saved: u64,
@@ -2823,6 +2928,7 @@ pub struct Maps {
 struct Left {
     dir: PathBuf,
     stores: HashMap<Cut, Store>,
+    biomes: BiomeStore,
     portals: ChunkMarks,
     new_chunks: ChunkMarks,
 }
@@ -2834,6 +2940,7 @@ impl Left {
         for st in self.stores.values_mut() {
             all &= st.save();
         }
+        all &= self.biomes.save();
         for (marks, file) in [(&mut self.portals, PORTALS_FILE), (&mut self.new_chunks, NEW_CHUNKS_FILE)] {
             all &= marks.save(&self.dir, file);
         }
@@ -2852,6 +2959,7 @@ impl Maps {
         }
         let saved = self.save();
         let stores = std::mem::take(&mut self.stores);
+        let biomes = std::mem::take(&mut self.biomes);
         for st in stores.values() {
             self.next_revision = self.next_revision.max(st.next_revision);
         }
@@ -2861,6 +2969,7 @@ impl Maps {
             self.left.push(Left {
                 dir: old,
                 stores,
+                biomes,
                 portals: std::mem::take(&mut self.portals),
                 new_chunks: std::mem::take(&mut self.new_chunks),
             });
@@ -2871,6 +2980,7 @@ impl Maps {
             // Back to a folder whose newest changes never reached the disk: carry on from them.
             let l = self.left.swap_remove(i);
             self.stores = l.stores;
+            self.biomes = l.biomes;
             for st in self.stores.values_mut() {
                 st.next_revision = st.next_revision.max(self.next_revision);
             }
@@ -2883,6 +2993,10 @@ impl Maps {
             self.dir = dir;
             return;
         }
+        self.biomes = BiomeStore {
+            dir: dir.as_ref().map(|d| d.join("biomes")),
+            ..BiomeStore::default()
+        };
         let read = |file: &str, revision: u64| {
             let mut marks = dir
                 .as_ref()
@@ -2950,6 +3064,16 @@ impl Maps {
         self.next_revision = self.next_revision.max(st.next_revision);
         st
     }
+    /// Stores one biome tile without changing its terrain tile.
+    pub fn put_biome(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
+        self.biomes.put(chunk, tile)
+    }
+
+    /// Loads an explored biome tile independently from the terrain store.
+    pub fn biome_tile(&mut self, chunk: (i32, i32)) -> Option<BiomeTile> {
+        self.biomes.get(chunk)
+    }
+
     /// Writes what changed of every cut, and the portals: true when all of
     /// it was.
     pub fn save(&mut self) -> bool {
@@ -3111,6 +3235,8 @@ pub struct State {
     /// When each loaded chunk was last scanned for a cut, and the world's
     /// revision then.
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
+    /// Biome scans are tracked independently of terrain cuts.
+    pub biome_scans: HashMap<(i32, i32), (u64, Instant)>,
     /// The dimension the maps and the scans are of.
     pub map_dimension: Option<String>,
     /// Whether the server shares its map.
@@ -3866,6 +3992,7 @@ impl State {
         self.map_shown = None;
         self.other_maps.open(None);
         self.scans.clear();
+        self.biome_scans.clear();
         self.shade_cache.clear();
         self.images.clear();
         self.mini_key = None;
@@ -3994,6 +4121,20 @@ impl State {
                 self.shade_cache.remove(&c);
             }
         }
+    }
+
+    /// Whether loaded chunk coordinates need a biome refresh.
+    pub fn wants_biome_scan(&self, chunk: (i32, i32), revision: u64, every: f64) -> bool {
+        match self.biome_scans.get(&chunk) {
+            None => true,
+            Some(&(rev, at)) => rev != revision && at.elapsed().as_secs_f64() >= every,
+        }
+    }
+
+    /// Stores biome data and its independent world revision.
+    pub fn put_biome_scan(&mut self, chunk: (i32, i32), revision: u64, tile: BiomeTile) {
+        self.biome_scans.insert(chunk, (revision, Instant::now()));
+        self.maps.put_biome(chunk, tile);
     }
 
     /// A chunk the server shared, coloured: kept unless the player's own
