@@ -3097,8 +3097,12 @@ impl Maps {
             self.dir = dir;
             self.cut_used.clear();
             self.cut_clock = 0;
+            for cut in self.stores.keys().copied() {
+                self.cut_clock = self.cut_clock.wrapping_add(1);
+                self.cut_used.insert(cut, self.cut_clock);
+            }
             self.biome_used.clear();
-            self.biome_clock = 1;
+            self.biome_clock = 0;
             for cut in self.biomes.keys().copied() {
                 self.biome_clock = self.biome_clock.wrapping_add(1);
                 self.biome_used.insert(cut, self.biome_clock);
@@ -3163,16 +3167,19 @@ impl Maps {
                 // Evict the least recently used cleanly saved cut. Failed
                 // writes remain resident: preserving explored terrain wins
                 // over enforcing a hard memory cap during storage failure.
-                let oldest = self.stores.keys()
+                let mut candidates: Vec<_> = self.stores.keys()
                     .copied()
                     .filter(|candidate| *candidate != cut)
-                    .min_by_key(|candidate| self.cut_used.get(candidate).copied().unwrap_or(0));
-                if let Some(other) = oldest
-                    && self.stores.get_mut(&other).is_some_and(Store::save)
-                    && let Some(st) = self.stores.remove(&other)
-                {
-                    self.cut_used.remove(&other);
-                    self.next_revision = self.next_revision.max(st.next_revision);
+                    .collect();
+                candidates.sort_by_key(|candidate| self.cut_used.get(candidate).copied().unwrap_or(0));
+                for other in candidates {
+                    if self.stores.get_mut(&other).is_some_and(Store::save) {
+                        if let Some(st) = self.stores.remove(&other) {
+                            self.cut_used.remove(&other);
+                            self.next_revision = self.next_revision.max(st.next_revision);
+                        }
+                        break;
+                    }
                 }
             }
             let mut st = Store {
@@ -3201,15 +3208,17 @@ impl Maps {
             if self.biomes.len() >= MAX_CUTS {
                 // Evict the least recently used biome cut. If persistence
                 // fails, keep its dirty data resident rather than lose it.
-                let oldest = self.biomes.keys()
+                let mut candidates: Vec<_> = self.biomes.keys()
                     .copied()
                     .filter(|candidate| *candidate != cut)
-                    .min_by_key(|candidate| self.biome_used.get(candidate).copied().unwrap_or(0));
-                if let Some(other) = oldest
-                    && self.biomes.get_mut(&other).is_some_and(BiomeStore::save)
-                {
-                    self.biomes.remove(&other);
-                    self.biome_used.remove(&other);
+                    .collect();
+                candidates.sort_by_key(|candidate| self.biome_used.get(candidate).copied().unwrap_or(0));
+                for other in candidates {
+                    if self.biomes.get_mut(&other).is_some_and(BiomeStore::save) {
+                        self.biomes.remove(&other);
+                        self.biome_used.remove(&other);
+                        break;
+                    }
                 }
             }
             let dir = self.dir.as_ref().map(|d| d.join(cut.folder()).join("biomes"));
