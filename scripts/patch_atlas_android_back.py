@@ -416,10 +416,11 @@ pub(super) fn android_poll_keyboard(&mut self) {
         self.android_sync_pointer();
         if self.pad.touch_ui.virtual_mouse {
         let direct = self.pad.touch_ui.direct_pointer(t.id, p, t.phase);
-        if t.phase == TouchPhase::Cancelled:
+        if t.phase == TouchPhase::Cancelled {
             self.pad.touch_ui.cancel();
             self.android_release_touch_keys(true);
             return Ok(true);
+        }
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
