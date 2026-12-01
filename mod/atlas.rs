@@ -2593,6 +2593,105 @@ impl Settings {
     }
 }
 
+/// Whether a block is omitted from terrain-map sampling by the current
+/// Block Map settings. Filtered blocks are treated like air, revealing the
+/// first enabled block beneath them.
+fn scan_has_class<C: AsRef<str>>(classes: &[C], needle: &str) -> bool {
+    classes.iter().any(|class| class.as_ref().contains(needle))
+}
+
+pub fn scan_block_is_filtered<C: AsRef<str>>(
+    name: &str,
+    classes: &[C],
+    y: i32,
+    settings: &Settings,
+) -> bool {
+    let flower = scan_has_class(classes, "FlowerBlock")
+        || scan_has_class(classes, "TallFlowerBlock")
+        || scan_has_class(classes, "PinkPetalsBlock")
+        || name.contains("flower")
+        || name.contains("tulip")
+        || name.contains("poppy")
+        || name.contains("dandelion")
+        || name.contains("orchid")
+        || name.contains("allium")
+        || name.contains("cornflower")
+        || name.contains("bluet")
+        || name.contains("daisy")
+        || name.contains("rose")
+        || name.contains("lilac")
+        || name.contains("peony");
+    let plant = scan_has_class(classes, "BushBlock")
+        || scan_has_class(classes, "CropBlock")
+        || scan_has_class(classes, "GrowingPlantBlock")
+        || scan_has_class(classes, "SaplingBlock")
+        || scan_has_class(classes, "CactusBlock")
+        || scan_has_class(classes, "SugarCaneBlock")
+        || scan_has_class(classes, "Bamboo")
+        || scan_has_class(classes, "KelpBlock")
+        || scan_has_class(classes, "SeagrassBlock")
+        || scan_has_class(classes, "DeadBushBlock")
+        || scan_has_class(classes, "RootsBlock")
+        || scan_has_class(classes, "FungusBlock")
+        || scan_has_class(classes, "MushroomBlock")
+        || scan_has_class(classes, "VineBlock")
+        || scan_has_class(classes, "NetherWartBlock")
+        || scan_has_class(classes, "CocoaBlock")
+        || scan_has_class(classes, "StemBlock")
+        || scan_has_class(classes, "PetalsBlock")
+        || scan_has_class(classes, "AzaleaBlock")
+        || name.ends_with("_sapling")
+        || name.contains("sugar_cane")
+        || name.contains("bamboo")
+        || name.contains("cactus")
+        || name.contains("kelp")
+        || name.contains("seagrass")
+        || name.contains("nether_wart")
+        || name.contains("mushroom")
+        || name.contains("roots")
+        || name.contains("vines");
+    let leaves = scan_has_class(classes, "LeavesBlock") || name.ends_with("_leaves");
+    let stained_glass = name.contains("stained_glass")
+        || scan_has_class(classes, "StainedGlass");
+    let obsidian_roof = settings.obsidian_roof
+        && y >= settings.roof_y
+        && name.ends_with(":obsidian");
+
+    (!settings.flowers && flower)
+        || (!settings.plants && plant && !flower)
+        || (!settings.leaves && leaves)
+        || (!settings.stained_glass && stained_glass)
+        || obsidian_roof
+}
+
+/// Resolve a block's base map colour. Accurate mode applies the biome's
+/// grass, foliage and water tints; Vanilla mode keeps the native map palette.
+pub fn scan_block_color<C: AsRef<str>>(
+    name: &str,
+    classes: &[C],
+    vanilla: u32,
+    water: bool,
+    biome_grass: u32,
+    biome_foliage: u32,
+    biome_water: u32,
+    settings: &Settings,
+) -> u32 {
+    let vanilla = vanilla & 0x00FF_FFFF;
+    if settings.color_mode != 0 {
+        return vanilla;
+    }
+    let color = if name == "minecraft:grass_block" && biome_grass != 0 {
+        biome_grass
+    } else if scan_has_class(classes, "LeavesBlock") && biome_foliage != 0 {
+        biome_foliage
+    } else if water && biome_water != 0 {
+        biome_water
+    } else {
+        vanilla
+    };
+    color & 0x00FF_FFFF
+}
+
 /// The world's directions (x, z) that point right and down on the minimap:
 /// east and south north up, else turned so that where the player looks is up.
 pub fn mini_axes(rotate: bool, yaw: f32) -> ([f64; 2], [f64; 2]) {
@@ -10098,6 +10197,74 @@ mod tests {
         assert!(!light_overlay_dark(land, 0x10, 1));
         assert!(!light_overlay_dark(wall, 0, 1));
         assert!(!light_overlay_dark(WATER | 0x00336699, 0, 1));
+    }
+
+    #[test]
+    fn block_scan_filters_follow_flowers_plants_leaves_glass_and_roof_settings() {
+        let base = Settings::default();
+        assert!(!scan_block_is_filtered("minecraft:dandelion", &["FlowerBlock"], 64, &base));
+        assert!(scan_block_is_filtered(
+            "minecraft:dandelion",
+            &["FlowerBlock"],
+            64,
+            &Settings { flowers: false, ..base },
+        ));
+        assert!(scan_block_is_filtered(
+            "minecraft:oak_sapling",
+            &["SaplingBlock"],
+            64,
+            &base,
+        ));
+        assert!(!scan_block_is_filtered(
+            "minecraft:oak_sapling",
+            &["SaplingBlock"],
+            64,
+            &Settings { plants: true, ..base },
+        ));
+        assert!(scan_block_is_filtered("minecraft:oak_leaves", &["LeavesBlock"], 64, &base));
+        assert!(!scan_block_is_filtered(
+            "minecraft:oak_leaves",
+            &["LeavesBlock"],
+            64,
+            &Settings { leaves: true, ..base },
+        ));
+        assert!(scan_block_is_filtered(
+            "minecraft:red_stained_glass",
+            &["StainedGlassBlock"],
+            64,
+            &base,
+        ));
+        assert!(!scan_block_is_filtered(
+            "minecraft:red_stained_glass",
+            &["StainedGlassBlock"],
+            64,
+            &Settings { stained_glass: true, ..base },
+        ));
+        let roof = Settings { obsidian_roof: true, roof_y: 120, ..base };
+        assert!(!scan_block_is_filtered("minecraft:obsidian", &[], 119, &roof));
+        assert!(scan_block_is_filtered("minecraft:obsidian", &[], 120, &roof));
+    }
+
+    #[test]
+    fn accurate_block_colors_use_biome_tints_and_vanilla_mode_does_not() {
+        let base = Settings::default();
+        assert_eq!(
+            scan_block_color("minecraft:grass_block", &[], 0x445566, false, 0x112233, 0, 0, &base),
+            0x112233,
+        );
+        assert_eq!(
+            scan_block_color("minecraft:oak_leaves", &["LeavesBlock"], 0x445566, false, 0, 0x223344, 0, &base),
+            0x223344,
+        );
+        assert_eq!(
+            scan_block_color("minecraft:water", &[], 0x445566, true, 0, 0, 0x334455, &base),
+            0x334455,
+        );
+        let vanilla = Settings { color_mode: 1, ..base };
+        assert_eq!(
+            scan_block_color("minecraft:grass_block", &[], 0x445566, false, 0x112233, 0, 0, &vanilla),
+            0x445566,
+        );
     }
 
     #[test]
