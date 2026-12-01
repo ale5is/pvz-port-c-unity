@@ -271,14 +271,50 @@ fn scan_loaded_chunks(
                             y -= 1;
                             continue;
                         }
-                        let color = MAP_COLORS
+                        let mut color = MAP_COLORS
                             .get(usize::from(block.map_color))
                             .copied()
                             .unwrap_or(0)
                             & 0x00FF_FFFF;
                         let index = (z * 16 + x) as usize;
-                        tile.color[index] = m::LAND | color;
+
+                        // Match Horizon's own minimap / vanilla MapItem scan:
+                        // a fluid column uses the fluid tint unless the block
+                        // above it is sturdy on its upper face (waterlogged
+                        // grass, slabs, etc.). Keep its full vertical depth so
+                        // the shared minimap/world-map compositor can shade it.
+                        let mut depth = 0u8;
+                        let fluid = block.fluid;
+                        if fluid != Fluid::None {
+                            let mut below = y - 1;
+                            while below > chunk.min_y() {
+                                let below_id = chunk.get(x, below, z);
+                                let Some(below_block) = facts.states.get(below_id as usize) else {
+                                    break;
+                                };
+                                if below_block.fluid == Fluid::None {
+                                    break;
+                                }
+                                depth = depth.saturating_add(1);
+                                below -= 1;
+                            }
+                            depth = depth.saturating_add(1);
+                            if block.sturdy_full >> 1 & 1 == 0 {
+                                color = match fluid {
+                                    Fluid::Water => MAP_COLORS[12],
+                                    Fluid::Lava => MAP_COLORS[4],
+                                    Fluid::None => color,
+                                } & 0x00FF_FFFF;
+                            }
+                        }
+
+                        tile.color[index] = if fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0 {
+                            m::WATER | color
+                        } else {
+                            m::LAND | color
+                        };
                         tile.height[index] = y as i16;
+                        tile.depth[index] = depth;
                         let wx = key.0 * 16 + x;
                         let wz = key.1 * 16 + z;
                         let above = game.world.light(wx, y + 1, wz);
