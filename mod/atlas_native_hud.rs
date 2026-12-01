@@ -276,7 +276,8 @@ pub(super) fn atlas_native_hud(
             || settings.show_mobs
             || settings.show_items
             || settings.show_others);
-    if !settings.time && !show_radar && !settings.on_map {
+    let show_info = settings.coords || settings.facing || settings.dimension_line || settings.chunk_line || settings.light_line;
+    if !show_info && !settings.time && !show_radar && !settings.on_map {
         return;
     }
 
@@ -451,15 +452,51 @@ pub(super) fn atlas_native_hud(
         }
     }
 
+    // Render the configurable information rows instead of leaving the Info
+    // settings page as a collection of no-op toggles. These values are read
+    // from the same live player/world state used by the map and radar.
+    let mut info_lines = Vec::<String>::new();
     if settings.time {
-        let (x, y) = corners.place(minimap.corner, 112.0, 14.0);
-        game.native_fill(batch, [x, y, 112.0, 14.0], 0xA0000000);
-        game.native_text(
-            batch,
-            &title,
-            [x + 5.0, y + 3.0],
-            if night { 0xFFAA55 } else { 0xFFFFDD },
-            true,
-        );
+        info_lines.push(title.clone());
+    }
+    if settings.coords {
+        info_lines.push(format!("X: {:.0}  Y: {:.0}  Z: {:.0}", player.x, player.y, player.z));
+    }
+    if settings.facing {
+        // Horizon yaw 0 faces south and 90 faces west.
+        const DIRECTIONS: [&str; 8] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"];
+        let index = ((player.yaw.rem_euclid(360.0) + 22.5) / 45.0).floor() as usize % 8;
+        info_lines.push(format!("Facing: {}", DIRECTIONS[index]));
+    }
+    if settings.dimension_line {
+        info_lines.push(format!("Dimension: {}", player.dimension));
+    }
+    let block_x = player.x.floor() as i32;
+    let block_y = player.y.floor() as i32;
+    let block_z = player.z.floor() as i32;
+    if settings.chunk_line {
+        info_lines.push(format!("Chunk: {}, {}", block_x >> 4, block_z >> 4));
+    }
+    if settings.light_line {
+        let packed = game.world.light(block_x, block_y, block_z);
+        info_lines.push(format!("Light: sky {} / block {}", packed >> 4, packed & 15));
+    }
+    if !info_lines.is_empty() {
+        let width = info_lines.iter().map(|line| game.native_text_width(line)).fold(0.0_f32, f32::max).min(220.0) + 10.0;
+        let height = info_lines.len() as f32 * 12.0 + 6.0;
+        let (x, y) = corners.place(minimap.corner, width, height);
+        let alpha = (settings.info_bg.clamp(0, 100) * 255 / 100) as u32;
+        if alpha > 0 {
+            game.native_fill(batch, [x, y, width, height], (alpha << 24) | 0x00101010);
+        }
+        for (index, line) in info_lines.iter().enumerate() {
+            let text_width = game.native_text_width(line);
+            let tx = match settings.info_align {
+                1 => x + 5.0,
+                2 => x + width - 5.0 - text_width,
+                _ => x + (width - text_width) * 0.5,
+            };
+            game.native_text(batch, line, [tx, y + 3.0 + index as f32 * 12.0], 0xFFFFFFFF, true);
+        }
     }
 }

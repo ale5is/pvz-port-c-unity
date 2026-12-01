@@ -33,6 +33,13 @@ EXPECTED = {
     "minimap": "settings.minimap",
     "corner": "settings.corner",
     "color_mode": "settings.color_mode",
+    "info_coordinates": "settings.coords",
+    "info_facing": "settings.facing",
+    "info_dimension": "settings.dimension_line",
+    "info_chunk": "settings.chunk_line",
+    "info_light": "settings.light_line",
+    "info_background": "settings.info_bg",
+    "info_alignment": "settings.info_align",
 }
 missing = [f"{key}: {marker}" for key, marker in EXPECTED.items() if marker not in source]
 for key, marker in EXPECTED.items():
