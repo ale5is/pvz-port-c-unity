@@ -354,6 +354,12 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
         if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
             continue;
         }
+        // Do not cache a cut-height fallback before its terrain tile exists:
+        // the terrain scanner may still be working through its frame budget.
+        // Leave this chunk eligible so the biome scan retries next frame.
+        if m::with(|state| state.biome_sample_y(cut, key.0 * 16, key.1 * 16)).is_none() {
+            continue;
+        }
         let mut tile = m::BiomeTile::default();
         for z in 0..16 {
             for x in 0..16 {
