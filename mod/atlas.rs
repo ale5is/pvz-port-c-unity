@@ -10856,7 +10856,7 @@ mod tests {
         // source-level wiring is checked by scripts/check_atlas_bridge_settings.py
         // because the mixin bundler requires every support module to be
         // self-contained and does not accept include_str! references.
-        const GAME_SIDE: [&str; 14] = [
+        const GAME_SIDE: [&str; 21] = [
             "server_folder",
             "auto_cave",
             "cave_nether",
@@ -10871,6 +10871,13 @@ mod tests {
             "entity_limit",
             "minimap",
             "corner",
+            "color_mode",
+            "flowers",
+            "plants",
+            "leaves",
+            "stained_glass",
+            "obsidian_roof",
+            "roof_y",
         ];
         let mut dead = Vec::new();
         for key in GAME_SIDE {
