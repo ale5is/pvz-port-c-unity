@@ -56,7 +56,8 @@ class ShaderPatchContractTests(unittest.TestCase):
     def test_source_is_not_written_back_or_deleted(self):
         self.assertNotIn("FileOutputStream", self.java)
         self.assertNotIn("delete(", self.java)
-        self.assertIn("DocumentsContract.deleteDocument", self.java)  # only the incomplete SAF destination
+        self.assertNotIn("DocumentsContract.deleteDocument", self.java)
+        self.assertIn("Shader export failed", self.java)
 
 if __name__ == "__main__":
     unittest.main()
