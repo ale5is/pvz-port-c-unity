@@ -4924,11 +4924,11 @@ impl State {
         let n = self.mini_n;
         let grid = mini_grid(x, z, yaw, turning, bpp, n);
         let slime = seed.filter(|_| st.slime);
-        let biome_enabled = st.biome_map || (matches!(cut, Cut::Below(_)) && st.cave_biome_map);
         // The blocks the image can reach.
         let reach = (n as f64 * grid.bpp * std::f64::consts::SQRT_2 / 2.0).ceil() as i32 + 2;
         let (bx, bz) = (x.floor() as i32, z.floor() as i32);
         let cut = if is_other { self.other_cut } else { self.cut };
+        let biome_enabled = st.biome_map || (matches!(cut, Cut::Below(_)) && st.cave_biome_map);
         let how = self.shading(cut);
         let view_square = self.view_distance.filter(|_| st.view_square && !is_other);
         let maps = if is_other { &mut self.other_maps } else { &mut self.maps };
