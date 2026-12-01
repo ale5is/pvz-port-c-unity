@@ -118,12 +118,18 @@ pub(super) fn frame(game: &mut Game<'_>) {
 /// Horizon's own minimap updater runs before native frame hooks, so this patch
 /// is queued afterwards and becomes the image used by draw_minimap.
 fn upload_minimap(game: &mut Game<'_>, x: f64, z: f64, yaw: f32) {
-    let (size, image) = m::with(|state| {
+    let (size, mut image, opacity) = m::with(|state| {
         state.update_minimap_lit(x, z, yaw, &|x, y, z| game.world.light(x, y, z));
-        (state.mini_n, state.mini_image.clone())
+        (state.mini_n, state.mini_image.clone(), state.settings().opacity)
     });
     if size == 0 || image.len() != size * size * 4 {
         return;
+    }
+    // The native Horizon minimap draws this sprite directly; apply Atlas'
+    // opacity to its texels here rather than only to the unused legacy HUD.
+    let opacity = opacity.clamp(0, 100) as u16;
+    for pixel in image.chunks_exact_mut(4) {
+        pixel[3] = (u16::from(pixel[3]) * opacity / 100) as u8;
     }
 
     let atlas = &game.gui.atlas;
