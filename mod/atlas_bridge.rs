@@ -15,7 +15,10 @@ pub(super) fn frame(game: &mut Game<'_>) {
         // after the X button closes the map. Flush every virtual touch key
         // before returning control to gameplay so the next tap works normally.
         #[cfg(target_os = "android")]
-        game.android_release_touch_keys(true);
+        // Release the virtual key-up events without cancelling the touch
+        // HUD state itself. A full cancel here can leave Android's touch HUD
+        // and pause overlay in a stale/hidden state after closing Atlas.
+        game.android_release_touch_keys(false);
 
         if open_pause_menu {
             game.pause_menu = true;
