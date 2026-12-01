@@ -357,23 +357,17 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
         // Do not cache a cut-height fallback before its terrain tile exists:
         // the terrain scanner may still be working through its frame budget.
         // Leave this chunk eligible so the biome scan retries next frame.
-        if m::with(|state| state.biome_sample_y(cut, key.0 * 16, key.1 * 16)).is_none() {
+        let Some(heights) = m::with(|state| state.biome_sample_heights(cut, key)) else {
             continue;
-        }
+        };
         let mut tile = m::BiomeTile::default();
         for z in 0..16 {
             for x in 0..16 {
                 let wx = key.0 * 16 + x;
                 let wz = key.1 * 16 + z;
-                // Use the exact height stored by this cut's terrain scan.
-                // If the column has not been mapped yet, fall back to the
-                // selected cut (or the world surface for the surface map).
-                let y = m::with(|state| state.biome_sample_y(cut, wx, wz)).unwrap_or_else(|| match cut {
-                    m::Cut::Surface => chunk.world_surface(x, z, |id| {
-                        facts.is_air(horizon_world::registry::BlockStateId(id))
-                    }) - 1,
-                    m::Cut::Below(height) => height,
-                });
+                // Sample the biome at the exact floor/surface height recorded
+                // by this cut's terrain tile, not at the world's surface.
+                let y = heights[(z * 16 + x) as usize];
                 if y < chunk.min_y() {
                     continue;
                 }
