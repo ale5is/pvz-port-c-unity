@@ -6495,7 +6495,7 @@ impl State {
     pub fn minimap_hud(
         &self,
         gui: [f32; 2],
-        at: [f32; 2],
+        _at: [f32; 2],
         real: &Here,
         info: &MiniInfo,
         dots: &[Dot],
