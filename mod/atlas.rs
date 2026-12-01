@@ -7862,7 +7862,7 @@ mod tests {
         let measure = |t: &str| t.chars().count() as f32 * 6.0;
         let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
         assert!(widgets.iter().any(|w| w.action == Action::Focus(Field::Name)));
-        assert!(!widgets.iter().any(|w| matches!(w.action, Action::Delete(_))));
+        assert!(!widgets.iter().any(|w| matches!(&w.action, Action::Delete(_))));
 
         s.act(Action::Focus(Field::Name), None);
         for _ in 0.."Old base".chars().count() {
