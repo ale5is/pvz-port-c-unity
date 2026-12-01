@@ -2753,8 +2753,14 @@ fn overview_sample_offset(index: i32, chunks: i32, samples: i32) -> i32 {
     if chunks <= 0 || samples <= 0 {
         return 0;
     }
-    (((i64::from(index) * 2 + 1) * i64::from(chunks))
-        / (i64::from(samples) * 2)) as i32
+    if samples == 1 {
+        return 0;
+    }
+    let index = index.clamp(0, samples - 1);
+    // Include both edges, then distribute interior samples across the
+    // remaining span. The centre-based formula skipped the first chunk
+    // whenever the coverage was exactly twice the sample count.
+    (i64::from(index) * i64::from(chunks - 1) / i64::from(samples - 1)) as i32
 }
 
 #[inline]
