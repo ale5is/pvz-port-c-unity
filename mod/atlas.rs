@@ -3174,6 +3174,16 @@ impl Maps {
     /// cave slices live beside their terrain in `belowY/biomes/`.
     fn biome_store(&mut self, cut: Cut) -> &mut BiomeStore {
         if !self.biomes.contains_key(&cut) {
+            if self.biomes.len() >= MAX_CUTS {
+                // Bound resident biome caches just like terrain stores. Keep
+                // Surface last; failed writes remain resident rather than
+                // dropping explored colours.
+                let mut others: Vec<Cut> = self.biomes.keys().copied().filter(|c| *c != cut).collect();
+                others.sort_by_key(|c| *c == Cut::Surface);
+                if let Some(other) = others.into_iter().find(|c| self.biomes.get_mut(c).is_some_and(BiomeStore::save)) {
+                    self.biomes.remove(&other);
+                }
+            }
             let dir = self.dir.as_ref().map(|d| d.join(cut.folder()).join("biomes"));
             self.biomes.insert(cut, BiomeStore { dir, ..BiomeStore::default() });
         }
@@ -10706,6 +10716,21 @@ mod biome_store_persistence_tests {
         assert!(skylight_at_night[0] < skylight_at_day[0], "propagated skylight must follow the day/night brightness");
         assert_eq!(torch, block_light_at_night, "block light must remain independent of the day/night clock");
         assert!(unlit[0] > dark[0] && unlit[1] > dark[1] && unlit[2] > dark[2]);
+    }
+
+    #[test]
+    fn biome_sample_height_comes_from_the_matching_cut_column() {
+        let mut maps = Maps::default();
+        let mut surface = Tile::blank(0);
+        surface.color[0] = LAND | 0x11_2233;
+        surface.height[0] = 92;
+        let mut cave = Tile::blank(0);
+        cave.color[0] = LAND | 0x44_5566;
+        cave.height[0] = 27;
+        assert!(maps.store(Cut::Surface).put(0, 0, surface));
+        assert!(maps.store(Cut::Below(31)).put(0, 0, cave));
+        assert_eq!(maps.biome_sample_y(Cut::Surface, 0, 0), Some(92));
+        assert_eq!(maps.biome_sample_y(Cut::Below(31), 0, 0), Some(27));
     }
 
     #[test]
