@@ -6010,9 +6010,10 @@ impl State {
         out.fill([0.0, height - 26.0, width, 1.0], 0x8052677D);
         out.text("ATLAS", [6.0, 8.0], INK);
 
+        let mode_label = settings.mode.label();
         let buttons = [
             ("Light", Action::Opt(6), settings.lighting),
-            ("Mode", Action::CycleMapMode, false),
+            (mode_label, Action::CycleMapMode, settings.mode != MapMode::Auto),
             ("Dim", Action::CycleMapDimension, false),
             ("Radar", Action::GoPage(Page::Radar), settings.dots),
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
@@ -6113,7 +6114,9 @@ fn atlas_map_button(
     let available = (rect[2] - 8.0).max(0.0);
     let compact: &[&str] = match label {
         "Light" => &["Luz", "L"],
-        "Mode" => &["Mode", "M"],
+        "Surface" => &["Surf", "S"],
+        "Cave" => &["Cave", "C"],
+        "Layer" => &["Layer", "L"],
         "Dim" => &["Dim", "D"],
         "Radar" => &["Radar", "Rad", "R"],
         "Grid" => &["Grid", "G"],
