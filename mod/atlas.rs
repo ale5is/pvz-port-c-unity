@@ -32,7 +32,7 @@ const REPORT_LABEL: &str = "Report an Issue";
 /// The file the settings are kept in, in the mod's folder.
 pub const SETTINGS_FILE: &str = "settings.txt";
 /// The settings file's first line (see `Settings::read`).
-const SETTINGS_VERSION: &str = "version=2";
+const SETTINGS_VERSION: &str = "version=3";
 /// The keys' names and defaults (`key.atlas.map` in `horizon-mods.txt`).
 pub const KEY_SETTINGS: &str = "settings";
 pub const DEFAULT_SETTINGS: &str = "key.keyboard.y";
@@ -617,23 +617,33 @@ pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, covered: bool, ceiling: b
 /// All cartography cuts worth scanning for one loaded chunk. Surface and
 /// every vertical cave slice are mapped even when the player is elsewhere;
 /// the active cut comes first so the currently visible map stays responsive.
-pub fn cuts_for_chunk(min_y: i32, top: i32, active: Cut) -> Vec<Cut> {
+pub fn cuts_for_chunk(
+    min_y: i32,
+    top: i32,
+    active: Cut,
+    always_map_caves: bool,
+    always_map_surface: bool,
+) -> Vec<Cut> {
+    // The active view is always mapped. The two JourneyMap cartography
+    // switches control background mapping of the other map families.
     let mut cuts = vec![active];
-    if active != Cut::Surface {
-        cuts.push(Cut::Surface);
-    }
-    let mut y = band_top(min_y);
-    let last = band_top(top.max(min_y));
-    while y <= last {
-        let cut = Cut::Below(y);
-        if !cuts.contains(&cut) {
-            cuts.push(cut);
+    if always_map_surface || active == Cut::Surface {
+        if !cuts.contains(&Cut::Surface) {
+            cuts.push(Cut::Surface);
         }
-        y += CUT_DEPTH;
     }
-    if !cuts.contains(&Cut::Surface) {
-        cuts.push(Cut::Surface);
+    if always_map_caves || matches!(active, Cut::Below(_)) {
+        let mut y = band_top(min_y);
+        let last = band_top(top.max(min_y));
+        while y <= last {
+            let cut = Cut::Below(y);
+            if !cuts.contains(&cut) {
+                cuts.push(cut);
+            }
+            y += CUT_DEPTH;
+        }
     }
+    cuts
 }
 
 /// One chunk's map columns (`z * 16 + x`): the colour (`LAND`, `WATER`,
@@ -1699,6 +1709,9 @@ settings! {
         Kind::Slider { min: 5, max: 240, div: 1, unit: "", zero: None };
 
     mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
+    always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
+    always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
+    surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
     layer_y: i32 = 64, "layer", "Layer Mode Height", BlockMap,
         Kind::Slider { min: -64, max: 320, div: 1, unit: "", zero: None };
     color_mode: usize = 0, "color_mode", "Block Color Mode", BlockMap, Kind::Choice(COLOR_MODES);
@@ -9686,16 +9699,23 @@ mod tests {
 
     #[test]
     fn atlas_scans_surface_and_every_cave_slice_without_standing_in_them() {
-        let cuts = cuts_for_chunk(-64, 319, Cut::Below(47));
+        let cuts = cuts_for_chunk(-64, 319, Cut::Below(47), true, true);
         assert_eq!(cuts[0], Cut::Below(47));
         assert_eq!(cuts[1], Cut::Surface);
         for y in (-49..=319).step_by(16) {
             assert!(cuts.contains(&Cut::Below(y)));
         }
         assert_eq!(
-            cuts_for_chunk(-64, 319, Cut::Surface).first(),
+            cuts_for_chunk(-64, 319, Cut::Surface, true, true).first(),
             Some(&Cut::Surface)
         );
+        let caves_only = cuts_for_chunk(-64, 319, Cut::Below(47), true, false);
+        assert!(!caves_only.contains(&Cut::Surface));
+        assert!(caves_only.contains(&Cut::Below(47)));
+        let surface_only = cuts_for_chunk(-64, 319, Cut::Surface, false, true);
+        assert_eq!(surface_only, vec![Cut::Surface]);
+        let active_cave_only = cuts_for_chunk(-64, 319, Cut::Below(47), false, false);
+        assert_eq!(active_cave_only, vec![Cut::Below(47)]);
     }
 
     #[test]
