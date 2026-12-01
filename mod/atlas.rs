@@ -767,14 +767,27 @@ impl BiomeStore {
             return;
         }
         if self.missing.contains(&chunk) { return; }
-        let tile = self.path(chunk)
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| decode_biome_tile(&bytes));
-        if let Some(tile) = tile {
+        let Some(path) = self.path(chunk) else {
+            self.missing.insert(chunk);
+            return;
+        };
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.missing.insert(chunk);
+                return;
+            }
+            // A transient permission/device error is not proof that this
+            // explored chunk is absent. Leave it retryable on a later frame.
+            Err(_) => return,
+        };
+        if let Some(tile) = decode_biome_tile(&bytes) {
             self.chunks.insert(chunk, Box::new(tile));
             self.touch(chunk);
             self.trim();
         } else {
+            // Corrupt/unknown files are skipped once rather than reread for
+            // every map pixel; a fresh scan replaces the missing entry.
             self.missing.insert(chunk);
         }
     }
@@ -1247,11 +1260,24 @@ impl Store {
                 return None;
             }
             let revision = self.revision();
-            let read = self
-                .path(r)
-                .and_then(|p| std::fs::read(p).ok())
-                .and_then(|b| decode_region(&b, revision));
-            let Some(region) = read else {
+            let path = self.path(r);
+            let bytes = match path {
+                Some(path) => match std::fs::read(path) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        self.missing.insert(r);
+                        return None;
+                    }
+                    // Device/permission errors are retryable. Caching them as
+                    // an absent region would make a temporary failure permanent.
+                    Err(_) => return None,
+                },
+                None => {
+                    self.missing.insert(r);
+                    return None;
+                }
+            };
+            let Some(region) = decode_region(&bytes, revision) else {
                 self.missing.insert(r);
                 return None;
             };
