@@ -191,6 +191,9 @@ pub(super) fn atlas_native_hud(
             state.mini_grid,
         )
     });
+    if !settings.minimap {
+        return;
+    }
     let Some(grid) = grid else {
         return;
     };
