@@ -9271,17 +9271,23 @@ mod tests {
         s.settings = Some(Settings { mini_follows: false, ..Settings::default() });
         assert!(s.mini_here(&h).is_none());
         s.settings = None;
-        // An unsupported dimension must not be treated as the same coordinates.
-        let custom = Here { dimension: "modded:moon".into(), ..h.clone() };
-        s.show_dimension("modded:unknown", Some(&custom));
-        assert_eq!(s.map.centre, [21.0, 21.0], "unsupported conversion preserves the last valid centre");
-        assert!(s.mini_here(&custom).is_none(), "unsupported conversion must not misplace the minimap");
         // The End: the same place, unscaled.
         assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show The End");
         assert_eq!(s.mini_here(&h).map(|m| m.pos), Some(h.pos));
         assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show Overworld");
         assert!(s.map_shown.is_none());
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn unsupported_dimension_conversion_keeps_the_last_map_centre() {
+        let mut s = State::default();
+        s.map_dimension = Some("modded:moon".into());
+        s.map.centre = [123.0, -456.0];
+        let custom = Here { pos: [900.0, 70.0, 900.0], dimension: "modded:moon".into(), yaw: 0.0 };
+        s.show_dimension("modded:unknown", Some(&custom));
+        assert_eq!(s.map.centre, [123.0, -456.0]);
+        assert!(s.mini_here(&custom).is_none());
     }
 
     #[test]
