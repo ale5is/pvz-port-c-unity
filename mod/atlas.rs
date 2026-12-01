@@ -10618,6 +10618,18 @@ mod tests {
             "ow_in_nether",
             // Only while the maps show another dimension: its own test.
             "mini_dimension",
+            // These affect the next world scan, not already-captured pixels.
+            "color_mode",
+            "flowers",
+            "plants",
+            "leaves",
+            "stained_glass",
+            "obsidian_roof",
+            "roof_y",
+            // Sharing settings affect network exchange, not local rendering.
+            "share_map",
+            "share_rate",
+            "server_map",
         ];
         // All the rest must change what is drawn.
         let base = Settings {
