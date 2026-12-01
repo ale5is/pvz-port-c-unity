@@ -7,9 +7,4 @@ license = "MIT"
 publish = false
 description = "Standalone tests for PavoHorizon’s adapted JourneyMap core"
 
-[lib]
-# Test the exact source injected into PavoHorizon, not only the vendored
-# upstream baseline in ../atlas-upstream/core.rs.
-path = "../atlas.rs"
-
 [workspace]
