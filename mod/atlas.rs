@@ -3481,6 +3481,10 @@ pub struct State {
     /// When each loaded chunk was last scanned for a cut, and the world's
     /// revision then.
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
+    /// Terrain scans are tracked independently of biome scans.
+    pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
+    /// Partial terrain tiles are private until all 256 columns are scanned.
+    scan_progress: HashMap<(Cut, (i32, i32)), (u64, usize, Tile)>,
     /// Biome scans are tracked independently of terrain cuts.
     pub biome_scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
     /// Partial biome scans survive frame budgets; only complete tiles are published.
@@ -3577,6 +3581,7 @@ impl Default for State {
             was_dead: false,
             maps: Maps::default(),
             scans: HashMap::new(),
+            scan_progress: HashMap::new(),
             biome_scans: HashMap::new(),
             biome_progress: HashMap::new(),
             map_dimension: None,
@@ -4250,6 +4255,7 @@ impl State {
         self.map_shown = None;
         self.other_maps.open(None);
         self.scans.clear();
+        self.scan_progress.clear();
         self.biome_scans.clear();
         self.biome_progress.clear();
         self.shade_cache.clear();
@@ -4328,6 +4334,7 @@ impl State {
         };
         if scan(&old) != scan(&st) {
             self.scans.clear();
+            self.scan_progress.clear();
             // Biome heights come from the matching terrain cut. A change to
             // cave depth/roof or map-colour scanning can replace those columns,
             // so neither completed nor partial biome samples remain valid.
@@ -4398,6 +4405,25 @@ impl State {
             for c in [chunk, (chunk.0 + 1, chunk.1), (chunk.0, chunk.1 + 1)] {
                 self.shade_cache.remove(&c);
             }
+        }
+    }
+
+    /// Takes an unfinished terrain scan only when its world revision still matches.
+    /// Moving the tile avoids cloning its 3 KiB of column data each frame.
+    pub fn take_scan_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, min_y: i16) -> (usize, Tile) {
+        match self.scan_progress.remove(&(cut, chunk)) {
+            Some((saved_revision, next, tile)) if saved_revision == revision => (next, tile),
+            _ => (0, Tile::blank(min_y)),
+        }
+    }
+
+    /// Retains a partial tile or atomically publishes all 256 scanned columns.
+    pub fn put_scan_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: Tile) {
+        if next >= 256 {
+            self.scan_progress.remove(&(cut, chunk));
+            self.put_scan(cut, chunk, revision, tile);
+        } else {
+            self.scan_progress.insert((cut, chunk), (revision, next, tile));
         }
     }
 
@@ -4485,10 +4511,11 @@ impl State {
     }
 
     pub fn forget_far_scans(&mut self, centre: (i32, i32), radius: i32) {
-        if self.scans.len() < 4096 {
-            return;
+        if self.scans.len() >= 4096 {
+            self.scans
+                .retain(|(_, (x, z)), _| (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius);
         }
-        self.scans
+        self.scan_progress
             .retain(|(_, (x, z)), _| (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius);
     }
 
