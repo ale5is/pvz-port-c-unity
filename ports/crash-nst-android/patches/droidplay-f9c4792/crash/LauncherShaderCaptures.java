@@ -205,6 +205,8 @@ final class LauncherShaderCaptures {
         try (FileInputStream in = new FileInputStream(capture.file)) {
             int n;
             while ((n = in.read(buffer)) != -1) {
+                if (copied + n > capture.size)
+                    throw new IOException("capture grew during export: " + capture.file.getName());
                 zip.write(buffer, 0, n);
                 digest.update(buffer, 0, n);
                 copied += n;
