@@ -360,28 +360,36 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
         let Some(heights) = m::with(|state| state.biome_sample_heights(cut, key)) else {
             continue;
         };
-        let mut tile = m::BiomeTile::default();
-        for z in 0..16 {
-            for x in 0..16 {
-                let wx = key.0 * 16 + x;
-                let wz = key.1 * 16 + z;
-                // Sample the biome at the exact floor/surface height recorded
-                // by this cut's terrain tile, not at the world's surface.
-                let y = heights[(z * 16 + x) as usize];
-                if y < chunk.min_y() {
-                    continue;
-                }
+        // Resume at the first unprocessed column. A chunk is published only
+        // when all 256 columns are complete, so map composition never sees a
+        // half-old/half-new biome tile. The tile is moved through State rather
+        // than cloned on every frame.
+        let (mut next, mut tile) = m::with(|state| state.take_biome_progress(cut, key, revision));
+        while next < 256 {
+            let x = (next % 16) as i32;
+            let z = (next / 16) as i32;
+            let wx = key.0 * 16 + x;
+            let wz = key.1 * 16 + z;
+            // Sample the biome at the exact floor/surface height recorded
+            // by this cut's terrain tile, not at the world's surface.
+            let y = heights[next];
+            if y >= chunk.min_y() {
                 let id = chunk.biome(x, y, z);
                 let biome = biomes.get(id);
-                let index = (z * 16 + x) as usize;
-                tile.biome[index] = id;
-                tile.grass[index] = biomes.grass(id, f64::from(wx), f64::from(wz));
-                tile.foliage[index] = biome.foliage;
-                tile.dry_foliage[index] = biome.dry_foliage;
-                tile.water[index] = biome.water;
+                tile.biome[next] = id;
+                tile.grass[next] = biomes.grass(id, f64::from(wx), f64::from(wz));
+                tile.foliage[next] = biome.foliage;
+                tile.dry_foliage[next] = biome.dry_foliage;
+                tile.water[next] = biome.water;
+            }
+            next += 1;
+            // Check per column, not after a whole chunk. At least one column
+            // is advanced per eligible chunk per frame to prevent starvation.
+            if started.elapsed() >= budget {
+                break;
             }
         }
-        m::with(|state| state.put_biome_scan(cut, key, revision, tile));
+        m::with(|state| state.put_biome_progress(cut, key, revision, next, tile));
         if started.elapsed() >= budget {
             break;
         }
