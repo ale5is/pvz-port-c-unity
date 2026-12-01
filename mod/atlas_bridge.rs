@@ -9,17 +9,13 @@ pub(super) fn frame(game: &mut Game<'_>) {
     let (close_screen, open_pause_menu) = m::with(|state| {
         (state.take_close(), state.take_pause_menu_request())
     });
-    if close_screen && game.screen == crate::game::Screen::Paused {
-        // Atlas may be opened by the virtual M touch key. Its release can be
-        // swallowed once Atlas takes ownership of the screen, leaving M held
-        // after the X button closes the map. Flush every virtual touch key
-        // before returning control to gameplay so the next tap works normally.
+    if close_screen {
+        // X, Android Back and waypoint teleport all leave Atlas through this
+        // close request. Release virtual keys even when M is a custom key.
         #[cfg(target_os = "android")]
-        // Release the virtual key-up events without cancelling the touch
-        // HUD state itself. A full cancel here can leave Android's touch HUD
-        // and pause overlay in a stale/hidden state after closing Atlas.
-        game.android_release_touch_keys(false);
-
+        game.android_release_atlas_touch_keys();
+    }
+    if close_screen && game.screen == crate::game::Screen::Paused {
         if open_pause_menu {
             game.pause_menu = true;
             game.capture(false);
