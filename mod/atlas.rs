@@ -6407,7 +6407,7 @@ impl State {
 
         let mode_label = settings.mode.label();
         let buttons = [
-            ("Light", Action::Opt(6), settings.lighting),
+            ("Light", Action::Opt(Opt::index("lighting").expect("lighting setting is registered")), settings.lighting),
             (mode_label, Action::CycleMapMode, settings.mode != MapMode::Auto),
             ("Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "biome_map").unwrap_or(0)), settings.biome_map),
             ("Topo", Action::Opt(OPTS.iter().position(|opt| opt.key == "topography").unwrap_or(0)), settings.topography),
