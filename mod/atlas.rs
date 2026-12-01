@@ -1126,7 +1126,8 @@ impl Overview {
         let x = (i % REGION as usize) / 8 * 8;
         let z = (i / REGION as usize) / 8 * 8;
         let index = (z / 8) * 4 + x / 8;
-        self.coarse8[index] = self.aggregate8(x, z);
+        let summary = self.aggregate8(x, z);
+        self.coarse8[index] = summary;
     }
 
     fn get(&self, i: usize) -> Option<Column> {
@@ -1159,7 +1160,8 @@ impl Overview {
         for z in (0..REGION as usize).step_by(8) {
             for x in (0..REGION as usize).step_by(8) {
                 let index = (z / 8) * 4 + x / 8;
-                self.coarse8[index] = self.aggregate8(x, z);
+                let summary = self.aggregate8(x, z);
+                self.coarse8[index] = summary;
             }
         }
     }
@@ -1190,7 +1192,7 @@ fn aggregate_columns(columns: impl IntoIterator<Item = Column>) -> Option<Column
         depth += u64::from(column.2);
         sky_light += u64::from((column.3 >> 4) & 15);
         block_light += u64::from(column.3 & 15);
-        walls += u32::from(column.0 & WALL != 0);
+        walls += if column.0 & WALL != 0 { 1 } else { 0 };
     }
 
     if seen == 0 {
