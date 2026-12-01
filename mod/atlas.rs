@@ -2609,18 +2609,12 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
     let flower = scan_has_class(classes, "FlowerBlock")
         || scan_has_class(classes, "TallFlowerBlock")
         || scan_has_class(classes, "PinkPetalsBlock")
-        || name.contains("flower")
-        || name.contains("tulip")
-        || name.contains("poppy")
-        || name.contains("dandelion")
-        || name.contains("orchid")
-        || name.contains("allium")
-        || name.contains("cornflower")
-        || name.contains("bluet")
-        || name.contains("daisy")
-        || name.contains("rose")
-        || name.contains("lilac")
-        || name.contains("peony");
+        || [
+            ":dandelion", ":poppy", ":blue_orchid", ":allium", ":azure_bluet",
+            ":red_tulip", ":orange_tulip", ":white_tulip", ":pink_tulip",
+            ":oxeye_daisy", ":cornflower", ":lily_of_the_valley", ":wither_rose",
+            ":sunflower", ":lilac", ":rose_bush", ":peony", ":torchflower",
+        ].iter().any(|id| name.ends_with(id));
     let plant = scan_has_class(classes, "BushBlock")
         || scan_has_class(classes, "CropBlock")
         || scan_has_class(classes, "GrowingPlantBlock")
@@ -10243,6 +10237,23 @@ mod tests {
         let roof = Settings { obsidian_roof: true, roof_y: 120, ..base };
         assert!(!scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 119, &roof));
         assert!(scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 120, &roof));
+    }
+
+    #[test]
+    fn flowering_azalea_leaves_are_not_misclassified_as_a_flower() {
+        let settings = Settings { flowers: false, ..Settings::default() };
+        assert!(!scan_block_is_filtered(
+            "minecraft:flowering_azalea_leaves",
+            &["LeavesBlock"],
+            64,
+            &settings,
+        ));
+        assert!(scan_block_is_filtered(
+            "minecraft:oxeye_daisy",
+            &["FlowerBlock"],
+            64,
+            &settings,
+        ));
     }
 
     #[test]
