@@ -292,7 +292,7 @@ pub(super) fn atlas_native_hud(
             ),
             value,
         ),
-        None => "ATLAS".to_owned(),
+        None => "JOURNEYMAP".to_owned(),
     };
 
     if show_radar {
