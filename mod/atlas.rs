@@ -632,7 +632,7 @@ pub fn cuts_for_chunk(
             cuts.push(Cut::Surface);
         }
     }
-    if always_map_caves || matches!(active, Cut::Below(_)) {
+    if always_map_caves {
         let mut y = band_top(min_y);
         let last = band_top(top.max(min_y));
         while y <= last {
@@ -3021,6 +3021,10 @@ pub struct Maps {
     /// What the server shares of this map.
     pub shared: ShareClient,
     shared_saved: u64,
+    cut_used: HashMap<Cut, u64>,
+    cut_clock: u64,
+    biome_used: HashMap<Cut, u64>,
+    biome_clock: u64,
 }
 
 /// What `Maps` held of a folder it left before all of it was written.
@@ -3091,6 +3095,13 @@ impl Maps {
             self.shared.open(Some(d));
             self.shared_saved = self.shared.since;
             self.dir = dir;
+            self.cut_used.clear();
+            self.cut_clock = 0;
+            self.biome_used.clear();
+            self.biome_clock = 1;
+            for cut in self.biomes.keys().copied() {
+                self.biome_used.insert(cut, self.biome_clock);
+            }
             return;
         }
         self.biomes = HashMap::from([(Cut::Surface, BiomeStore {
@@ -3098,6 +3109,11 @@ impl Maps {
             dir: dir.as_ref().map(|d| d.join("biomes")),
             ..BiomeStore::default()
         })]);
+        self.cut_used.clear();
+        self.cut_clock = 0;
+        self.biome_used.clear();
+        self.biome_clock = 1;
+        self.biome_used.insert(Cut::Surface, self.biome_clock);
         let read = |file: &str, revision: u64| {
             let mut marks = dir
                 .as_ref()
@@ -3143,13 +3159,18 @@ impl Maps {
     pub fn store(&mut self, cut: Cut) -> &mut Store {
         if !self.stores.contains_key(&cut) {
             if self.stores.len() >= MAX_CUTS {
-                // Close one other cut (Surface last).
-                // One that can't be written stays open, so its map isn't lost.
-                let mut others: Vec<Cut> = self.stores.keys().copied().filter(|c| *c != cut).collect();
-                others.sort_by_key(|c| *c == Cut::Surface);
-                if let Some(other) = others.into_iter().find(|c| self.stores.get_mut(c).is_some_and(Store::save))
+                // Evict the least recently used cleanly saved cut. Failed
+                // writes remain resident: preserving explored terrain wins
+                // over enforcing a hard memory cap during storage failure.
+                let oldest = self.stores.keys()
+                    .copied()
+                    .filter(|candidate| *candidate != cut)
+                    .min_by_key(|candidate| self.cut_used.get(candidate).copied().unwrap_or(0));
+                if let Some(other) = oldest
+                    && self.stores.get_mut(&other).is_some_and(Store::save)
                     && let Some(st) = self.stores.remove(&other)
                 {
+                    self.cut_used.remove(&other);
                     self.next_revision = self.next_revision.max(st.next_revision);
                 }
             }
@@ -3160,6 +3181,8 @@ impl Maps {
             st.dir = self.dir.as_ref().map(|d| d.join(cut.folder()));
             self.stores.insert(cut, st);
         }
+        self.cut_clock = self.cut_clock.wrapping_add(1);
+        self.cut_used.insert(cut, self.cut_clock);
         let st = self.stores.get_mut(&cut).expect("just inserted");
         // Revisions keep growing across cuts, so a stamp never repeats.
         self.next_revision = self.next_revision.max(st.next_revision);
@@ -3175,18 +3198,24 @@ impl Maps {
     fn biome_store(&mut self, cut: Cut) -> &mut BiomeStore {
         if !self.biomes.contains_key(&cut) {
             if self.biomes.len() >= MAX_CUTS {
-                // Bound resident biome caches just like terrain stores. Keep
-                // Surface last; failed writes remain resident rather than
-                // dropping explored colours.
-                let mut others: Vec<Cut> = self.biomes.keys().copied().filter(|c| *c != cut).collect();
-                others.sort_by_key(|c| *c == Cut::Surface);
-                if let Some(other) = others.into_iter().find(|c| self.biomes.get_mut(c).is_some_and(BiomeStore::save)) {
+                // Evict the least recently used biome cut. If persistence
+                // fails, keep its dirty data resident rather than lose it.
+                let oldest = self.biomes.keys()
+                    .copied()
+                    .filter(|candidate| *candidate != cut)
+                    .min_by_key(|candidate| self.biome_used.get(candidate).copied().unwrap_or(0));
+                if let Some(other) = oldest
+                    && self.biomes.get_mut(&other).is_some_and(BiomeStore::save)
+                {
                     self.biomes.remove(&other);
+                    self.biome_used.remove(&other);
                 }
             }
             let dir = self.dir.as_ref().map(|d| d.join(cut.folder()).join("biomes"));
             self.biomes.insert(cut, BiomeStore { dir, ..BiomeStore::default() });
         }
+        self.biome_clock = self.biome_clock.wrapping_add(1);
+        self.biome_used.insert(cut, self.biome_clock);
         self.biomes.get_mut(&cut).expect("biome store was just inserted")
     }
 
@@ -5581,8 +5610,11 @@ impl State {
             self.map_shown = Some(to.to_owned());
             self.map.follow = false;
             let player = here.map_or([self.map.centre[0], 64.0, self.map.centre[1]], |h| h.pos);
-            let at = convert(player, &own, to).unwrap_or([0.0; 3]);
-            self.map.centre = [at[0], at[2]];
+            // Unsupported dimension conversions must not silently jump the
+            // map to world origin. Keep its last meaningful centre instead.
+            if let Some(at) = convert(player, &own, to) {
+                self.map.centre = [at[0], at[2]];
+            }
         }
         // Images are keyed by cut and place, not dimension.
         self.images.clear();
