@@ -52,6 +52,7 @@ CORE_EXPECTED = {
     "blend_grass": "settings.blend_grass",
     "blend_foliage": "settings.blend_foliage",
     "blend_water": "settings.blend_water",
+    "show_water": "settings.show_water",
     "show_crops": "settings.show_crops",
 }
 for key, marker in CORE_EXPECTED.items():
