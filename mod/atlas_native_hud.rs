@@ -137,8 +137,10 @@ pub(super) fn atlas_native_hud(
     if !game.native_on("atlas") {
         return;
     }
-    let hide_under_screen =
-        crate::game::atlas_mod::with(|state| state.settings().hide_under_screen);
+    let (hide_under_screen, hide_under_f3) = crate::game::atlas_mod::with(|state| {
+        let settings = state.settings();
+        (settings.hide_under_screen, settings.hide_under_f3)
+    });
     if hide_under_screen && !game.native_playing() {
         return;
     }
@@ -177,7 +179,7 @@ pub(super) fn atlas_native_hud(
     let Some(minimap) = game.native_minimap_now() else {
         return;
     };
-    if !game.native_corner_shown(minimap.corner) {
+    if hide_under_f3 && !game.native_corner_shown(minimap.corner) {
         return;
     }
 
