@@ -69,5 +69,4 @@ jobs:
 
       - name: Apply the guarded Crash patch and compile every Android Java source
         run: |
-          bash ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh \\
-            "$RUNNER_TEMP/droidplay-core" "$ANDROID_HOME"
+          bash ports/crash-nst-android/scripts/verify_crash_java_patch_linux.sh "$RUNNER_TEMP/droidplay-core" "$ANDROID_HOME"
