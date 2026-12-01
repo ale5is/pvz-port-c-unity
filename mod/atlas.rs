@@ -798,7 +798,7 @@ const MAX_REGIONS: usize = 160;
 /// regions, 32768 blocks square.
 const MAX_OVERVIEWS: usize = 4096;
 /// Region files the world map may read in a frame (about 0.6 MB each).
-pub const MAP_READS: u32 = 3;
+pub const MAP_READS: u32 = 8;
 /// From this level on (16 blocks a texel), the world map draws from the
 /// regions' overviews, so zoomed out it needn't hold every region shown.
 pub const OVERVIEW_LEVEL: u8 = 4;
