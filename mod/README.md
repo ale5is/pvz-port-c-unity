@@ -27,6 +27,8 @@ Upstream reference: https://github.com/Joeypc6/Jade-Horizon, revision `9f63f5c78
 The Android workflow builds a public ARM64 APK. Only a successful workflow run with its artifact checks passing should be treated as a valid build. Runtime behavior still requires installation and testing on a physical Android device.
 
 
-## Horizon Atlas reference (not bundled)
+## JourneyMap
 
-The upstream Horizon Atlas 0.3.0 source is kept under `atlas-upstream/` only as a porting reference and for standalone core-logic tests. The Android build script explicitly excludes this directory from the Simple Voice Chat bundle. Atlas is not yet integrated or exposed as an in-game toggle; its upstream mixin targets Horizon hooks API 415, while Pavo is pinned to API 80. See `docs/ATLAS_PORT_PLAN.md` for the verified compatibility gaps and port stages.
+The PavoHorizon JourneyMap adaptation is integrated as a built-in native mod for the pinned Horizon 0.7.8 hooks API 80. Its visible name is **JourneyMap**; the internal `atlas` identifier and existing `/atlas` setting keys are retained for saved-setting and compatibility continuity. The implementation includes the shared minimap/world-map terrain store, cave and surface cuts, biome and topography layers, lighting, water depth, map panning/zoom, waypoints, radar markers, map settings pages and Android Back/touch input handling.
+
+The API-415 upstream reference is kept separately under `atlas-upstream/` for comparison and standalone core-logic tests; it is not injected into the Android bundle. Pavo's active API-80 implementation lives in `atlas.rs`, `atlas_bridge.rs` and the native HUD/screen adapters. The upstream and adapted core test suites are separate and both are required. Device acceptance still requires installing the built APK and checking the minimap, full-screen map, touch gestures, waypoints and layer consistency on the target Android hardware. See `docs/ATLAS_PORT_PLAN.md` for implementation details and remaining validation work.
