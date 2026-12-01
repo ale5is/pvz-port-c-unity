@@ -10887,6 +10887,33 @@ mod biome_store_persistence_tests {
     }
 
     #[test]
+    fn transient_region_and_biome_read_errors_are_retried() {
+        let dir = std::env::temp_dir().join(format!("journeymap-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let region_path = dir.join("r.0.0.atl");
+        std::fs::create_dir_all(&region_path).unwrap();
+        let mut terrain = Store { dir: Some(dir.clone()), ..Store::default() };
+        assert!(terrain.region((0, 0)).is_none());
+        assert!(!terrain.missing.contains(&(0, 0)), "a non-NotFound I/O error must remain retryable");
+        std::fs::remove_dir_all(&region_path).unwrap();
+        std::fs::write(&region_path, encode_region(&Region::new(1))).unwrap();
+        assert!(terrain.region((0, 0)).is_some(), "the repaired region must load on retry");
+
+        let biome_path = dir.join("c.0.0.jmb");
+        std::fs::create_dir_all(&biome_path).unwrap();
+        let mut biomes = BiomeStore { dir: Some(dir.clone()), ..BiomeStore::default() };
+        assert!(biomes.get((0, 0)).is_none());
+        assert!(!biomes.missing.contains(&(0, 0)), "a transient biome read error must remain retryable");
+        std::fs::remove_dir_all(&biome_path).unwrap();
+        std::fs::write(&biome_path, encode_biome_tile(&BiomeTile::default())).unwrap();
+        assert_eq!(biomes.get((0, 0)), Some(BiomeTile::default()));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn biome_store_persists_chunks_independently() {
         let dir = std::env::temp_dir().join(format!("journeymap-biomes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
