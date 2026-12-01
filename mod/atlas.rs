@@ -10852,6 +10852,59 @@ mod biome_store_persistence_tests {
     }
 
     #[test]
+    fn partial_terrain_scans_resume_and_publish_only_when_complete() {
+        let mut state = State::default();
+        let cut = Cut::Surface;
+        let chunk = (3, -2);
+        let mut tile = Tile::blank(0);
+        tile.color[0] = LAND | 0x123456;
+        tile.height[0] = 64;
+        state.put_scan_progress(cut, chunk, 41, 127, tile);
+        assert!(state.maps.store(cut).column(3 * 16, -2 * 16).is_none(),
+            "a partial tile must not leak into either map compositor");
+
+        let (next, mut resumed) = state.take_scan_progress(cut, chunk, 41, 0);
+        assert_eq!(next, 127);
+        assert_eq!(resumed.color[0], LAND | 0x123456);
+        resumed.color[255] = LAND | 0x654321;
+        resumed.height[255] = 70;
+        state.put_scan_progress(cut, chunk, 41, 256, resumed);
+        assert_eq!(state.maps.store(cut).column(3 * 16, -2 * 16),
+            Some((LAND | 0x123456, 64, 0, 0)));
+        assert_eq!(state.maps.store(cut).column(3 * 16 + 15, -2 * 16 + 15),
+            Some((LAND | 0x654321, 70, 0, 0)));
+        assert!(!state.scan_progress.contains_key(&(cut, chunk)));
+        assert!(state.scans.contains_key(&(cut, chunk)));
+    }
+
+    #[test]
+    fn partial_terrain_scan_is_discarded_when_world_revision_changes() {
+        let mut state = State::default();
+        let cut = Cut::Below(63);
+        let chunk = (-4, 8);
+        let mut partial = Tile::blank(-64);
+        partial.color[0] = LAND | 0xABCDEF;
+        state.put_scan_progress(cut, chunk, 100, 90, partial);
+        let (next, fresh) = state.take_scan_progress(cut, chunk, 101, -64);
+        assert_eq!(next, 0);
+        assert_eq!(fresh, Tile::blank(-64));
+        assert!(!state.scan_progress.contains_key(&(cut, chunk)));
+        assert!(state.maps.store(cut).column(-64, 128).is_none());
+    }
+
+    #[test]
+    fn terrain_scan_setting_changes_invalidate_partial_tiles() {
+        let mut state = State::default();
+        let key = (Cut::Surface, (0, 0));
+        state.put_scan_progress(key.0, key.1, 7, 12, Tile::blank(0));
+        let mut changed = state.settings();
+        changed.cave_depth += 1;
+        state.change_settings(changed);
+        assert!(!state.scan_progress.contains_key(&key));
+        assert!(state.wants_scan(key.0, key.1, 7, 0.0));
+    }
+
+    #[test]
     fn partial_biome_scans_resume_and_publish_only_when_complete() {
         let mut state = State::default();
         let cut = Cut::Below(31);
