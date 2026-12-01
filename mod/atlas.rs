@@ -11207,6 +11207,9 @@ mod biome_store_persistence_tests {
         let mut biomes = BiomeStore { dir: Some(dir.clone()), ..BiomeStore::default() };
         assert!(biomes.get((0, 0)).is_none());
         assert!(!biomes.missing.contains(&(0, 0)), "a transient biome read error must remain retryable");
+        assert!(biomes.unreadable.contains(&(0, 0)));
+        assert!(!biomes.put((0, 0), BiomeTile::default()),
+            "a transient read failure must not replace a saved biome tile");
         std::fs::remove_dir_all(&biome_path).unwrap();
         std::fs::write(&biome_path, encode_biome_tile(&BiomeTile::default())).unwrap();
         assert_eq!(biomes.get((0, 0)), Some(BiomeTile::default()));
