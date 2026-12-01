@@ -742,6 +742,14 @@ impl BiomeStore {
 
     /// Keep the mobile cache bounded. Dirty entries are written before they
     /// can be evicted; a failed write leaves the tile resident and dirty.
+    /// Admission control for background scans: don't accumulate unbounded
+    /// dirty tiles if the device cannot write their cache to disk.
+    fn can_put(&mut self, chunk: (i32, i32)) -> bool {
+        if self.chunks.contains_key(&chunk) { return true; }
+        self.trim();
+        self.chunks.len() < MAX_BIOME_TILES
+    }
+
     fn trim(&mut self) {
         while self.chunks.len() > MAX_BIOME_TILES {
             let oldest = self.used.iter()
@@ -1309,6 +1317,16 @@ impl Store {
     }
 
     /// Keeps chunk `(cx, cz)`'s tile; true when it changed.
+    /// Whether another scanned chunk can be retained without exceeding the
+    /// region cache while preserving dirty data when storage is unavailable.
+    fn can_put(&mut self, cx: i32, cz: i32) -> bool {
+        let r = (region_of(cx), region_of(cz));
+        if self.regions.contains_key(&r) { return true; }
+        if self.unreadable.contains(&r) { return false; }
+        self.trim();
+        self.regions.len() < MAX_REGIONS
+    }
+
     pub fn put(&mut self, cx: i32, cz: i32, tile: Tile) -> bool {
         let r = (region_of(cx), region_of(cz));
         if self.region(r).is_none() {
@@ -3255,6 +3273,10 @@ impl Maps {
         st
     }
     /// Store biome data in the same vertical cut as the terrain it colours.
+    pub fn can_put_biome(&mut self, cut: Cut, chunk: (i32, i32)) -> bool {
+        self.biome_store(cut).can_put(chunk)
+    }
+
     pub fn put_biome(&mut self, cut: Cut, chunk: (i32, i32), tile: BiomeTile) -> bool {
         self.biome_store(cut).put(chunk, tile)
     }
@@ -4396,7 +4418,12 @@ impl State {
     }
 
     /// Chunk `chunk` was scanned for `cut` at world revision `revision`.
-    pub fn put_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: Tile) {
+    pub fn can_scan(&mut self, cut: Cut, chunk: (i32, i32)) -> bool {
+        self.maps.store(cut).can_put(chunk.0, chunk.1)
+    }
+
+    pub fn put_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: Tile) -> bool {
+        if !self.can_scan(cut, chunk) { return false; }
         self.scans.insert((cut, chunk), (revision, Instant::now()));
         if self.maps.store(cut).put(chunk.0, chunk.1, tile) && self.shade_cut == Some((cut, false)) {
             // Its columns, and those shaded against them to the south and east.
@@ -4404,6 +4431,7 @@ impl State {
                 self.shade_cache.remove(&c);
             }
         }
+        true
     }
 
     /// Takes an unfinished terrain scan only when its world revision still matches.
@@ -4418,8 +4446,13 @@ impl State {
     /// Retains a partial tile or atomically publishes all 256 scanned columns.
     pub fn put_scan_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: Tile) {
         if next >= 256 {
-            self.scan_progress.remove(&(cut, chunk));
-            self.put_scan(cut, chunk, revision, tile);
+            if self.put_scan(cut, chunk, revision, tile.clone()) {
+                self.scan_progress.remove(&(cut, chunk));
+            } else {
+                // Keep the completed tile pending; retry after a cache slot
+                // becomes writable rather than marking it scanned and losing it.
+                self.scan_progress.insert((cut, chunk), (revision, 256, tile));
+            }
         } else {
             self.scan_progress.insert((cut, chunk), (revision, next, tile));
         }
@@ -4445,18 +4478,24 @@ impl State {
     /// Keeps an incomplete scan for the next frame, or publishes it atomically.
     pub fn put_biome_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: BiomeTile) {
         if next >= 256 {
-            self.biome_progress.remove(&(cut, chunk));
-            self.put_biome_scan(cut, chunk, revision, tile);
+            if self.put_biome_scan(cut, chunk, revision, tile.clone()) {
+                self.biome_progress.remove(&(cut, chunk));
+            } else {
+                self.biome_progress.insert((cut, chunk), (revision, 256, tile));
+            }
         } else {
             self.biome_progress.insert((cut, chunk), (revision, next, tile));
         }
     }
 
-    /// Stores biome data and its independent world revision.
-    pub fn put_biome_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: BiomeTile) {
+    /// Stores biome data and its independent world revision. If all resident
+    /// tiles are dirty and writes fail, leave this chunk eligible for retry.
+    pub fn put_biome_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: BiomeTile) -> bool {
+        if !self.maps.can_put_biome(cut, chunk) { return false; }
+        self.maps.put_biome(cut, chunk, tile);
         self.biome_progress.remove(&(cut, chunk));
         self.biome_scans.insert((cut, chunk), (revision, Instant::now()));
-        self.maps.put_biome(cut, chunk, tile);
+        true
     }
 
     pub fn biome_sample_y(&mut self, cut: Cut, x: i32, z: i32) -> Option<i32> {
