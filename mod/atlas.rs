@@ -9497,6 +9497,11 @@ mod tests {
         state.act(Action::Opt(biome), None);
         assert!(state.settings().biome_map);
         assert!(!state.settings().topography);
+
+        let mut loaded = State::default();
+        let settings = loaded.settings_with(|_| Some("biome_map=true\\ntopography=true\\n".into()));
+        assert!(settings.biome_map);
+        assert!(!settings.topography, "conflicting persisted palettes normalize on load");
     }
 
     #[test]
