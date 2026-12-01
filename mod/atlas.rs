@@ -1632,9 +1632,7 @@ impl Store {
         // covered chunk exactly rather than approximating with a grid.
         let chunks_x = (x1.div_euclid(16) - first_cx + 1).max(1);
         let chunks_z = (z1.div_euclid(16) - first_cz + 1).max(1);
-        let samples_x = chunks_x.min(4);
-        let samples_z = chunks_z.min(4);
-        let mut columns = Vec::with_capacity((samples_x * samples_z) as usize);
+        let mut columns = Vec::with_capacity((chunks_x * chunks_z) as usize);
 
         for cz in 0..chunks_z {
             for cx in 0..chunks_x {
@@ -2815,21 +2813,6 @@ fn light_overlay_dark(color: u32, packed_light: u8, level: i32) -> bool {
 /// Choose a unique, evenly spaced representative chunk for a distant
 /// overview sample. Half-stride rounding duplicated edge samples whenever
 /// the chunk count was not divisible by four, biasing the aggregate.
-#[inline]
-fn overview_sample_offset(index: i32, chunks: i32, samples: i32) -> i32 {
-    if chunks <= 0 || samples <= 0 {
-        return 0;
-    }
-    if samples == 1 {
-        return 0;
-    }
-    let index = index.clamp(0, samples - 1);
-    // Include both edges, then distribute interior samples across the
-    // remaining span. The centre-based formula skipped the first chunk
-    // whenever the coverage was exactly twice the sample count.
-    (i64::from(index) * i64::from(chunks - 1) / i64::from(samples - 1)) as i32
-}
-
 #[inline]
 fn average_packed_light(sky_sum: u64, block_sum: u64, count: u32) -> u8 {
     let count = u64::from(count.max(1));
@@ -10064,21 +10047,6 @@ mod tests {
         s.change_settings(Settings { light_level: 0, ..st });
         assert!(s.update_minimap_lit(8.5, 8.5, 0.0, &|_, _, _| 0));
         assert_eq!(s.mini_image, plain);
-    }
-
-    #[test]
-    fn overview_samples_are_unique_and_cover_edges_at_non_multiple_sizes() {
-        for chunks in 1..=32 {
-            let samples = chunks.min(4);
-            let offsets: Vec<_> = (0..samples)
-                .map(|i| overview_sample_offset(i, chunks, samples))
-                .collect();
-            let unique: std::collections::HashSet<_> = offsets.iter().copied().collect();
-            assert_eq!(unique.len(), offsets.len(), "duplicate sample for {chunks} chunks");
-            assert_eq!(offsets.first(), Some(&0));
-            assert_eq!(offsets.last(), Some(&(chunks - 1)));
-            assert!(offsets.iter().all(|&offset| (0..chunks).contains(&offset)));
-        }
     }
 
     #[test]
