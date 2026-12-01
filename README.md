@@ -23,7 +23,7 @@ The ARM64 Android build pipeline has completed successfully for the integrated J
 
 The launcher version is stored in `PAVO_VERSION`. Android in-place updates require the persistent signing key described in [Android updates](docs/ANDROID_UPDATES.md). The current Horizon engine pin remains 0.7.8.
 
-Horizon Atlas 0.3.0 is vendored as the minimap expansion source reference under `mod/atlas-upstream/`. It is not yet integrated: its upstream hooks API 415 and Horizon revision differ from Pavo's API 80 / Horizon 0.7.8. See [the Atlas port plan](docs/ATLAS_PORT_PLAN.md).
+**JourneyMap** is the target map system for PavoHorizon. The historical upstream reference, Horizon Atlas 0.3.0, is vendored under `mod/atlas-upstream/` for feature comparison only; its API-415 `.hnmod` is not copied into Android. The active implementation is adapted into Pavo's built-in API-80 bundle for Horizon 0.7.8. It currently includes the minimap/world-map and waypoint port plus independent capture and persistence of real biome IDs and tint colours. Biome-layer rendering, full JourneyMap menu/HUD parity, and Android acceptance tests remain in progress. Internal `atlas` storage identifiers are retained temporarily to preserve existing maps and settings. See [the JourneyMap port plan](docs/ATLAS_PORT_PLAN.md).
 
 ## Source layout
 - `mod/`: adapted hooks, Rust client, protocol and audio implementation.
