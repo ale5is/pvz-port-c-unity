@@ -32,7 +32,7 @@ const REPORT_LABEL: &str = "Report an Issue";
 /// The file the settings are kept in, in the mod's folder.
 pub const SETTINGS_FILE: &str = "settings.txt";
 /// The settings file's first line (see `Settings::read`).
-const SETTINGS_VERSION: &str = "version=3";
+const SETTINGS_VERSION: &str = "version=4";
 /// The keys' names and defaults (`key.atlas.map` in `horizon-mods.txt`).
 pub const KEY_SETTINGS: &str = "settings";
 pub const DEFAULT_SETTINGS: &str = "key.keyboard.y";
@@ -689,6 +689,8 @@ pub struct Shading {
     pub lighting: bool,
     /// The sky's light now, 0 (midnight) to 15 (day).
     pub sky: f32,
+    /// Render elevation bands and contour lines instead of block colours.
+    pub topography: bool,
 }
 
 impl Default for Shading {
@@ -699,6 +701,7 @@ impl Default for Shading {
             transparency: true,
             lighting: true,
             sky: 15.0,
+            topography: false,
         }
     }
 }
@@ -759,7 +762,11 @@ pub fn shade(
     // measured on eighteen blocks of a test scene at noon: each channel
     // lands within 4 of Xaero's. Water is graded the same, its blend having
     // been fitted to it.
-    let [_, r, g, b] = rgb.to_be_bytes().map(f32::from);
+    let [_, r, g, b] = if how.topography {
+        topography_rgb(height).map(|v| v as f32)
+    } else {
+        rgb.to_be_bytes().map(f32::from)
+    };
     let grade = [1.072, 1.102, 1.163];
     // Measured from Xaero's map at midnight, at dusk and at noon: each level
     // of light, sky or block, is a 24th, from 9 24ths in the dark, over the
@@ -1650,6 +1657,21 @@ const COLOR_MODES: &[(&str, &str)] = &[("accurate", "Accurate"), ("vanilla", "Va
 const AUTO_CAVE: &[(&str, &str)] = &[("ceiling3", "3x3 Ceiling"), ("ceiling1", "1x1 Ceiling"), ("off", "OFF")];
 // Full is Xaero's (the names stored stay as they were).
 const SLOPES: &[(&str, &str)] = &[("off", "OFF"), ("normal", "Soft"), ("strong", "Full")];
+const MAP_LIGHT_MODES: &[(&str, &str)] = &[("auto", "Automatic"), ("day", "Day"), ("night", "Night")];
+
+/// Elevation palette with a darker contour every eight blocks.
+pub fn topography_rgb(height: i16) -> [u8; 3] {
+    let y = i32::from(height);
+    let base = if y < 0 { [38, 83, 150] }
+        else if y < 32 { [55, 133, 82] }
+        else if y < 64 { [116, 164, 83] }
+        else if y < 96 { [190, 177, 91] }
+        else if y < 128 { [177, 130, 82] }
+        else if y < 192 { [139, 112, 100] }
+        else if y < 256 { [177, 177, 169] }
+        else { [232, 232, 225] };
+    if y.rem_euclid(8) == 0 { base.map(|c| (u16::from(c) * 3 / 4) as u8) } else { base }
+}
 const GRID_COLORS: &[(&str, &str)] = &[("off", "OFF"), ("black", "Black"), ("white", "White"), ("red", "Red")];
 const GRID_RGB: [[u16; 3]; 4] = [[0, 0, 0], [0, 0, 0], [255, 255, 255], [230, 40, 40]];
 /// Who a server shares its map with. Auto: everyone on a dedicated
@@ -1709,6 +1731,8 @@ settings! {
         Kind::Slider { min: 5, max: 240, div: 1, unit: "", zero: None };
 
     mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
+    map_light: usize = 0, "map_light", "Surface Lighting", BlockMap, Kind::Choice(MAP_LIGHT_MODES);
+    topography: bool = false, "topography", "Map Topography", BlockMap, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
@@ -2033,7 +2057,7 @@ impl Settings {
         }
         // Files from before version 2 kept the arrow scale where 1.0 was
         // today's 1.5x (Xaero's default): keep their arrows the same size.
-        if !text.is_empty() && !text.lines().any(|l| l.trim() == SETTINGS_VERSION) {
+        if !text.is_empty() && !text.lines().any(|l| matches!(l.trim(), "version=3" | SETTINGS_VERSION)) {
             s.arrow_scale = (s.arrow_scale * 1.5).min(3.0);
         }
         s
@@ -2160,6 +2184,7 @@ impl Settings {
             terrain_depth: self.terrain_depth,
             transparency: self.transparency,
             lighting: self.lighting,
+            topography: self.topography,
             ..Shading::default()
         }
     }
@@ -5235,8 +5260,11 @@ impl State {
     /// How the maps shade columns of `cut` now: lit by the sky on the
     /// surface; in caves and cuts by day, always.
     pub fn shading(&self, cut: Cut) -> Shading {
-        let sky = if cut == Cut::Surface { self.sky } else { 15.0 };
-        Shading { sky, ..self.settings().shading() }
+        let settings = self.settings();
+        let sky = if cut != Cut::Surface { 15.0 } else {
+            match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky }
+        };
+        Shading { sky, ..settings.shading() }
     }
 
     /// A new frame of the world map's images: its few region reads again.
