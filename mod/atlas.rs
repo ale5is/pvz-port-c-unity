@@ -3055,7 +3055,7 @@ impl Left {
     }
 }
 
-/// The most cuts kept open at once.
+/// Normal resident-cut target. Unsaved cuts may exceed it if every write fails.
 const MAX_CUTS: usize = 4;
 
 impl Maps {
