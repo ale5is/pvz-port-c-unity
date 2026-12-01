@@ -4180,7 +4180,11 @@ impl State {
         if scan(&old) != scan(&st) {
             self.scans.clear();
         }
-        if old.shading() != st.shading() {
+        // map_light changes the effective sky brightness in State::shading,
+        // but is intentionally not part of Settings::shading (which is the
+        // static palette/relief configuration). The minimap reuses shaded
+        // chunks, so invalidate that cache explicitly for Auto/Day/Night.
+        if old.shading() != st.shading() || old.map_light != st.map_light {
             self.shade_cache.clear();
         }
         self.settings = Some(st);
@@ -10604,6 +10608,27 @@ mod biome_storage_tests {
 #[cfg(test)]
 mod biome_store_persistence_tests {
     use super::*;
+
+    #[test]
+    fn surface_lighting_mode_invalidates_shared_shading_cache() {
+        let mut s = State::default();
+        let cached = Rc::new(ShadedChunk {
+            rgba: [[1, 2, 3, 255]; 256],
+            kind: [LAND as u8; 256],
+        });
+        s.shade_cache.insert((0, 0), cached);
+        s.change_settings(Settings { map_light: 2, ..s.settings() });
+        assert!(s.shade_cache.is_empty(), "forced night must not reuse daytime minimap chunks");
+        assert_eq!(s.shading(Cut::Surface).sky, 0.0);
+
+        s.shade_cache.insert((0, 0), Rc::new(ShadedChunk {
+            rgba: [[4, 5, 6, 255]; 256],
+            kind: [LAND as u8; 256],
+        }));
+        s.change_settings(Settings { map_light: 1, ..s.settings() });
+        assert!(s.shade_cache.is_empty(), "forced day must invalidate chunks shaded for night");
+        assert_eq!(s.shading(Cut::Surface).sky, 15.0);
+    }
 
     #[test]
     fn journey_map_lighting_uses_sky_and_block_light_independently() {
