@@ -676,13 +676,25 @@ impl Tile {
 }
 
 /// Independent biome data for one explored chunk, separate from terrain.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BiomeTile {
     pub biome: [u16; 256],
     pub grass: [u32; 256],
     pub foliage: [u32; 256],
     pub dry_foliage: [u32; 256],
     pub water: [u32; 256],
+}
+
+impl Default for BiomeTile {
+    fn default() -> Self {
+        Self {
+            biome: [0; 256],
+            grass: [0; 256],
+            foliage: [0; 256],
+            dry_foliage: [0; 256],
+            water: [0; 256],
+        }
+    }
 }
 const BIOME_TILE_RAW_BYTES: usize = 256 * 18;
 
@@ -982,10 +994,11 @@ pub fn shade(
     // measured on eighteen blocks of a test scene at noon: each channel
     // lands within 4 of Xaero's. Water is graded the same, its blend having
     // been fitted to it.
-    let [_, r, g, b] = if how.topography {
-        topography_rgb(height).map(|v| v as f32)
+    let [r, g, b] = if how.topography {
+        topography_rgb(height).map(f32::from)
     } else {
-        rgb.to_be_bytes().map(f32::from)
+        let [_, r, g, b] = rgb.to_be_bytes();
+        [f32::from(r), f32::from(g), f32::from(b)]
     };
     let grade = [1.072, 1.102, 1.163];
     // Measured from Xaero's map at midnight, at dusk and at noon: each level
@@ -4567,7 +4580,7 @@ impl State {
     /// Keeps an incomplete scan for the next frame, or publishes it atomically.
     pub fn put_biome_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: BiomeTile) {
         if next >= 256 {
-            if self.can_put_biome(cut, chunk) {
+            if self.maps.can_put_biome(cut, chunk) {
                 self.put_biome_scan(cut, chunk, revision, tile);
                 self.biome_progress.remove(&(cut, chunk));
             } else {
@@ -10973,7 +10986,10 @@ mod tests {
 
  
 // API-80 bridge. Kept in this bundled source file because the mixin
-// packager requires every module source to be self-contained.
+// packager requires every module source to be self-contained. The portable
+// core tests compile this file outside Horizon's game module, so exclude only
+// this game-dependent adapter from those standalone test builds.
+#[cfg(not(test))]
 pub(crate) mod bridge {
     use super as m;
 
@@ -11261,6 +11277,7 @@ mod biome_store_persistence_tests {
         let cached = Rc::new(ShadedChunk {
             rgba: [[1, 2, 3, 255]; 256],
             kind: [LAND as u8; 256],
+            light: [0; 256],
         });
         s.shade_cache.insert((0, 0), cached);
         s.change_settings(Settings { map_light: 2, ..s.settings() });
@@ -11270,6 +11287,7 @@ mod biome_store_persistence_tests {
         s.shade_cache.insert((0, 0), Rc::new(ShadedChunk {
             rgba: [[4, 5, 6, 255]; 256],
             kind: [LAND as u8; 256],
+            light: [0; 256],
         }));
         s.change_settings(Settings { map_light: 1, ..s.settings() });
         assert!(s.shade_cache.is_empty(), "forced day must invalidate chunks shaded for night");
