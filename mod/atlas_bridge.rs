@@ -193,9 +193,6 @@ fn scan_loaded_chunks(
         .collect();
 
     let mut cuts = vec![cut];
-    if !cuts.contains(&m::Cut::Surface) {
-        cuts.push(m::Cut::Surface);
-    }
     for (_, chunk_cuts) in &chunk_info {
         for &candidate in chunk_cuts {
             if !cuts.contains(&candidate) {
