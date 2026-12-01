@@ -579,8 +579,7 @@ impl Cut {
 /// How the maps choose their cut (Options > Mods > Atlas, `/atlas mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapMode {
-    /// The surface in the open; the cave around the player under a roof,
-    /// underground and in the Nether.
+    /// One continuous top-down surface map, regardless of player height.
     Auto,
     /// Always the cave around the player.
     Cave,
@@ -1640,7 +1639,7 @@ const ALIGNMENTS: &[(&str, &str)] = &[("center", "Center"), ("left", "Left"), ("
 const NORTH_COLORS: &[(&str, &str)] = &[("default", "Default"), ("red", "Red"), ("yellow", "Yellow"), ("blue", "Blue")];
 const NORTH_RGB: [u32; 4] = [INK, 0xFF5555, 0xFFFF55, 0x5599FF];
 const DISTANCE_MODES: &[(&str, &str)] = &[("off", "OFF"), ("looking", "Looking At"), ("always", "Always")];
-const MODES: &[(&str, &str)] = &[("auto", "Auto"), ("cave", "Cave"), ("layer", "Layer")];
+const MODES: &[(&str, &str)] = &[("auto", "Surface"), ("cave", "Cave"), ("layer", "Layer")];
 const CORNER_CHOICES: &[(&str, &str)] = &[
     ("top_left", "Top Left"),
     ("top_right", "Top Right"),
@@ -3898,9 +3897,8 @@ impl State {
         }
     }
 
-    /// The cut the player's surroundings ask for: Auto changes only once
-    /// that has held for the toggle timer, so a tree overhead doesn't flip
-    /// the map back and forth.
+    /// Apply the selected map cut. Surface mode never changes with height;
+    /// Cave and Layer are explicit user-selected alternatives.
     pub fn want_cut(&mut self, cut: Cut) {
         let st = self.settings();
         if cut == self.cut || st.mode != MapMode::Auto || st.cave_timer == 0 {
