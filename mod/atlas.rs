@@ -1608,7 +1608,8 @@ impl Store {
     /// centre. Blend every explored chunk overview covered by that texel so
     /// distant paths and explored terrain remain visible at every zoom.
     pub fn overview_area_column(&mut self, x: i32, z: i32, step: i32) -> Option<Column> {
-        let step = step.max(16);
+        // The map's maximum level is 7 (128 blocks per texel).
+        let step = step.clamp(16, 128);
         let x0 = x - step / 2;
         let z0 = z - step / 2;
         let x1 = x0 + step - 1;
@@ -1632,19 +1633,20 @@ impl Store {
         // covered chunk exactly rather than approximating with a grid.
         let chunks_x = (x1.div_euclid(16) - first_cx + 1).max(1);
         let chunks_z = (z1.div_euclid(16) - first_cz + 1).max(1);
-        let mut columns = Vec::with_capacity((chunks_x * chunks_z) as usize);
-
+        let mut columns = [(0, 0, 0, 0); 64];
+        let mut len = 0;
         for cz in 0..chunks_z {
             for cx in 0..chunks_x {
                 let chunk_x = first_cx + cx;
                 let chunk_z = first_cz + cz;
                 let region = (region_of(chunk_x), region_of(chunk_z));
                 if let Some(column) = self.overview(region).and_then(|o| o.get(region_index(chunk_x, chunk_z))) {
-                    columns.push(column);
+                    columns[len] = column;
+                    len += 1;
                 }
             }
         }
-        aggregate_columns(columns)
+        aggregate_columns(columns[..len].iter().copied())
     }
 
     /// Region `r`'s overview: kept, else made from it in memory or read.
