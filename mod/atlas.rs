@@ -4286,6 +4286,11 @@ impl State {
         self.confirm_delete = None;
         self.skip_char = None;
         self.map.dragging = false;
+        // A screen can close before the platform delivers the matching
+        // pointer-up (Back, Escape, teleport or a screen transition). Do not
+        // let a stale slider drag or captured button affect the next screen.
+        self.slider = None;
+        self.pointer_buttons.clear();
         self.end_stroke();
         self.draw.on = false;
         self.draw.erasing = false;
@@ -8477,6 +8482,25 @@ impl ShareClient {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reset_clears_interactions_when_pointer_up_is_lost() {
+        let mut state = super::State::default();
+        state.mode = super::Mode::Map;
+        state.map.dragging = true;
+        state.slider = Some((0, [10.0, 20.0, 30.0, 8.0]));
+        state.pointer_buttons.insert(0);
+        state.pointer_buttons.insert(1);
+        state.draw.erasing = true;
+
+        state.reset();
+
+        assert_eq!(state.mode, super::Mode::Closed);
+        assert!(!state.map.dragging);
+        assert!(state.slider.is_none());
+        assert!(state.pointer_buttons.is_empty());
+        assert!(!state.draw.erasing);
+    }
+
     use super::*;
 
     const KEYS: [&str; 4] = [DEFAULT_MAP, DEFAULT_CREATE, DEFAULT_LIST, DEFAULT_SETTINGS];
