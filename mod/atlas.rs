@@ -10735,7 +10735,7 @@ mod biome_store_persistence_tests {
 
         let mut reopened = Maps::default();
         reopened.open(Some(dir.clone()));
-        assert_eq!(reopened.biome_colour_at(Cut::Surface, 0, 0, 1), Some(0x11_2233));
+        assert_eq!(reopened.biome_colour_at(Cut::Surface, 0, 0, 1), Some(0x77_8899));
         assert_eq!(reopened.biome_colour_at(Cut::Below(63), 0, 0, 1), Some(0x44_5566));
         let _ = std::fs::remove_dir_all(dir);
     }
