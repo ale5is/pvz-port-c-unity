@@ -1216,6 +1216,9 @@ pub struct Store {
     regions: HashMap<(i32, i32), Region>,
     /// Regions with no file, so they aren't looked for again.
     missing: HashSet<(i32, i32)>,
+    /// Existing region files that could not be read yet; never replace them
+    /// with an empty region until a later read succeeds.
+    unreadable: HashSet<(i32, i32)>,
     clock: u64,
     next_revision: u64,
     overviews: HashMap<(i32, i32), Overview>,
@@ -1265,12 +1268,17 @@ impl Store {
                 Some(path) => match std::fs::read(path) {
                     Ok(bytes) => bytes,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        self.unreadable.remove(&r);
                         self.missing.insert(r);
                         return None;
                     }
-                    // Device/permission errors are retryable. Caching them as
-                    // an absent region would make a temporary failure permanent.
-                    Err(_) => return None,
+                    // Device/permission errors are retryable. Keep the region
+                    // distinct from a genuinely absent file so put() cannot
+                    // replace an existing region with an empty one.
+                    Err(_) => {
+                        self.unreadable.insert(r);
+                        return None;
+                    }
                 },
                 None => {
                     self.missing.insert(r);
@@ -1278,9 +1286,12 @@ impl Store {
                 }
             };
             let Some(region) = decode_region(&bytes, revision) else {
+                self.unreadable.remove(&r);
                 self.missing.insert(r);
                 return None;
             };
+            self.unreadable.remove(&r);
+            self.missing.remove(&r);
             self.trim();
             let mut region = region;
             match self.overviews.get(&r) {
@@ -1301,6 +1312,12 @@ impl Store {
     pub fn put(&mut self, cx: i32, cz: i32, tile: Tile) -> bool {
         let r = (region_of(cx), region_of(cz));
         if self.region(r).is_none() {
+            // A temporary read failure on an existing region must never be
+            // interpreted as a new empty region: doing so would overwrite all
+            // the other explored chunks when this region is next saved.
+            if self.unreadable.contains(&r) {
+                return false;
+            }
             self.missing.remove(&r);
             self.trim();
             let revision = self.revision();
@@ -1352,9 +1369,16 @@ impl Store {
         if self.regions.contains_key(&r) || self.missing.contains(&r) {
             return true;
         }
-        if !self.has_file(r) {
-            self.missing.insert(r);
-            return true;
+        match self.has_file(r) {
+            Some(false) => {
+                self.missing.insert(r);
+                return true;
+            }
+            None => {
+                self.view_short = true;
+                return false;
+            }
+            Some(true) => {}
         }
         match &mut self.view_budget {
             None => true,
@@ -1370,21 +1394,30 @@ impl Store {
     }
 
     /// Whether region `r` has a file (the folder listed the first time).
-    fn has_file(&mut self, r: (i32, i32)) -> bool {
-        let dir = self.dir.clone();
-        let files = self.files.get_or_insert_with(|| {
-            let Some(entries) = dir.and_then(|d| std::fs::read_dir(d).ok()) else {
-                return HashSet::new();
+    fn has_file(&mut self, r: (i32, i32)) -> Option<bool> {
+        if self.files.is_none() {
+            let Some(dir) = self.dir.clone() else {
+                self.files = Some(HashSet::new());
+                return Some(false);
             };
-            entries
+            let entries = match std::fs::read_dir(dir) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    self.files = Some(HashSet::new());
+                    return Some(false);
+                }
+                // A transient directory read error is not an empty directory.
+                Err(_) => return None,
+            };
+            self.files = Some(entries
                 .filter_map(|e| {
                     let name = e.ok()?.file_name();
                     let mut parts = name.to_str()?.strip_prefix("r.")?.strip_suffix(".atl")?.split('.');
                     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
                 })
-                .collect()
-        });
-        files.contains(&r)
+                .collect());
+        }
+        Some(self.files.as_ref().is_some_and(|files| files.contains(&r)))
     }
 
     /// Column `(x, z)` for the world map: None also where its region is
@@ -10978,6 +11011,8 @@ mod biome_store_persistence_tests {
         let mut terrain = Store { dir: Some(dir.clone()), ..Store::default() };
         assert!(terrain.region((0, 0)).is_none());
         assert!(!terrain.missing.contains(&(0, 0)), "a non-NotFound I/O error must remain retryable");
+        assert!(!terrain.put(1, 0, Tile::blank(0)), "a failed read must not create an empty replacement region");
+        assert!(!terrain.regions.contains_key(&(0, 0)));
         std::fs::remove_dir_all(&region_path).unwrap();
         std::fs::write(&region_path, encode_region(&Region::new(1))).unwrap();
         assert!(terrain.region((0, 0)).is_some(), "the repaired region must load on retry");
