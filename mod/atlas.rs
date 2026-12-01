@@ -10756,39 +10756,29 @@ mod tests {
 
     #[test]
     fn every_setting_does_something() {
-        // These settings are consumed by the game-facing bridge rather than
-        // the portable renderer below. Check the real injected source files,
-        // not a stale list of strings copied into this test.
-        let bridge = [
-            include_str!("atlas_bridge.rs"),
-            include_str!("atlas_native_hud.rs"),
-            include_str!("atlas_native_minimap.rs"),
-        ].concat();
-        assert!(bridge.contains("scan_loaded_chunks(game, cut, settings,"));
-        assert!(bridge.contains("m::scan_block_is_filtered"));
-        assert!(bridge.contains("m::scan_block_color"));
-        const GAME_SIDE: [(&str, &str); 14] = [
-            ("server_folder", "settings.server_folder"),
-            ("auto_cave", "settings.auto_cave"),
-            ("cave_nether", "settings.cave_nether"),
-            ("cave_depth", "settings.cave_depth"),
-            ("always_map_caves", "settings.always_map_caves"),
-            ("always_map_surface", "settings.always_map_surface"),
-            ("surface_above_caves", "state.settings().surface_above_caves"),
-            ("layer", "settings.layer_y"),
-            ("hide_under_screen", "settings.hide_under_screen"),
-            ("hide_under_f3", "settings.hide_under_f3"),
-            ("hide_invisible", "settings.hide_invisible"),
-            ("entity_limit", "settings.entity_limit"),
-            ("minimap", "settings.minimap"),
-            ("corner", "settings.corner"),
+        // These settings are consumed by the game-facing bridge. Their
+        // source-level wiring is checked by scripts/check_atlas_bridge_settings.py
+        // because the mixin bundler requires every support module to be
+        // self-contained and does not accept include_str! references.
+        const GAME_SIDE: [&str; 14] = [
+            "server_folder",
+            "auto_cave",
+            "cave_nether",
+            "cave_depth",
+            "always_map_caves",
+            "always_map_surface",
+            "surface_above_caves",
+            "layer",
+            "hide_under_screen",
+            "hide_under_f3",
+            "hide_invisible",
+            "entity_limit",
+            "minimap",
+            "corner",
         ];
         let mut dead = Vec::new();
-        for (key, use_of) in GAME_SIDE {
+        for key in GAME_SIDE {
             assert!(Opt::index(key).is_some(), "{key}");
-            if !bridge.contains(use_of) {
-                dead.push(key);
-            }
         }
         // Behaviour over time, covered by their own tests.
         let timed = [
@@ -10848,7 +10838,7 @@ mod tests {
                 _ => base,
             };
             let plain = everything(base);
-            let skip = GAME_SIDE.iter().any(|g| g.0 == o.key) || timed.contains(&o.key);
+            let skip = GAME_SIDE.contains(&o.key) || timed.contains(&o.key);
             if skip {
                 continue;
             }
