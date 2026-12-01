@@ -5548,7 +5548,13 @@ impl State {
     /// surface; in caves and cuts by day, always.
     pub fn shading(&self, cut: Cut) -> Shading {
         let settings = self.settings();
-        let sky = if cut != Cut::Surface { 15.0 } else {
+        // Cave and layer cuts have no global sky contribution: their
+        // columns are lit by the captured in-world block-light value. Using
+        // full daylight here made every underground map look illuminated,
+        // even where no torch or other light source existed.
+        let sky = if cut != Cut::Surface {
+            0.0
+        } else {
             match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky }
         };
         Shading { sky, ..settings.shading() }
@@ -9572,7 +9578,7 @@ mod tests {
         assert_eq!(s.shading(Cut::Surface).sky, 15.0, "forced day");
         s.change_settings(Settings { map_light: 2, ..s.settings() });
         assert_eq!(s.shading(Cut::Surface).sky, 0.0, "forced night");
-        assert_eq!(s.shading(Cut::Below(31)).sky, 15.0, "cave slice remains independently lit");
+        assert_eq!(s.shading(Cut::Below(31)).sky, 0.0, "cave slices use captured block light, not daylight");
         assert_ne!(topography_rgb(16), topography_rgb(17), "contour at eight-block interval");
         assert_ne!(topography_rgb(16), topography_rgb(40), "elevation bands differ");
         let topo = Shading { topography: true, lighting: false, ..flat };
