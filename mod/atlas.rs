@@ -11007,6 +11007,15 @@ mod biome_store_persistence_tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let region_path = dir.join("r.0.0.atl");
+        let backup_path = dir.join("r.0.0.backup");
+        let mut saved_region = Region::new(1);
+        let mut saved_tile = Tile::blank(0);
+        saved_tile.color[0] = LAND | 0x123456;
+        saved_region.chunks[region_index(1, 0)] = Some(Box::new(saved_tile));
+        std::fs::write(&region_path, encode_region(&saved_region)).unwrap();
+        // Replace the existing file temporarily with a directory: read() now
+        // fails, but the old region's contents still exist behind the fault.
+        std::fs::rename(&region_path, &backup_path).unwrap();
         std::fs::create_dir_all(&region_path).unwrap();
         let mut terrain = Store { dir: Some(dir.clone()), ..Store::default() };
         assert!(terrain.region((0, 0)).is_none());
@@ -11014,8 +11023,9 @@ mod biome_store_persistence_tests {
         assert!(!terrain.put(1, 0, Tile::blank(0)), "a failed read must not create an empty replacement region");
         assert!(!terrain.regions.contains_key(&(0, 0)));
         std::fs::remove_dir_all(&region_path).unwrap();
-        std::fs::write(&region_path, encode_region(&Region::new(1))).unwrap();
-        assert!(terrain.region((0, 0)).is_some(), "the repaired region must load on retry");
+        std::fs::rename(&backup_path, &region_path).unwrap();
+        let loaded = terrain.region((0, 0)).expect("the repaired region must load on retry");
+        assert!(loaded.chunks[region_index(1, 0)].is_some(), "existing explored chunks must survive the transient read fault");
 
         let biome_path = dir.join("c.0.0.jmb");
         std::fs::create_dir_all(&biome_path).unwrap();
