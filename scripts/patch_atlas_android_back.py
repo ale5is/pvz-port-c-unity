@@ -88,31 +88,99 @@ def patch_text(source: str) -> tuple[str, bool]:
     return source.replace(ANCHOR, INSERT + ANCHOR, 1), True
 
 def patch_touch_text(source: str) -> tuple[str, bool]:
-    if "Pavo: Atlas owns the touch-menu Back slot." in source:
-        if source.count("Pavo: Atlas owns the touch-menu Back slot.") != 1:
-            raise SystemExit("Atlas touch Back marker occurs more than once.")
+    marker = "Pavo: Atlas hides the gameplay touch overlays while its map is open."
+    if marker in source:
+        if source.count(marker) != 1:
+            raise SystemExit("Atlas touch overlay marker occurs more than once.")
         return source, False
-    if source.count(TOUCH_CALL) != 1:
-        raise SystemExit(f"Expected one touch HUD draw call, found {source.count(TOUCH_CALL)}.")
+
+    anchors = [
+        "            self.android_sync_pointer();\n            // Draw the virtual mouse pointer",
+        "            if self.pad.touch_ui.virtual_mouse {",
+        "            if (in_menu || !self.ui.hide_gui)",
+        "            if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
+        "                self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style",
+        "                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());",
+    ]
+    counts = [source.count(anchor) for anchor in anchors]
+    if counts != [1, 1, 1, 1, 1, 1]:
+        raise SystemExit(f"Expected unique Atlas touch overlay anchors, found {counts}.")
+
     source = source.replace(
-        TOUCH_CALL,
-        "// Pavo: Atlas owns the touch-menu Back slot.\n                " + TOUCH_CALL_PATCHED,
+        anchors[0],
+        "            self.android_sync_pointer();\n"
+        "            let atlas_screen_open = crate::game::atlas_mod::screen_open();\n"
+        "            // Draw the virtual mouse pointer",
         1,
     )
-    return source, True
+    source = source.replace(
+        anchors[1],
+        "            if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {",
+        1,
+    )
+    source = source.replace(
+        anchors[2],
+        "            if !atlas_screen_open && (in_menu || !self.ui.hide_gui)",
+        1,
+    )
+    source = source.replace(
+        anchors[3],
+        "            if !atlas_screen_open && !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {",
+        1,
+    )
+    # The separate touch utility strip owns the P/More controls and floating pod.
+    source = source.replace(
+        anchors[4],
+        "                if !crate::game::atlas_mod::screen_open() {\n"
+        "                    self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style",
+        1,
+    )
+    source = source.replace(
+        anchors[5],
+        "                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());",
+        1,
+    )
+    floating = """                self.pad.touch_ui.draw_floating_menu(
+                    &mut hud,
+                    &self.gui.atlas,
+                    &self.pad.touch.settings,
+                );
+"""
+    if source.count(floating) != 1:
+        raise SystemExit("Expected one touch floating-menu draw block.")
+    source = source.replace(floating, floating + "                }\n", 1)
+    return source.replace(
+        "            let atlas_screen_open = crate::game::atlas_mod::screen_open();",
+        "            // " + marker + "\n            let atlas_screen_open = crate::game::atlas_mod::screen_open();",
+        1,
+    ), True
 
 def patch_input_text(source: str) -> tuple[str, bool]:
-    if "screen_open()" in source:
-        if source.count("screen_open()") != 2:
-            raise SystemExit("Atlas touch Back hit-test patch is only partially applied.")
+    marker = "Pavo: Atlas blocks generic touch-HUD actions while its map is open."
+    if marker in source:
+        if source.count(marker) != 1:
+            raise SystemExit("Atlas touch input marker occurs more than once.")
         return source, False
-    if source.count(TOUCH_ACTION) != 1 or source.count(TOUCH_ACTION_2) != 1:
+
+    first = ".action(batch.width, batch.height, point, self.pad_in_menu())"
+    second = "            && let Some(action) = self\n                .pad\n                .touch_ui\n                .action(b.width, b.height, p, self.pad_in_menu())"
+    if source.count(first) != 1 or source.count(second) != 1:
         raise SystemExit(
-            "Expected one auxiliary and one direct touch action call, found "
-            f"{source.count(TOUCH_ACTION)} and {source.count(TOUCH_ACTION_2)}."
+            "Expected one pointer auxiliary action and one touch action call, found "
+            f"{source.count(first)} and {source.count(second)}."
         )
-    source = source.replace(TOUCH_ACTION, TOUCH_ACTION_PATCHED, 1)
-    source = source.replace(TOUCH_ACTION_2, TOUCH_ACTION_2_PATCHED, 1)
+    source = source.replace(
+        first,
+        first + ".filter(|_| !crate::game::atlas_mod::screen_open())",
+        1,
+    )
+    source = source.replace(
+        second,
+        "            // " + marker + "\n"
+        "            && !crate::game::atlas_mod::screen_open()\n"
+        + second,
+        1,
+    )
     return source, True
 
 def self_test() -> None:
@@ -131,20 +199,58 @@ def self_test() -> None:
     again, changed_again = patch_text(patched)
     assert not changed_again and again == patched
 
-    touch_fixture = TOUCH_CALL + "\n"
+    touch_fixture = """            self.android_sync_pointer();
+            // Draw the virtual mouse pointer
+            if self.pad.touch_ui.virtual_mouse {
+                draw_pointer();
+            }
+            if (in_menu || !self.ui.hide_gui) {
+                self.pad.touch.draw();
+            }
+            if !self.settings.keypad.enabled && (in_menu || !self.ui.hide_gui) {
+                draw_goy_hud();
+            }
+            self.android_sync_pointer();
+            if self.pad.touch.editor.is_none() {
+                self.pad.touch_ui.goy_mode = self.pad.touch.settings.control_style
+                    == ControlStyle::GoyControl;
+                self.pad
+                    .touch_ui
+                    .draw(&mut hud, &self.gui.atlas, self.pad_in_menu());
+                self.pad.touch_ui.draw_floating_menu(
+                    &mut hud,
+                    &self.gui.atlas,
+                    &self.pad.touch.settings,
+                );
+            }
+"""
     touch_patched, touch_changed = patch_touch_text(touch_fixture)
     assert touch_changed
-    assert touch_patched.count("screen_open()") == 1
-    assert "Pavo: Atlas owns the touch-menu Back slot." in touch_patched
+    assert touch_patched.count("screen_open()") == 2
+    assert "if self.pad.touch_ui.virtual_mouse && !atlas_screen_open" in touch_patched
+    assert "if !atlas_screen_open && (in_menu || !self.ui.hide_gui)" in touch_patched
+    assert "if !crate::game::atlas_mod::screen_open()" in touch_patched
     touch_again, touch_changed_again = patch_touch_text(touch_patched)
     assert not touch_changed_again and touch_again == touch_patched
 
-    input_fixture = TOUCH_ACTION + "\n" + TOUCH_ACTION_2 + "\n"
+    input_fixture = """let touched = self
+            .pad
+            .touch_ui
+            .action(batch.width, batch.height, point, self.pad_in_menu())
+            .is_some();
+            && let Some(action) = self
+                .pad
+                .touch_ui
+                .action(b.width, b.height, p, self.pad_in_menu())
+"""
     input_patched, input_changed = patch_input_text(input_fixture)
-    assert input_changed and input_patched.count("screen_open()") == 2
+    assert input_changed
+    assert input_patched.count("screen_open()") == 2
+    assert ".filter(|_| !crate::game::atlas_mod::screen_open())" in input_patched
+    assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
-    print("Android Atlas Back patch self-test: passed (system Back + touch Back draw/hit-test, map-only, idempotent).")
+    print("Android Atlas Back patch self-test: passed (system Back + all touch overlays/actions hidden, map-only, idempotent).")
 
 def main() -> None:
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
