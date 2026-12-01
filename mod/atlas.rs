@@ -6422,9 +6422,11 @@ impl State {
             ("Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "biome_map").unwrap_or(0)), settings.biome_map),
             ("Topo", Action::Opt(OPTS.iter().position(|opt| opt.key == "topography").unwrap_or(0)), settings.topography),
             ("Dim", Action::CycleMapDimension, false),
-            ("Radar", Action::GoPage(Page::Radar), settings.dots),
-            ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
-            ("Info", Action::GoPage(Page::Info), settings.time),
+            // These are quick layer switches, not links to settings pages:
+            // tapping the active control immediately changes the map overlay.
+            ("Radar", Action::Opt(Opt::index("dots").expect("radar setting is registered")), settings.dots),
+            ("Grid", Action::Opt(Opt::index("chunk_grid").expect("chunk grid setting is registered")), settings.chunk_grid != 0),
+            ("Info", Action::Opt(Opt::index("time").expect("time setting is registered")), settings.time),
         ];
         let gap = 2.0;
         // Reserve a dedicated close target at the far right. The other
@@ -9783,6 +9785,27 @@ mod tests {
         let before = s;
         s.click(last);
         assert_eq!(s, before);
+    }
+
+    #[test]
+    fn journey_map_toolbar_quick_layers_toggle_without_leaving_the_map() {
+        let mut state = State::default();
+        let dots = Opt::index("dots").unwrap();
+        let grid = Opt::index("chunk_grid").unwrap();
+        let time = Opt::index("time").unwrap();
+
+        assert!(state.settings().dots);
+        state.act(Action::Opt(dots), None);
+        assert!(!state.settings().dots, "Radar quick control must toggle the radar layer");
+
+        assert_eq!(state.settings().chunk_grid, 0);
+        state.act(Action::Opt(grid), None);
+        assert_ne!(state.settings().chunk_grid, 0, "Grid quick control must enable the grid directly");
+
+        assert!(!state.settings().time);
+        state.act(Action::Opt(time), None);
+        assert!(state.settings().time, "Info quick control must toggle the time display");
+        assert!(matches!(state.mode, Mode::Closed), "quick layers must not open a settings page");
     }
 
     #[test]
