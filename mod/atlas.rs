@@ -9724,25 +9724,25 @@ mod tests {
         let base = std::env::temp_dir().join(format!("atlas-test-unwritable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        // The map's folder is a file, so no region can be written under it.
+        // Each region can be read as absent, but its atomic temporary path
+        // is blocked by a directory. This makes every write fail while still
+        // allowing the scanner to retain all dirty regions in memory.
         let dir = base.join("map");
-        std::fs::write(&dir, b"not a folder").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         let mut store = Store::default();
-        // Populate the cache before attaching the broken destination. The
-        // unreadable-path guard must refuse reads, not prevent us testing
-        // whether already-dirty regions survive a failed write.
-        store.put(0, 0, grass(70));
-        for i in 1..MAX_REGIONS as i32 + 5 {
+        store.open(Some(dir.clone()));
+        for i in 0..MAX_REGIONS as i32 + 5 {
+            std::fs::create_dir(dir.join(format!("r.{i}.0.atl.tmp"))).unwrap();
             store.put(i * REGION, 0, grass(70));
         }
-        store.dir = Some(dir.clone());
         assert!(!store.save(), "the failed write is reported");
-        assert!(store.regions.values().all(|r| r.dirty), "and the region still counts as changed");
+        assert!(store.regions.values().all(|r| r.dirty), "and the regions still count as changed");
 
         assert_eq!(store.regions_loaded(), MAX_REGIONS + 5);
         assert_eq!(store.column(3, 3), Some((LAND | 0x5D_A040, 70, 0, 0)));
-        // Once the folder can be written, the next save writes everything.
-        std::fs::remove_file(&dir).unwrap();
+        // Once the folder is writable, the next save writes everything.
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         assert!(store.save());
         assert!(store.regions.values().all(|r| !r.dirty));
         let mut again = Store::default();
@@ -10105,7 +10105,7 @@ mod tests {
         assert_eq!(water(flat), flat_at);
         // Lit by the sky or block light, as Xaero's at midnight: 9 24ths
         // in the dark, a 24th more for each level of light.
-        let night = Shading { sky: 0.0, ..flat };
+        let night = Shading { sky: 0.0, lighting: true, ..flat };
         let lit = |l| shade(LAND | 0x808080, 70, None, None, 1, l, night)[0];
         assert_eq!(lit(0), (137.2f32 * 9.0 / 24.0).round() as u8);
         assert_eq!(lit(13), (137.2f32 * 22.0 / 24.0).round() as u8);
