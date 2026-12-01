@@ -3016,8 +3016,8 @@ pub struct Maps {
     /// Folders switched away from while some of their changes couldn't be
     /// written: saved again with the rest until they are, or taken back.
     left: Vec<Left>,
-    /// Biome IDs and resolved colours, independent from terrain.
-    pub biomes: BiomeStore,
+    /// Biome IDs and resolved colours, independently persisted for each map cut.
+    pub biomes: HashMap<Cut, BiomeStore>,
     /// What the server shares of this map.
     pub shared: ShareClient,
     shared_saved: u64,
@@ -3028,7 +3028,7 @@ pub struct Maps {
 struct Left {
     dir: PathBuf,
     stores: HashMap<Cut, Store>,
-    biomes: BiomeStore,
+    biomes: HashMap<Cut, BiomeStore>,
     portals: ChunkMarks,
     new_chunks: ChunkMarks,
 }
@@ -3040,7 +3040,7 @@ impl Left {
         for st in self.stores.values_mut() {
             all &= st.save();
         }
-        all &= self.biomes.save();
+        for biome in self.biomes.values_mut() { all &= biome.save(); }
         for (marks, file) in [(&mut self.portals, PORTALS_FILE), (&mut self.new_chunks, NEW_CHUNKS_FILE)] {
             all &= marks.save(&self.dir, file);
         }
@@ -3093,10 +3093,11 @@ impl Maps {
             self.dir = dir;
             return;
         }
-        self.biomes = BiomeStore {
+        self.biomes = HashMap::from([(Cut::Surface, BiomeStore {
+            // Preserve the original surface biome directory for existing maps.
             dir: dir.as_ref().map(|d| d.join("biomes")),
             ..BiomeStore::default()
-        };
+        })]);
         let read = |file: &str, revision: u64| {
             let mut marks = dir
                 .as_ref()
@@ -3164,14 +3165,38 @@ impl Maps {
         self.next_revision = self.next_revision.max(st.next_revision);
         st
     }
-    /// Stores one biome tile without changing its terrain tile.
-    pub fn put_biome(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
-        self.biomes.put(chunk, tile)
+    /// Store biome data in the same vertical cut as the terrain it colours.
+    pub fn put_biome(&mut self, cut: Cut, chunk: (i32, i32), tile: BiomeTile) -> bool {
+        self.biome_store(cut).put(chunk, tile)
+    }
+
+    /// Lazily open a biome store. Surface retains the legacy `biomes/` path;
+    /// cave slices live beside their terrain in `belowY/biomes/`.
+    fn biome_store(&mut self, cut: Cut) -> &mut BiomeStore {
+        if !self.biomes.contains_key(&cut) {
+            let dir = self.dir.as_ref().map(|d| d.join(cut.folder()).join("biomes"));
+            self.biomes.insert(cut, BiomeStore { dir, ..BiomeStore::default() });
+        }
+        self.biomes.get_mut(&cut).expect("biome store was just inserted")
+    }
+
+    pub fn biome_revision(&self, cut: Cut) -> u64 {
+        self.biomes.get(&cut).map_or(0, |store| store.revision)
+    }
+
+    pub fn biome_colour_at(&mut self, cut: Cut, x: i32, z: i32, kind: u8) -> Option<u32> {
+        self.biome_store(cut).colour_at(x, z, kind)
     }
 
     /// Loads an explored biome tile independently from the terrain store.
-    pub fn biome_tile(&mut self, chunk: (i32, i32)) -> Option<BiomeTile> {
-        self.biomes.get(chunk)
+    pub fn biome_tile(&mut self, cut: Cut, chunk: (i32, i32)) -> Option<BiomeTile> {
+        self.biome_store(cut).get(chunk)
+    }
+
+    /// Height represented by this map column; biome tint must come from that
+    /// exact floor/surface rather than always sampling the world's surface.
+    pub fn biome_sample_y(&mut self, cut: Cut, x: i32, z: i32) -> Option<i32> {
+        self.store(cut).column(x, z).filter(|c| c.0 & KIND != 0).map(|c| i32::from(c.1))
     }
 
     /// Writes what changed of every cut, and the portals: true when all of
@@ -3181,7 +3206,7 @@ impl Maps {
         for st in self.stores.values_mut() {
             all &= st.save();
         }
-        all &= self.biomes.save();
+        for biome in self.biomes.values_mut() { all &= biome.save(); }
         if let Some(dir) = &self.dir {
             for (marks, file) in [(&mut self.portals, PORTALS_FILE), (&mut self.new_chunks, NEW_CHUNKS_FILE)] {
                 all &= marks.save(dir, file);
@@ -3337,7 +3362,7 @@ pub struct State {
     /// revision then.
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
     /// Biome scans are tracked independently of terrain cuts.
-    pub biome_scans: HashMap<(i32, i32), (u64, Instant)>,
+    pub biome_scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
     /// The dimension the maps and the scans are of.
     pub map_dimension: Option<String>,
     /// Whether the server shares its map.
@@ -4248,24 +4273,28 @@ impl State {
     }
 
     /// Whether loaded chunk coordinates need a biome refresh.
-    pub fn wants_biome_scan(&self, chunk: (i32, i32), revision: u64, every: f64) -> bool {
-        match self.biome_scans.get(&chunk) {
+    pub fn wants_biome_scan(&self, cut: Cut, chunk: (i32, i32), revision: u64, every: f64) -> bool {
+        match self.biome_scans.get(&(cut, chunk)) {
             None => true,
             Some(&(rev, at)) => rev != revision && at.elapsed().as_secs_f64() >= every,
         }
     }
 
     /// Stores biome data and its independent world revision.
-    pub fn put_biome_scan(&mut self, chunk: (i32, i32), revision: u64, tile: BiomeTile) {
-        self.biome_scans.insert(chunk, (revision, Instant::now()));
-        self.maps.put_biome(chunk, tile);
+    pub fn put_biome_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: BiomeTile) {
+        self.biome_scans.insert((cut, chunk), (revision, Instant::now()));
+        self.maps.put_biome(cut, chunk, tile);
+    }
+
+    pub fn biome_sample_y(&mut self, cut: Cut, x: i32, z: i32) -> Option<i32> {
+        self.maps.biome_sample_y(cut, x, z)
     }
 
     /// Bound scan bookkeeping as the player travels; the persistent tiles are
     /// not removed, only their in-memory "last scanned" entries.
     pub fn forget_far_biome_scans(&mut self, centre: (i32, i32), radius: i32) {
         if self.biome_scans.len() < 4096 { return; }
-        self.biome_scans.retain(|(x, z), _| {
+        self.biome_scans.retain(|(_, (x, z)), _| {
             (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
         });
     }
@@ -4361,7 +4390,7 @@ impl State {
             rotate: turning,
             cut,
             stamp,
-            biome_revision: st.biome_map.then_some(maps.biomes.revision),
+            biome_revision: st.biome_map.then_some(maps.biome_revision(cut)),
             slime,
             undiscovered: st.undiscovered,
             grid: (st.chunk_grid, st.grid_width),
@@ -4408,7 +4437,7 @@ impl State {
             let mut rgba = last.as_ref().map_or([0; 4], |l| l.1.rgba[index]);
             if rgba != [0; 4] && st.biome_map {
                 let kind = last.as_ref().map_or(0, |l| l.1.kind[index]);
-                if let Some(colour) = biomes.colour_at(x, z, kind) {
+                if let Some(colour) = biomes.get_mut(&cut).and_then(|store| store.colour_at(x, z, kind)) {
                     let luma = (u16::from(rgba[0]) * 54 + u16::from(rgba[1]) * 183 + u16::from(rgba[2]) * 19) / 256;
                     let shade = (luma as f32 / 144.0).clamp(0.38, 1.35);
                     rgba[0] = (f32::from((colour >> 16) as u8) * shade).clamp(0.0, 255.0) as u8;
@@ -5545,7 +5574,7 @@ impl State {
         let stamp = store.view_stamp(x0, z0, x1, z1);
         store.view_budget = budget;
         let biome_revision = if self.settings().biome_map {
-            self.view_maps().biomes.revision
+            self.view_maps().biome_revision(key.cut)
         } else {
             0
         };
@@ -5597,7 +5626,7 @@ impl State {
         if biome_map {
             let n = 1i32 << key.level;
             let [x0, z0, ..] = key.blocks();
-            let biomes = &mut self.view_maps().biomes;
+            let biomes = self.view_maps();
             for j in 0..MAP_TEXELS {
                 for i in 0..MAP_TEXELS {
                     let pixel = (j * MAP_TEXELS + i) as usize;
@@ -5605,7 +5634,7 @@ impl State {
                     if out[offset + 3] == 0 { continue; }
                     let x = x0 + i * n + n / 2;
                     let z = z0 + j * n + n / 2;
-                    let Some(colour) = biomes.colour_at(x, z, kinds[pixel]) else { continue; };
+                    let Some(colour) = biomes.biome_colour_at(key.cut, x, z, kinds[pixel]) else { continue; };
                     let [r, g, b] = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8];
                     // Preserve the terrain's existing light/relief contrast
                     // while replacing its hue with the world's biome tint.
