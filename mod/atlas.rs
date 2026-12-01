@@ -1047,7 +1047,7 @@ impl Overview {
     }
 }
 const MAGIC: &[u8; 4] = b"ATL4";
-/// The format before block light, still read.
+/// The previous format with block light only, still read.
 const MAGIC_3: &[u8; 4] = b"ATL3";
 const MAGIC_2: &[u8; 4] = b"ATL2";
 /// A chunk's bytes in a region file: colours, heights, depths, lights.
@@ -8925,10 +8925,16 @@ mod tests {
 
         // ATL3 already stored the legacy light byte. Keep its low-nibble
         // block-light meaning without inventing captured sky light.
-        let mut atl3 = encode_region(&region);
+        let mut legacy_region = Region::new(0);
+        let mut legacy_tile = t.clone();
+        legacy_tile.light[17] = 7;
+        legacy_region.chunks[0] = Some(Box::new(legacy_tile));
+        let mut atl3 = encode_region(&legacy_region);
         atl3[..4].copy_from_slice(MAGIC_3);
         let read = decode_region(&atl3, 0).unwrap();
-        assert_eq!(read.chunks[0].as_deref().unwrap().light, t.light);
+        let legacy_light = read.chunks[0].as_deref().unwrap().light;
+        assert_eq!(legacy_light[17], 7);
+        assert_eq!(legacy_light[18], 0, "old ATL3 files have no captured sky nibble");
     }
 
     #[test]
