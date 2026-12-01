@@ -4175,6 +4175,15 @@ impl State {
         self.maps.put_biome(chunk, tile);
     }
 
+    /// Bound scan bookkeeping as the player travels; the persistent tiles are
+    /// not removed, only their in-memory "last scanned" entries.
+    pub fn forget_far_biome_scans(&mut self, centre: (i32, i32), radius: i32) {
+        if self.biome_scans.len() < 4096 { return; }
+        self.biome_scans.retain(|(x, z), _| {
+            (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
+        });
+    }
+
     /// A chunk the server shared, coloured: kept unless the player's own
     /// scan has it now (the bridge checks it isn't loaded).
     pub fn put_shared(&mut self, chunk: (i32, i32), tile: Tile) {
