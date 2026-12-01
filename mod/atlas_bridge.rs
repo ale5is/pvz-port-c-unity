@@ -10,6 +10,13 @@ pub(super) fn frame(game: &mut Game<'_>) {
         (state.take_close(), state.take_pause_menu_request())
     });
     if close_screen && game.screen == crate::game::Screen::Paused {
+        // Atlas may be opened by the virtual M touch key. Its release can be
+        // swallowed once Atlas takes ownership of the screen, leaving M held
+        // after the X button closes the map. Flush every virtual touch key
+        // before returning control to gameplay so the next tap works normally.
+        #[cfg(target_os = "android")]
+        game.android_release_touch_keys(true);
+
         if open_pause_menu {
             game.pause_menu = true;
             game.capture(false);
