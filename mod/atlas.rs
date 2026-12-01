@@ -3366,6 +3366,7 @@ impl Default for State {
             was_dead: false,
             maps: Maps::default(),
             scans: HashMap::new(),
+            biome_scans: HashMap::new(),
             map_dimension: None,
             share_link: ShareLink::default(),
             share_answer: None,
