@@ -5992,9 +5992,17 @@ impl State {
 
     /// Current sky brightness for every map cut. Captured per-column sky
     /// propagation determines how much of this reaches caves and overhangs.
-    pub fn shading(&self, _cut: Cut) -> Shading {
+    pub fn shading(&self, cut: Cut) -> Shading {
         let settings = self.settings();
-        let sky = match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky };
+        // Forced Day/Night applies to the surface palette only. Cave and
+        // height cuts retain the live world brightness so their captured
+        // per-column skylight can still distinguish open shafts from sealed
+        // underground terrain.
+        let sky = if cut == Cut::Surface {
+            match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky }
+        } else {
+            self.sky
+        };
         Shading { sky, ..settings.shading() }
     }
 
