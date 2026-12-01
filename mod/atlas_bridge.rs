@@ -106,7 +106,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
         settings.cave_nether && native_player.dimension == m::NETHER,
     );
     m::with(|state| state.want_cut(cut));
-    scan_loaded_chunks(game, cut, settings.cave_depth, settings.always_map_caves, settings.always_map_surface, native_player.x, native_player.z);
+    scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
     scan_biomes(game, cut, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
@@ -160,13 +160,15 @@ fn upload_minimap(game: &mut Game<'_>, x: f64, z: f64, yaw: f32) {
 fn scan_loaded_chunks(
     game: &Game<'_>,
     cut: m::Cut,
-    cave_depth: i32,
-    always_map_caves: bool,
-    always_map_surface: bool,
+    settings: m::Settings,
     player_x: f64,
     player_z: f64,
 ) {
     let facts = game.res.facts();
+    let biomes = world_biomes!(game);
+    let cave_depth = settings.cave_depth;
+    let always_map_caves = settings.always_map_caves;
+    let always_map_surface = settings.always_map_surface;
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
     let revision = game.world.revision;
     let air = game.world.air.0;
@@ -247,13 +249,43 @@ fn scan_loaded_chunks(
                             let id = chunk.get(x, y, z);
                             let Some(block) = facts.states.get(id as usize) else { break; };
                             let state = horizon_world::registry::BlockStateId(id);
+                            if m::scan_block_is_filtered(
+                                block.name.as_ref(),
+                                block.classes.as_ref(),
+                                y,
+                                &settings,
+                            ) {
+                                y -= 1;
+                                continue;
+                            }
                             if facts.is_air(state) || block.fluid != Fluid::None || block.map_color == 0 {
                                 break;
                             }
                             if wall_color.is_none() {
-                                wall_color = Some(
-                                    MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0) & 0x00FF_FFFF,
-                                );
+                                let wx = key.0 * 16 + x;
+                                let wz = key.1 * 16 + z;
+                                let (grass, foliage, water) = if settings.color_mode == 0 {
+                                    let biome_id = chunk.biome(x, y, z);
+                                    let biome = biomes.get(biome_id);
+                                    (
+                                        biomes.grass(biome_id, f64::from(wx), f64::from(wz)),
+                                        biome.foliage,
+                                        biome.water,
+                                    )
+                                } else {
+                                    (0, 0, 0)
+                                };
+                                let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
+                                wall_color = Some(m::scan_block_color(
+                                    block.name.as_ref(),
+                                    block.classes.as_ref(),
+                                    vanilla,
+                                    false,
+                                    grass,
+                                    foliage,
+                                    water,
+                                    &settings,
+                                ));
                             }
                             y -= 1;
                         }
@@ -272,13 +304,42 @@ fn scan_loaded_chunks(
                 while y >= chunk.min_y() {
                     let id = chunk.get(x, y, z);
                     let Some(block) = facts.states.get(id as usize) else { y -= 1; continue; };
-                    if facts.is_air(horizon_world::registry::BlockStateId(id)) || block.map_color == 0 {
+                    if m::scan_block_is_filtered(
+                        block.name.as_ref(),
+                        block.classes.as_ref(),
+                        y,
+                        &settings,
+                    ) || facts.is_air(horizon_world::registry::BlockStateId(id)) || block.map_color == 0 {
                         y -= 1;
                         continue;
                     }
-                    let mut color = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0) & 0x00FF_FFFF;
-                    let mut depth = 0u8;
+                    let wx = key.0 * 16 + x;
+                    let wz = key.1 * 16 + z;
                     let fluid = block.fluid;
+                    let (grass, foliage, water) = if settings.color_mode == 0 {
+                        let biome_id = chunk.biome(x, y, z);
+                        let biome = biomes.get(biome_id);
+                        (
+                            biomes.grass(biome_id, f64::from(wx), f64::from(wz)),
+                            biome.foliage,
+                            biome.water,
+                        )
+                    } else {
+                        (0, 0, 0)
+                    };
+                    let vanilla = MAP_COLORS.get(usize::from(block.map_color)).copied().unwrap_or(0);
+                    let exposed_water = fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0;
+                    let mut color = m::scan_block_color(
+                        block.name.as_ref(),
+                        block.classes.as_ref(),
+                        vanilla,
+                        exposed_water,
+                        grass,
+                        foliage,
+                        water,
+                        &settings,
+                    );
+                    let mut depth = 0u8;
                     if fluid != Fluid::None {
                         let mut below = y - 1;
                         while below >= chunk.min_y() {
@@ -292,12 +353,8 @@ fn scan_loaded_chunks(
                             below -= 1;
                         }
                         depth = depth.saturating_add(1);
-                        if block.sturdy_full >> 1 & 1 == 0 {
-                            color = match fluid {
-                                Fluid::Water => MAP_COLORS[12],
-                                Fluid::Lava => MAP_COLORS[4],
-                                Fluid::None => color,
-                            } & 0x00FF_FFFF;
+                        if block.sturdy_full >> 1 & 1 == 0 && fluid == Fluid::Lava {
+                            color = MAP_COLORS[4] & 0x00FF_FFFF;
                         }
                     }
                     tile.color[next] = if fluid == Fluid::Water && block.sturdy_full >> 1 & 1 == 0 {
