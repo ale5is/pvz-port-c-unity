@@ -77,6 +77,10 @@ This is implementation status, not a device acceptance result. The Android build
 6. Add mobile-safe defaults: conservative map cache, capped update frequency, reduced entity scan rate, and settings to disable faces/icons and world-map background updates.
 7. Add a Pavo built-in toggle and test the map on Android ARM64 before enabling it by default.
 
+## Core test coverage
+
+The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` protects the pinned upstream reference, while `mod/atlas-active-tests/Cargo.toml` compiles the exact adapted source injected by PavoHorizon (`mod/atlas.rs`). Both are required: passing upstream tests alone does not validate the active API-80 implementation. The active core also covers recovery from a lost pointer-up when the map closes, including clearing an in-progress slider and captured pointer buttons.
+
 ## Acceptance checks
 
 - Waypoints survive closing and reopening a world and are isolated between worlds/servers and dimensions.
