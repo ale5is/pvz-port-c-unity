@@ -10544,6 +10544,34 @@ mod biome_store_persistence_tests {
     use super::*;
 
     #[test]
+    fn journey_map_lighting_uses_sky_and_block_light_independently() {
+        let base = Shading {
+            slopes: 0,
+            terrain_depth: false,
+            transparency: false,
+            lighting: true,
+            sky: 0.0,
+            topography: false,
+        };
+        let dark = shade(0xFF_FFFF, 64, None, None, 1, 0, base);
+        let torch = shade(0xFF_FFFF, 64, None, None, 1, 15, base);
+        let day = shade(0xFF_FFFF, 64, None, None, 1, 0, Shading { sky: 15.0, ..base });
+        let unlit = shade(
+            0xFF_FFFF,
+            64,
+            None,
+            None,
+            1,
+            0,
+            Shading { lighting: false, ..base },
+        );
+
+        assert!(dark[0] < torch[0] && dark[1] < torch[1] && dark[2] < torch[2]);
+        assert_eq!(torch, day, "full block light should match full sky light");
+        assert!(unlit[0] > dark[0] && unlit[1] > dark[1] && unlit[2] > dark[2]);
+    }
+
+    #[test]
     fn biome_store_persists_chunks_independently() {
         let dir = std::env::temp_dir().join(format!("journeymap-biomes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
