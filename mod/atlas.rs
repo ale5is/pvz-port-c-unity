@@ -4050,6 +4050,9 @@ fn dimension_scale(from: &str, to: &str) -> Option<f64> {
         _ if from == to => Some(1.0),
         (OVERWORLD, NETHER) => Some(1.0 / 8.0),
         (NETHER, OVERWORLD) => Some(8.0),
+        // JourneyMap keeps End coordinates at the same X/Z instead of
+        // applying the Overworld/Nether 8:1 scale.
+        (OVERWORLD, END) | (NETHER, END) | (END, OVERWORLD) | (END, NETHER) => Some(1.0),
         _ => None,
     }
 }
@@ -8932,7 +8935,7 @@ mod tests {
         s.selected = Some(0);
         s.act(Action::AddEdit, None);
         let (_, widgets) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
-        assert!(widgets.iter().any(|w| w.action == Action::Color(0xFF55FF)));
+        assert!(widgets.iter().any(|w| w.action == Action::Color(PALETTE[0])));
         assert!(widgets.iter().any(|w| w.action == Action::Save));
     }
 
