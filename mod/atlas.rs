@@ -4061,7 +4061,15 @@ impl State {
 
     /// The settings, read with `get` the first time.
     pub fn settings_with(&mut self, get: impl Fn(&str) -> Option<String>) -> Settings {
-        *self.settings.get_or_insert_with(|| Settings::read(get))
+        let settings = self.settings.get_or_insert_with(|| Settings::read(get));
+        // Older/manual settings files may have both colour palettes enabled.
+        // Keep the stored configuration deterministic when first loaded.
+        let normalized = settings.biome_map && settings.topography;
+        if normalized {
+            settings.topography = false;
+            self.settings_changed = true;
+        }
+        *settings
     }
 
     /// The settings (the defaults before they were read).
@@ -4135,8 +4143,18 @@ impl State {
     }
 
     /// New settings, to be written by the next hook that can.
-    pub fn change_settings(&mut self, st: Settings) {
+    pub fn change_settings(&mut self, mut st: Settings) {
         let old = self.settings();
+        // Commands and settings screens share this path. If both palettes
+        // were requested together, prefer the one newly enabled; on a
+        // conflicting imported configuration, biome takes precedence.
+        if st.biome_map && st.topography {
+            if st.biome_map != old.biome_map {
+                st.topography = false;
+            } else {
+                st.biome_map = false;
+            }
+        }
         // What the scan reads: the loaded chunks are scanned again.
         let scan = |s: &Settings| {
             (
