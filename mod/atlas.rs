@@ -786,12 +786,19 @@ impl BiomeStore {
 
     /// The biome's real grass tint at a world block coordinate. Avoids
     /// cloning the 256-column tile for every map pixel.
-    pub fn grass_at(&mut self, x: i32, z: i32) -> Option<u32> {
+    pub fn colour_at(&mut self, x: i32, z: i32, kind: u8) -> Option<u32> {
         let chunk = (x.div_euclid(16), z.div_euclid(16));
         self.load(chunk);
+        if !self.chunks.contains_key(&chunk) { return None; }
         self.touch(chunk);
         let index = (z.rem_euclid(16) * 16 + x.rem_euclid(16)) as usize;
-        self.chunks.get(&chunk).map(|tile| tile.grass[index] & RGB)
+        let tile = self.chunks.get(&chunk)?;
+        let colour = match kind {
+            2 => tile.water[index],
+            3 => tile.foliage[index],
+            _ => tile.grass[index],
+        };
+        Some(colour & RGB)
     }
     pub fn put(&mut self, chunk: (i32, i32), tile: BiomeTile) -> bool {
         self.load(chunk);
@@ -2655,10 +2662,25 @@ pub fn map_level(bpp: f64) -> u8 {
 /// The world map image `key` from `store` into `out` (RGBA, transparent where
 /// nothing was seen). Each texel shows the block at its centre.
 pub fn compose_map_tile(store: &mut Store, key: TileKey, how: Shading, out: &mut Vec<u8>) {
+    compose_map_tile_with_kinds(store, key, how, out, None);
+}
+
+/// Also returns each texel's terrain kind for selecting biome tint.
+fn compose_map_tile_with_kinds(
+    store: &mut Store,
+    key: TileKey,
+    how: Shading,
+    out: &mut Vec<u8>,
+    mut kinds: Option<&mut Vec<u8>>,
+) {
     let n = 1i32 << key.level;
     let [x0, z0, ..] = key.blocks();
     out.clear();
     out.resize((MAP_TEXELS * MAP_TEXELS * 4) as usize, 0);
+    if let Some(kinds) = kinds.as_deref_mut() {
+        kinds.clear();
+        kinds.resize((MAP_TEXELS * MAP_TEXELS) as usize, 0);
+    }
     let far = key.level >= OVERVIEW_LEVEL;
     let mut column = |x: i32, z: i32| {
         if far {
@@ -2671,8 +2693,12 @@ pub fn compose_map_tile(store: &mut Store, key: TileKey, how: Shading, out: &mut
         for i in 0..MAP_TEXELS {
             let (x, z) = (x0 + i * n + n / 2, z0 + j * n + n / 2);
             if let Some(rgba) = shaded(&mut column, x, z, n, how) {
-                let o = ((j * MAP_TEXELS + i) * 4) as usize;
+                let pixel = (j * MAP_TEXELS + i) as usize;
+                let o = pixel * 4;
                 out[o..o + 4].copy_from_slice(&rgba);
+                if let Some(kinds) = kinds.as_deref_mut() {
+                    kinds[pixel] = column(x, z).map_or(0, |c| ((c.0 & KIND) >> 24) as u8);
+                }
             }
         }
     }
@@ -5483,24 +5509,31 @@ impl State {
     /// region of it left to read on a later frame: it is made again then).
     pub fn compose_tile(&mut self, key: TileKey) -> (Vec<u8>, bool) {
         let mut out = Vec::new();
+        let mut kinds = Vec::new();
         let how = self.shading(key.cut);
+        let biome_map = self.settings().biome_map;
         let complete = {
             let store = self.view_maps().store(key.cut);
             store.view_short = false;
-            compose_map_tile(store, key, how, &mut out);
+            if biome_map {
+                compose_map_tile_with_kinds(store, key, how, &mut out, Some(&mut kinds));
+            } else {
+                compose_map_tile(store, key, how, &mut out);
+            }
             !std::mem::take(&mut store.view_short)
         };
-        if self.settings().biome_map {
+        if biome_map {
             let n = 1i32 << key.level;
             let [x0, z0, ..] = key.blocks();
             let biomes = &mut self.view_maps().biomes;
             for j in 0..MAP_TEXELS {
                 for i in 0..MAP_TEXELS {
-                    let offset = ((j * MAP_TEXELS + i) * 4) as usize;
+                    let pixel = (j * MAP_TEXELS + i) as usize;
+                    let offset = pixel * 4;
                     if out[offset + 3] == 0 { continue; }
                     let x = x0 + i * n + n / 2;
                     let z = z0 + j * n + n / 2;
-                    let Some(colour) = biomes.grass_at(x, z) else { continue; };
+                    let Some(colour) = biomes.colour_at(x, z, kinds[pixel]) else { continue; };
                     let [r, g, b] = [(colour >> 16) as u8, (colour >> 8) as u8, colour as u8];
                     // Preserve the terrain's existing light/relief contrast
                     // while replacing its hue with the world's biome tint.
