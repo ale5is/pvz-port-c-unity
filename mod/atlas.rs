@@ -6740,6 +6740,9 @@ impl State {
             ("Radar", Action::Opt(Opt::index("dots").expect("radar setting is registered")), settings.dots),
             ("Grid", Action::Opt(Opt::index("chunk_grid").expect("chunk grid setting is registered")), settings.chunk_grid != 0),
             ("Info", Action::Opt(Opt::index("time").expect("time setting is registered")), settings.time),
+            // A direct route to the full JourneyMap layer controls; this is
+            // deliberately separate from the quick Light/Biome/Topo toggles.
+            ("Layers", Action::GoPage(Page::Layers), false),
         ];
         let gap = 2.0;
         // Reserve a dedicated close target at the far right. The other
@@ -6748,7 +6751,7 @@ impl State {
         let close_w = 20.0_f32.min((width - 4.0).max(12.0));
         let close_x = (width - close_w - 3.0).max(left);
         let controls_right = (close_x - 4.0).max(left);
-        let button_w = ((controls_right - left - gap * 7.0) / 8.0).max(12.0);
+        let button_w = ((controls_right - left - gap * 8.0) / 9.0).max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -6846,6 +6849,7 @@ fn atlas_map_button(
         "Radar" => &["Radar", "Rad", "R"],
         "Grid" => &["Grid", "G"],
         "Info" => &["Info", "I"],
+        "Layers" => &["Layers", "Layer", "Lay", "L"],
         "Ptos" => &["WP", "P"],
         "Options" => &["Opts", "Opt", "O"],
         "Undo" => &["Undo", "U"],
@@ -10153,6 +10157,34 @@ mod tests {
         state.act(Action::Opt(time), None);
         assert!(state.settings().time, "Info quick control must toggle the time display");
         assert!(matches!(state.mode, Mode::Closed), "quick layers must not open a settings page");
+    }
+
+    #[test]
+    fn world_map_toolbar_opens_layer_controls_and_back_navigation_returns_to_map() {
+        let mut state = State::default();
+        state.open_map(None, None);
+        let size = [480.0, 270.0];
+        let find = |widgets: &[Widget], action: &Action| {
+            widgets.iter().find(|widget| widget.action == *action).map(|widget| widget.rect)
+        };
+
+        let (_, widgets) = state.screen(size, [0.0, 0.0], None, &measure);
+        let layers = find(&widgets, &Action::GoPage(Page::Layers))
+            .expect("world-map toolbar must expose direct Map Layers access");
+        state.press(0, [layers[0] + 1.0, layers[1] + 1.0], &widgets, None);
+        assert!(matches!(&state.mode, Mode::Settings(view) if view.page == Page::Layers));
+
+        // Back follows the existing settings hierarchy, then returns to the
+        // same map session rather than closing JourneyMap or resetting it.
+        let (_, widgets) = state.screen(size, [0.0, 0.0], None, &measure);
+        let back = find(&widgets, &Action::SettingsBack).expect("layer page needs touch Back");
+        state.press(0, [back[0] + 1.0, back[1] + 1.0], &widgets, None);
+        assert!(matches!(&state.mode, Mode::Settings(view) if view.page == Page::Main));
+        let (_, widgets) = state.screen(size, [0.0, 0.0], None, &measure);
+        let back = find(&widgets, &Action::SettingsBack).expect("settings hub needs touch Back");
+        state.press(0, [back[0] + 1.0, back[1] + 1.0], &widgets, None);
+        assert!(matches!(state.mode, Mode::Map), "Back must restore the map session");
+        assert!(!state.take_close(), "returning from settings must not request screen closure");
     }
 
     #[test]
