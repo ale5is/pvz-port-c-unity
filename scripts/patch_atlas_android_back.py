@@ -11,7 +11,7 @@ OUTER_REPLACEMENT = """        if let WindowEvent::KeyboardInput { event, .. } =
             && (event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
                 || (event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
                     && self.native_on("atlas")
-                    && crate::game::atlas_mod::with(|state| matches!(&state.mode, crate::game::atlas_mod::Mode::Map))))
+                    && crate::game::atlas_mod::screen_open()))
         {
 """
 ANCHOR = """            self.pad.touch.clear();
@@ -20,13 +20,11 @@ ANCHOR = """            self.pad.touch.clear();
 """
 MARKER = "// Pavo: Android system Back and Escape share Atlas map close."
 INSERT = f"""{MARKER}
-            let atlas_map_back = self.native_on("atlas")
-                && crate::game::atlas_mod::with(|state| {{
-                    matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
-                }});
+            let atlas_back = self.native_on("atlas")
+                && crate::game::atlas_mod::screen_open();
             let android_back =
                 event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
-                || (atlas_map_back
+                || (atlas_back
                     && event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
             if android_back {{
                 if crate::platform::active() {{
@@ -42,22 +40,28 @@ INSERT = f"""{MARKER}
                     return;
                 }}
                 self.pad.touch.clear();
-                crate::platform::hide();
-                if atlas_map_back {{
-                    // Match the system Back transition exactly for both Android
-                    // navigation keys: consume Atlas' close request and leave
-                    // the paused overlay, rather than reopening it next frame.
+                if atlas_back {{
+                    self.android_release_atlas_touch_keys();
+                    // Follow Atlas' navigation hierarchy using Android Back.
                     let close_requested = crate::game::atlas_mod::with(|state| {{
-                        state.act(crate::game::atlas_mod::Action::Close, None);
+                        use crate::game::atlas_mod::{{Action, Mode}};
+                        match &state.mode {{
+                            Mode::Map => state.act(Action::Close, None),
+                            Mode::Settings(_) => state.act(Action::SettingsBack, None),
+                            Mode::List => state.act(Action::ListBack, None),
+                            Mode::Edit(_) => state.act(Action::Cancel, None),
+                            Mode::Closed => {{}}
+                        }}
                         state.take_close()
                     }});
                     if close_requested {{
                         self.pause_menu = false;
                         self.screen = crate::game::Screen::Playing;
                         self.capture(true);
-                        return;
                     }}
+                    return;
                 }}
+                crate::platform::hide();
                 if let Err(e) = self.pad_back() {{
                     log::warn!("Android Back: {{e}}");
                 }}
@@ -212,6 +216,38 @@ def patch_input_text(source: str) -> tuple[str, bool]:
     elif source.count(ime_marker) != 1:
         raise SystemExit("Atlas Android IME marker occurs more than once.")
 
+    release_marker = "Pavo: release Atlas-owned virtual keys even when they are configured as custom keys."
+    if release_marker not in source:
+        release_anchor = """    pub(super) fn android_menu_touch(
+"""
+        if source.count(release_anchor) != 1:
+            raise SystemExit("Expected one Android menu-touch method to insert Atlas key release helper.")
+        helper = """    // Pavo: release Atlas-owned virtual keys even when they are configured as custom keys.
+    pub(super) fn android_release_atlas_touch_keys(&mut self) {
+        self.pad.touch_ui.clear_modifiers();
+        self.pad.touch_ui.cancel_relative();
+        for right in self.pad.touch_ui.release_all_mouse() {
+            let button = if right { MouseButton::Right } else { MouseButton::Left };
+            if let Err(error) = self.android_custom_mouse(button, false) {
+                log::warn!("Release Atlas virtual mouse: {error}");
+            }
+        }
+        self.android_custom_events();
+        for key in self.pad.touch_ui.release_keys() {
+            // android_key_up deliberately ignores configured custom keys.
+            // Atlas is modal, so remove its held key state explicitly.
+            self.physical_keys.remove(&key);
+            self.keys.remove(&key);
+            self.debug_key(key, KeyAction::Release);
+        }
+    }
+
+"""
+        source = source.replace(release_anchor, helper + release_anchor, 1)
+        changed = True
+    elif source.count(release_marker) != 1:
+        raise SystemExit("Atlas touch-key release marker occurs more than once.")
+
     return source, changed
 
 def self_test() -> None:
@@ -223,7 +259,10 @@ def self_test() -> None:
     assert patched.index(MARKER) < patched.index("self.pad_back()")
     assert "NamedKey::BrowserBack" in patched
     assert "NamedKey::Escape" in patched
-    assert "Mode::Map" in patched and "Action::Close" in patched
+    assert "screen_open()" in patched
+    assert "Mode::Settings(_) => state.act(Action::SettingsBack, None)" in patched
+    assert "Mode::Map => state.act(Action::Close, None)" in patched
+    assert "self.android_release_atlas_touch_keys();" in patched
     assert "state.take_close()" in patched
     assert "self.screen = crate::game::Screen::Playing" in patched
     assert "self.capture(true)" in patched
@@ -281,6 +320,8 @@ def self_test() -> None:
                 .action(b.width, b.height, p, self.pad_in_menu())
 pub(super) fn android_poll_keyboard(&mut self) {
         self.android_custom_events();
+    }
+    pub(super) fn android_menu_touch(
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
@@ -288,6 +329,8 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert ".filter(|_| !crate::game::atlas_mod::screen_open())" in input_patched
     assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
     assert "crate::game::atlas_android_ime::poll(self);" in input_patched
+    assert "android_release_atlas_touch_keys" in input_patched
+    assert "self.keys.remove(&key);" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays/actions and IME routing; idempotent).")
