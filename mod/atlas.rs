@@ -5919,7 +5919,18 @@ impl State {
             self.centre_on(h);
         }
         out.fill([0.0, 0.0, size[0], size[1]], MAP_VOID);
-        for (key, dst) in self.map.tiles(size, self.map_cut(), self.gui_scale) {
+        let active_cut = self.map_cut();
+        // JourneyMap's "Show Surface Above Caves": render the saved surface
+        // first as a low-opacity reference, then the selected cave slice.
+        if active_cut != Cut::Surface && self.settings().surface_above_caves {
+            for (key, dst) in self.map.tiles(size, Cut::Surface, self.gui_scale) {
+                if let Some(&slot) = self.images.slots.get(&key) {
+                    let t = MAP_TEXELS as f32;
+                    out.draws.push(Draw::Image(slot, [0.0, 0.0, t, t], dst, 0x6500_0000));
+                }
+            }
+        }
+        for (key, dst) in self.map.tiles(size, active_cut, self.gui_scale) {
             if let Some(&slot) = self.images.slots.get(&key) {
                 let t = MAP_TEXELS as f32;
                 out.draws.push(Draw::Image(slot, [0.0, 0.0, t, t], dst, 0xFFFF_FFFF));
