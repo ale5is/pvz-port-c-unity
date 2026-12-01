@@ -155,11 +155,6 @@ fn scan_loaded_chunks(
 ) {
     let facts = game.res.facts();
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
-    // Scan every currently loaded chunk that can contribute to the minimap.
-    // Its visible reach can be larger than the game's configured render-distance
-    // value (especially when the minimap is enlarged or zoomed out).
-    let minimap_radius = m::with(|state| (state.mini_reach() / 16.0).ceil() as i32);
-    let radius = game.settings.render_distance.clamp(2, 32).max(minimap_radius).clamp(2, 512);
     let revision = game.world.revision;
     let air = game.world.air.0;
     let cuts = if cut == m::Cut::Surface {
@@ -170,9 +165,10 @@ fn scan_loaded_chunks(
     let started = Instant::now();
     let budget = Duration::from_micros(2500);
 
-    let mut loaded_chunks: Vec<_> = game.world.chunks.iter()
-        .filter(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()) <= radius)
-        .collect();
+    // Every loaded chunk is eligible for discovery. Restricting this to
+    // the current minimap reach left gaps whenever the player moved before
+    // a chunk just outside that radius got scanned.
+    let mut loaded_chunks: Vec<_> = game.world.chunks.iter().collect();
     loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
     for (key, chunk) in loaded_chunks {
@@ -273,7 +269,7 @@ fn scan_loaded_chunks(
                     }
                 }
     }
-    m::with(|state| state.forget_far_scans((cx, cz), radius + 8));
+    m::with(|state| state.forget_far_scans((cx, cz), 64));
 }
 
 
