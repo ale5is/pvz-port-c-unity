@@ -50,6 +50,8 @@ class ShaderPatchContractTests(unittest.TestCase):
             "0x44",
             "GLSLC embedded length mismatch",
             "capture changed during export",
+            "capture grew during export",
+            "copied + n > capture.size",
         ):
             self.assertIn(value, self.java)
 
