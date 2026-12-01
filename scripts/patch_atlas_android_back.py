@@ -156,32 +156,53 @@ def patch_touch_text(source: str) -> tuple[str, bool]:
     ), True
 
 def patch_input_text(source: str) -> tuple[str, bool]:
-    marker = "Pavo: Atlas blocks generic touch-HUD actions while its map is open."
-    if marker in source:
-        if source.count(marker) != 1:
-            raise SystemExit("Atlas touch input marker occurs more than once.")
-        return source, False
+    touch_marker = "Pavo: Atlas blocks generic touch-HUD actions while its map is open."
+    ime_marker = "Pavo: Atlas consumes Android IME text before the generic keyboard poll."
+    changed = False
 
-    first = ".action(batch.width, batch.height, point, self.pad_in_menu())"
-    second = "            && let Some(action) = self\n                .pad\n                .touch_ui\n                .action(b.width, b.height, p, self.pad_in_menu())"
-    if source.count(first) != 1 or source.count(second) != 1:
-        raise SystemExit(
-            "Expected one pointer auxiliary action and one touch action call, found "
-            f"{source.count(first)} and {source.count(second)}."
+    if touch_marker not in source:
+        first = ".action(batch.width, batch.height, point, self.pad_in_menu())"
+        second = "            && let Some(action) = self\n                .pad\n                .touch_ui\n                .action(b.width, b.height, p, self.pad_in_menu())"
+        if source.count(first) != 1 or source.count(second) != 1:
+            raise SystemExit(
+                "Expected one pointer auxiliary action and one touch action call, found "
+                f"{source.count(first)} and {source.count(second)}."
+            )
+        source = source.replace(
+            first,
+            first + ".filter(|_| !crate::game::atlas_mod::screen_open())",
+            1,
         )
-    source = source.replace(
-        first,
-        first + ".filter(|_| !crate::game::atlas_mod::screen_open())",
-        1,
-    )
-    source = source.replace(
-        second,
-        "            // " + marker + "\n"
-        "            && !crate::game::atlas_mod::screen_open()\n"
-        + second,
-        1,
-    )
-    return source, True
+        source = source.replace(
+            second,
+            "            // " + touch_marker + "\\n"
+            "            && !crate::game::atlas_mod::screen_open()\\n"
+            + second,
+            1,
+        )
+        changed = True
+    elif source.count(touch_marker) != 1:
+        raise SystemExit("Atlas touch input marker occurs more than once.")
+
+    if ime_marker not in source:
+        ime_anchor = "pub(super) fn android_poll_keyboard(&mut self) {\\n        self.android_custom_events();"
+        if source.count(ime_anchor) != 1:
+            raise SystemExit(
+                "Expected one Android keyboard polling entry point, "
+                f"found {source.count(ime_anchor)}."
+            )
+        ime_replacement = (
+            "pub(super) fn android_poll_keyboard(&mut self) {\\n"
+            "        // " + ime_marker + "\\n"
+            "        crate::game::atlas_android_ime::poll(self);\\n"
+            "        self.android_custom_events();"
+        )
+        source = source.replace(ime_anchor, ime_replacement, 1)
+        changed = True
+    elif source.count(ime_marker) != 1:
+        raise SystemExit("Atlas Android IME marker occurs more than once.")
+
+    return source, changed
 
 def self_test() -> None:
     fixture = "before\n" + OUTER + ANCHOR + "after\n"
@@ -242,15 +263,18 @@ def self_test() -> None:
                 .pad
                 .touch_ui
                 .action(b.width, b.height, p, self.pad_in_menu())
+pub(super) fn android_poll_keyboard(&mut self) {
+        self.android_custom_events();
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
     assert input_patched.count("screen_open()") == 2
     assert ".filter(|_| !crate::game::atlas_mod::screen_open())" in input_patched
     assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
+    assert "crate::game::atlas_android_ime::poll(self);" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
-    print("Android Atlas Back patch self-test: passed (system Back + all touch overlays/actions hidden, map-only, idempotent).")
+    print("Android Atlas patch self-test: passed (Back, touch overlays/actions and IME routing; idempotent).")
 
 def main() -> None:
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
