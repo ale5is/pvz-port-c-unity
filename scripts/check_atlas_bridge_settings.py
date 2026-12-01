@@ -32,6 +32,13 @@ EXPECTED = {
     "entity_limit": "settings.entity_limit",
     "minimap": "settings.minimap",
     "corner": "settings.corner",
+    "color_mode": "settings.color_mode",
+    "flowers": "settings.flowers",
+    "plants": "settings.plants",
+    "leaves": "settings.leaves",
+    "stained_glass": "settings.stained_glass",
+    "obsidian_roof": "settings.obsidian_roof",
+    "roof_y": "settings.roof_y",
 }
 missing = [f"{key}: {marker}" for key, marker in EXPECTED.items() if marker not in source]
 for key, marker in EXPECTED.items():
