@@ -32,8 +32,8 @@ export CC="${CC}"
 export CXX="${CXX}"
 export AS="${CC}"
 export CC_AS="${CC}"
-# Feature-test macros expose ftello/fseeko in Android's libc headers.
-export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64"
+# POSIX + large-file feature-test macros expose ftello/fseeko with 64-bit offsets in Android's libc headers.
+export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -D_POSIX_C_SOURCE=200809L -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64"
 export CXXFLAGS="${CFLAGS}"
 export LDFLAGS="-Wl,--no-undefined"
 cd "${WORK}"
