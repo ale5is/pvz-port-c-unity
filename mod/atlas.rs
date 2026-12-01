@@ -937,7 +937,16 @@ pub fn shade(
     // Measured from Xaero's map at midnight, at dusk and at noon: each level
     // of light, sky or block, is a 24th, from 9 24ths in the dark, over the
     // colour as it is by day (white snow stays an even grey).
-    let lit = if how.lighting { (9.0 + how.sky.max(f32::from(light.min(15)))) / 24.0 } else { 1.0 };
+    // The stored byte keeps propagated sky light in its high nibble and
+    // emitted block light in its low nibble. Scale propagated skylight by
+    // the current day/night brightness; block light remains independent.
+    let captured_sky = f32::from((light >> 4) & 15) * how.sky / 15.0;
+    let block_light = f32::from(light & 15);
+    let lit = if how.lighting {
+        (9.0 + captured_sky.max(block_light)) / 24.0
+    } else {
+        1.0
+    };
     let ch = |c: f32, i: usize| ((c * grade[i] * f[i]).min(255.0) * lit).round().clamp(0.0, 255.0) as u8;
     [ch(r, 0), ch(g, 1), ch(b, 2), 255]
 }
@@ -1037,11 +1046,13 @@ impl Overview {
         (self.seen[i / 64] >> (i % 64) & 1 == 1).then(|| self.columns[i])
     }
 }
-const MAGIC: &[u8; 4] = b"ATL3";
+const MAGIC: &[u8; 4] = b"ATL4";
 /// The format before block light, still read.
+const MAGIC_3: &[u8; 4] = b"ATL3";
 const MAGIC_2: &[u8; 4] = b"ATL2";
 /// A chunk's bytes in a region file: colours, heights, depths, lights.
 const TILE_BYTES: usize = 256 * 4 + 256 * 2 + 256 + 256;
+const TILE_BYTES_3: usize = 256 * 4 + 256 * 2 + 256 + 256;
 const TILE_BYTES_2: usize = 256 * 4 + 256 * 2 + 256;
 
 #[derive(Debug)]
@@ -1152,6 +1163,7 @@ pub fn encode_region(region: &Region) -> Vec<u8> {
 pub fn decode_region(bytes: &[u8], revision: u64) -> Option<Region> {
     let size = match bytes.get(..4)? {
         m if m == MAGIC => TILE_BYTES,
+        m if m == MAGIC_3 => TILE_BYTES_3,
         m if m == MAGIC_2 => TILE_BYTES_2,
         _ => return None,
     };
@@ -1176,7 +1188,7 @@ pub fn decode_region(bytes: &[u8], revision: u64) -> Option<Region> {
             *h = i16::from_le_bytes([body[1024 + j * 2], body[1025 + j * 2]]);
         }
         tile.depth.copy_from_slice(&body[1536..1792]);
-        if size == TILE_BYTES {
+        if size == TILE_BYTES || size == TILE_BYTES_3 {
             tile.light.copy_from_slice(&body[1792..2048]);
         }
         region.chunks[i] = Some(Box::new(tile));
@@ -5552,11 +5564,7 @@ impl State {
         // columns are lit by the captured in-world block-light value. Using
         // full daylight here made every underground map look illuminated,
         // even where no torch or other light source existed.
-        let sky = if cut != Cut::Surface {
-            0.0
-        } else {
-            match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky }
-        };
+        let sky = match settings.map_light { 1 => 15.0, 2 => 0.0, _ => self.sky };
         Shading { sky, ..settings.shading() }
     }
 
@@ -9578,7 +9586,7 @@ mod tests {
         assert_eq!(s.shading(Cut::Surface).sky, 15.0, "forced day");
         s.change_settings(Settings { map_light: 2, ..s.settings() });
         assert_eq!(s.shading(Cut::Surface).sky, 0.0, "forced night");
-        assert_eq!(s.shading(Cut::Below(31)).sky, 0.0, "cave slices use captured block light, not daylight");
+        assert_eq!(s.shading(Cut::Below(31)).sky, s.sky, "cave slices retain the current sky brightness so captured skylight can be time-scaled");
         assert_ne!(topography_rgb(16), topography_rgb(17), "contour at eight-block interval");
         assert_ne!(topography_rgb(16), topography_rgb(40), "elevation bands differ");
         let topo = Shading { topography: true, lighting: false, ..flat };
@@ -10561,7 +10569,10 @@ mod biome_store_persistence_tests {
         };
         let dark = shade(0xFF_FFFF, 64, None, None, 1, 0, base);
         let torch = shade(0xFF_FFFF, 64, None, None, 1, 15, base);
-        let day = shade(0xFF_FFFF, 64, None, None, 1, 0, Shading { sky: 15.0, ..base });
+        let day = shade(0xFF_FFFF, 64, None, None, 1, 0xF0, Shading { sky: 15.0, ..base });
+        let skylight_at_night = shade(0xFF_FFFF, 64, None, None, 1, 0xF0, base);
+        let skylight_at_day = shade(0xFF_FFFF, 64, None, None, 1, 0xF0, Shading { sky: 15.0, ..base });
+        let block_light_at_night = shade(0xFF_FFFF, 64, None, None, 1, 0x0F, base);
         let unlit = shade(
             0xFF_FFFF,
             64,
@@ -10573,7 +10584,9 @@ mod biome_store_persistence_tests {
         );
 
         assert!(dark[0] < torch[0] && dark[1] < torch[1] && dark[2] < torch[2]);
-        assert_eq!(torch, day, "full block light should match full sky light");
+        assert_eq!(torch, day, "full block light should match full sky light at noon");
+        assert!(skylight_at_night[0] < skylight_at_day[0], "propagated skylight must follow the day/night brightness");
+        assert_eq!(torch, block_light_at_night, "block light must remain independent of the day/night clock");
         assert!(unlit[0] > dark[0] && unlit[1] > dark[1] && unlit[2] > dark[2]);
     }
 
