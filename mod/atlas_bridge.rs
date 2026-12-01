@@ -214,6 +214,11 @@ fn scan_loaded_chunks(
             let key = *key_ref;
             let top = *top;
             let interval = if current_cut == cut { 1.0 } else { 5.0 };
+            // When dirty cache entries cannot be persisted, pause discovery
+            // of new regions instead of growing RAM without bound.
+            if !m::with(|state| state.can_scan(current_cut, key)) {
+                continue;
+            }
             if !m::with(|state| state.wants_scan(current_cut, key, revision, interval)) {
                 continue;
             }
@@ -330,6 +335,9 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
     let budget = Duration::from_micros(1800);
     for (key, chunk) in chunks {
         let key = *key;
+        if !m::with(|state| state.can_biome_scan(cut, key)) {
+            continue;
+        }
         if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
             continue;
         }
