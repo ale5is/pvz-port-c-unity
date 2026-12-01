@@ -2658,6 +2658,35 @@ pub fn scan_block_is_filtered<C: AsRef<str>>(
         || obsidian_roof
 }
 
+/// A readable map tint for stained glass, whose vanilla map colour is
+/// transparent. Keep this separate from the biome tint path: glass colour is
+/// fixed by its dye and must also be available in Vanilla colour mode.
+fn stained_glass_rgb(name: &str) -> Option<u32> {
+    const DYES: [(&str, u32); 16] = [
+        ("white", 0xF0F0F0),
+        ("orange", 0xF9801D),
+        ("magenta", 0xC74EBD),
+        ("light_blue", 0x3AB3DA),
+        ("yellow", 0xFED83D),
+        ("lime", 0x80C71F),
+        ("pink", 0xF38BAA),
+        ("gray", 0x474F52),
+        ("light_gray", 0x9D9D97),
+        ("cyan", 0x169C9C),
+        ("purple", 0x8932B8),
+        ("blue", 0x3C44AA),
+        ("brown", 0x835432),
+        ("green", 0x5E7C16),
+        ("red", 0xB02E26),
+        ("black", 0x1D1D21),
+    ];
+    DYES.iter().find_map(|(dye, color)| {
+        (name.ends_with(&format!(":{dye}_stained_glass"))
+            || name.ends_with(&format!(":{dye}_stained_glass_pane")))
+        .then_some(*color)
+    })
+}
+
 /// Resolve a block's base map colour. Accurate mode applies the biome's
 /// grass, foliage and water tints; Vanilla mode keeps the native map palette.
 pub fn scan_block_color<C: AsRef<str>>(
@@ -2671,6 +2700,13 @@ pub fn scan_block_color<C: AsRef<str>>(
     settings: &Settings,
 ) -> u32 {
     let vanilla = vanilla & 0x00FF_FFFF;
+    if vanilla == 0 {
+        return if settings.stained_glass {
+            stained_glass_rgb(name).unwrap_or(0)
+        } else {
+            0
+        };
+    }
     if settings.color_mode != 0 {
         return vanilla;
     }
@@ -10250,6 +10286,33 @@ mod tests {
         let roof = Settings { obsidian_roof: true, roof_y: 120, ..base };
         assert!(!scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 119, &roof));
         assert!(scan_block_is_filtered("minecraft:obsidian", &[] as &[&str], 120, &roof));
+    }
+
+    #[test]
+    fn stained_glass_uses_its_dye_color_when_enabled() {
+        let base = Settings::default();
+        assert_eq!(
+            scan_block_color("minecraft:red_stained_glass", &["StainedGlassBlock"], 0, false, 0, 0, 0, &base),
+            0xB02E26,
+        );
+        assert_eq!(
+            scan_block_color(
+                "minecraft:red_stained_glass_pane",
+                &["StainedGlassPaneBlock"],
+                0,
+                false,
+                0,
+                0,
+                0,
+                &base,
+            ),
+            0xB02E26,
+        );
+        let hidden = Settings { stained_glass: false, ..base };
+        assert_eq!(
+            scan_block_color("minecraft:red_stained_glass", &["StainedGlassBlock"], 0, false, 0, 0, 0, &hidden),
+            0,
+        );
     }
 
     #[test]
