@@ -250,7 +250,14 @@ def patch_input_text(source: str) -> tuple[str, bool]:
         )
         source = source.replace(
             direct_anchor,
-            "        let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);",
+            """        // Pavo: apply every finger movement immediately; a swipe pans, it is not a wheel gesture.
+        if atlas_screen_open && t.phase != TouchPhase::Started {
+            crate::game::atlas_mod::with(|state| {
+                let delta = [p[0] - state.mouse[0], p[1] - state.mouse[1]];
+                state.drag(0, delta, p);
+            });
+        }
+        let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);""",
             1,
         )
         changed = True
@@ -388,6 +395,8 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "let atlas_screen_open = crate::game::atlas_mod::screen_open();" in input_patched
     assert "if self.pad.touch_ui.virtual_mouse && !atlas_screen_open" in input_patched
     assert "let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);" in input_patched
+    assert "state.drag(0, delta, p);" in input_patched
+    assert "a swipe pans, it is not a wheel gesture" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays/actions and IME routing; idempotent).")
