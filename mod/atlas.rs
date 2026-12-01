@@ -425,7 +425,7 @@ fn settings_items(view: &SettingsView) -> Vec<Item> {
         .collect();
     if view.page == Page::Main {
         items.extend(
-            [Page::View, Page::BlockMap, Page::Radar, Page::Overlay, Page::Info, Page::Waypoints]
+            [Page::View, Page::BlockMap, Page::Layers, Page::Radar, Page::Overlay, Page::Info, Page::Waypoints]
                 .into_iter()
                 .map(Item::Link),
         );
@@ -1616,6 +1616,7 @@ pub enum Page {
     Main,
     View,
     BlockMap,
+    Layers,
     Radar,
     Overlay,
     Info,
@@ -1629,6 +1630,7 @@ impl Page {
             Page::Main => "Minimap Settings",
             Page::View => "View Settings",
             Page::BlockMap => "Block Map Settings",
+            Page::Layers => "Map Layers",
             Page::Radar => "Entity Radar Settings",
             Page::Overlay => "Overlay Settings",
             Page::Info => "Information Settings",
@@ -1909,9 +1911,9 @@ settings! {
         Kind::Slider { min: 5, max: 240, div: 1, unit: "", zero: None };
 
     mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
-    map_light: usize = 0, "map_light", "Surface Lighting", BlockMap, Kind::Choice(MAP_LIGHT_MODES);
-    topography: bool = false, "topography", "Map Topography", BlockMap, Kind::Toggle;
-    biome_map: bool = false, "biome_map", "Biome Colour Map", BlockMap, Kind::Toggle;
+    map_light: usize = 0, "map_light", "Surface Lighting", Layers, Kind::Choice(MAP_LIGHT_MODES);
+    topography: bool = false, "topography", "Map Topography", Layers, Kind::Toggle;
+    biome_map: bool = false, "biome_map", "Biome Colour Map", Layers, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
@@ -1924,9 +1926,9 @@ settings! {
         Kind::Slider { min: 8, max: 64, div: 1, unit: "", zero: None };
     cave_timer: i32 = 1000, "cave_timer", "Cave Mode Toggle Timer", BlockMap,
         Kind::Slider { min: 0, max: 5000, div: 1, unit: " ms", zero: None };
-    slopes: usize = 2, "slopes", "Terrain Slopes", BlockMap, Kind::Choice(SLOPES);
-    terrain_depth: bool = true, "terrain_depth", "Terrain Depth", BlockMap, Kind::Toggle;
-    transparency: bool = true, "transparency", "Block Transparency", BlockMap, Kind::Toggle;
+    slopes: usize = 2, "slopes", "Terrain Slopes", Layers, Kind::Choice(SLOPES);
+    terrain_depth: bool = true, "terrain_depth", "Terrain Depth", Layers, Kind::Toggle;
+    transparency: bool = true, "transparency", "Block Transparency", Layers, Kind::Toggle;
     flowers: bool = true, "flowers", "Show Flowers", BlockMap, Kind::Toggle;
     plants: bool = false, "plants", "Show Grass and Plants", BlockMap, Kind::Toggle;
     leaves: bool = true, "leaves", "Show Tree Leaves", BlockMap, Kind::Toggle;
@@ -1965,8 +1967,8 @@ settings! {
     chunk_grid: usize = 0, "chunk_grid", "Chunk Grid", Overlay, Kind::Choice(GRID_COLORS);
     grid_width: i32 = 1, "grid_width", "Chunk Grid Line Width", Overlay,
         Kind::Slider { min: 1, max: 4, div: 1, unit: "", zero: None };
-    light_overlay: bool = false, "light_overlay", "Light Overlay", Overlay, Kind::Toggle;
-    light_level: i32 = 1, "light_level", "Light Overlay Below Level", Overlay,
+    light_overlay: bool = false, "light_overlay", "Light Overlay", Layers, Kind::Toggle;
+    light_level: i32 = 1, "light_level", "Light Overlay Below Level", Layers,
         Kind::Slider { min: 1, max: 15, div: 1, unit: "", zero: None };
     slime: bool = false, "slime", "Slime Chunks", Overlay, Kind::Toggle;
     portals: bool = false, "portals", "Portal Highlights", Overlay, Kind::Toggle;
@@ -2071,6 +2073,7 @@ pub const HELP_PAGES: [(&str, Page); 8] = [
     ("minimap", Page::Main),
     ("view", Page::View),
     ("blockmap", Page::BlockMap),
+    ("layers", Page::Layers),
     ("radar", Page::Radar),
     ("overlay", Page::Overlay),
     ("info", Page::Info),
