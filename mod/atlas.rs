@@ -10504,6 +10504,9 @@ mod biome_store_persistence_tests {
 
         let mut reopened = BiomeStore { dir: Some(dir.clone()), ..BiomeStore::default() };
         assert_eq!(reopened.get(chunk), Some(tile));
+        assert_eq!(reopened.colour_at(-47, 113, 1), Some(0x12_3456));
+        assert_eq!(reopened.colour_at(-47, 113, 3), Some(0x23_4567));
+        assert_eq!(reopened.colour_at(-47, 113, 2), Some(0x45_6789));
         assert!(reopened.get((chunk.0 + 1, chunk.1)).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
