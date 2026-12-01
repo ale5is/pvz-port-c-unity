@@ -6502,6 +6502,9 @@ impl State {
         measure: &dyn Fn(&str) -> f32,
     ) -> Vec<Draw> {
         let st = self.settings();
+        if !st.minimap {
+            return Vec::new();
+        }
         // Another dimension's map: placed where the player would be there,
         // with its waypoints and none of this dimension's entities.
         let shown = self.mini_here(real);
@@ -6511,9 +6514,22 @@ impl State {
         let Some(grid) = self.mini_grid.filter(|_| self.mini_ready) else {
             return draws;
         };
-        let [bw, _] = self.minimap_box(gui, real, info, measure);
+        let [bw, bh] = self.minimap_box(gui, real, info, measure);
         let side = self.mini_side(gui);
         let fw = self.frame_width();
+        // The selected corner is applied to the whole minimap box, not just
+        // the radar marks. When enlarged, the optional centre mode takes
+        // precedence over the corner placement.
+        let at = if self.enlarged && st.center_enlarged {
+            [(gui[0] - bw) / 2.0, (gui[1] - bh) / 2.0]
+        } else {
+            match st.corner.min(3) {
+                0 => [2.0, 2.0],
+                1 => [gui[0] - bw - 2.0, 2.0],
+                2 => [2.0, gui[1] - bh - 2.0],
+                _ => [gui[0] - bw - 2.0, gui[1] - bh - 2.0],
+            }
+        };
         let x = (at[0] + (bw - side) / 2.0).round();
         let y = at[1] + fw;
         let half = side / 2.0;
@@ -10569,7 +10585,7 @@ mod tests {
             ("cave_depth", "settings.cave_depth"),
             ("always_map_caves", "settings.always_map_caves"),
             ("always_map_surface", "settings.always_map_surface"),
-            ("surface_above_caves", "settings.surface_above_caves"),
+            ("surface_above_caves", "state.settings().surface_above_caves"),
             ("layer", "settings.layer_y"),
             ("hide_under_screen", "settings.hide_under_screen"),
             ("hide_under_f3", "settings.hide_under_f3"),
