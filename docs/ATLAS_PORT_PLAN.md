@@ -1,8 +1,8 @@
-# PavoHorizon map expansion — Atlas port plan
+# JourneyMap — PavoHorizon Android implementation plan
 
-## Chosen upstream base
+## Product target and upstream reference
 
-Use https://github.com/MrCloudy2/horizon-atlas as the feature and implementation reference. Its MIT licence permits adaptation with the copyright and licence notice retained.
+The product being implemented in PavoHorizon is **JourneyMap**. Horizon Atlas 0.3.0 at https://github.com/MrCloudy2/horizon-atlas is the historical feature/reference implementation only; Atlas is not the final product name. Its MIT licence permits adaptation with the copyright and licence notice retained.
 
 Atlas already provides:
 - A minimap and explored-world map, persisted per world, server and dimension.
@@ -34,6 +34,19 @@ A direct comparison of Atlas 0.3.0's 23 injection targets with the pinned Horizo
 - `native_level_unload`: use the existing `native_world_lifecycle` hook (API 44) and handle the final-close/failure phases explicitly; do not reuse the newer no-argument helper unchanged.
 
 The 17 remaining Atlas injection targets exist in the API-80 registry. This count only confirms hook-name availability; it does not prove matching signatures or compatible game data structures. The bridge still needs a field/type audit and an Android compile.
+
+## Biome capture and persistence status
+
+The API-80 bridge now captures the biome at each loaded surface column using the pinned Horizon 0.7.8 data structures:
+
+- `Chunk::world_surface` selects the existing surface height; `Chunk::biome` reads the chunk's actual quart-biome ID.
+- `world_biomes!(game)` resolves the active world's biome table, including data-pack replacements and additions.
+- Grass uses `Biomes::grass(id, x, z)` so the dark-forest and swamp modifiers are applied. Foliage, dry foliage and water use the resolved `BiomeInfo` values.
+- `BiomeTile` is independent from terrain `Tile` and stores the biome ID plus all four 24-bit tint colours for each of the 256 columns.
+- `BiomeStore` writes versioned `JMB1` files under each dimension's `biomes/` directory. It uses the existing PackBits codec, atomic temporary-file replacement, dirty-write retention and a 512-tile LRU memory bound.
+- Biome scans read only already-loaded chunks, use a separate revision cache and a 1.8 ms per-frame budget. Distant scan bookkeeping is pruned without deleting persistent map data.
+
+The capture and persistence code has unit tests for codec round trips, invalid/truncated data and per-chunk reload. These tests have been added to the source but have **not yet been run in CI**. The biome layer is not yet wired into the map renderer or a JourneyMap-style layer selector.
 
 ## Pavo API-80 implementation status
 
