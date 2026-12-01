@@ -216,7 +216,7 @@ def patch_input_text(source: str) -> tuple[str, bool]:
     elif source.count(ime_marker) != 1:
         raise SystemExit("Atlas Android IME marker occurs more than once.")
 
-    drag_marker = "Pavo: Atlas routes finger drags through the map's pointer capture."
+    drag_marker = "Pavo: the CursorMoved event below feeds the shared frame drag path once."
     if drag_marker not in source:
         menu_anchor = """    pub(super) fn android_menu_touch(
         &mut self,
