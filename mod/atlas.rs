@@ -3106,22 +3106,6 @@ impl Maps {
             self.shared.open(Some(d));
             self.shared_saved = self.shared.since;
             self.dir = dir;
-            self.cut_used.clear();
-            self.cut_clock = 0;
-            let mut terrain_cuts: Vec<_> = self.stores.keys().copied().collect();
-            terrain_cuts.sort_by_key(|cut| match cut { Cut::Surface => i32::MIN, Cut::Below(y) => *y });
-            for cut in terrain_cuts {
-                self.cut_clock = self.cut_clock.wrapping_add(1);
-                self.cut_used.insert(cut, self.cut_clock);
-            }
-            self.biome_used.clear();
-            self.biome_clock = 0;
-            let mut biome_cuts: Vec<_> = self.biomes.keys().copied().collect();
-            biome_cuts.sort_by_key(|cut| match cut { Cut::Surface => i32::MIN, Cut::Below(y) => *y });
-            for cut in biome_cuts {
-                self.biome_clock = self.biome_clock.wrapping_add(1);
-                self.biome_used.insert(cut, self.biome_clock);
-            }
             return;
         }
         self.biomes = HashMap::from([(Cut::Surface, BiomeStore {
