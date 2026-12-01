@@ -2680,11 +2680,12 @@ fn stained_glass_rgb(name: &str) -> Option<u32> {
         ("red", 0xB02E26),
         ("black", 0x1D1D21),
     ];
-    DYES.iter().find_map(|(dye, color)| {
-        (name.ends_with(&format!(":{dye}_stained_glass"))
-            || name.ends_with(&format!(":{dye}_stained_glass_pane")))
-        .then_some(*color)
-    })
+    let id = name.rsplit(':').next().unwrap_or(name);
+    let dye = id
+        .strip_suffix("_stained_glass")
+        .or_else(|| id.strip_suffix("_stained_glass_pane"))?;
+    DYES.iter()
+        .find_map(|(candidate, color)| (*candidate == dye).then_some(*color))
 }
 
 /// Resolve a block's base map colour. Accurate mode applies the biome's
