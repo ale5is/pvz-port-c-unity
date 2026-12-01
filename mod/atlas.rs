@@ -3010,6 +3010,8 @@ pub struct MiniKey {
     pub bpp_bits: u32,
     pub round: bool,
     pub rotate: bool,
+    /// Independent Water Layer visibility, part of the minimap image cache key.
+    pub show_water: bool,
     pub cut: Cut,
     /// The store's stamp over what the image shows.
     pub stamp: u64,
@@ -4936,6 +4938,7 @@ impl State {
             n,
             round: st.round,
             rotate: turning,
+            show_water: st.show_water,
             cut,
             stamp,
             biome_revision: st.biome_map.then_some(maps.biome_revision(cut)),
@@ -4983,8 +4986,11 @@ impl State {
             }
             let index = ((z & 15) * 16 + (x & 15)) as usize;
             let mut rgba = last.as_ref().map_or([0; 4], |l| l.1.rgba[index]);
+            let kind = last.as_ref().map_or(0, |l| l.1.kind[index]);
+            if !st.show_water && kind == 2 {
+                rgba = [0; 4];
+            }
             if rgba != [0; 4] && st.biome_map {
-                let kind = last.as_ref().map_or(0, |l| l.1.kind[index]);
                 if let Some(colour) = biomes.get_mut(&cut).and_then(|store| store.colour_at(x, z, kind)) {
                     let luma = (u16::from(rgba[0]) * 54 + u16::from(rgba[1]) * 183 + u16::from(rgba[2]) * 19) / 256;
                     let shade = (luma as f32 / 144.0).clamp(0.38, 1.35);
