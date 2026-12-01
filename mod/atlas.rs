@@ -4781,7 +4781,20 @@ impl State {
         match action {
             Action::Opt(i) => {
                 let mut st = self.settings();
-                st.put(i, OPTS[i].next(st.raw(i)));
+                let next = OPTS[i].next(st.raw(i));
+                st.put(i, next);
+                // Biome colours and elevation palette are alternative map
+                // colour layers. Keep their selection exclusive so the
+                // toolbar never reports two competing active layers.
+                if next == 1 && OPTS[i].key == "biome_map" {
+                    if let Some(topo) = OPTS.iter().position(|opt| opt.key == "topography") {
+                        st.put(topo, 0);
+                    }
+                } else if next == 1 && OPTS[i].key == "topography" {
+                    if let Some(biome) = OPTS.iter().position(|opt| opt.key == "biome_map") {
+                        st.put(biome, 0);
+                    }
+                }
                 self.change_settings(st);
             }
             Action::Slide(i, rect) => {
@@ -9447,6 +9460,25 @@ mod tests {
         s.change_settings(Settings { light_level: 0, ..st });
         assert!(s.update_minimap_lit(8.5, 8.5, 0.0, &|_, _, _| 0));
         assert_eq!(s.mini_image, plain);
+    }
+
+    #[test]
+    fn biome_and_topography_map_layers_are_exclusive() {
+        let mut state = State::default();
+        let biome = OPTS.iter().position(|opt| opt.key == "biome_map").unwrap();
+        let topo = OPTS.iter().position(|opt| opt.key == "topography").unwrap();
+
+        state.act(Action::Opt(biome), None);
+        assert!(state.settings().biome_map);
+        assert!(!state.settings().topography);
+
+        state.act(Action::Opt(topo), None);
+        assert!(state.settings().topography);
+        assert!(!state.settings().biome_map);
+
+        state.act(Action::Opt(biome), None);
+        assert!(state.settings().biome_map);
+        assert!(!state.settings().topography);
     }
 
     #[test]
