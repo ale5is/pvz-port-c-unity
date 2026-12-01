@@ -4295,6 +4295,11 @@ impl State {
         };
         if scan(&old) != scan(&st) {
             self.scans.clear();
+            // Biome heights come from the matching terrain cut. A change to
+            // cave depth/roof or map-colour scanning can replace those columns,
+            // so neither completed nor partial biome samples remain valid.
+            self.biome_scans.clear();
+            self.biome_progress.clear();
         }
         // map_light changes the effective sky brightness in State::shading,
         // but is intentionally not part of Settings::shading (which is the
@@ -10775,6 +10780,18 @@ mod biome_storage_tests {
 #[cfg(test)]
 mod biome_store_persistence_tests {
     use super::*;
+
+    #[test]
+    fn terrain_scan_setting_changes_invalidate_completed_and_partial_biomes() {
+        let mut state = State::default();
+        let cut = Cut::Below(31);
+        let chunk = (2, 3);
+        state.biome_scans.insert((cut, chunk), (1, Instant::now()));
+        state.put_biome_progress(cut, chunk, 2, 64, BiomeTile::default());
+        state.change_settings(Settings { cave_depth: state.settings().cave_depth + 1, ..state.settings() });
+        assert!(state.biome_scans.is_empty());
+        assert!(state.biome_progress.is_empty());
+    }
 
     #[test]
     fn partial_biome_scans_resume_and_publish_only_when_complete() {
