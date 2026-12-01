@@ -10172,7 +10172,8 @@ mod tests {
         let mut s = State::default();
         s.set_day_time(Some(18000));
         assert_eq!(s.shading(Cut::Surface).sky, 0.0);
-        assert_eq!(s.shading(Cut::Below(31)).sky, 15.0);
+        assert_eq!(s.shading(Cut::Below(31)).sky, 0.0,
+            "cave skylight is time-scaled from the captured per-column sky nibble too");
         let key = TileKey { cut: Cut::Surface, level: 0, x: 0, z: 0 };
         let dark = s.tile_stamp(key);
         s.set_day_time(Some(6000));
