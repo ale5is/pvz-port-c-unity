@@ -32,8 +32,8 @@ export CC="${CC}"
 export CXX="${CXX}"
 export AS="${CC}"
 export CC_AS="${CC}"
-# POSIX + large-file feature-test macros expose ftello/fseeko with 64-bit offsets in Android's libc headers.
-export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -D_POSIX_C_SOURCE=200809L -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64"
+# Android API 22 predates bionic ftello/fseeko (introduced in API 24). PS1 disc images are below 2 GiB, so use the API-22-compatible stdio calls for this build.
+export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__ -Dftello=ftell -Dfseeko=fseek"
 export CXXFLAGS="${CFLAGS}"
 export LDFLAGS="-Wl,--no-undefined"
 cd "${WORK}"
