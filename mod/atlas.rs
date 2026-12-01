@@ -614,9 +614,8 @@ pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, covered: bool, ceiling: b
     }
 }
 
-/// All cartography cuts worth scanning for one loaded chunk. Surface and
-/// every vertical cave slice are mapped even when the player is elsewhere;
-/// the active cut comes first so the currently visible map stays responsive.
+/// Cartography cuts worth scanning for one loaded chunk. The active cut is
+/// always included; background surface/cave slices are opt-in settings.
 pub fn cuts_for_chunk(
     min_y: i32,
     top: i32,
@@ -3097,13 +3096,17 @@ impl Maps {
             self.dir = dir;
             self.cut_used.clear();
             self.cut_clock = 0;
-            for cut in self.stores.keys().copied() {
+            let mut terrain_cuts: Vec<_> = self.stores.keys().copied().collect();
+            terrain_cuts.sort_by_key(|cut| match cut { Cut::Surface => i32::MIN, Cut::Below(y) => *y });
+            for cut in terrain_cuts {
                 self.cut_clock = self.cut_clock.wrapping_add(1);
                 self.cut_used.insert(cut, self.cut_clock);
             }
             self.biome_used.clear();
             self.biome_clock = 0;
-            for cut in self.biomes.keys().copied() {
+            let mut biome_cuts: Vec<_> = self.biomes.keys().copied().collect();
+            biome_cuts.sort_by_key(|cut| match cut { Cut::Surface => i32::MIN, Cut::Below(y) => *y });
+            for cut in biome_cuts {
                 self.biome_clock = self.biome_clock.wrapping_add(1);
                 self.biome_used.insert(cut, self.biome_clock);
             }
