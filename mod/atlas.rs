@@ -10051,7 +10051,7 @@ mod tests {
         assert!(!state.settings().topography);
 
         let mut loaded = State::default();
-        let settings = loaded.settings_with(|_| Some("biome_map=true\\ntopography=true\\n".into()));
+        let settings = loaded.settings_with(|_| Some("biome_map=true\ntopography=true\n".into()));
         assert!(settings.biome_map);
         assert!(!settings.topography, "conflicting persisted palettes normalize on load");
     }
@@ -10515,40 +10515,28 @@ mod tests {
 
     #[test]
     fn every_setting_does_something() {
-        // Those the game side reads: it must read them.
-        let bridge = "settings.server_folder settings.obsidian_roof settings.roof_y settings.share_map settings.share_rate settings.server_map settings.transparency settings.minimap settings.corner settings.hide_under_screen settings.hide_under_f3 settings.center_enlarged settings.color_mode settings.auto_cave settings.cave_nether settings.cave_depth settings.flowers settings.plants settings.leaves settings.stained_glass settings.hide_invisible settings.entity_limit";
-        const GAME_SIDE: [(&str, &str); 20] = [
+        // These settings are consumed by the game-facing bridge rather than
+        // the portable renderer below. Check the real injected source files,
+        // not a stale list of strings copied into this test.
+        let bridge = [include_str!("atlas_bridge.rs"), include_str!("atlas_native_hud.rs")].concat();
+        const GAME_SIDE: [(&str, &str); 12] = [
             ("server_folder", "settings.server_folder"),
-            ("obsidian_roof", "settings.obsidian_roof"),
-            ("roof_y", "settings.roof_y"),
-            ("share_map", "settings.share_map"),
-            ("share_rate", "settings.share_rate"),
-            ("server_map", "settings.server_map"),
-            ("transparency", "settings.transparency"),
-            ("minimap", "settings.minimap"),
-            ("corner", "settings.corner"),
-            ("hide_under_screen", "settings.hide_under_screen"),
-            ("hide_under_f3", "settings.hide_under_f3"),
-            ("center_enlarged", "settings.center_enlarged"),
-            ("color_mode", "settings.color_mode"),
             ("auto_cave", "settings.auto_cave"),
             ("cave_nether", "settings.cave_nether"),
             ("cave_depth", "settings.cave_depth"),
-            ("flowers", "settings.flowers"),
-            ("plants", "settings.plants"),
-            ("leaves", "settings.leaves"),
-            ("stained_glass", "settings.stained_glass"),
+            ("always_map_caves", "settings.always_map_caves"),
+            ("always_map_surface", "settings.always_map_surface"),
+            ("surface_above_caves", "settings.surface_above_caves"),
+            ("layer", "settings.layer_y"),
+            ("hide_under_screen", "settings.hide_under_screen"),
+            ("hide_under_f3", "settings.hide_under_f3"),
+            ("hide_invisible", "settings.hide_invisible"),
+            ("entity_limit", "settings.entity_limit"),
         ];
-        let more = ["hide_invisible", "entity_limit"];
         let mut dead = Vec::new();
         for (key, use_of) in GAME_SIDE {
             assert!(Opt::index(key).is_some(), "{key}");
             if !bridge.contains(use_of) {
-                dead.push(key);
-            }
-        }
-        for key in more {
-            if !bridge.contains(&format!("settings.{key}")) {
                 dead.push(key);
             }
         }
@@ -10564,6 +10552,9 @@ mod tests {
             "cross_dim_tp",
             "fps_limiter",
             "fps_limit",
+            // Lighting selection and overlay threshold have focused tests.
+            "map_light",
+            "light_level",
             // Only in the Nether: its own test.
             "ow_in_nether",
             // Only while the maps show another dimension: its own test.
