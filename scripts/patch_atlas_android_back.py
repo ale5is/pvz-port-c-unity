@@ -240,6 +240,10 @@ def patch_input_text(source: str) -> tuple[str, bool]:
             self.keys.remove(&key);
             self.debug_key(key, KeyAction::Release);
         }
+        // Run Horizon's normal non-cancelling release pass as well. It clears
+        // the touch UI's internal held-key bookkeeping without resetting the
+        // touch HUD configuration or cancelling the player's active touch HUD.
+        self.android_release_touch_keys(false);
     }
 
 """
@@ -263,6 +267,7 @@ def self_test() -> None:
     assert "Mode::Settings(_) => state.act(Action::SettingsBack, None)" in patched
     assert "Mode::Map => state.act(Action::Close, None)" in patched
     assert "self.android_release_atlas_touch_keys();" in patched
+    assert "self.android_release_touch_keys(false);" in content
     assert "state.take_close()" in patched
     assert "self.screen = crate::game::Screen::Playing" in patched
     assert "self.capture(true)" in patched
