@@ -10543,8 +10543,10 @@ mod tests {
             t.height[8] = 90;
             // Under sea level, for Terrain Depth.
             t.height[40] = 50;
-            t.color[9] = WATER | 0x3F_76E4;
-            t.depth[9] = 9;
+            // At (9, 1), this water column sees (9, 0) and (8, 0)
+            // as its north and north-west slope samples.
+            t.color[25] = WATER | 0x3F_76E4;
+            t.depth[25] = 9;
             s.maps.store(cut).put(0, 0, t);
             // A portal under the player, and the server's view distance.
             s.put_portals((0, 0), NETHER_PORTAL);
