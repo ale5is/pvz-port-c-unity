@@ -10793,10 +10793,11 @@ mod biome_store_persistence_tests {
         assert_eq!(next, 96);
         assert_eq!(resumed.biome[0], 7);
         resumed.biome[255] = 9;
+        resumed.grass[255] = 0x654321;
         state.put_biome_progress(cut, chunk, 10, 256, resumed);
         assert!(!state.biome_progress.contains_key(&(cut, chunk)));
         assert_eq!(state.maps.biome_colour_at(cut, 0, 0, 1), Some(0x123456));
-        assert_eq!(state.maps.biomes.get(&cut).and_then(|store| store.get(chunk)).map(|tile| tile.biome[255]), Some(9));
+        assert_eq!(state.maps.biome_colour_at(cut, 15, 15, 1), Some(0x654321));
     }
 
     #[test]
