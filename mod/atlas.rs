@@ -11029,6 +11029,24 @@ mod tests {
     }
 
     #[test]
+    fn far_overview_summary_tracks_updates_and_negative_chunks() {
+        let mut store = Store::default();
+        store.put(6, 6, grass(72));
+        let first = store.overview_area_column(64, 64, 128).unwrap();
+        assert_eq!(first.1, 72);
+
+        // Once the summary exists, a later chunk update must refresh it too.
+        store.put(6, 6, grass(96));
+        let updated = store.overview_area_column(64, 64, 128).unwrap();
+        assert_eq!(updated.1, 96);
+        assert_ne!(first, updated);
+
+        let mut negative = Store::default();
+        negative.put(-2, -2, grass(84));
+        assert_eq!(negative.overview_area_column(-64, -64, 128).unwrap().1, 84);
+    }
+
+    #[test]
     fn map_slot_ids_are_negative_and_stable() {
         let mut images = MapImages::default();
         let a = images.id(TileKey { cut: Cut::Surface, level: 0, x: 0, z: 0 });
