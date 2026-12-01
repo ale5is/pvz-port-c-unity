@@ -452,6 +452,8 @@ pub enum Action {
     Focus(Field),
     /// Remove the last character from the currently focused editor field.
     EraseChar,
+    /// Clear the name field without deleting the waypoint.
+    ClearName,
     Color(u32),
     CycleDimension,
     ToggleHidden,
@@ -4531,6 +4533,14 @@ impl State {
                     e.error = None;
                 }
             }
+            Action::ClearName => {
+                if let Mode::Edit(e) = &mut self.mode {
+                    e.name.clear();
+                    e.focus = Field::Name;
+                    e.suggested = false;
+                    e.error = None;
+                }
+            }
             Action::Color(color) => {
                 if let Mode::Edit(e) = &mut self.mode {
                     e.color = color;
@@ -6388,8 +6398,8 @@ fn draw_editor(out: &mut Out<'_>, size: [f32; 2], e: &Editor) {
     // while selecting or renaming the name field on small touch screens.
 
     out.text("Name", [left, py + 20.0], MUTED);
-    text_field(out, [left, py + 30.0, inner - 24.0, 14.0], &e.name, e.focus == Field::Name, Field::Name);
-    out.button([left + inner - 22.0, py + 30.0, 22.0, 14.0], "Del", Action::EraseChar, false);
+    text_field(out, [left, py + 30.0, inner - 32.0, 14.0], &e.name, e.focus == Field::Name, Field::Name);
+    out.button([left + inner - 28.0, py + 30.0, 28.0, 14.0], "Clear", Action::ClearName, false);
 
     let third = (inner - 8.0) / 3.0;
     for (i, (field, label)) in [(Field::X, "X"), (Field::Y, "Y"), (Field::Z, "Z")]
@@ -7865,9 +7875,8 @@ mod tests {
         assert!(!widgets.iter().any(|w| matches!(&w.action, Action::Delete(_))));
 
         s.act(Action::Focus(Field::Name), None);
-        for _ in 0.."Old base".chars().count() {
-            s.act(Action::EraseChar, None);
-        }
+        s.act(Action::ClearName, None);
+        assert!(matches!(&s.mode, Mode::Edit(editor) if editor.name.is_empty()));
         for c in "New base".chars() {
             s.char_typed(c);
         }
