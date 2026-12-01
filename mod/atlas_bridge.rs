@@ -107,6 +107,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     );
     m::with(|state| state.want_cut(cut));
     scan_loaded_chunks(game, cut, settings.cave_depth, settings.always_map_caves, settings.always_map_surface, native_player.x, native_player.z);
+    scan_biomes(game, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
@@ -296,6 +297,54 @@ fn scan_loaded_chunks(
         }
     }
     m::with(|state| state.forget_far_scans((cx, cz), 64));
+}
+
+/// Capture the real biome at each loaded surface column. Biome IDs and all
+/// four resolved colours are stored separately from terrain tiles. This reads
+/// only chunks already present in the client world; it never requests/generates
+/// chunks and has its own small frame budget.
+fn scan_biomes(game: &Game<'_>, player_x: f64, player_z: f64) {
+    let facts = game.res.facts();
+    let biomes = world_biomes!(game);
+    let revision = game.world.revision;
+    let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
+    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
+    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+
+    let started = Instant::now();
+    let budget = Duration::from_micros(1800);
+    for (key, chunk) in chunks {
+        let key = *key;
+        if !m::with(|state| state.wants_biome_scan(key, revision, 5.0)) {
+            continue;
+        }
+        let mut tile = m::BiomeTile::default();
+        for z in 0..16 {
+            for x in 0..16 {
+                let surface = chunk.world_surface(x, z, |id| {
+                    facts.is_air(horizon_world::registry::BlockStateId(id))
+                });
+                let y = surface - 1;
+                if y < chunk.min_y() {
+                    continue;
+                }
+                let id = chunk.biome(x, y, z);
+                let biome = biomes.get(id);
+                let index = (z * 16 + x) as usize;
+                let wx = key.0 * 16 + x;
+                let wz = key.1 * 16 + z;
+                tile.biome[index] = id;
+                tile.grass[index] = biomes.grass(id, f64::from(wx), f64::from(wz));
+                tile.foliage[index] = biome.foliage;
+                tile.dry_foliage[index] = biome.dry_foliage;
+                tile.water[index] = biome.water;
+            }
+        }
+        m::with(|state| state.put_biome_scan(key, revision, tile));
+        if started.elapsed() >= budget {
+            break;
+        }
+    }
 }
 
 /// Player position shared by the minimap, world map and waypoint controls.
