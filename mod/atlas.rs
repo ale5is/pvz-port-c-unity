@@ -5908,7 +5908,7 @@ impl State {
         let mut kinds = Vec::new();
         let how = self.shading(key.cut);
         let biome_map = self.settings().biome_map;
-        let complete = {
+        let base_complete = {
             let store = self.view_maps().store(key.cut);
             store.view_short = false;
             if biome_map {
@@ -5983,11 +5983,11 @@ impl State {
         // Layer reads above can consume the remaining per-frame region budget.
         // Do not cache a partially overlaid image as complete: the next frame
         // must retry it after the missing regions become available.
-        let complete = {
+        let overlays_complete = {
             let store = self.view_maps().store(key.cut);
             !std::mem::take(&mut store.view_short)
         };
-        (out, complete)
+        (out, base_complete && overlays_complete)
     }
 
     /// The block under the world map's GUI pixel `at`: x, the height the
