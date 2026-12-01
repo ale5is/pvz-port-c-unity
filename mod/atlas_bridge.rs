@@ -168,6 +168,9 @@ fn scan_loaded_chunks(
     let air = game.world.air.0;
     let started = Instant::now();
     let budget = Duration::from_micros(2500);
+    // Prune partial and completed bookkeeping even on frames that hit the
+    // time budget early; otherwise a long-running walk could grow this map.
+    m::with(|state| state.forget_far_scans((cx, cz), 64));
 
     // Every loaded chunk is eligible for discovery. Restricting this to
     // the current minimap reach left gaps whenever the player moved before
@@ -303,9 +306,6 @@ fn scan_loaded_chunks(
                 if started.elapsed() >= budget { break; }
             }
             m::with(|state| state.put_scan_progress(current_cut, key, revision, next, tile));
-            if started.elapsed() >= budget {
-                return;
-            }
             if started.elapsed() >= budget {
                 return;
             }
