@@ -9795,6 +9795,23 @@ mod tests {
     }
 
     #[test]
+    fn zoomed_out_world_map_keeps_explored_chunks_inside_each_texel() {
+        let mut store = Store::default();
+        // At level 5, one texel covers 2 x 2 chunks. The old centre-only
+        // overview missed this explored chunk and rendered the texel blank.
+        store.put(0, 0, grass(64));
+        assert!(store.overview_column(16, 8).is_none());
+        assert!(store.overview_area_column(16, 8, 32).is_some());
+
+        // At the farthest level, preserve a chunk anywhere in the 8 x 8
+        // footprint, not only the chunk containing the texel's centre.
+        let mut far = Store::default();
+        far.put(6, 6, grass(72));
+        assert!(far.overview_column(64, 64).is_none());
+        assert!(far.overview_area_column(64, 64, 128).is_some());
+    }
+
+    #[test]
     fn map_slot_ids_are_negative_and_stable() {
         let mut images = MapImages::default();
         let a = images.id(TileKey { cut: Cut::Surface, level: 0, x: 0, z: 0 });
