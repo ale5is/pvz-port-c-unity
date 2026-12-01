@@ -10168,6 +10168,16 @@ mod tests {
             widgets.iter().find(|widget| widget.action == *action).map(|widget| widget.rect)
         };
 
+        // On narrow Android layouts the ninth control must still remain a
+        // separate touch target and must not collide with the close button.
+        let (_, narrow_widgets) = state.screen([320.0, 240.0], [0.0, 0.0], None, &measure);
+        let narrow_layers = find(&narrow_widgets, &Action::GoPage(Page::Layers))
+            .expect("compact toolbar must retain the Layers shortcut");
+        let narrow_close = find(&narrow_widgets, &Action::Close)
+            .expect("compact toolbar must retain a separate close target");
+        assert!(narrow_layers[0] + narrow_layers[2] <= narrow_close[0],
+            "Layers touch target must not overlap Close on narrow screens");
+
         let (_, widgets) = state.screen(size, [0.0, 0.0], None, &measure);
         let layers = find(&widgets, &Action::GoPage(Page::Layers))
             .expect("world-map toolbar must expose direct Map Layers access");
