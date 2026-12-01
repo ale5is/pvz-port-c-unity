@@ -15,7 +15,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
         // real key-up through Android's input state instead of only removing
         // Atlas' bookkeeping. X, Back and waypoint teleport share this close.
         #[cfg(target_os = "android")]
-        game.android_release_touch_keys(false);
+        game.android_release_atlas_touch_keys();
         // Flush map data immediately on leaving Atlas, so recently explored
         // regions are not lost if the game is closed before the next save tick.
         m::with(|state| state.save_now_and_then(0.0));
