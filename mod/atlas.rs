@@ -10777,6 +10777,42 @@ mod biome_store_persistence_tests {
     use super::*;
 
     #[test]
+    fn partial_biome_scans_resume_and_publish_only_when_complete() {
+        let mut state = State::default();
+        let cut = Cut::Below(31);
+        let chunk = (4, -2);
+        let mut partial = BiomeTile::default();
+        partial.biome[0] = 7;
+        partial.grass[0] = 0x123456;
+
+        state.put_biome_progress(cut, chunk, 10, 96, partial);
+        assert!(!state.maps.biomes.contains_key(&cut), "partial data must not reach map rendering");
+        assert!(state.biome_progress.contains_key(&(cut, chunk)));
+
+        let (next, mut resumed) = state.take_biome_progress(cut, chunk, 10);
+        assert_eq!(next, 96);
+        assert_eq!(resumed.biome[0], 7);
+        resumed.biome[255] = 9;
+        state.put_biome_progress(cut, chunk, 10, 256, resumed);
+        assert!(!state.biome_progress.contains_key(&(cut, chunk)));
+        assert_eq!(state.maps.biome_colour_at(cut, 0, 0, 1), Some(0x123456));
+        assert_eq!(state.maps.biomes.get(&cut).and_then(|store| store.get(chunk)).map(|tile| tile.biome[255]), Some(9));
+    }
+
+    #[test]
+    fn partial_biome_scan_is_discarded_when_world_revision_changes() {
+        let mut state = State::default();
+        let cut = Cut::Surface;
+        let chunk = (0, 0);
+        let mut stale = BiomeTile::default();
+        stale.biome[0] = 99;
+        state.put_biome_progress(cut, chunk, 4, 128, stale);
+        let (next, fresh) = state.take_biome_progress(cut, chunk, 5);
+        assert_eq!(next, 0);
+        assert_eq!(fresh.biome[0], 0);
+    }
+
+    #[test]
     fn biome_updates_invalidate_minimap_and_world_map_images() {
         let mut state = State::default();
         state.change_settings(Settings { biome_map: true, topography: false, ..state.settings() });
