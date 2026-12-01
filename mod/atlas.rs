@@ -5301,6 +5301,7 @@ impl State {
         if self.mode != Mode::Map || button != 0 || !self.map.dragging {
             return false;
         }
+        self.mouse = mouse;
         self.map.dragged += delta[0].abs() + delta[1].abs();
         self.map.pan(delta);
         true
@@ -9713,6 +9714,26 @@ mod tests {
         let before = state.view_maps().store(Cut::Surface).view_budget;
         let _ = state.tile_stamp(key);
         assert_eq!(state.view_maps().store(Cut::Surface).view_budget, before);
+    }
+
+    #[test]
+    fn world_map_pan_tracks_each_pointer_move_and_updates_the_pointer_origin() {
+        let mut state = State::default();
+        state.open_map(Some(&here(OVERWORLD)), None);
+        let size = [480.0, 270.0];
+        let (_, widgets) = state.screen(size, [200.0, 100.0], Some(&here(OVERWORLD)), &measure);
+        state.press(0, [200.0, 100.0], &widgets, Some(&here(OVERWORLD)));
+        assert!(state.map.dragging);
+        let before = state.map.centre;
+        assert!(state.drag(0, [12.0, -7.0], [212.0, 93.0]));
+        assert_eq!(state.mouse, [212.0, 93.0]);
+        assert_ne!(state.map.centre, before);
+        let after_first = state.map.centre;
+        assert!(state.drag(0, [8.0, 5.0], [220.0, 98.0]));
+        assert_eq!(state.mouse, [220.0, 98.0]);
+        assert_ne!(state.map.centre, after_first);
+        state.release(0);
+        assert!(!state.map.dragging);
     }
 
     #[test]
