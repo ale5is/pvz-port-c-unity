@@ -6379,6 +6379,7 @@ impl State {
             ("Light", Action::Opt(6), settings.lighting),
             (mode_label, Action::CycleMapMode, settings.mode != MapMode::Auto),
             ("Biome", Action::Opt(OPTS.iter().position(|opt| opt.key == "biome_map").unwrap_or(0)), settings.biome_map),
+            ("Topo", Action::Opt(OPTS.iter().position(|opt| opt.key == "topography").unwrap_or(0)), settings.topography),
             ("Dim", Action::CycleMapDimension, false),
             ("Radar", Action::GoPage(Page::Radar), settings.dots),
             ("Grid", Action::GoPage(Page::Overlay), settings.chunk_grid != 0),
@@ -6391,7 +6392,7 @@ impl State {
         let close_w = 20.0_f32.min((width - 4.0).max(12.0));
         let close_x = (width - close_w - 3.0).max(left);
         let controls_right = (close_x - 4.0).max(left);
-        let button_w = ((controls_right - left - gap * 6.0) / 7.0).max(12.0);
+        let button_w = ((controls_right - left - gap * 7.0) / 8.0).max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -6480,6 +6481,7 @@ fn atlas_map_button(
     let compact: &[&str] = match label {
         "Light" => &["Luz", "L"],
         "Biome" => &["Biome", "Bio", "B"],
+        "Topo" => &["Topo", "Top", "T"],
         "Auto" => &["Auto", "A"],
         "Surface" => &["Surf", "S"],
         "Cave" => &["Cave", "C"],
