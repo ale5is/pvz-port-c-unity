@@ -46,7 +46,7 @@ The API-80 bridge now captures the biome at each loaded surface column using the
 - `BiomeStore` writes versioned `JMB1` files under each dimension's `biomes/` directory. It uses the existing PackBits codec, atomic temporary-file replacement, dirty-write retention and a 512-tile LRU memory bound.
 - Biome scans read only already-loaded chunks, use a separate revision cache and a 1.8 ms per-frame budget. Distant scan bookkeeping is pruned without deleting persistent map data.
 
-The capture and persistence code has unit tests for codec round trips, invalid/truncated data and per-chunk reload. These tests have been added to the source but have **not yet been run in CI**. The biome layer is not yet wired into the map renderer or a JourneyMap-style layer selector.
+The capture and persistence code has unit tests for codec round trips, invalid/truncated data and per-chunk reload. These tests have been added to the source but have **not yet been run in CI**. The first biome-colour presentation pass is now wired into both the full-screen world-map tile compositor and the minimap image compositor. A `Biome Colour Map` option is available under Block Map settings and a `Biome` toggle is present in the world-map toolbar. The compositors preserve terrain relief/light contrast while applying the correct stored grass, foliage or water tint according to each texel's terrain kind; both image caches include the biome-store revision so a newly scanned chunk refreshes without a terrain rescan. This is an initial biome-colour layer, not yet a complete multi-layer selector: lighting, height/topography and water-depth remain separate follow-up modes, and cave-layer biome sampling still needs a correctness pass.
 
 ## Pavo API-80 implementation status
 
