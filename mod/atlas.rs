@@ -10764,6 +10764,9 @@ mod tests {
             include_str!("atlas_native_hud.rs"),
             include_str!("atlas_native_minimap.rs"),
         ].concat();
+        assert!(bridge.contains("scan_loaded_chunks(game, cut, settings,"));
+        assert!(bridge.contains("m::scan_block_is_filtered"));
+        assert!(bridge.contains("m::scan_block_color"));
         const GAME_SIDE: [(&str, &str); 14] = [
             ("server_folder", "settings.server_folder"),
             ("auto_cave", "settings.auto_cave"),
