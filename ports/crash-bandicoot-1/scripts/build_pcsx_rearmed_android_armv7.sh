@@ -27,13 +27,16 @@ else
   git -C "${WORK}" submodule update --init --recursive
 fi
 export PATH="${TOOLBIN}:${PATH}"
+# Keep these as environment variables, not make command-line overrides:
+# Makefile.libretro appends mandatory include paths and feature defines.
+export CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__"
+export CXXFLAGS="${CFLAGS}"
+export LDFLAGS="-Wl,--no-undefined"
 cd "${WORK}"
 make -f Makefile.libretro clean || true
 make -f Makefile.libretro -j"$(nproc)" \
   platform=unix ARCH=arm LIBPTHREAD= HAVE_PHYSICAL_CDROM=0 USE_ASYNC_CDROM=0 CC="${CC}" CXX="${CXX}" AS="${CC}" CC_AS="${CC}" \
-  CFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
-  CXXFLAGS="-O2 -fPIC -marm -march=armv7-a -mfloat-abi=softfp -DANDROID -D__ANDROID__" \
-  LDFLAGS="-Wl,--no-undefined" DYNAREC=ari64 HAVE_NEON_ASM=0
+  DYNAREC=ari64 HAVE_NEON_ASM=0 BUILTIN_GPU=peops USE_MINIZ=1 USE_LIBRETRO_VFS=0 NDRC_THREAD=0 USE_ASYNC_GPU=0 USE_ASYNC_SPU=0
 CORE="${WORK}/pcsx_rearmed_libretro.so"
 if [[ ! -s "${CORE}" ]]; then
   echo "ERROR: Expected core output not found: ${CORE}" >&2
