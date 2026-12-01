@@ -264,6 +264,38 @@ def patch_input_text(source: str) -> tuple[str, bool]:
     elif source.count(drag_marker) != 1:
         raise SystemExit("Atlas touch-drag marker occurs more than once.")
 
+    cancel_marker = "Pavo: cancel Atlas pointer capture when Android cancels a finger drag."
+    if cancel_marker not in source:
+        cancel_anchor = """        if t.phase == TouchPhase.Cancelled:
+            self.pad.touch_ui.cancel()
+            self.android_release_touch_keys(True)
+            return Ok(True)
+"""
+        if source.count(cancel_anchor) != 1:
+            raise SystemExit(
+                "Expected one Android cancelled-touch release path, "
+                f"found {source.count(cancel_anchor)}."
+            )
+        source = source.replace(
+            cancel_anchor,
+            """        if t.phase == TouchPhase.Cancelled:
+            // Pavo: cancel Atlas pointer capture when Android cancels a finger drag.
+            if crate::game::atlas_mod::screen_open() {
+                crate::game::atlas_mod::with(|state| {
+                    state.release(0);
+                    state.pointer_buttons.clear();
+                });
+            }
+            self.pad.touch_ui.cancel()
+            self.android_release_touch_keys(True)
+            return Ok(True)
+""",
+            1,
+        )
+        changed = True
+    elif source.count(cancel_marker) != 1:
+        raise SystemExit("Atlas cancelled-touch marker occurs more than once.")
+
     release_marker = "Pavo: release Atlas-owned virtual keys even when they are configured as custom keys."
     if release_marker not in source:
         release_anchor = """    pub(super) fn android_menu_touch(
@@ -382,6 +414,10 @@ pub(super) fn android_poll_keyboard(&mut self) {
         self.android_sync_pointer();
         if self.pad.touch_ui.virtual_mouse {
         let direct = self.pad.touch_ui.direct_pointer(t.id, p, t.phase);
+        if t.phase == TouchPhase::Cancelled:
+            self.pad.touch_ui.cancel()
+            self.android_release_touch_keys(True)
+            return Ok(True)
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
@@ -397,6 +433,8 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "let direct = atlas_screen_open || self.pad.touch_ui.direct_pointer(t.id, p, t.phase);" in input_patched
     assert "state.drag(0, delta, p);" in input_patched
     assert "a swipe pans, it is not a wheel gesture" in input_patched
+    assert "state.release(0);" in input_patched
+    assert "state.pointer_buttons.clear();" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays/actions and IME routing; idempotent).")
