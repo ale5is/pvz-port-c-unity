@@ -33,16 +33,31 @@ EXPECTED = {
     "minimap": "settings.minimap",
     "corner": "settings.corner",
     "color_mode": "settings.color_mode",
+}
+missing = [f"{key}: {marker}" for key, marker in EXPECTED.items() if marker not in source]
+for key, marker in EXPECTED.items():
+    print(("PASS: " if marker in source else "FAIL: ") + f"{key} -> {marker}")
+
+# These options are consumed by the portable scanner core, not directly by
+# the API-80 adapter. Check the actual helper source rather than requiring
+# their fields to be redundantly copied into atlas_bridge.rs.
+core = (MOD / "atlas.rs").read_text(encoding="utf-8")
+CORE_EXPECTED = {
     "flowers": "settings.flowers",
     "plants": "settings.plants",
     "leaves": "settings.leaves",
     "stained_glass": "settings.stained_glass",
     "obsidian_roof": "settings.obsidian_roof",
     "roof_y": "settings.roof_y",
+    "blend_grass": "settings.blend_grass",
+    "blend_foliage": "settings.blend_foliage",
+    "blend_water": "settings.blend_water",
+    "show_crops": "settings.show_crops",
 }
-missing = [f"{key}: {marker}" for key, marker in EXPECTED.items() if marker not in source]
-for key, marker in EXPECTED.items():
-    print(("PASS: " if marker in source else "FAIL: ") + f"{key} -> {marker}")
+for key, marker in CORE_EXPECTED.items():
+    if marker not in core:
+        missing.append(f"scanner core {key}: {marker}")
+    print(("PASS: " if marker in core else "FAIL: ") + f"scanner core {key} -> {marker}")
 
 bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 for marker in (
