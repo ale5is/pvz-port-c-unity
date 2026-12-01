@@ -2130,6 +2130,9 @@ settings! {
     layer_y: i32 = 64, "layer", "Layer Mode Height", BlockMap,
         Kind::Slider { min: -64, max: 320, div: 1, unit: "", zero: None };
     color_mode: usize = 0, "color_mode", "Block Color Mode", BlockMap, Kind::Choice(COLOR_MODES);
+    blend_grass: bool = true, "blend_grass", "Blend Grass", BlockMap, Kind::Toggle;
+    blend_foliage: bool = true, "blend_foliage", "Blend Foliage", BlockMap, Kind::Toggle;
+    blend_water: bool = true, "blend_water", "Blend Water", BlockMap, Kind::Toggle;
     auto_cave: usize = 0, "auto_cave", "Auto Cave Mode", BlockMap, Kind::Choice(AUTO_CAVE);
     cave_nether: bool = true, "cave_nether", "Cave Mode in the Nether", BlockMap, Kind::Toggle;
     cave_depth: i32 = 30, "cave_depth", "Cave Mode Depth", BlockMap,
@@ -2724,11 +2727,11 @@ pub fn scan_block_color<C: AsRef<str>>(
         || scan_has_class(classes, "AzaleaBlock")
         || name == "minecraft:vine"
         || name.starts_with("minecraft:cave_vines");
-    let color = if grass_tinted && biome_grass != 0 {
+    let color = if grass_tinted && settings.blend_grass && biome_grass != 0 {
         biome_grass
-    } else if foliage_tinted && biome_foliage != 0 {
+    } else if foliage_tinted && settings.blend_foliage && biome_foliage != 0 {
         biome_foliage
-    } else if water && biome_water != 0 {
+    } else if water && settings.blend_water && biome_water != 0 {
         biome_water
     } else {
         vanilla
@@ -10356,6 +10359,45 @@ mod tests {
             scan_block_color("minecraft:water", &[] as &[&str], 0x445566, true, 0, 0, 0x334455, &base),
             0x334455,
         );
+        assert_eq!(
+            scan_block_color(
+                "minecraft:grass_block",
+                &[] as &[&str],
+                0x445566,
+                false,
+                0x112233,
+                0,
+                0,
+                &Settings { blend_grass: false, ..base },
+            ),
+            0x445566,
+        );
+        assert_eq!(
+            scan_block_color(
+                "minecraft:oak_leaves",
+                &["LeavesBlock"],
+                0x445566,
+                false,
+                0,
+                0x223344,
+                0,
+                &Settings { blend_foliage: false, ..base },
+            ),
+            0x445566,
+        );
+        assert_eq!(
+            scan_block_color(
+                "minecraft:water",
+                &[] as &[&str],
+                0x445566,
+                true,
+                0,
+                0,
+                0x334455,
+                &Settings { blend_water: false, ..base },
+            ),
+            0x445566,
+        );
         let vanilla = Settings { color_mode: 1, ..base };
         assert_eq!(
             scan_block_color("minecraft:grass_block", &[] as &[&str], 0x445566, false, 0x112233, 0, 0, &vanilla),
@@ -10856,7 +10898,7 @@ mod tests {
         // source-level wiring is checked by scripts/check_atlas_bridge_settings.py
         // because the mixin bundler requires every support module to be
         // self-contained and does not accept include_str! references.
-        const GAME_SIDE: [&str; 21] = [
+        const GAME_SIDE: [&str; 24] = [
             "server_folder",
             "auto_cave",
             "cave_nether",
@@ -10872,6 +10914,9 @@ mod tests {
             "minimap",
             "corner",
             "color_mode",
+            "blend_grass",
+            "blend_foliage",
+            "blend_water",
             "flowers",
             "plants",
             "leaves",
