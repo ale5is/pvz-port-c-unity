@@ -10366,3 +10366,31 @@ mod biome_storage_tests {
         assert!(decode_biome_tile(b"JMB1\x00").is_none());
     }
 }
+
+
+#[cfg(test)]
+mod biome_store_persistence_tests {
+    use super::*;
+
+    #[test]
+    fn biome_store_persists_chunks_independently() {
+        let dir = std::env::temp_dir().join(format!("journeymap-biomes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let chunk = (-3, 7);
+        let mut tile = BiomeTile::default();
+        tile.biome[17] = 42;
+        tile.grass[17] = 0x12_3456;
+        tile.foliage[17] = 0x23_4567;
+        tile.dry_foliage[17] = 0x34_5678;
+        tile.water[17] = 0x45_6789;
+
+        let mut store = BiomeStore { dir: Some(dir.clone()), ..BiomeStore::default() };
+        assert!(store.put(chunk, tile.clone()));
+        assert!(store.save());
+
+        let mut reopened = BiomeStore { dir: Some(dir.clone()), ..BiomeStore::default() };
+        assert_eq!(reopened.get(chunk), Some(tile));
+        assert!(reopened.get((chunk.0 + 1, chunk.1)).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
