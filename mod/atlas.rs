@@ -2674,9 +2674,22 @@ pub fn scan_block_color<C: AsRef<str>>(
     if settings.color_mode != 0 {
         return vanilla;
     }
-    let color = if name == "minecraft:grass_block" && biome_grass != 0 {
+    let grass_tinted = name == "minecraft:grass_block"
+        || scan_has_class(classes, "GrassBlock")
+        || [
+            "minecraft:short_grass",
+            "minecraft:tall_grass",
+            "minecraft:fern",
+            "minecraft:large_fern",
+        ].contains(&name);
+    let foliage_tinted = scan_has_class(classes, "LeavesBlock")
+        || scan_has_class(classes, "VineBlock")
+        || scan_has_class(classes, "AzaleaBlock")
+        || name == "minecraft:vine"
+        || name.starts_with("minecraft:cave_vines");
+    let color = if grass_tinted && biome_grass != 0 {
         biome_grass
-    } else if scan_has_class(classes, "LeavesBlock") && biome_foliage != 0 {
+    } else if foliage_tinted && biome_foliage != 0 {
         biome_foliage
     } else if water && biome_water != 0 {
         biome_water
@@ -10266,6 +10279,14 @@ mod tests {
         assert_eq!(
             scan_block_color("minecraft:oak_leaves", &["LeavesBlock"], 0x445566, false, 0, 0x223344, 0, &base),
             0x223344,
+        );
+        assert_eq!(
+            scan_block_color("minecraft:tall_grass", &["TallGrassBlock"], 0x445566, false, 0x445577, 0, 0, &base),
+            0x445577,
+        );
+        assert_eq!(
+            scan_block_color("minecraft:vine", &["VineBlock"], 0x445566, false, 0, 0x667788, 0, &base),
+            0x667788,
         );
         assert_eq!(
             scan_block_color("minecraft:water", &[] as &[&str], 0x445566, true, 0, 0, 0x334455, &base),
