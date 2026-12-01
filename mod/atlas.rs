@@ -3450,6 +3450,8 @@ pub struct State {
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
     /// Biome scans are tracked independently of terrain cuts.
     pub biome_scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
+    /// Partial biome scans survive frame budgets; only complete tiles are published.
+    biome_progress: HashMap<(Cut, (i32, i32)), (u64, usize, BiomeTile)>,
     /// The dimension the maps and the scans are of.
     pub map_dimension: Option<String>,
     /// Whether the server shares its map.
@@ -3543,6 +3545,7 @@ impl Default for State {
             maps: Maps::default(),
             scans: HashMap::new(),
             biome_scans: HashMap::new(),
+            biome_progress: HashMap::new(),
             map_dimension: None,
             share_link: ShareLink::default(),
             share_answer: None,
@@ -4215,6 +4218,7 @@ impl State {
         self.other_maps.open(None);
         self.scans.clear();
         self.biome_scans.clear();
+        self.biome_progress.clear();
         self.shade_cache.clear();
         self.images.clear();
         self.mini_key = None;
@@ -4367,8 +4371,28 @@ impl State {
         }
     }
 
+    /// Takes a partial biome scan if it belongs to the same world revision.
+    /// The tile is moved out and back, avoiding a 5 KiB clone on every frame.
+    pub fn take_biome_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64) -> (usize, BiomeTile) {
+        match self.biome_progress.remove(&(cut, chunk)) {
+            Some((saved_revision, next, tile)) if saved_revision == revision => (next, tile),
+            _ => (0, BiomeTile::default()),
+        }
+    }
+
+    /// Keeps an incomplete scan for the next frame, or publishes it atomically.
+    pub fn put_biome_progress(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, next: usize, tile: BiomeTile) {
+        if next >= 256 {
+            self.biome_progress.remove(&(cut, chunk));
+            self.put_biome_scan(cut, chunk, revision, tile);
+        } else {
+            self.biome_progress.insert((cut, chunk), (revision, next, tile));
+        }
+    }
+
     /// Stores biome data and its independent world revision.
     pub fn put_biome_scan(&mut self, cut: Cut, chunk: (i32, i32), revision: u64, tile: BiomeTile) {
+        self.biome_progress.remove(&(cut, chunk));
         self.biome_scans.insert((cut, chunk), (revision, Instant::now()));
         self.maps.put_biome(cut, chunk, tile);
     }
@@ -4386,6 +4410,9 @@ impl State {
     pub fn forget_far_biome_scans(&mut self, centre: (i32, i32), radius: i32) {
         if self.biome_scans.len() < 4096 { return; }
         self.biome_scans.retain(|(_, (x, z)), _| {
+            (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
+        });
+        self.biome_progress.retain(|(_, (x, z)), _| {
             (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius
         });
     }
