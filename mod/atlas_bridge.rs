@@ -106,7 +106,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
         settings.cave_nether && native_player.dimension == m::NETHER,
     );
     m::with(|state| state.want_cut(cut));
-    scan_loaded_chunks(game, cut, settings.cave_depth, native_player.x, native_player.z);
+    scan_loaded_chunks(game, cut, settings.cave_depth, settings.always_map_caves, settings.always_map_surface, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
@@ -156,6 +156,8 @@ fn scan_loaded_chunks(
     game: &Game<'_>,
     cut: m::Cut,
     cave_depth: i32,
+    always_map_caves: bool,
+    always_map_surface: bool,
     player_x: f64,
     player_z: f64,
 ) {
@@ -186,7 +188,7 @@ fn scan_loaded_chunks(
                 .map_or(chunk.min_y(), |section| {
                     chunk.min_y() + section as i32 * 16 + 15
                 });
-            (top, m::cuts_for_chunk(chunk.min_y(), top, cut, settings.always_map_caves, settings.always_map_surface))
+            (top, m::cuts_for_chunk(chunk.min_y(), top, cut, always_map_caves, always_map_surface))
         })
         .collect();
 
