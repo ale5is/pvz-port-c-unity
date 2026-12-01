@@ -6383,10 +6383,9 @@ fn draw_editor(out: &mut Out<'_>, size: [f32; 2], e: &Editor) {
 
     let title = if e.index.is_some() { "Edit waypoint" } else { "New waypoint" };
     out.text(title, [left, py + 6.0], INK);
-    if let Some(i) = e.index {
-        let del_w = out.width("Delete") + 8.0;
-        out.button([left + inner - del_w, py + 4.0, del_w, 12.0], "Delete", Action::Delete(i), false);
-    }
+    // Deletion stays in the waypoint list, where it has a two-tap confirmation.
+    // Keeping it out of the edit form prevents an accidental destructive tap
+    // while selecting or renaming the name field on small touch screens.
 
     out.text("Name", [left, py + 20.0], MUTED);
     text_field(out, [left, py + 30.0, inner - 24.0, 14.0], &e.name, e.focus == Field::Name, Field::Name);
