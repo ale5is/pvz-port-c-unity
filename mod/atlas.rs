@@ -21,11 +21,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
-/// The mod's id (its data folder and its keys' lines), name and version.
+/// The legacy internal id (kept to preserve existing settings and saved maps), display name and version.
 pub const ID: &str = "atlas";
-pub const NAME: &str = "Horizon Atlas";
+pub const NAME: &str = "JourneyMap";
 pub const VERSION: &str = "0.3.0";
-pub const DESCRIPTION: &str = "A smooth minimap, a world map of everywhere you have been and waypoints on both. M opens the map, B makes a waypoint, U lists them.";
+pub const DESCRIPTION: &str = "JourneyMap: a live minimap, an explored world map, configurable layers and waypoints. M opens the map, B makes a waypoint, U lists them.";
 /// Where bugs and ideas go: the last button of Options > Mods > Atlas.
 pub const ISSUES_URL: &str = "https://github.com/MrCloudy2/horizon-atlas/issues";
 const REPORT_LABEL: &str = "Report an Issue";
