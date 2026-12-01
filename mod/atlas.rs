@@ -1565,8 +1565,7 @@ impl Store {
             color,
             (height / i64::from(count)) as i16,
             (depth / u64::from(count)) as u8,
-            ((((sky_light + u64::from(count / 2)) / u64::from(count)).min(15) as u8) << 4)
-                | ((block_light + u64::from(count / 2)) / u64::from(count)).min(15) as u8,
+            average_packed_light(sky_light, block_light, count),
         ))
     }
 
@@ -2728,6 +2727,17 @@ fn tint(image: &mut [u8], o: usize, rgb: [u16; 3]) {
 #[inline]
 fn light_overlay_dark(color: u32, packed_light: u8, level: i32) -> bool {
     color & KIND == LAND && color & WALL == 0 && i32::from(packed_light) < level
+}
+
+/// Average the packed light channels independently; averaging the byte as a
+/// whole would let the block-light low nibble carry into the sky-light high
+/// nibble and produce a false brightness value.
+#[inline]
+fn average_packed_light(sky_sum: u64, block_sum: u64, count: u32) -> u8 {
+    let count = u64::from(count.max(1));
+    let sky = ((sky_sum + count / 2) / count).min(15) as u8;
+    let block = ((block_sum + count / 2) / count).min(15) as u8;
+    (sky << 4) | block
 }
 
 /// Draws the chunk borders on a composed minimap image, `width` texels wide
@@ -9916,6 +9926,14 @@ mod tests {
         s.change_settings(Settings { light_level: 0, ..st });
         assert!(s.update_minimap_lit(8.5, 8.5, 0.0, &|_, _, _| 0));
         assert_eq!(s.mini_image, plain);
+    }
+
+    #[test]
+    fn overview_light_averages_sky_and_block_nibbles_independently() {
+        // (sky 1, block 15) and (sky 2, block 0) average to sky 2,
+        // block 8. Averaging the packed bytes would incorrectly yield 0x1f.
+        assert_eq!(average_packed_light(3, 15, 2), 0x28);
+        assert_eq!(average_packed_light(0, 0, 0), 0);
     }
 
     #[test]
