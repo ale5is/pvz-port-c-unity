@@ -378,7 +378,7 @@ pub(super) fn android_poll_keyboard(&mut self) {
 """
     input_patched, input_changed = patch_input_text(input_fixture)
     assert input_changed
-    assert input_patched.count("screen_open()") == 2
+    assert input_patched.count("screen_open()") == 3
     assert ".filter(|_| !crate::game::atlas_mod::screen_open())" in input_patched
     assert "&& !crate::game::atlas_mod::screen_open()" in input_patched
     assert "crate::game::atlas_android_ime::poll(self);" in input_patched
