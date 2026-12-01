@@ -29,7 +29,7 @@ Esto no equivale a crear un perfil provisional ni a copiar datos del perfil. Las
 2. Ejecutar la build provisional en Android hasta que el compilador del juego genere los dos archivos en `Android/data/org.nxnative.android/files/games/0100D1B006744000/glslc_capture/`.
 3. Aplicar el patcher versionado al checkout temporal exacto del SHA upstream: `python3 ports/crash-nst-android/patches/droidplay-f9c4792/apply_patch.py /ruta/droidplay-core`. El script comprueba el commit y el blob SHA de `Launcher.java`, y rechaza anclas ambiguas o archivos ya existentes.
 4. La nueva sección aparece solo en los ajustes del title ID Crash. Usa `ACTION_CREATE_DOCUMENT`, `CATEGORY_OPENABLE` y MIME `application/zip`; no pide permisos generales ni recorre otras carpetas. Guarda el title ID seleccionado en preferencias para sobrevivir a la recreación de Activity.
-5. La exportación corre en un worker, acepta solo los dos nombres fijos, comprueba el magic/longitud GLSLC y límite de tamaño, calcula SHA-256, crea el manifest y transmite ZIP al URI SAF. Comprueba que los archivos no cambiaron durante la escritura y elimina el documento incompleto si el proveedor permite hacerlo. Los originales nunca se modifican.
+5. La exportación corre en un worker, acepta solo los dos nombres fijos, comprueba el magic/longitud GLSLC y límite de tamaño, calcula SHA-256, crea el manifest y transmite ZIP al URI SAF. Comprueba que los archivos no cambiaron durante la escritura y no borra automáticamente el documento elegido si ocurre un error (para no eliminar un archivo previo que el usuario haya seleccionado para sobrescribir); si queda un ZIP incompleto, el usuario puede descartarlo desde el proveedor. Los originales nunca se modifican.
 6. En el PC, validar ZIP y cabeceras GLSLC; después instalar los archivos en la carpeta de extracción local de la versión que el script usa para `glslc_capture/`.
 7. Volver al checkout oficial, con el perfil Crash registrado intacto, y reejecutar el build para que `capture_glslc` vea que el conjunto `glslc_wanted` ya está completo y reutilice los archivos. Confirmar en el log que aparece la reutilización, no "building the Mac host".
 8. Continuar split, traducción Vulkan, host Android y empaquetado. Comparar hashes y claves del shader map.
@@ -59,7 +59,7 @@ La implementación fuente está en `patches/droidplay-f9c4792/crash/LauncherShad
 - persiste el title ID durante el selector para soportar recreación de Activity;
 - cierra Crash antes de abrir el selector si el juego sigue ejecutándose;
 - valida nombres, tamaño, magic y longitud interna; calcula SHA-256 y genera el manifest;
-- escribe el ZIP en worker thread mediante `ContentResolver`, verifica que los archivos no cambiaron y no altera los originales.
+- escribe el ZIP en worker thread mediante `ContentResolver`, verifica que los archivos no cambiaron y no altera los originales. Si la escritura falla, informa el error y deja el documento incompleto para que el usuario decida si lo descarta; nunca elimina automáticamente el URI elegido.
 
 Aplicación en un checkout desechable del SHA fijado:
 ```sh
