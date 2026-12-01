@@ -9660,6 +9660,16 @@ mod tests {
     }
 
     #[test]
+    fn checking_a_world_map_tile_stamp_keeps_the_frame_read_budget() {
+        let mut state = State::default();
+        let key = TileKey { cut: Cut::Surface, level: 5, x: 0, z: 0 };
+        state.begin_map_frame();
+        let before = state.view_maps().store(Cut::Surface).view_budget;
+        let _ = state.tile_stamp(key);
+        assert_eq!(state.view_maps().store(Cut::Surface).view_budget, before);
+    }
+
+    #[test]
     fn world_map_tiles_cover_the_screen_at_a_pixel_or_more() {
         assert_eq!(map_level(0.25), 0);
         assert_eq!(map_level(1.0), 0);
