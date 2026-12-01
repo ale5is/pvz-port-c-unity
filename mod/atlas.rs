@@ -3100,6 +3100,7 @@ impl Maps {
             self.biome_used.clear();
             self.biome_clock = 1;
             for cut in self.biomes.keys().copied() {
+                self.biome_clock = self.biome_clock.wrapping_add(1);
                 self.biome_used.insert(cut, self.biome_clock);
             }
             return;
@@ -5559,7 +5560,9 @@ impl State {
     pub fn mini_here(&self, here: &Here) -> Option<Here> {
         let to = self.map_shown.as_ref().filter(|_| self.settings().mini_follows)?;
         // The End and the rest aren't scaled: the same place.
-        let pos = convert(here.pos, &here.dimension, to).unwrap_or(here.pos);
+        // Do not display the player's coordinates in an unrelated dimension
+        // when no safe coordinate transform is known.
+        let pos = convert(here.pos, &here.dimension, to)?;
         Some(Here { pos, dimension: to.clone(), yaw: here.yaw })
     }
 
@@ -9268,6 +9271,11 @@ mod tests {
         s.settings = Some(Settings { mini_follows: false, ..Settings::default() });
         assert!(s.mini_here(&h).is_none());
         s.settings = None;
+        // An unsupported dimension must not be treated as the same coordinates.
+        let custom = Here { dimension: "modded:moon".into(), ..h.clone() };
+        s.show_dimension("modded:unknown", Some(&custom));
+        assert_eq!(s.map.centre, [21.0, 21.0], "unsupported conversion preserves the last valid centre");
+        assert!(s.mini_here(&custom).is_none(), "unsupported conversion must not misplace the minimap");
         // The End: the same place, unscaled.
         assert_eq!(s.switch_dimension(&h), "JourneyMap: the maps show The End");
         assert_eq!(s.mini_here(&h).map(|m| m.pos), Some(h.pos));
@@ -10271,6 +10279,10 @@ mod tests {
         assert_eq!(surface_only, vec![Cut::Surface]);
         let active_cave_only = cuts_for_chunk(-64, 319, Cut::Below(47), false, false);
         assert_eq!(active_cave_only, vec![Cut::Below(47)]);
+        let all_caves = cuts_for_chunk(-64, 319, Cut::Below(47), true, false);
+        assert!(all_caves.len() > 1, "the all-caves option maps background slices");
+        assert_eq!(all_caves[0], Cut::Below(47));
+        assert!(!all_caves.contains(&Cut::Surface));
     }
 
     #[test]
