@@ -729,18 +729,51 @@ pub struct BiomeStore {
     chunks: HashMap<(i32, i32), Box<BiomeTile>>,
     missing: HashSet<(i32, i32)>,
     dirty: HashSet<(i32, i32)>,
+    used: HashMap<(i32, i32), u64>,
+    clock: u64,
 }
+const MAX_BIOME_TILES: usize = 512;
+
 impl BiomeStore {
+    fn touch(&mut self, chunk: (i32, i32)) {
+        self.clock = self.clock.wrapping_add(1);
+        self.used.insert(chunk, self.clock);
+    }
+
+    /// Keep the mobile cache bounded. Dirty entries are written before they
+    /// can be evicted; a failed write leaves the tile resident and dirty.
+    fn trim(&mut self) {
+        while self.chunks.len() > MAX_BIOME_TILES {
+            let oldest = self.used.iter()
+                .filter(|(chunk, _)| !self.dirty.contains(chunk))
+                .min_by_key(|(_, used)| **used)
+                .map(|(chunk, _)| *chunk)
+                .or_else(|| self.used.iter().min_by_key(|(_, used)| **used).map(|(chunk, _)| *chunk));
+            let Some(chunk) = oldest else { break; };
+            if self.dirty.contains(&chunk) {
+                if self.write(chunk).is_err() { break; }
+                self.dirty.remove(&chunk);
+            }
+            self.chunks.remove(&chunk);
+            self.used.remove(&chunk);
+        }
+    }
     fn path(&self, chunk: (i32, i32)) -> Option<PathBuf> {
         Some(self.dir.as_ref()?.join(format!("c.{}.{}.jmb", chunk.0, chunk.1)))
     }
     fn load(&mut self, chunk: (i32, i32)) {
-        if self.chunks.contains_key(&chunk) || self.missing.contains(&chunk) { return; }
+        if self.chunks.contains_key(&chunk) {
+            self.touch(chunk);
+            return;
+        }
+        if self.missing.contains(&chunk) { return; }
         let tile = self.path(chunk)
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| decode_biome_tile(&bytes));
         if let Some(tile) = tile {
             self.chunks.insert(chunk, Box::new(tile));
+            self.touch(chunk);
+            self.trim();
         } else {
             self.missing.insert(chunk);
         }
@@ -755,6 +788,8 @@ impl BiomeStore {
         self.missing.remove(&chunk);
         self.chunks.insert(chunk, Box::new(tile));
         self.dirty.insert(chunk);
+        self.touch(chunk);
+        self.trim();
         true
     }
     fn write(&self, chunk: (i32, i32)) -> std::io::Result<()> {
@@ -775,6 +810,7 @@ impl BiomeStore {
             if self.write(chunk).is_ok() { self.dirty.remove(&chunk); }
             else { all = false; }
         }
+        self.trim();
         all
     }
 }
