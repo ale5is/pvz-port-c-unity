@@ -592,7 +592,7 @@ impl MapMode {
     pub const ALL: [MapMode; 3] = [MapMode::Auto, MapMode::Cave, MapMode::Layer];
     pub fn label(self) -> &'static str {
         match self {
-            MapMode::Auto => "Auto",
+            MapMode::Auto => "Surface",
             MapMode::Cave => "Cave",
             MapMode::Layer => "Layer",
         }
@@ -605,13 +605,13 @@ pub fn band_top(y: i32) -> i32 {
     y.div_euclid(CUT_DEPTH) * CUT_DEPTH + CUT_DEPTH - 1
 }
 
-/// The cut `mode` shows for a player whose head is at `head`: `covered`
-/// when no sky light reaches it, `ceiling` in a dimension with a roof (the
-/// Nether).
-pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, covered: bool, ceiling: bool) -> Cut {
+/// The cut both maps show. Surface mode is independent of player height,
+/// light and ceilings: every visit contributes to one continuous JourneyMap-style
+/// surface map. Cave and Layer remain explicit alternatives.
+pub fn cut_for(mode: MapMode, layer_y: i32, head: i32, _covered: bool, _ceiling: bool) -> Cut {
     match mode {
-        MapMode::Auto if !covered && !ceiling => Cut::Surface,
-        MapMode::Auto | MapMode::Cave => Cut::Below(band_top(head)),
+        MapMode::Auto => Cut::Surface,
+        MapMode::Cave => Cut::Below(band_top(head)),
         MapMode::Layer => Cut::Below(layer_y),
     }
 }
@@ -1678,7 +1678,7 @@ settings! {
     fps_limit: i32 = 60, "fps_limit", "Minimap FPS Limit", View,
         Kind::Slider { min: 5, max: 240, div: 1, unit: "", zero: None };
 
-    mode: MapMode = MapMode::Auto, "mode", "Cave Mode", BlockMap, Kind::Choice(MODES);
+    mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
     layer_y: i32 = 64, "layer", "Layer Mode Height", BlockMap,
         Kind::Slider { min: -64, max: 320, div: 1, unit: "", zero: None };
     color_mode: usize = 0, "color_mode", "Block Color Mode", BlockMap, Kind::Choice(COLOR_MODES);
@@ -8991,8 +8991,9 @@ mod tests {
     #[test]
     fn modes_choose_the_cut_and_cuts_keep_their_own_maps() {
         assert_eq!(cut_for(MapMode::Auto, 64, 70, false, false), Cut::Surface);
-        assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Below(31));
-        assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Below(111));
+        assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Surface);
+        assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Surface);
+        assert_eq!(cut_for(MapMode::Auto, 64, -48, true, true), Cut::Surface);
         assert_eq!(cut_for(MapMode::Cave, 64, -3, false, false), Cut::Below(-1));
         assert_eq!(cut_for(MapMode::Layer, 40, 100, false, false), Cut::Below(40));
         let mut maps = Maps::default();
