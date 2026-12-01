@@ -10962,9 +10962,11 @@ mod tests {
             last = stamp;
             assert!(frames < 64, "never all read");
         }
-        // 64 regions at 3 a frame (stamps and images both): 11 frames, and
-        // one more to see it settled.
-        assert!((11..=23).contains(&frames), "{frames}");
+        // Stamps and image composition each receive MAP_READS reads per
+        // frame. Allow a small number of extra frames for region boundaries
+        // and for the final unchanged stamp to be observed.
+        let minimum = ((64 + MAP_READS * 2 - 1) / (MAP_READS * 2)) as usize;
+        assert!((minimum..=minimum + 12).contains(&frames), "{frames}");
         assert!(again.regions_loaded() <= MAX_REGIONS);
         let drawn = img.chunks(4).filter(|p| p[3] == 255).count();
         assert!(drawn >= 64, "{drawn}");
