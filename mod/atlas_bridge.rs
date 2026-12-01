@@ -186,7 +186,7 @@ fn scan_loaded_chunks(
                 .map_or(chunk.min_y(), |section| {
                     chunk.min_y() + section as i32 * 16 + 15
                 });
-            (top, m::cuts_for_chunk(chunk.min_y(), top, cut))
+            (top, m::cuts_for_chunk(chunk.min_y(), top, cut, settings.always_map_caves, settings.always_map_surface))
         })
         .collect();
 
