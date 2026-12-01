@@ -7874,6 +7874,13 @@ mod tests {
         assert!(widgets.iter().any(|w| w.action == Action::Focus(Field::Name)));
         assert!(!widgets.iter().any(|w| matches!(&w.action, Action::Delete(_))));
 
+        s.key(
+            "key.keyboard.backspace",
+            false,
+            None,
+            [DEFAULT_MAP, DEFAULT_CREATE, DEFAULT_LIST, DEFAULT_SETTINGS],
+        );
+        assert!(matches!(&s.mode, Mode::Edit(editor) if editor.name == "Old bas"));
         s.act(Action::Focus(Field::Name), None);
         s.act(Action::ClearName, None);
         assert!(matches!(&s.mode, Mode::Edit(editor) if editor.name.is_empty()));
