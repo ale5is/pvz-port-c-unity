@@ -52,6 +52,9 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --install "ndk;28.2.13676358" "build-tools;35.0.0" "platforms;android-36"
 
+      - name: Test repeated Android ABI source patching
+        run: python scripts/test_android_build_patch_idempotence.py
+
       - name: Patch Android Back, touch routing and JourneyMap IME
         run: |
           python scripts/patch_atlas_android_back.py --self-test
