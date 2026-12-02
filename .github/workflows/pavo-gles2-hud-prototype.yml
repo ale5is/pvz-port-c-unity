@@ -1,9 +1,6 @@
 name: Pavo GLES2 HUD surface prototype
 
 on:
-  push:
-    branches:
-      - port/android-5-low-end
   workflow_dispatch:
     inputs:
       build_prototype_apk:
