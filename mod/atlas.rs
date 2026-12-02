@@ -4565,6 +4565,9 @@ impl State {
             .and_then(|t| parse_flag(t.trim()));
         self.share_later = false;
         self.share_told = false;
+        // A server offer belongs to the old connection/world. Never carry it
+        // into a different server or accidentally request a map it did not offer.
+        self.share_link = ShareLink::default();
         // Do not retain the previous world's GPU-upload source while the
         // next world's first chunks are still being discovered.
         self.mini_key = None;
@@ -8864,9 +8867,12 @@ mod tests {
         state.mini_ready = true;
         state.mini_uploaded = Some(Instant::now());
         state.mini_composed = Some(Instant::now());
+        state.share_link = ShareLink { offered: true, from: Some("old-server".into()) };
 
         state.load_world(Some("world-second-save".into()), dir.clone());
 
+        assert!(!state.share_link.offered);
+        assert!(state.share_link.from.is_none());
         assert_eq!(state.world.as_deref(), Some("world-second-save"));
         assert!(state.mini_image.is_empty());
         assert_eq!(state.mini_n, 2, "switching worlds preserves the configured minimap texture side");
