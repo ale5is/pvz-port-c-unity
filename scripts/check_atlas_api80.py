@@ -158,6 +158,7 @@ def main() -> None:
     core = (ROOT / "mod/atlas.rs").read_text(encoding="utf-8")
     if (
         "self.hello_for = None;" not in core
+        or "self.share_link = ShareLink::default();" not in core
         or "an incomplete transfer must be retried" not in core
         or "&& !f.done_sent" not in core
     ):

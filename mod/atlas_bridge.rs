@@ -2757,6 +2757,9 @@ pub(super) fn share_level_tick(game: &mut Game<'_>, dimension: &str) {
     }
     let tick_started = Instant::now();
     let world_dir = game.native_world_dir();
+    // Horizon API 80 exposes the integrated host's LAN guests here. A remote
+    // dedicated server must run its own compatible server-side implementation
+    // before it can offer JourneyMap data to clients.
     let players = game.native_server_players();
     let sends = SERVER.with(|cell| {
         let mut sv = cell.borrow_mut();
