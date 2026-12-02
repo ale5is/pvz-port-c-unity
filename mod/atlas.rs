@@ -5652,6 +5652,10 @@ impl State {
             return "JourneyMap: join a server first".into();
         };
         self.share_answer = Some(yes);
+        // A changed answer starts a fresh request. In particular, refusing
+        // and later accepting again must not leave hello_for latched to the
+        // previous session and silently prevent a new catch-up.
+        self.maps.shared.hello_for = None;
         if !yes {
             // What already came is kept; what was on its way isn't taken.
             self.maps.shared.inbox.clear();
@@ -8759,7 +8763,11 @@ impl ShareClient {
             }
             Some(FromServer::Done(d, upto)) if d == dimension => {
                 if self.dropped {
+                    // The inbox overflowed, so this catch-up was incomplete.
+                    // Re-open the hello gate: the bridge will request the
+                    // missing range again after it drains the queued chunks.
                     self.dropped = false;
+                    self.hello_for = None;
                 } else {
                     self.inbox.push_back(Shared::Done(upto));
                 }
@@ -9624,8 +9632,10 @@ mod tests {
         c.receive(OVERWORLD, &encode_done(OVERWORLD, 9));
         assert_eq!(c.inbox.len(), 4);
         assert!(matches!(c.inbox.back(), Some(Shared::Done(9))));
-        // Too much to hold: the Done doesn't count.
+        // Too much to hold: the Done doesn't count, and the next frame
+        // must be able to ask for the incomplete range again.
         let mut c = ShareClient::default();
+        c.hello_for = Some(PathBuf::from("previous-session"));
         let mut out: VecDeque<_> = (0..MAX_INBOX as u64 + 5).map(|v| (v, b.clone())).collect();
         while !out.is_empty() {
             for m in pack_chunks(OVERWORLD, &mut out, usize::MAX) {
@@ -9635,6 +9645,7 @@ mod tests {
         c.receive(OVERWORLD, &encode_done(OVERWORLD, 9));
         assert_eq!(c.inbox.len(), MAX_INBOX);
         assert!(!c.inbox.iter().any(|s| matches!(s, Shared::Done(_))));
+        assert!(c.hello_for.is_none(), "an incomplete transfer must be retried");
     }
 
     #[test]
