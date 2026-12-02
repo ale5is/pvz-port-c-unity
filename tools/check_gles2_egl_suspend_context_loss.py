@@ -98,6 +98,17 @@ ordered = (
 positions = [teardown.find(marker) for marker in ordered]
 if any(position < 0 for position in positions) or positions != sorted(positions):
     raise SystemExit("BLOCKED: teardown must check and order unbind, surface, context, display and window release")
+if "bool display_initialized = false;" not in code:
+    raise SystemExit("BLOCKED: EGL owner must distinguish acquired display from initialized display")
+if "owner->display_initialized = true;" not in code[code.find("eglInitialize(owner->display"):code.find("const EGLint attributes[]")]:
+    raise SystemExit("BLOCKED: successful eglInitialize must be recorded before later cleanup")
+if "if (owner->display_initialized)" not in teardown:
+    raise SystemExit("BLOCKED: teardown must not call eglTerminate for a display whose initialization failed")
+if "owner->display_initialized = false;" not in teardown:
+    raise SystemExit("BLOCKED: successful eglTerminate must clear initialized-display ownership")
+if "EGL surface or context exists without an initialized display" not in teardown:
+    raise SystemExit("BLOCKED: inconsistent EGL display/resource ownership must fail closed")
+
 for operation in ("eglDestroySurface during teardown", "eglDestroyContext during teardown", "eglTerminate during teardown"):
     if f'fail(owner, "{operation}");' not in teardown:
         raise SystemExit("BLOCKED: teardown does not report " + operation)
