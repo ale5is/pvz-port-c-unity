@@ -294,6 +294,9 @@ def patch_input_text(source: str) -> tuple[str, bool]:
             raise SystemExit("Expected one Android menu-touch method to insert Atlas key release helper.")
         helper = """    // Pavo: release Atlas-owned virtual keys even when they are configured as custom keys.
     pub(super) fn android_release_atlas_touch_keys(&mut self) {
+        if let Ok(mut pinch) = PAVO_ATLAS_PINCH.lock() {
+            *pinch = PavoAtlasPinch::default();
+        }
         self.pad.touch_ui.clear_modifiers();
         self.pad.touch_ui.cancel_relative();
         for right in self.pad.touch_ui.release_all_mouse() {
@@ -321,6 +324,134 @@ def patch_input_text(source: str) -> tuple[str, bool]:
         changed = True
     elif source.count(release_marker) != 1:
         raise SystemExit("Atlas touch-key release marker occurs more than once.")
+
+
+    pinch_static_marker = "Pavo: JourneyMap two-finger pinch state."
+    if pinch_static_marker not in source:
+        import_anchor = "use winit::event::{Touch, TouchPhase};\\n"
+        if source.count(import_anchor) != 1:
+            raise SystemExit("Expected one winit Touch import for JourneyMap pinch support.")
+        static_block = """// Pavo: JourneyMap two-finger pinch state.
+#[derive(Default)]
+struct PavoAtlasPinch {
+    points: std::collections::HashMap<u64, [f32; 2]>,
+    last_distance: Option<f32>,
+    active: bool,
+}
+static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(PavoAtlasPinch::default()));
+
+"""
+        source = source.replace(import_anchor, import_anchor + static_block, 1)
+        changed = True
+    elif source.count(pinch_static_marker) != 1:
+        raise SystemExit("JourneyMap pinch state marker occurs more than once.")
+
+    pinch_method_marker = "Pavo: apply two-finger pinch to the JourneyMap world map."
+    if pinch_method_marker not in source:
+        menu_anchor = "    pub(super) fn android_menu_touch(\\n"
+        if source.count(menu_anchor) != 1:
+            raise SystemExit("Expected one Android menu-touch method for JourneyMap pinch support.")
+        pinch_method = """    // Pavo: apply two-finger pinch to the JourneyMap world map.
+    fn android_atlas_pinch(&mut self, touch: &Touch) -> bool {
+        let map_open = crate::game::atlas_mod::with(|state| {
+            matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
+        });
+        let mut gesture = PAVO_ATLAS_PINCH
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !map_open {
+            *gesture = PavoAtlasPinch::default();
+            return false;
+        }
+        let Some(gui) = self.gui_scale() else {
+            return false;
+        };
+        let point = [
+            touch.location.x as f32 / gui.scale,
+            touch.location.y as f32 / gui.scale,
+        ];
+        match touch.phase {
+            TouchPhase::Started => {
+                gesture.points.insert(touch.id, point);
+                if gesture.points.len() >= 2 {
+                    gesture.active = true;
+                }
+            }
+            TouchPhase::Moved => {
+                if gesture.points.contains_key(&touch.id) {
+                    gesture.points.insert(touch.id, point);
+                }
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                gesture.points.remove(&touch.id);
+            }
+        }
+        let active = gesture.active;
+        let pinch = if active && gesture.points.len() >= 2 {
+            let mut points = gesture.points.values();
+            let a = *points.next().expect("two touch points");
+            let b = *points.next().expect("two touch points");
+            let distance = (a[0] - b[0]).hypot(a[1] - b[1]).max(12.0);
+            let midpoint = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            let steps = gesture.last_distance.map(|previous| {
+                (distance / previous).ln() / 1.15_f32.ln()
+            });
+            gesture.last_distance = Some(distance);
+            steps.map(|value| (value.clamp(-2.0, 2.0), midpoint))
+        } else {
+            gesture.last_distance = None;
+            None
+        };
+        if active && gesture.points.is_empty() {
+            *gesture = PavoAtlasPinch::default();
+        }
+        drop(gesture);
+
+        if active {
+            crate::game::atlas_mod::with(|state| {
+                let held: Vec<i32> = state.pointer_buttons.iter().copied().collect();
+                for button in held {
+                    state.release(button);
+                }
+                state.pointer_buttons.clear();
+            });
+            if let Some((steps, midpoint)) = pinch.filter(|(steps, _)| steps.abs() >= 0.015) {
+                crate::game::atlas_mod::with(|state| {
+                    state.map.zoom(f64::from(steps), midpoint, state.screen_size);
+                });
+            }
+        }
+        active
+    }
+
+"""
+        source = source.replace(menu_anchor, pinch_method + menu_anchor, 1)
+        changed = True
+    elif source.count(pinch_method_marker) != 1:
+        raise SystemExit("JourneyMap pinch method marker occurs more than once.")
+
+    call_marker = "Pavo: dispatch pinch before the single-pointer virtual mouse path."
+    if call_marker not in source:
+        call_anchor = """        let atlas_screen_open = crate::game::atlas_mod::screen_open();
+        if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {
+"""
+        if source.count(call_anchor) != 1:
+            raise SystemExit("Expected one patched Android menu-touch virtual-mouse branch.")
+        source = source.replace(
+            call_anchor,
+            """        let atlas_screen_open = crate::game::atlas_mod::screen_open();
+        // Pavo: dispatch pinch before the single-pointer virtual mouse path.
+        if self.android_atlas_pinch(t) {
+            return;
+        }
+        if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {
+""",
+            1,
+        )
+        changed = True
+    elif source.count(call_marker) != 1:
+        raise SystemExit("JourneyMap pinch dispatch marker occurs more than once.")
 
     return source, changed
 
@@ -431,6 +562,10 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "state.drag(0, delta, p);" not in input_patched
     assert "state.release(0);" in input_patched
     assert "state.pointer_buttons.clear();" in input_patched
+    assert "PAVO_ATLAS_PINCH" in input_patched
+    assert "fn android_atlas_pinch" in input_patched
+    assert "if self.android_atlas_pinch(t)" in input_patched
+    assert "state.map.zoom(f64::from(steps), midpoint, state.screen_size);" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays, single-path map swipes, IME routing; idempotent).")
