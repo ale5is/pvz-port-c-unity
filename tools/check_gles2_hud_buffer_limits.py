@@ -52,7 +52,10 @@ for shader_name in ("kFragmentShader", "kPortalShader"):
     shader_start = hud_source.find("const char* " + shader_name)
     if shader_start < 0:
         raise SystemExit("BLOCKED: missing HUD fragment shader " + shader_name)
-    shader_end = hud_source.find(";", shader_start)
+    next_shader = hud_source.find("\\nconst char* ", shader_start + 1)
+    next_function = hud_source.find("\\nGLuint compile_shader(", shader_start + 1)
+    ends = [value for value in (next_shader, next_function) if value >= 0]
+    shader_end = min(ends) if ends else len(hud_source)
     shader = hud_source[shader_start:shader_end]
     if "GL_FRAGMENT_PRECISION_HIGH" not in shader or "precision mediump float;" not in shader:
         raise SystemExit("BLOCKED: " + shader_name + " must compile on GLES2 devices without fragment highp")
