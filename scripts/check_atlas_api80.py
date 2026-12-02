@@ -144,6 +144,12 @@ def main() -> None:
         "m::ShareServer",
         "m::share_column",
         "m::encode_hello",
+        "p.permission >= 2",
+        "mode == m::SHARE_ALL",
+        "if !s.settings().server_map || !s.share_wanted()",
+        "SHARE_SCAN_BUDGET",
+        "SHARE_APPLY_BUDGET",
+        "native_net_send_to_player",
     ):
         if marker not in bridge:
             missing_share.append(f"bridge missing {marker}")
