@@ -230,6 +230,9 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             run.vertex_count > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())) {
             error_ = "HUD draw run exceeds vertex buffer"; return false;
         }
+        if (run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0) {
+            error_ = "HUD triangle draw run is not aligned to complete triangles"; return false;
+        }
         if (run.blend > 5) {
             error_ = "Unknown Horizon HUD blend mode"; return false;
         }
