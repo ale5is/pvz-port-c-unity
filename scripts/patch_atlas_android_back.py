@@ -396,6 +396,13 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
                 gesture.points.remove(&touch.id);
             }
         }
+        // When one finger lifts, immediately return control to the
+        // remaining finger. Keeping the gesture latched until every finger
+        // lifts makes one-finger panning appear broken after a pinch.
+        if gesture.active && gesture.points.len() < 2 {
+            gesture.active = false;
+            gesture.last_distance = None;
+        }
         let active = gesture.active;
         let just_started = !was_active && active;
         let pinch = if active && gesture.points.len() >= 2 {
@@ -424,7 +431,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             gesture.last_distance = None;
             None
         };
-        if active && gesture.points.is_empty() {
+        if gesture.points.is_empty() {
             *gesture = PavoAtlasPinch::default();
         }
         drop(gesture);
@@ -600,6 +607,8 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "self.pad.touch_ui.cancel();" in input_patched
     assert "distance >= previous * 1.45" in input_patched
     assert "distance <= previous / 1.45" in input_patched
+    assert "gesture.active && gesture.points.len() < 2" in input_patched
+    assert "gesture.last_distance = None;" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays, single-path map swipes, IME routing; idempotent).")
