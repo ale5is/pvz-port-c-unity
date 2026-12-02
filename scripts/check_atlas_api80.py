@@ -168,11 +168,16 @@ def main() -> None:
 
     workflow = (ROOT / ".github/workflows/build-horizon-078-svc-jade.yml").read_text(encoding="utf-8")
     trigger = workflow.split("permissions:", 1)[0]
-    if "workflow_dispatch:" not in trigger or "push:" in trigger or "pull_request:" in trigger:
-        raise SystemExit("Android APK workflow must remain manual until the final build is authorized.")
+    if "workflow_dispatch:" not in trigger or "pull_request:" in trigger:
+        raise SystemExit("Android APK workflow must not launch duplicate PR builds.")
+    if "push:" in trigger and "branches: [fix/atlas-android-back-map]" not in trigger:
+        raise SystemExit("Final Android APK build must trigger only from the JourneyMap implementation branch.")
 
     print("JourneyMap API-80 server/client sharing hooks and lifecycle: OK")
-    print("Android APK workflow is manual-only during implementation.")
+    if "push:" in trigger:
+        print("Android APK workflow is configured for the single final branch-push build.")
+    else:
+        print("Android APK workflow remains manual-only while implementation is in progress.")
 
 
 if __name__ == "__main__":
