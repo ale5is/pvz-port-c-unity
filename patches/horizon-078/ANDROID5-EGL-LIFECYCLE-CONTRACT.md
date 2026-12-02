@@ -142,3 +142,9 @@ The live integration gate was tightened in commit ba14592584c54b8d5e9f1de6859842
 Added `tools/check_android5_event_thread_ownership.py` and placed it immediately before the live-renderer integration gate in the diagnostic workflow. It checks the generated Horizon source for the GL early-return before the background renderer worker, the existing wgpu-only worker handoff, the native backend's owner ThreadId and `!Send + !Sync` marker, per-call owner-thread validation, and the Launcher/Loading/Game handoff anchors.
 
 This audit is intentionally conservative: it proves that the current GLES2 prototype cannot accidentally be moved into the wgpu preparation worker. It does not prove that the prototype has been wired into the launcher or gameplay. The live-renderer gate remains a separate mandatory blocker. The workflow remains manual-only with validation disabled by default; no run or compilation was started.
+
+## Native handle ownership after context loss
+
+The native PavoGles2Handle remains owned by the Rust Backend for its entire lifetime. pavo_gles2_abandon() invalidates terrain and HUD GL names without deleting the opaque handle; this is required when EGL has lost its context and GL deletion is no longer valid. Rust Backend::drop() then calls pavo_gles2_destroy() on the original owner thread. The native destroy path can safely call release() because the abandoned terrain renderer has cleared its owner/context state and the HUD renderer has zeroed its GL names, then it frees the opaque allocation exactly once.
+
+The workflow's check_gles2_abandoned_handle_ownership.py enforces this Rust/C++ ownership contract. The related check_gles2_owner_reinitialization.py enforces that ordinary release() preserves same-context thread ownership, while abandon_context() invalidates it after context loss. These are lifecycle safeguards only; they do not imply that Launcher or Game uses the GLES2 runtime yet.
