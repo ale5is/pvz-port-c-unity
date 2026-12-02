@@ -1,8 +1,8 @@
 name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
-  # Builds are deliberately manual: implementation commits must not launch
-  # intermediate APK compilations. Run once after the full audit is complete.
+  push:
+    branches: [fix/atlas-android-back-map]
   workflow_dispatch:
 
 permissions:
