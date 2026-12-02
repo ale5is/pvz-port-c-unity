@@ -47,9 +47,10 @@ check("surface.onPause()" in activity and "surface.onResume()" in activity,
 check("saveRam()" in activity and "retro_get_memory_size" in native_cpp,
       "SRAM is persisted through libretro memory APIs")
 check("File f=stateFile()" in activity, "Save-state load path is per game")
-permission_helper = re.search(r"private void persistReadPermission\\(Uri uri\\)\\s*\\{(.*?)\\}", activity, re.S)
-check(permission_helper is not None and "takePersistableUriPermission" in permission_helper.group(1)
-      and "persistReadPermission(uri)" not in permission_helper.group(1),
+permission_parts = activity.split("private void persistReadPermission(Uri uri)", 1)
+permission_helper = permission_parts[1].split("}", 1)[0] if len(permission_parts) == 2 else ""
+check("takePersistableUriPermission" in permission_helper
+      and "persistReadPermission(uri)" not in permission_helper,
       "SAF permission helper calls the resolver and cannot recurse")
 check("std::atomic" in native_cpp and "memory_order_relaxed" in native_cpp,
       "Touch and hardware input updates are thread-safe")
