@@ -59,8 +59,8 @@ bool release_window_surface(PavoEglOwner* owner) {
                 set_error(owner, "eglMakeCurrent while releasing window surface", error);
                 return false;
             }
-            // A lost context is no longer current; its GL names are invalid and
-            // eglDestroyContext below remains the definitive resource cleanup.
+            // A lost context is no longer current; invalidate its GL names before
+            // releasing the window surface and native-window reference.
             invalidate_lost_context(owner);
         }
         if (owner->surface != EGL_NO_SURFACE) {
