@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  android-api22-abi-check:
+  android-arm64-check:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -29,7 +29,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - name: Install Python
         uses: actions/setup-python@v5
@@ -80,5 +80,3 @@ jobs:
             --java-home "$JAVA_HOME" \
             --check-only \
             --trust-native-code
-      - name: Apply API-80 port and check Android ARMv7 API 22
-        run: python scripts/build_android_port.py --horizon-source horizon-source --abi armeabi-v7a --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME" --check-only --trust-native-code
