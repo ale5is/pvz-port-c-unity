@@ -227,8 +227,8 @@ def patch_android_api22_compatibility(stage):
     # compiler target and the packaged manifest.
     android_build = stage / "tools/android_build.py"
     build_text = android_build.read_text(encoding="utf-8")
-    old_floor = "    # Android 8.1 is the legacy build's floor; the modern builds keep their existing floor.\\n"
-    new_floor = "    # PavoHorizon supports Android 5.1 (API 22) on ARMv7 and ARM64.\\n"
+    old_floor = "Android 8.1 is the legacy build's floor; the modern builds keep their existing floor."
+    new_floor = "PavoHorizon targets Android 5.1 (API 22) on ARMv7 and ARM64."
     old_min_sdk = "    min_sdk = 27 if legacy else 28"
     new_min_sdk = "    min_sdk = 22"
     if build_text.count(old_floor) != 1 or build_text.count(old_min_sdk) != 1:
@@ -239,11 +239,11 @@ def patch_android_api22_compatibility(stage):
 
     gradle = stage / "packaging/android/build.gradle"
     gradle_text = gradle.read_text(encoding="utf-8")
-    old_key_password = "            keyPassword 'android'\\n"
+    old_key_password = "            keyPassword 'android'"
     new_key_password = (
-        "            keyPassword 'android'\\n"
-        "            enableV1Signing true\\n"
-        "            enableV2Signing true\\n"
+        "            keyPassword 'android'\n"
+        "            enableV1Signing true\n"
+        "            enableV2Signing true\n"
     )
     if gradle_text.count(old_key_password) != 1:
         raise SystemExit("Could not uniquely locate the persistent Android signing configuration.")
