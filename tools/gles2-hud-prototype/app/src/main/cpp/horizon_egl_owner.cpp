@@ -118,6 +118,18 @@ bool teardown(PavoEglOwner* owner) {
     owner->error.clear();
     return true;
 }
+
+void discard_failed_creation(PavoEglOwner* owner) {
+    if (!owner) return;
+    if (!teardown(owner)) {
+        __android_log_print(
+            ANDROID_LOG_ERROR, "PavoHorizonEGL",
+            "Preserving EGL owner after initialization cleanup failure: %s",
+            owner->error.c_str());
+        return;
+    }
+    delete owner;
+}
 }
 
 extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
@@ -129,11 +141,11 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         owner->window = static_cast<ANativeWindow*>(native_window);
         ANativeWindow_acquire(owner->window);
         owner->display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (owner->display == EGL_NO_DISPLAY) { fail(owner, "eglGetDisplay"); if (teardown(owner)) delete owner; return nullptr; }
+        if (owner->display == EGL_NO_DISPLAY) { fail(owner, "eglGetDisplay"); discard_failed_creation(owner); return nullptr; }
 
         EGLint major = 0, minor = 0;
         if (eglInitialize(owner->display, &major, &minor) != EGL_TRUE) {
-            fail(owner, "eglInitialize"); if (teardown(owner)) delete owner; return nullptr;
+            fail(owner, "eglInitialize"); discard_failed_creation(owner); return nullptr;
         }
         const EGLint attributes[] = {
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
@@ -143,33 +155,33 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         };
         EGLint count = 0;
         if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) != EGL_TRUE || count != 1) {
-            fail(owner, "eglChooseConfig"); if (teardown(owner)) delete owner; return nullptr;
+            fail(owner, "eglChooseConfig"); discard_failed_creation(owner); return nullptr;
         }
         EGLint format = 0;
         if (eglGetConfigAttrib(owner->display, owner->config, EGL_NATIVE_VISUAL_ID, &format) != EGL_TRUE ||
             ANativeWindow_setBuffersGeometry(owner->window, 0, 0, format) != 0) {
-            fail(owner, "ANativeWindow_setBuffersGeometry"); if (teardown(owner)) delete owner; return nullptr;
+            fail(owner, "ANativeWindow_setBuffersGeometry"); discard_failed_creation(owner); return nullptr;
         }
         owner->surface = eglCreateWindowSurface(owner->display, owner->config, owner->window, nullptr);
-        if (owner->surface == EGL_NO_SURFACE) { fail(owner, "eglCreateWindowSurface"); if (teardown(owner)) delete owner; return nullptr; }
+        if (owner->surface == EGL_NO_SURFACE) { fail(owner, "eglCreateWindowSurface"); discard_failed_creation(owner); return nullptr; }
         const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
         owner->context = eglCreateContext(owner->display, owner->config, EGL_NO_CONTEXT, context_attributes);
-        if (owner->context == EGL_NO_CONTEXT) { fail(owner, "eglCreateContext"); if (teardown(owner)) delete owner; return nullptr; }
+        if (owner->context == EGL_NO_CONTEXT) { fail(owner, "eglCreateContext"); discard_failed_creation(owner); return nullptr; }
         if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
-            fail(owner, "eglMakeCurrent"); if (teardown(owner)) delete owner; return nullptr;
+            fail(owner, "eglMakeCurrent"); discard_failed_creation(owner); return nullptr;
         }
         eglSwapInterval(owner->display, 1);
         EGLint width = 0, height = 0;
         if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
             eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
             width <= 0 || height <= 0) {
-            fail(owner, "eglQuerySurface"); if (teardown(owner)) delete owner; return nullptr;
+            fail(owner, "eglQuerySurface"); discard_failed_creation(owner); return nullptr;
         }
         glViewport(0, 0, width, height);
         owner->error.clear();
         return owner;
     } catch (...) {
-        if (owner && teardown(owner)) delete owner;
+        discard_failed_creation(owner);
         return nullptr;
     }
 }
