@@ -2941,7 +2941,7 @@ fn share_client(game: &mut Game<'_>, settings: &m::Settings) {
     }
     let facts = game.res.facts();
     let air = game.world.air.0;
-    let context = game.worker_context();
+    let context = game.pack.context.clone();
     let render = &*context.render;
     let started = Instant::now();
     PALETTE.with(|cell| {
