@@ -73,16 +73,15 @@ for key, marker in CORE_EXPECTED.items():
 
 bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 
-# World identity must use the save-folder key, not only a display name.
+# World identity must use the save-folder key, and State::load_world must reset the CPU minimap cache before the GPU sprite is blanked.
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
     "remote.save_folder.as_deref()",
     "icon.path.parent()?.file_name()",
     "m::server_key(settings.server_folder",
     "state.world.clone()",
+    "state.load_world(key.clone(), dir.clone())",
     "clear_minimap_sprite(game)",
-    "self.mini_image.clear()",
-    "self.mini_ready = false",
 )
 for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
