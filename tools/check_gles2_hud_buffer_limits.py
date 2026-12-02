@@ -55,6 +55,7 @@ if not (0 <= patch_preflight < patch_loop_end < patch_upload):
 if "frame.patch_count == 0" not in draw:
     raise SystemExit("BLOCKED: empty HUD frames must not perform unnecessary atlas writes")
 
+hud_source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 upload_texture_start = hud_source.find("bool Gles2HudRenderer::upload_texture(")
 upload_texture_end = hud_source.find("\nbool Gles2HudRenderer::initialize", upload_texture_start)
 upload_texture = hud_source[upload_texture_start:upload_texture_end]
@@ -65,7 +66,6 @@ if "class HudTextureUploadState" not in hud_source or "GL_TEXTURE_BINDING_2D" no
 if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in draw:
     raise SystemExit("BLOCKED: HUD glyph patch uploads must preserve the shared GLES2 texture state")
 
-hud_source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 for shader_name in ("kFragmentShader", "kPortalShader"):
     shader_start = hud_source.find("const char* " + shader_name)
     if shader_start < 0:
