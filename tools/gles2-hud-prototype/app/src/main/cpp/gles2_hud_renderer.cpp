@@ -208,21 +208,6 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             error_ = "Unknown Horizon HUD blend mode"; return false;
         }
     }
-    for (std::size_t i = 0; i < frame.patch_count; ++i) {
-        const Gles2HudPatch& p = frame.patches[i];
-        if (!p.rgba || p.x > static_cast<std::uint32_t>(atlas_width_) ||
-            p.y > static_cast<std::uint32_t>(atlas_height_) ||
-            p.width > static_cast<std::uint32_t>(atlas_width_) - p.x ||
-            p.height > static_cast<std::uint32_t>(atlas_height_) - p.y) {
-            error_ = "HUD glyph patch is outside the atlas"; return false;
-        }
-        glBindTexture(GL_TEXTURE_2D, atlas_texture_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height,
-                        GL_RGBA, GL_UNSIGNED_BYTE, p.rgba);
-    }
-    if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
-    if (frame.vertex_count == 0) { error_.clear(); return true; }
     const std::size_t gl_sizeiptr_max =
         static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
     if (frame.vertex_count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
@@ -233,6 +218,30 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     if (bytes > gl_sizeiptr_max) {
         error_ = "HUD vertex buffer exceeds the GLES2 addressable buffer size"; return false;
     }
+    // Validate every patch before the first atlas write. A malformed final
+    // patch must not leave earlier glyphs partially applied to the live atlas.
+    for (std::size_t i = 0; i < frame.patch_count; ++i) {
+        const Gles2HudPatch& p = frame.patches[i];
+        if (!p.rgba || p.width == 0 || p.height == 0 ||
+            p.x > static_cast<std::uint32_t>(atlas_width_) ||
+            p.y > static_cast<std::uint32_t>(atlas_height_) ||
+            p.width > static_cast<std::uint32_t>(atlas_width_) - p.x ||
+            p.height > static_cast<std::uint32_t>(atlas_height_) - p.y) {
+            error_ = "HUD glyph patch is outside the atlas"; return false;
+        }
+    }
+    if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
+    if (frame.patch_count != 0) {
+        glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        for (std::size_t i = 0; i < frame.patch_count; ++i) {
+            const Gles2HudPatch& p = frame.patches[i];
+            glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height,
+                            GL_RGBA, GL_UNSIGNED_BYTE, p.rgba);
+        }
+        if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
+    }
+    if (frame.vertex_count == 0) { error_.clear(); return true; }
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     if (glGetError() != GL_NO_ERROR) {
         error_ = "Could not bind the GLES2 HUD vertex buffer"; return false;
