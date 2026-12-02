@@ -30,7 +30,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
-    private static final int PICK_GAME = 41, PICK_BIOS = 42;
+    private static final int PICK_GAME = 41, PICK_BIOS = 42, PICK_GAME_FOLDER = 43;
     private static final int CROSS=8, CIRCLE=0, TRIANGLE=1, SQUARE=9;
     private FrameLayout root;
     private TouchOverlayView touch;
@@ -62,7 +62,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         });
         surface.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         root.addView(surface, new FrameLayout.LayoutParams(-1,-1));
-        touch = new TouchOverlayView(this, this);
+        touch = new TouchOverlayView(this);
         root.addView(touch, new FrameLayout.LayoutParams(-1,-1));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -85,15 +85,56 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void showMenu() {
-        String[] items = {"Cargar imagen de PS1", "Importar BIOS (opcional)", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
+        String[] items = {"Cargar imagen BIN/ISO/CHD/PBP", "Importar carpeta CUE multi-pista", "Importar BIOS (opcional)", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
         new AlertDialog.Builder(this).setTitle("Crash Bandicoot").setItems(items,(d,which)->{
             if(which==0) pickGame();
-            else if(which==1) pickBios();
-            else if(which==2) saveState();
-            else if(which==3) loadState();
-            else if(which==4 && currentGame!=null) startGame(currentGame);
-            else if(which==5) finish();
+            else if(which==1) pickGameFolder();
+            else if(which==2) pickBios();
+            else if(which==3) saveState();
+            else if(which==4) loadState();
+            else if(which==5 && currentGame!=null) startGame(currentGame);
+            else if(which==6) finish();
         }).show();
+    }
+
+    private void pickGameFolder() {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i,PICK_GAME_FOLDER);
+    }
+
+    private void importCueFolder(Uri treeUri) {
+        android.database.Cursor cursor=null;
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String treeId=android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+            Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri,treeId);
+            cursor=getContentResolver().query(children,
+                new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null);
+            if(cursor==null) throw new IllegalStateException("No se pudo leer la carpeta");
+            File dir=new File(getFilesDir(),"game"); dir.mkdirs();
+            String cueName=null;
+            while(cursor.moveToNext()) {
+                String id=cursor.getString(0), name=cursor.getString(1), mime=cursor.getString(2);
+                if(android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime) || name==null) continue;
+                String safe=new File(name).getName();
+                String lower=safe.toLowerCase(java.util.Locale.ROOT);
+                if(!(lower.endsWith(".cue")||lower.endsWith(".bin")||lower.endsWith(".img")||
+                     lower.endsWith(".iso")||lower.endsWith(".wav")||lower.endsWith(".sub"))) continue;
+                Uri child=android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri,id);
+                try(InputStream in=getContentResolver().openInputStream(child);
+                    FileOutputStream out=new FileOutputStream(new File(dir,safe))) {
+                    byte[] b=new byte[32768]; int n; while((n=in.read(b))>0) out.write(b,0,n);
+                }
+                if(lower.endsWith(".cue")) cueName=safe;
+            }
+            if(cueName==null) { status.setText("La carpeta no contiene un archivo CUE."); return; }
+            getPreferences(MODE_PRIVATE).edit().putString("game_file",cueName).apply();
+            startGame(new File(dir,cueName));
+        } catch(Exception e) { status.setText("No se pudo importar la carpeta CUE: "+e.getMessage()); }
+        finally { if(cursor!=null) cursor.close(); }
     }
 
     private void pickBios() {
@@ -112,6 +153,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         super.onActivityResult(requestCode,resultCode,data);
         if(resultCode!=RESULT_OK || data==null) return;
         Uri uri=data.getData();
+        if(requestCode==PICK_GAME_FOLDER) { importCueFolder(uri); return; }
         if(requestCode==PICK_BIOS) {
             try {
                 android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
@@ -218,8 +260,16 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     @Override public void onInputDeviceRemoved(int id) { rescanPads(); }
     @Override public void onInputDeviceChanged(int id) { rescanPads(); }
 
+    @Override protected void onPause() {
+        if(surface!=null) surface.onPause();
+        if(audio!=null) audio.pause();
+        super.onPause();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if(surface!=null) surface.onResume();
+        if(audio!=null) audio.play();
         if(inputManager!=null) rescanPads();
     }
 

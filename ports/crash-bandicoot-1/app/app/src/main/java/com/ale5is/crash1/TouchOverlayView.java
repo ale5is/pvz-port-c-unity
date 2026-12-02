@@ -12,9 +12,9 @@ import java.util.Map;
 final class TouchOverlayView extends View {
     private final Paint paint = new Paint(3);
     private final Map<Integer, Integer> pointers = new HashMap<>();
-        private boolean enabled = true;
+    private boolean enabled = true;
 
-    TouchOverlayView(Context context, MainActivity host) {
+    TouchOverlayView(Context context) {
         super(context);
         setClickable(true);
     }

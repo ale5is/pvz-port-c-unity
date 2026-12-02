@@ -6,6 +6,7 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
+#include <cstdio>
 #include "libretro_min.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR,"Crash1Host",__VA_ARGS__)
@@ -26,6 +27,9 @@ static GLuint g_texture=0,g_program=0;
 static GLint g_pos=-1,g_uv=-1,g_sampler=-1;
 static int16_t g_buttons[16]={}, g_touch_buttons[16]={};
 static bool g_initialized=false,g_core_initialized=false,g_game=false;
+static void* (*p_retro_get_memory_data)(unsigned)=nullptr;
+static size_t (*p_retro_get_memory_size)(unsigned)=nullptr;
+static std::string g_sram_path;
 
 #define FN(ret,name,args) static ret (*p_##name) args=nullptr
 FN(void,retro_set_environment,(retro_environment_t));
@@ -118,6 +122,13 @@ static int16_t input_state(unsigned port,unsigned device,unsigned index,unsigned
     }
     return id<16?(g_buttons[id] || g_touch_buttons[id]):0;
 }
+static void save_sram() {
+    if(!g_game || !p_retro_get_memory_data || !p_retro_get_memory_size) return;
+    void* data=p_retro_get_memory_data(0); size_t size=p_retro_get_memory_size(0);
+    if(!data || !size || g_sram_path.empty()) return;
+    FILE* f=fopen(g_sram_path.c_str(),"wb");
+    if(f) { fwrite(data,1,size,f); fclose(f); }
+}
 static bool bind(const char* name,void** out) {
     *out=dlsym(g_core,name);
     if(!*out) { g_error=std::string("Falta símbolo: ")+name; return false; }
@@ -176,13 +187,23 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
       bind("retro_run",(void**)&p_retro_run) && bind("retro_serialize_size",(void**)&p_retro_serialize_size) &&
       bind("retro_serialize",(void**)&p_retro_serialize) && bind("retro_unserialize",(void**)&p_retro_unserialize);
     if(ok) {
+        p_retro_get_memory_data=(decltype(p_retro_get_memory_data))dlsym(g_core,"retro_get_memory_data");
+        p_retro_get_memory_size=(decltype(p_retro_get_memory_size))dlsym(g_core,"retro_get_memory_size");
+        std::string base=gp; size_t slash=base.find_last_of('/'); if(slash!=std::string::npos) base=base.substr(slash+1);
+        size_t dot=base.find_last_of('.'); if(dot!=std::string::npos) base=base.substr(0,dot);
+        g_sram_path=g_save+"/"+base+".srm";
         p_retro_set_environment(environment); p_retro_set_video_refresh(video);
         p_retro_set_audio_sample(audio_sample); p_retro_set_audio_sample_batch(audio_batch);
         p_retro_set_input_poll(input_poll); p_retro_set_input_state(input_state);
         p_retro_init(); g_core_initialized=true;
         struct retro_game_info game={gp,nullptr,0,nullptr};
         g_game=p_retro_load_game(&game);
-        if(!g_game) g_error="El core rechazó la imagen. Probá un BIN/CHD/PBP válido.";
+        if(!g_game) g_error="El core rechazó la imagen. Probá una imagen PS1 válida.";
+        else if(p_retro_get_memory_data && p_retro_get_memory_size) {
+            void* data=p_retro_get_memory_data(0); size_t size=p_retro_get_memory_size(0);
+            FILE* f=fopen(g_sram_path.c_str(),"rb");
+            if(f && data && size) { fread(data,1,size,f); fclose(f); }
+        }
     }
     if(!g_game && g_core) { if(g_core_initialized && p_retro_deinit) p_retro_deinit(); g_core_initialized=false; dlclose(g_core); g_core=nullptr; }
     env->ReleaseStringUTFChars(corePath,cp); env->ReleaseStringUTFChars(gamePath,gp);
@@ -192,6 +213,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
+    if(g_game) save_sram();
     if(g_game && p_retro_unload_game) p_retro_unload_game();
     g_game=false;
     if(g_core_initialized && p_retro_deinit) p_retro_deinit();
@@ -199,7 +221,7 @@ Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     if(g_core) dlclose(g_core);
     g_core=nullptr;
     memset(g_buttons,0,sizeof(g_buttons)); memset(g_touch_buttons,0,sizeof(g_touch_buttons));
-    g_w=0; g_h=0; g_pixels.clear();
+    g_w=0; g_h=0; g_pixels.clear(); g_sram_path.clear();
     g_tex_w=0; g_tex_h=0;
 }
 
