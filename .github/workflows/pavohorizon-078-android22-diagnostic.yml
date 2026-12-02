@@ -177,10 +177,6 @@ jobs:
           python3 patches/horizon-078/renderer-query-api.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_queries.py "$RUNNER_TEMP/horizon-078"
 
-      - name: Test standalone renderer backend API
-        working-directory: ${{ runner.temp }}/horizon-078
-        run: cargo test -p horizon-render-api
-
       - name: Move renderer status behind backend-neutral metrics
         run: python3 patches/horizon-078/renderer-metrics-api.py "$RUNNER_TEMP/horizon-078"
 
@@ -219,16 +215,22 @@ jobs:
           python3 patches/horizon-078/renderer-opaque-context.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_replacement_context.py "$RUNNER_TEMP/horizon-078"
 
-      - name: Test renderer backend API after capability extraction
-        working-directory: ${{ runner.temp }}/horizon-078
-        run: cargo test -p horizon-render-api
-
-
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
       - name: Audit remaining renderer GPU ownership references
         run: python3 tools/check_android5_renderer_ownership.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Gate builds on live GLES2 game-renderer integration
+        run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Test standalone renderer backend API
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: cargo test -p horizon-render-api
+
+      - name: Test renderer backend API after capability extraction
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: cargo test -p horizon-render-api
 
       - name: Configure native GLES2 prototype for Android 5 ARMv7
         run: |
