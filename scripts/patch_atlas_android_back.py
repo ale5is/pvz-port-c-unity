@@ -394,11 +394,22 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             let b = *points.next().expect("two touch points");
             let distance = (a[0] - b[0]).hypot(a[1] - b[1]).max(12.0);
             let midpoint = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-            let steps = gesture.last_distance.map(|previous| {
-                (distance / previous).ln() / 1.15_f32.ln()
+            let steps = gesture.last_distance.and_then(|previous| {
+                if distance >= previous * 1.45 {
+                    Some(1.0_f32)
+                } else if distance <= previous / 1.45 {
+                    Some(-1.0_f32)
+                } else {
+                    None
+                }
             });
-            gesture.last_distance = Some(distance);
-            steps.map(|value| (value.clamp(-2.0, 2.0), midpoint))
+            // Keep the same anchor until a full zoom notch is crossed. This
+            // makes slow finger movement accumulate instead of zooming on
+            // every tiny MotionEvent.
+            if steps.is_some() || gesture.last_distance.is_none() {
+                gesture.last_distance = Some(distance);
+            }
+            steps.map(|value| (value, midpoint))
         } else {
             gesture.last_distance = None;
             None
