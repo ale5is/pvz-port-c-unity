@@ -592,7 +592,6 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "fn android_atlas_pinch" in input_patched
     assert "self.android_menu_mouse(events, id, false, false)" in input_patched
     assert "if self.android_atlas_pinch(t, events, id)" in input_patched
-    assert "if self.android_atlas_pinch(t)" in input_patched
     assert "state.map.zoom(f64::from(steps), midpoint, size);" in input_patched
     assert "self.pad.touch_ui.cancel();" in input_patched
     assert "distance >= previous * 1.45" in input_patched
