@@ -986,6 +986,24 @@ impl Runtime {
         self.renderer.draw_hud(frame, framebuffer_size)
     }
 
+    /// Render one launcher's or game's CPU-built HUD page through the native GLES2 path.
+    ///
+    /// This keeps page construction on the caller while ensuring atlas conversion,
+    /// GL submission and presentation stay on the EGL owner thread.
+    pub(crate) fn draw_pages(
+        &mut self,
+        generation: WindowGeneration,
+        batch: &horizon_client::hud::HudBatch,
+        atlas: &horizon_client::hud::HudAtlas,
+        framebuffer_size: [u32; 2],
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        self.ensure_context_current()?;
+        let frame = horizon_client_render::gles2_hud::prepare(batch, atlas);
+        self.renderer.draw_hud(&frame, framebuffer_size)
+    }
+
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
