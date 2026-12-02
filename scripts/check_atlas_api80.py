@@ -106,6 +106,56 @@ def main() -> None:
     print(f"Active Pavo hooks verified against Horizon API 80: {len(port_injections) - len(unsupported)}/" + str(len(port_injections)))
     print("World-map render and mouse input use only hooks published in the pinned API 80 registry.")
 
+    # The map-sharing protocol is portable, but it only works on API 80 when
+    # every network/server lifecycle entry point is connected to the active
+    # Pavo bridge. Check target signatures against the pinned native registry,
+    # not merely the upstream manifest (which targets newer APIs).
+    share_hooks = {
+        "atlas_share_chunk": "horizon_client::game::native_hooks::Game<'_>::native_chunk_load",
+        "atlas_share_tick": "horizon_client::game::native_hooks::Game<'_>::native_level_tick_post",
+        "atlas_share_from_client": "horizon_client::game::native_hooks::Game<'_>::native_net_from_client",
+        "atlas_share_from_server": "horizon_client::game::native_hooks::Game<'_>::native_net_from_server",
+        "atlas_share_player_left": "horizon_client::game::native_hooks::Game<'_>::native_player_logged_out",
+        "atlas_share_server_start": "horizon_client::game::native_hooks::Game<'_>::native_server_about_to_start",
+        "atlas_share_server_stop": "horizon_client::game::native_hooks::Game<'_>::native_server_stopping",
+    }
+    by_id = {item["id"]: item for item in port_injections}
+    bridge = (ROOT / "mod/atlas_bridge.rs").read_text(encoding="utf-8")
+    missing_share = []
+    for hook_id, target in share_hooks.items():
+        item = by_id.get(hook_id)
+        if item is None or item.get("target") != target or target not in hooks:
+            missing_share.append(f"{hook_id}: {target}")
+            continue
+        helper = ROOT / "mod" / item["helper"]
+        if not helper.is_file():
+            missing_share.append(f"{hook_id}: helper {item['helper']} is missing")
+    for marker in (
+        "pub(super) fn share_from_client",
+        "pub(super) fn share_from_server",
+        "pub(super) fn share_level_tick",
+        "pub(super) fn share_chunk_loaded",
+        "pub(super) fn share_player_left",
+        "pub(super) fn share_server_start",
+        "pub(super) fn share_server_stop",
+        "share_client(game, &settings);",
+        "m::ShareServer",
+        "m::share_column",
+        "m::encode_hello",
+    ):
+        if marker not in bridge:
+            missing_share.append(f"bridge missing {marker}")
+    if missing_share:
+        raise SystemExit("JourneyMap server/client map sharing is not fully wired:\\n" + "\\n".join(missing_share))
+
+    workflow = (ROOT / ".github/workflows/build-horizon-078-svc-jade.yml").read_text(encoding="utf-8")
+    trigger = workflow.split("permissions:", 1)[0]
+    if "workflow_dispatch:" not in trigger or "push:" in trigger or "pull_request:" in trigger:
+        raise SystemExit("Android APK workflow must remain manual until the final build is authorized.")
+
+    print("JourneyMap API-80 server/client sharing hooks and lifecycle: OK")
+    print("Android APK workflow is manual-only during implementation.")
+
 
 if __name__ == "__main__":
     main()
