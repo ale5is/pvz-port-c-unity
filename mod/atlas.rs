@@ -2092,7 +2092,7 @@ const CORNER_CHOICES: &[(&str, &str)] = &[
 
 settings! {
     minimap: bool = true, "minimap", "Minimap", Main, Kind::Toggle;
-    corner: usize = 0, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
+    corner: usize = 1, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
 
     size: i32 = 25, "size", "Size", View,
         Kind::Slider { min: 10, max: 60, div: 1, unit: "%", zero: None };
