@@ -4569,7 +4569,8 @@ impl State {
         // next world's first chunks are still being discovered.
         self.mini_key = None;
         self.mini_image.clear();
-        self.mini_n = 0;
+        // Keep the configured texture side: the next world must be able to
+        // compose a fresh frame immediately after its first player tick.
         self.mini_ready = false;
         self.mini_uploaded = None;
         self.mini_composed = None;
@@ -8855,7 +8856,7 @@ mod tests {
 
         assert_eq!(state.world.as_deref(), Some("world-second-save"));
         assert!(state.mini_image.is_empty());
-        assert_eq!(state.mini_n, 0);
+        assert_eq!(state.mini_n, MINI);
         assert!(!state.mini_ready);
         assert!(state.mini_uploaded.is_none());
         assert!(state.mini_composed.is_none());
