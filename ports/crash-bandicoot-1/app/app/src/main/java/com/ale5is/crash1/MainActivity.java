@@ -209,11 +209,19 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         });
     }
 
+    private File stateFile() {
+        String name=currentGame==null?"default":currentGame.getName();
+        int dot=name.lastIndexOf('.');
+        if(dot>0) name=name.substring(0,dot);
+        name=name.replaceAll("[^A-Za-z0-9._-]","_");
+        return new File(getFilesDir(),name+".state");
+    }
+
     private void saveState() {
         if(!loaded) return;
         surface.queueEvent(()->{
             byte[] bytes=NativeCore.serialize();
-            if(bytes!=null) try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"crash1.state"))) { out.write(bytes); }
+            if(bytes!=null) try(FileOutputStream out=new FileOutputStream(stateFile())) { out.write(bytes); }
             catch(Exception ignored) {}
         });
     }
