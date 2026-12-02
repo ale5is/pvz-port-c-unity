@@ -112,6 +112,7 @@ def main() -> None:
     # not merely the upstream manifest (which targets newer APIs).
     share_hooks = {
         "atlas_share_chunk": "horizon_client::game::native_hooks::Game<'_>::native_chunk_load",
+        "atlas_share_chunk_unload": "horizon_client::game::native_hooks::Game<'_>::native_chunk_unload",
         "atlas_share_tick": "horizon_client::game::native_hooks::Game<'_>::native_level_tick_post",
         "atlas_share_from_client": "horizon_client::game::native_hooks::Game<'_>::native_net_from_client",
         "atlas_share_from_server": "horizon_client::game::native_hooks::Game<'_>::native_net_from_server",
@@ -135,6 +136,7 @@ def main() -> None:
         "pub(super) fn share_from_server",
         "pub(super) fn share_level_tick",
         "pub(super) fn share_chunk_loaded",
+        "pub(super) fn share_chunk_unloaded",
         "pub(super) fn share_player_left",
         "pub(super) fn share_server_start",
         "pub(super) fn share_server_stop",

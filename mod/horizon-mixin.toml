@@ -382,3 +382,14 @@ kind = "HEAD"
 target = "horizon_client::game::native_hooks::Game<'_>::native_server_stopping"
 helper = "atlas-upstream/share_stop.rs"
 bindings = []
+
+
+[[injection]]
+id = "atlas_share_chunk_unload"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_chunk_unload"
+helper = "atlas-upstream/share_chunk_unload.rs"
+bindings = [
+  { name = "dimension", ty = "&str", value = "dimension" },
+  { name = "chunk", ty = "[i32; 2]", value = "chunk" },
+]

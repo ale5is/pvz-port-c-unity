@@ -2642,6 +2642,34 @@ pub(super) fn share_chunk_loaded(dimension: &str, chunk: [i32; 2]) {
     });
 }
 
+/// A chunk left the server level: remove stale scan tickets so a later
+/// reload is queued immediately instead of waiting for the 30-second rescan.
+pub(super) fn share_chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
+    SERVER.with(|cell| {
+        let mut sv = cell.borrow_mut();
+        let key = (chunk[0], chunk[1]);
+        sv.queued.remove(&(dimension.to_owned(), key));
+        let empty_queue = if let Some(queue) = sv.queue.get_mut(dimension) {
+            queue.retain(|(queued, _)| *queued != key);
+            queue.is_empty()
+        } else {
+            false
+        };
+        if empty_queue {
+            sv.queue.remove(dimension);
+        }
+        let empty_again = if let Some(queue) = sv.again.get_mut(dimension) {
+            queue.retain(|(queued, _)| *queued != key);
+            queue.is_empty()
+        } else {
+            false
+        };
+        if empty_again {
+            sv.again.remove(dimension);
+        }
+    });
+}
+
 /// A level closed: have its share written.
 pub(super) fn share_level_unload() {
     SERVER.with(|cell| cell.borrow().share.flush());
