@@ -73,4 +73,42 @@ if "fail(owner, \"eglDestroySurface while releasing window surface\");" not in r
 if "return false;" not in release:
     raise SystemExit("BLOCKED: release failure must be reported to its caller")
 
+teardown_start = code.find("bool teardown(PavoEglOwner* owner)")
+teardown_end = code.find("\n}", teardown_start)
+if teardown_start < 0 or teardown_end < 0:
+    raise SystemExit("BLOCKED: cannot isolate teardown()")
+teardown = code[teardown_start:teardown_end]
+ordered = (
+    "eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE",
+    "const EGLint error = eglGetError();",
+    "if (error == EGL_CONTEXT_LOST)",
+    "invalidate_lost_context(owner);",
+    "set_error(owner, \"eglMakeCurrent during teardown\", error);",
+    "return false;",
+    "eglDestroySurface(owner->display, owner->surface) != EGL_TRUE",
+    "owner->surface = EGL_NO_SURFACE;",
+    "eglDestroyContext(owner->display, owner->context) != EGL_TRUE",
+    "owner->context = EGL_NO_CONTEXT;",
+    "eglTerminate(owner->display) != EGL_TRUE",
+    "owner->display = EGL_NO_DISPLAY;",
+    "ANativeWindow_release(owner->window);",
+    "owner->window = nullptr;",
+    "return true;",
+)
+positions = [teardown.find(marker) for marker in ordered]
+if any(position < 0 for position in positions) or positions != sorted(positions):
+    raise SystemExit("BLOCKED: teardown must check and order unbind, surface, context, display and window release")
+for operation in ("eglDestroySurface during teardown", "eglDestroyContext during teardown", "eglTerminate during teardown"):
+    if f'fail(owner, "{operation}");' not in teardown:
+        raise SystemExit("BLOCKED: teardown does not report " + operation)
+if code.count("if (teardown(owner)) delete owner;") != 8:
+    raise SystemExit("BLOCKED: create failure paths must not delete EGL owner after failed teardown")
+if "if (owner && teardown(owner)) delete owner;" not in code:
+    raise SystemExit("BLOCKED: exception cleanup must preserve EGL owner on teardown failure")
+destroy_start = code.find('extern "C" void pavo_egl_destroy(')
+destroy_end = code.find('\n}', destroy_start)
+destroy_fn = code[destroy_start:destroy_end]
+if "if (!teardown(owner)) return;" not in destroy_fn or "delete owner;" not in destroy_fn:
+    raise SystemExit("BLOCKED: explicit EGL destruction must retain the owner if teardown fails")
+
 print("PASS: suspend preserves ownership on ordinary unbind failure, invalidates EGL_CONTEXT_LOST, and releases window resources in order.")
