@@ -77,7 +77,8 @@ bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
     "icon.path.parent()?.file_name()",
-    "m::server_key(settings.server_folder",
+    "server_key(&remote.session.address, settings.server_folder)",
+    "horizon_protocol::servers::load(",
     "state.world.clone()",
     "state.load_world(key.clone(), dir.clone())",
     "clear_minimap_sprite(game)",
@@ -91,6 +92,16 @@ if "remote.save_folder" in bridge:
     print("FAIL: world identity -> unsupported Remote::save_folder reference")
 else:
     print("PASS: world identity -> no unsupported Remote::save_folder reference")
+
+# The active bridge must not accidentally include the old upstream bridge
+# a second time: duplicate entry points compile ambiguously and can call
+# unavailable newer Horizon APIs.
+import re
+for name in ("world_key", "server_key", "frame", "upload_minimap", "upload_map_tiles", "paint", "here"):
+    count = len(re.findall(rf"(?m)^(?:pub(?:\\([^)]*\\))?\\s+)?fn\\s+{name}\\b", bridge))
+    if count != 1:
+        missing.append(f"bridge entry point {name}: expected one definition, found {count}")
+    print(("PASS: " if count == 1 else "FAIL: ") + f"bridge entry point {name}: {count}")
 
 # Keep the mobile minimap controls real and exposed: all four corners,
 # square/round shape, plus the top-right JourneyMap-style new-install default.
