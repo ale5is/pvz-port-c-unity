@@ -51,7 +51,9 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     handle->renderer.abandon_context();
     handle->hud_renderer.abandon_context();
     handle->initialized = false;
-    delete handle;
+    // Keep the opaque handle alive. Rust still owns it and will call
+    // pavo_gles2_destroy() from Backend::drop(), which can now free the
+    // allocation without issuing GL deletes against the lost context.
 }
 
 extern "C" int pavo_gles2_initialize(
