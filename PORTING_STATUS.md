@@ -27,8 +27,7 @@
 
 ## Build
 - Pinned Horizon source: `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` (0.7.8, native hooks API 80).
-- Android minimum: Android 5.1 (API 22), enforced in both the native NDK target and packaged manifest.
-- Android ABIs: `arm64-v8a` and `armeabi-v7a`; the ARMv7 APK is the compatibility variant for 32-bit Android 5.1 mobile devices.
+- Android target: ARM64 (`arm64-v8a`) using Horizon 0.7.8's existing minimum Android 9 (API 28). No Android 5.1 or ARMv7 compatibility target is part of this JourneyMap build.
 - Application label: `PavoHorizon`; application ID: `com.ale5is.pavohorizon`.
 - APK output name: `PavoHorizon-1.0.0.apk`.
 - Build artifacts are valid only when the corresponding GitHub Actions run and artifact upload both succeed.
