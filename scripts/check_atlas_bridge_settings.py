@@ -73,7 +73,7 @@ for key, marker in CORE_EXPECTED.items():
 
 bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 
-# World identity must use the save-folder key, and State::load_world must reset the CPU minimap cache before the GPU sprite is blanked.
+# World identity must prefer the API-80 world-icon folder, preserve the active key during transitions, and clear both CPU/GPU minimap images on a world change.
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
     "icon.path.parent()?.file_name()",
