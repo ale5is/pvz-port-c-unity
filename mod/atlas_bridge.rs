@@ -2060,7 +2060,7 @@ fn scan(game: &Game<'_>, cut: m::Cut, settings: &m::Settings) {
     let cuts: &[m::Cut] = if cut == m::Cut::Surface { &[m::Cut::Surface] } else { &[cut, m::Cut::Surface] };
     let world = &game.world;
     let light = |x: i32, y: i32, z: i32| world.light(x, y, z) & 15;
-    let context = game.worker_context();
+    let context = game.pack.context.clone();
     let render = &*context.render;
     PALETTE.with(|cell| {
         let mut slot = cell.borrow_mut();
