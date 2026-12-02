@@ -207,17 +207,35 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     }
     if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
     if (frame.vertex_count == 0) { error_.clear(); return true; }
-    if (frame.vertex_count > std::numeric_limits<GLsizei>::max() ||
+    const std::size_t gl_sizeiptr_max =
+        static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
+    if (frame.vertex_count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
         frame.vertex_count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2HudVertex)) {
         error_ = "HUD vertex count exceeds GLES2 draw limits"; return false;
     }
-    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     const std::size_t bytes = frame.vertex_count * sizeof(Gles2HudVertex);
+    if (bytes > gl_sizeiptr_max) {
+        error_ = "HUD vertex buffer exceeds the GLES2 addressable buffer size"; return false;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
+    if (glGetError() != GL_NO_ERROR) {
+        error_ = "Could not bind the GLES2 HUD vertex buffer"; return false;
+    }
     if (bytes > vertex_capacity_) {
-        vertex_capacity_ = std::max(bytes, std::max<std::size_t>(4096, vertex_capacity_ * 2));
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertex_capacity_), nullptr, GL_DYNAMIC_DRAW);
+        const std::size_t doubled = vertex_capacity_ > gl_sizeiptr_max / 2
+            ? gl_sizeiptr_max : vertex_capacity_ * 2;
+        const std::size_t requested = std::max(bytes, std::max<std::size_t>(4096, doubled));
+        const std::size_t new_capacity = std::min(requested, gl_sizeiptr_max);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(new_capacity), nullptr, GL_DYNAMIC_DRAW);
+        if (glGetError() != GL_NO_ERROR) {
+            error_ = "Could not allocate the GLES2 HUD vertex buffer"; return false;
+        }
+        vertex_capacity_ = new_capacity;
     }
     glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), frame.vertices);
+    if (glGetError() != GL_NO_ERROR) {
+        error_ = "Could not upload the GLES2 HUD vertex data"; return false;
+    }
     glUseProgram(program_);
     glUniform4f(screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
                 frame.scale, frame.glint_alpha);
