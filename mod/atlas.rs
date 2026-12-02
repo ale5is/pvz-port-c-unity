@@ -7103,7 +7103,12 @@ impl State {
         out.fill([0.0, height - 25.0, width, 25.0], 0xFF101722);
         out.fill([0.0, 25.0, width, 1.0], 0x8052677D);
         out.fill([0.0, height - 26.0, width, 1.0], 0x8052677D);
-        out.text("JOURNEYMAP", [6.0, 8.0], INK);
+        // The title and the compact touch toolbar compete for the same
+        // pixels on phone-sized GUI layouts. Keep the title on wider screens;
+        // on narrow screens give the entire top edge to independent controls.
+        if width >= 480.0 {
+            out.text("JOURNEYMAP", [6.0, 8.0], INK);
+        }
 
         let mode_label = settings.mode.label();
         let buttons = [
@@ -7123,13 +7128,18 @@ impl State {
             ("Layers", Action::GoPage(Page::Layers), false),
         ];
         let gap = 2.0;
-        // Reserve a dedicated close target at the far right. The other
-        // controls share only the remaining width and cannot overlap it.
+        // Reserve a dedicated close target at the far right. There are ten
+        // map controls (including Layers), so calculate nine gaps and divide
+        // the remaining width across all ten controls. The old /9 formula
+        // accidentally made the last two controls overlap on phone layouts.
         let left = 48.0_f32.min((width * 0.12).max(24.0));
         let close_w = 20.0_f32.min((width - 4.0).max(12.0));
         let close_x = (width - close_w - 3.0).max(left);
         let controls_right = (close_x - 4.0).max(left);
-        let button_w = ((controls_right - left - gap * 8.0) / 9.0).max(12.0);
+        let control_count = buttons.len() as f32;
+        let button_w = ((controls_right - left - gap * (control_count - 1.0))
+            / control_count)
+            .max(12.0);
         let mut x = left;
         for (label, action, active) in buttons {
             Self::atlas_map_button(
@@ -7218,6 +7228,7 @@ fn atlas_map_button(
     let compact: &[&str] = match label {
         "Light" => &["Luz", "L"],
         "Biome" => &["Biome", "Bio", "B"],
+        "Cave Biome" => &["Cave", "CB", "C"],
         "Topo" => &["Topo", "Top", "T"],
         "Auto" => &["Auto", "A"],
         "Surface" => &["Surf", "S"],
@@ -11284,6 +11295,7 @@ mod tests {
             Action::Opt(Opt::index("lighting").unwrap()),
             Action::CycleMapMode,
             Action::Opt(Opt::index("biome_map").unwrap()),
+            Action::Opt(Opt::index("cave_biome_map").unwrap()),
             Action::Opt(Opt::index("topography").unwrap()),
             Action::CycleMapDimension,
             Action::Opt(Opt::index("dots").unwrap()),
