@@ -1472,7 +1472,7 @@ struct Palette {
 fn layer_averages(render: &horizon_client::assets::RenderAssets) -> Vec<u32> {
     let size = render.sprite_size as usize;
     let count = render.texture_layers as usize;
-    let pixels = render.pixels.get();
+    let pixels = render.pixels.as_slice();
     let per = size * size * 4;
     if per == 0 || pixels.len() < per * count {
         return Vec::new();
