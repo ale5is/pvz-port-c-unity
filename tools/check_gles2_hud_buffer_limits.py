@@ -46,6 +46,8 @@ if not (0 <= preflight < first_gl_mutation):
     raise SystemExit("BLOCKED: HUD draw runs must be validated before mutating GL state")
 if "run.blend > 5" not in draw:
     raise SystemExit("BLOCKED: unsupported HUD blend modes are not rejected during preflight")
+if "run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0" not in draw:
+    raise SystemExit("BLOCKED: HUD triangle ranges must contain complete, aligned triangles")
 
 patch_preflight = draw.find("if (!p.rgba || p.width == 0 || p.height == 0")
 patch_upload = draw.find("glTexSubImage2D(")
