@@ -11,6 +11,7 @@
 
 struct PavoEglOwner {
     EGLDisplay display = EGL_NO_DISPLAY;
+    bool display_initialized = false;
     EGLConfig config = nullptr;
     EGLSurface surface = EGL_NO_SURFACE;
     EGLContext context = EGL_NO_CONTEXT;
@@ -82,31 +83,37 @@ bool release_window_surface(PavoEglOwner* owner) {
 bool teardown(PavoEglOwner* owner) {
     if (!owner) return true;
     if (owner->display != EGL_NO_DISPLAY) {
-        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
-            const EGLint error = eglGetError();
-            if (error == EGL_CONTEXT_LOST) {
-                invalidate_lost_context(owner);
-            } else {
-                set_error(owner, "eglMakeCurrent during teardown", error);
+        if (owner->display_initialized) {
+            if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+                const EGLint error = eglGetError();
+                if (error == EGL_CONTEXT_LOST) {
+                    invalidate_lost_context(owner);
+                } else {
+                    set_error(owner, "eglMakeCurrent during teardown", error);
+                    return false;
+                }
+            }
+            if (owner->surface != EGL_NO_SURFACE) {
+                if (eglDestroySurface(owner->display, owner->surface) != EGL_TRUE) {
+                    fail(owner, "eglDestroySurface during teardown");
+                    return false;
+                }
+                owner->surface = EGL_NO_SURFACE;
+            }
+            if (owner->context != EGL_NO_CONTEXT) {
+                if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE) {
+                    fail(owner, "eglDestroyContext during teardown");
+                    return false;
+                }
+                owner->context = EGL_NO_CONTEXT;
+            }
+            if (eglTerminate(owner->display) != EGL_TRUE) {
+                fail(owner, "eglTerminate during teardown");
                 return false;
             }
-        }
-        if (owner->surface != EGL_NO_SURFACE) {
-            if (eglDestroySurface(owner->display, owner->surface) != EGL_TRUE) {
-                fail(owner, "eglDestroySurface during teardown");
-                return false;
-            }
-            owner->surface = EGL_NO_SURFACE;
-        }
-        if (owner->context != EGL_NO_CONTEXT) {
-            if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE) {
-                fail(owner, "eglDestroyContext during teardown");
-                return false;
-            }
-            owner->context = EGL_NO_CONTEXT;
-        }
-        if (eglTerminate(owner->display) != EGL_TRUE) {
-            fail(owner, "eglTerminate during teardown");
+            owner->display_initialized = false;
+        } else if (owner->surface != EGL_NO_SURFACE || owner->context != EGL_NO_CONTEXT) {
+            owner->error = "EGL surface or context exists without an initialized display";
             return false;
         }
         owner->display = EGL_NO_DISPLAY;
@@ -147,6 +154,7 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         if (eglInitialize(owner->display, &major, &minor) != EGL_TRUE) {
             fail(owner, "eglInitialize"); discard_failed_creation(owner); return nullptr;
         }
+        owner->display_initialized = true;
         const EGLint attributes[] = {
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
