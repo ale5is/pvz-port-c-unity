@@ -328,7 +328,7 @@ def patch_input_text(source: str) -> tuple[str, bool]:
 
     pinch_static_marker = "Pavo: JourneyMap two-finger pinch state."
     if pinch_static_marker not in source:
-        import_anchor = "use winit::event::{Touch, TouchPhase};\\n"
+        import_anchor = "use winit::event::{Touch, TouchPhase};\n"
         if source.count(import_anchor) != 1:
             raise SystemExit("Expected one winit Touch import for JourneyMap pinch support.")
         static_block = """// Pavo: JourneyMap two-finger pinch state.
@@ -349,7 +349,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
 
     pinch_method_marker = "Pavo: apply two-finger pinch to the JourneyMap world map."
     if pinch_method_marker not in source:
-        menu_anchor = "    pub(super) fn android_menu_touch(\\n"
+        menu_anchor = "    pub(super) fn android_menu_touch(\n"
         if source.count(menu_anchor) != 1:
             raise SystemExit("Expected one Android menu-touch method for JourneyMap pinch support.")
         pinch_method = """    // Pavo: apply two-finger pinch to the JourneyMap world map.
@@ -514,7 +514,8 @@ def self_test() -> None:
     touch_again, touch_changed_again = patch_touch_text(touch_patched)
     assert not touch_changed_again and touch_again == touch_patched
 
-    input_fixture = """let touched = self
+    input_fixture = """use winit::event::{Touch, TouchPhase};
+let touched = self
             .pad
             .touch_ui
             .action(batch.width, batch.height, point, self.pad_in_menu())
