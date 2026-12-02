@@ -8918,6 +8918,40 @@ def verify_no_starlight_in_apk(apk):
     print("Starlight scan: no references found in APK entries.", flush=True)
 
 
+
+def verify_android_api22_release(apk, sdk, java_home, build_tools_version, abi):
+    import subprocess
+
+    tools = sdk / "build-tools" / build_tools_version
+    aapt = tools / ("aapt.exe" if os.name == "nt" else "aapt")
+    if not aapt.is_file():
+        raise SystemExit(f"Android aapt is missing: {aapt}")
+    badging = subprocess.check_output(
+        [str(aapt), "dump", "badging", str(apk)],
+        text=True,
+        stderr=subprocess.STDOUT,
+    )
+    if "sdkVersion:'22'" not in badging:
+        raise SystemExit("APK is not installable on Android 5.1: expected minSdkVersion 22.")
+    if f"native-code: '{abi}'" not in badging:
+        raise SystemExit(f"APK does not contain the requested native ABI: {abi}.")
+
+    java = java_home / "bin" / ("java.exe" if os.name == "nt" else "java")
+    apksigner = tools / "lib" / "apksigner.jar"
+    signature = subprocess.check_output(
+        [str(java), "-jar", str(apksigner), "verify", "--verbose", str(apk)],
+        text=True,
+        stderr=subprocess.STDOUT,
+    )
+    required = (
+        "Verified using v1 scheme (JAR signing): true",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+    )
+    missing = [line for line in required if line not in signature]
+    if missing:
+        raise SystemExit("APK is not compatible with Android 5.1 update signing; missing: " + ", ".join(missing))
+    print(f"Android release audit: API 22, {abi}, persistent v1+v2 signature verified.", flush=True)
+
 def main():
     parser = argparse.ArgumentParser(description="Apply the API-80 voice-chat mixin and build a Horizon Android APK.")
     parser.add_argument("--horizon-source", type=Path, required=True, help="Clean Horizon v0.7.8 source checkout")
@@ -9048,6 +9082,7 @@ def main():
         apk_name = "horizon-android-public.apk" if args.public else "horizon-android.apk"
         apk = stage / ".local/android/apk" / args.abi / apk_name
         verify_no_starlight_in_apk(apk)
+        verify_android_api22_release(apk, args.sdk, args.java_home, args.build_tools_version, args.abi)
         print(f"APK: {apk}", flush=True)
 
 if __name__ == "__main__":
