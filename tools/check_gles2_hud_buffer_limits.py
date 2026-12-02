@@ -56,7 +56,7 @@ if "frame.patch_count == 0" not in draw:
     raise SystemExit("BLOCKED: empty HUD frames must not perform unnecessary atlas writes")
 
 upload_texture_start = hud_source.find("bool Gles2HudRenderer::upload_texture(")
-upload_texture_end = hud_source.find("\\nbool Gles2HudRenderer::initialize", upload_texture_start)
+upload_texture_end = hud_source.find("\nbool Gles2HudRenderer::initialize", upload_texture_start)
 upload_texture = hud_source[upload_texture_start:upload_texture_end]
 if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in upload_texture:
     raise SystemExit("BLOCKED: HUD texture creation must preserve the shared GLES2 texture state")
