@@ -11,7 +11,7 @@ Atlas already provides:
 - Auto, cave and height-layer map modes.
 - Coordinates, biome, time, facing, dimension, light and weather information.
 - Day/night map lighting; block light from torches and lava remains visible at night.
-- Optional map sharing with an Atlas-enabled Horizon server.
+- Optional map sharing with a compatible JourneyMap-enabled Horizon server (integrated LAN host supported; a dedicated server needs its own compatible server-side implementation).
 
 ## Compatibility boundary
 
@@ -66,7 +66,7 @@ The active Pavo mixin now wires the portable Atlas core into the built-in Androi
 - Android two-finger pinch is adapted in the API-80 Android input bridge. It tracks active touch IDs, applies incremental zoom around their midpoint, releases the one-finger drag capture when the second finger joins, and returns the remaining finger to normal one-finger panning as soon as fewer than two touches remain. Cancelled gestures clear their capture state. Desktop mouse-wheel zoom remains unavailable through the published screen hook; `[` / `]` remain the keyboard fallback.
 - Drag pans the map; Android two-finger pinch and `[` / `]` zoom; `Space` recentres; `B` creates a waypoint at the player; right-click creates one at the map pointer; `U` opens the waypoint list; `D` toggles drawing and `Z` undoes a stroke.
 - The root mixin manifest is audited against the pinned API-80 hook registry by `scripts/check_atlas_api80.py`. Unsupported screen-wheel, screen-key and character hooks are not registered.
-- Optional server-shared map transfer is not yet wired into the active API-80 network hooks. The portable core contains the share protocol and client/server data structures, but the Android adapter does not currently send map-sync hellos or consume shared-map packets. Local exploration, persistence and waypoint maps work independently; do not advertise remote server map download/upload as implemented.
+- Map sharing is wired into the active API-80 network hooks: chunk load/unload, server tick, client/server packets, player logout and server lifecycle. The disk-backed share store applies operator/everyone permissions, requires explicit client opt-in, bounds scan/apply work and retries incomplete downloads. API 80 exposes integrated-host LAN guests to this adapter; public dedicated servers need a compatible server-side implementation and are not supported by this client-only integration.
 
 This is implementation status, not a device acceptance result. The Android ARM64/API-28 compile check must pass, and real-device tests must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
 
@@ -86,11 +86,11 @@ The remaining work is verification rather than another placeholder port phase: t
 
 ## Core test coverage
 
-The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` protects the pinned upstream reference, while `mod/atlas-active-tests/Cargo.toml` compiles the exact adapted source injected by PavoHorizon (`mod/atlas.rs`). Both are required: passing upstream tests alone does not validate the active API-80 implementation. The active core also covers recovery from a lost pointer-up when the map closes, including clearing an in-progress slider and captured pointer buttons.
+The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` protects the pinned upstream reference, while `mod/atlas-active-tests/Cargo.toml` compiles the exact adapted source injected by PavoHorizon (`mod/atlas.rs`). Both are required: passing upstream tests alone does not validate the active API-80 implementation. The active core also covers recovery from a lost pointer-up when the map closes, including clearing an in-progress slider and captured pointer buttons, plus shared-map protocol limits, incomplete-transfer retries and world-switch offer cleanup.
 
 ## Acceptance checks
 
-- The published APK keeps Horizon 0.7.8's `minSdkVersion 28`, contains the `arm64-v8a` native ABI, and verifies with APK Signature Scheme v1 and v2.
+- The published APK keeps Horizon 0.7.8's `minSdkVersion 28`, contains the `arm64-v8a` native ABI, and verifies with APK Signature Scheme v2 (v1 signing is unnecessary at minSdk 28).
 - Waypoints survive closing and reopening a world and are isolated between worlds/servers and dimensions.
 - Players and mobs appear with separate symbols and can be toggled independently.
 - The map visibly darkens at night and lit blocks remain visible.

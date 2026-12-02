@@ -19,7 +19,7 @@ The script installs the exact `horizon-mixins` revision used by Horizon 0.7.8 if
 
 The Opus C/H source is kept under `mod/data/vendor/` because Horizon mixin bundles only permit C/H files inside the `data/` payload area. The mixins staging process places it under `native-data/simple-voice-chat/vendor/`, where the crate build script reads it.
 
-The Android release workflow builds only ARM64 and retains Horizon 0.7.8's minSdk 28, with persistent v1+v2 signing. Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing.
+The Android release workflow builds only ARM64 and retains Horizon 0.7.8's minSdk 28, with the persistent v2 signing key (v1 signing is not required at minSdk 28). Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing.
 
 The launcher version is stored in `PAVO_VERSION`. Android in-place updates require the persistent signing key described in [Android updates](docs/ANDROID_UPDATES.md). The current Horizon engine pin remains 0.7.8.
 
