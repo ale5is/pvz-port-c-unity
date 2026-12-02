@@ -8552,7 +8552,12 @@ impl ShareServer {
         }
         let upto = self.next_version.saturating_sub(1);
         let f = self.followers.entry(player).or_default();
-        if f.dimension == dimension && f.hello_at.is_some_and(|t| t.elapsed().as_secs() < 2) {
+        if f.dimension == dimension
+            && f.hello_at.is_some_and(|t| t.elapsed().as_secs() < 2)
+            && !f.done_sent
+        {
+            // Coalesce duplicate in-flight hellos, but let a client restart
+            // immediately after it reports an incomplete (overflowed) catch-up.
             return;
         }
         self.sessions += 1;
@@ -9521,6 +9526,12 @@ mod tests {
         assert_eq!(chunks.len(), all.len());
         assert_eq!(done, Some(all.len() as u64));
         assert_eq!(*chunks.last().unwrap(), (5000, 5000), "the far one last");
+        // A client whose inbox overflowed may immediately restart once the
+        // server has finished the previous catch-up and sent Done.
+        sent.clear();
+        server.hello(1, OVERWORLD, 0, (0, 0));
+        tick_until(&mut server, &mut sent, |_, sent| received(sent, 1).1.is_some());
+        assert_eq!(received(&sent, 1).1, Some(all.len() as u64));
         // A change reaches them live.
         sent.clear();
         assert!(server.observe(OVERWORLD, &shared_chunk(2, 2, 5)));
