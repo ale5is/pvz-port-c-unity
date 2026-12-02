@@ -60,4 +60,9 @@ for shader_name in ("kFragmentShader", "kPortalShader"):
     if "GL_FRAGMENT_PRECISION_HIGH" not in shader or "precision mediump float;" not in shader:
         raise SystemExit("BLOCKED: " + shader_name + " must compile on GLES2 devices without fragment highp")
 
+if r'\\n    "uniform' in hud_source:
+    raise SystemExit("BLOCKED: malformed escaped newline between adjacent C++ HUD shader literals")
+if r'\\n    "uniform' not in hud_source and hud_source.count('\\n    "uniform') != 0:
+    raise SystemExit("BLOCKED: unexpected HUD shader string join")
+
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
