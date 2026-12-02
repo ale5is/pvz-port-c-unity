@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/build-horizon-078-svc-jade.yml"
       - "scripts/build_android_port.py"
+      - "scripts/test_android_build_patch_idempotence.py"
       - "scripts/check_atlas_api80.py"
       - "scripts/check_atlas_bridge_settings.py"
       - "scripts/download_minecraft_libraries.py"
@@ -102,6 +103,9 @@ jobs:
       - name: Prepare pinned Minecraft 26.3 engine tables
         run: |
           python horizon-source/tools/android_prepare.py
+
+      - name: Test repeated Android ABI source patching
+        run: python scripts/test_android_build_patch_idempotence.py
 
       - name: Route Android system Back to close only the Atlas map
         run: |
