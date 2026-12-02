@@ -23,7 +23,7 @@ initialize = body(
 )
 release = body(
     "void Gles2TerrainRenderer::release()",
-    "\n}  // namespace pavo",
+    "\n}\n",
 )
 abandon = body(
     "void Gles2TerrainRenderer::abandon_context()",
