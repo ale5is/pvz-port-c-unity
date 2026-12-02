@@ -40,7 +40,7 @@ backend_abandon = extract(
 )
 backend_drop = extract(
     generator, "impl Drop for Backend",
-    "/// Window.getAppropriateLineWidth", "Rust Backend::drop"
+    "\n'''", "Rust Backend::drop"
 )
 
 if "renderer.abandon_context();" not in abandon or "hud_renderer.abandon_context();" not in abandon:
