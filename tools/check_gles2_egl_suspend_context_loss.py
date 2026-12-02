@@ -51,7 +51,7 @@ if "if (context_recreated) ++owner->context_generation;" not in resume:
     raise SystemExit("BLOCKED: recreated EGL context must advance its generation on resume")
 
 release_start = code.find("bool release_window_surface(PavoEglOwner* owner)")
-release_end = code.find("\\n}", release_start)
+release_end = code.find("\n}", release_start)
 if release_start < 0 or release_end < 0:
     raise SystemExit("BLOCKED: cannot isolate release_window_surface()")
 release = code[release_start:release_end]
