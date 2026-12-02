@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  android-arm64-check:
+  android-api22-abi-check:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
