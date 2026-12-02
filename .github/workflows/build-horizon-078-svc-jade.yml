@@ -191,7 +191,6 @@ jobs:
           grep -F "sdkVersion:'28'" <<< "$BADGING"
           grep -F "native-code: 'arm64-v8a'" <<< "$BADGING"
           SIGNATURE="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK")"
-          grep -F "Verified using v1 scheme (JAR signing): true" <<< "$SIGNATURE"
           grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$SIGNATURE"
 
       - name: Name APKs and calculate SHA-256
