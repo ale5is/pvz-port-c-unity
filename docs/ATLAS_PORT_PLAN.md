@@ -33,7 +33,7 @@ A direct comparison of Atlas 0.3.0's 23 injection targets with the pinned Horizo
 - `native_camera_pose_now`: no direct API-80 equivalent. The active HUD uses Horizon's `game.locator_camera` snapshot for world-space waypoint labels; camera pose freshness and third-person behavior remain device/runtime acceptance items.
 - `native_level_unload`: use the existing `native_world_lifecycle` hook (API 44) and handle the final-close/failure phases explicitly; do not reuse the newer no-argument helper unchanged.
 
-The 17 remaining upstream Atlas injection targets exist in the API-80 registry. This count only confirms hook-name availability; it does not prove matching signatures or compatible game data structures. The active Pavo adapters are separately audited by `scripts/check_atlas_api80.py`; both Android ARM64 and ARMv7/API-22 checks must pass on the current PR head.
+The 17 remaining upstream Atlas injection targets exist in the API-80 registry. This count only confirms hook-name availability; it does not prove matching signatures or compatible game data structures. The active Pavo adapters are separately audited by `scripts/check_atlas_api80.py`; the Android ARM64/API-28 check must pass on the current PR head.
 
 ## Biome capture and persistence status
 
@@ -68,7 +68,7 @@ The active Pavo mixin now wires the portable Atlas core into the built-in Androi
 - The root mixin manifest is audited against the pinned API-80 hook registry by `scripts/check_atlas_api80.py`. Unsupported screen-wheel, screen-key and character hooks are not registered.
 - Optional server-shared map transfer is not yet wired into the active API-80 network hooks. The portable core contains the share protocol and client/server data structures, but the Android adapter does not currently send map-sync hellos or consume shared-map packets. Local exploration, persistence and waypoint maps work independently; do not advertise remote server map download/upload as implemented.
 
-This is implementation status, not a device acceptance result. Both Android ARM64 and ARMv7/API-22 compile checks must pass, and real-device tests must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
+This is implementation status, not a device acceptance result. The Android ARM64/API-28 compile check must pass, and real-device tests must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
 
 ## Implementation completion
 
@@ -82,7 +82,7 @@ The original port sequence is implemented in the active API-80 adapter and porta
 6. **Complete:** bounded background scanning, resumable per-column work, cache admission control, LRU persistence and mobile-oriented rendering limits.
 7. **Complete in source; validation pending:** built-in Pavo toggle and coexistence with the existing Android mod bundle.
 
-The remaining work is verification rather than another placeholder port phase: current-head ARM64 and ARMv7/API-22 checks, APK package/signature audits, then real Android mobile acceptance for touch gestures, persistence, layers, waypoints, radar, IME, performance and Jade/SVC coexistence. Do not label the integration release-ready until those checks pass.
+The remaining work is verification rather than another placeholder port phase: the current-head ARM64/API-28 check, APK package/signature audits, then real Android mobile acceptance for touch gestures, persistence, layers, waypoints, radar, IME, performance and Jade/SVC coexistence. Do not label the integration release-ready until those checks pass.
 
 ## Core test coverage
 
@@ -90,8 +90,7 @@ The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` pr
 
 ## Acceptance checks
 
-- The published APK declares `minSdkVersion 22`, contains the matching native ABI, and verifies with APK Signature Scheme v1 and v2.
-- A 32-bit Android mobile device receives the `armeabi-v7a` APK, never the ARM64-only package.
+- The published APK keeps Horizon 0.7.8's `minSdkVersion 28`, contains the `arm64-v8a` native ABI, and verifies with APK Signature Scheme v1 and v2.
 - Waypoints survive closing and reopening a world and are isolated between worlds/servers and dimensions.
 - Players and mobs appear with separate symbols and can be toggled independently.
 - The map visibly darkens at night and lit blocks remain visible.
