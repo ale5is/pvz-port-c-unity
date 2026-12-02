@@ -11,6 +11,7 @@ if [[ -z "${NDK}" ]]; then
   fi
 fi
 API=22
+PCSX_REARMED_COMMIT="${PCSX_REARMED_COMMIT:-921faa093e588c892d702b96419af2196f3d08dc}"
 if [[ -z "${NDK}" || ! -d "${NDK}/toolchains/llvm" ]]; then
   echo "ERROR: Set ANDROID_NDK_HOME to an installed Android NDK (r27c recommended)." >&2
   exit 2
@@ -26,6 +27,9 @@ else
   git -C "${WORK}" fetch --all --tags
   git -C "${WORK}" submodule update --init --recursive
 fi
+git -C "${WORK}" fetch origin "${PCSX_REARMED_COMMIT}"
+git -C "${WORK}" checkout --detach "${PCSX_REARMED_COMMIT}"
+git -C "${WORK}" submodule update --init --recursive
 export PATH="${TOOLBIN}:${PATH}"
 export CC="${CC}" CXX="${CXX}" AS="${CC}" CC_AS="${CC}"
 # Force VFPv3-D16, not NEON: clang's default ARMv7 feature macros otherwise

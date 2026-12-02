@@ -195,12 +195,12 @@ Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     if(g_game && p_retro_unload_game) p_retro_unload_game();
     g_game=false;
     if(g_core_initialized && p_retro_deinit) p_retro_deinit();
-    g_core_initialized=false; g_initialized=false;
+    g_core_initialized=false;
     if(g_core) dlclose(g_core);
     g_core=nullptr;
     memset(g_buttons,0,sizeof(g_buttons)); memset(g_touch_buttons,0,sizeof(g_touch_buttons));
     g_w=0; g_h=0; g_pixels.clear();
-    g_texture=0; g_tex_w=0; g_tex_h=0;
+    g_tex_w=0; g_tex_h=0;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -18,4 +18,4 @@ The workflow builds PCSX-ReARMed, validates ARMv7 ELF and absence of unresolved 
 - Touch overlay only appears when Android reports a touchscreen. TV remotes still route D-pad/button events without counting as gamepads.
 
 ## Remaining scope / no test claim
-Multi-file CUE/CCD, disc swapping, configurable control layout, full core options, BIOS management UI and robust asynchronous audio buffering remain incomplete. This source has not been compiled, installed or tested on the Philips TV. A successful build would not prove game boot or performance.
+Multi-file CUE/CCD, disc swapping, configurable control layout, full core options, BIOS auto-detection/validation, configurable touch layout and robust asynchronous audio buffering remain incomplete. An optional user-supplied BIOS import action is present; no BIOS is bundled. This source has not been compiled, installed or tested on the Philips TV. A successful build would not prove game boot or performance.

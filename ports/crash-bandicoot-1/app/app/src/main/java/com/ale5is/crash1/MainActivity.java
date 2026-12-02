@@ -30,7 +30,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
-    private static final int PICK_GAME = 41;
+    private static final int PICK_GAME = 41, PICK_BIOS = 42;
     private static final int CROSS=8, CIRCLE=0, TRIANGLE=1, SQUARE=9;
     private FrameLayout root;
     private TouchOverlayView touch;
@@ -85,14 +85,21 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void showMenu() {
-        String[] items = {"Cargar imagen de PS1", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
+        String[] items = {"Cargar imagen de PS1", "Importar BIOS (opcional)", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
         new AlertDialog.Builder(this).setTitle("Crash Bandicoot").setItems(items,(d,which)->{
             if(which==0) pickGame();
-            else if(which==1) saveState();
-            else if(which==2) loadState();
-            else if(which==3 && currentGame!=null) startGame(currentGame);
-            else if(which==4) finish();
+            else if(which==1) pickBios();
+            else if(which==2) saveState();
+            else if(which==3) loadState();
+            else if(which==4 && currentGame!=null) startGame(currentGame);
+            else if(which==5) finish();
         }).show();
+    }
+
+    private void pickBios() {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+        startActivityForResult(i,PICK_BIOS);
     }
 
     private void pickGame() {
@@ -103,8 +110,25 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode!=PICK_GAME || resultCode!=RESULT_OK || data==null) return;
+        if(resultCode!=RESULT_OK || data==null) return;
         Uri uri=data.getData();
+        if(requestCode==PICK_BIOS) {
+            try {
+                android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
+                String name="scph1001.bin";
+                if(c!=null) { try { if(c.moveToFirst()) name=c.getString(0); } finally { c.close(); } }
+                name=name.replaceAll("[^A-Za-z0-9._-]","_");
+                String lower=name.toLowerCase(java.util.Locale.ROOT);
+                if(!(lower.endsWith(".bin")||lower.endsWith(".rom"))) { status.setText("Elegí un archivo BIOS .bin/.rom."); return; }
+                File dir=new File(getFilesDir(),"system"); dir.mkdirs();
+                try(InputStream in=getContentResolver().openInputStream(uri); FileOutputStream out=new FileOutputStream(new File(dir,name))) {
+                    byte[] b=new byte[16384]; int n; while((n=in.read(b))>0) out.write(b,0,n);
+                }
+                status.setText("BIOS importada: "+name);
+            } catch(Exception e) { status.setText("No se pudo importar la BIOS: "+e.getMessage()); }
+            return;
+        }
+        if(requestCode!=PICK_GAME) return;
         try {
             getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
             File dir=new File(getFilesDir(),"game"); dir.mkdirs();
@@ -163,14 +187,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void rescanPads() {
-        boolean before=!pads.isEmpty();
         pads.clear();
         for(int id:InputDevice.getDeviceIds()) {
             InputDevice d=InputDevice.getDevice(id);
             if(isPhysicalPad(d)) pads.add(id);
         }
-        boolean after=!pads.isEmpty();
-        if(before!=after) for(int i=0;i<16;i++) NativeCore.setButton(i,false);
+        for(int i=0;i<16;i++) NativeCore.setButton(i,false);
         applyTouchPolicy();
     }
 
@@ -214,6 +236,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
     private int mapKey(int k) {
         switch(k) {
+            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:return CROSS;
             case KeyEvent.KEYCODE_DPAD_UP:return 4; case KeyEvent.KEYCODE_DPAD_DOWN:return 5;
             case KeyEvent.KEYCODE_DPAD_LEFT:return 6; case KeyEvent.KEYCODE_DPAD_RIGHT:return 7;
             case KeyEvent.KEYCODE_BUTTON_A:return CROSS; case KeyEvent.KEYCODE_BUTTON_B:return CIRCLE;
@@ -230,8 +253,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if((e.getSource() & InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK &&
            e.getAction()==MotionEvent.ACTION_MOVE) {
             float x=e.getAxisValue(MotionEvent.AXIS_X), y=e.getAxisValue(MotionEvent.AXIS_Y);
+            if(Math.abs(x)<.15f) x=e.getAxisValue(MotionEvent.AXIS_HAT_X);
+            if(Math.abs(y)<.15f) y=e.getAxisValue(MotionEvent.AXIS_HAT_Y);
             NativeCore.setButton(6,x<-.45f); NativeCore.setButton(7,x>.45f);
             NativeCore.setButton(4,y<-.45f); NativeCore.setButton(5,y>.45f);
+            NativeCore.setButton(12,e.getAxisValue(MotionEvent.AXIS_LTRIGGER)>.5f);
+            NativeCore.setButton(13,e.getAxisValue(MotionEvent.AXIS_RTRIGGER)>.5f);
             return true;
         }
         return super.onGenericMotionEvent(e);
