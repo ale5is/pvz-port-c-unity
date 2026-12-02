@@ -32,7 +32,7 @@ launcher_open = section(launcher, "fn open(&mut self", "fn fail(", "Launcher::op
 
 blockers = []
 spawn = prepare.find(".spawn(move ||")
-guard = re.search(r"if gl\\s*\\{(?:(?!\\n\\s*\\}).)*?return Ok\\(\\(\\)\\);", prepare, re.S)
+guard = re.search(r"if gl\s*\{(?:(?!\n\s*\}).)*?return Ok\(\(\)\);", prepare, re.S)
 if spawn < 0:
     blockers.append("Renderer preparation worker boundary disappeared; review thread ownership manually")
 elif not guard or guard.start() > spawn:
