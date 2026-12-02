@@ -52,6 +52,11 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --install "ndk;28.2.13676358" "build-tools;35.0.0" "platforms;android-36"
 
+      - name: Patch Android Back, touch routing and JourneyMap IME
+        run: |
+          python scripts/patch_atlas_android_back.py --self-test
+          python scripts/patch_atlas_android_back.py horizon-source
+
       - name: Apply API-80 port and check Android ARM64
         run: |
           python scripts/build_android_port.py \
