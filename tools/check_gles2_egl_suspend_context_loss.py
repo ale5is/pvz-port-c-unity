@@ -134,6 +134,11 @@ if '#include <android/log.h>' not in source:
     raise SystemExit("BLOCKED: preserved EGL teardown failures must be visible in Android logs")
 if "Preserving EGL owner and native-window reference after teardown failure" not in destroy_fn:
     raise SystemExit("BLOCKED: intentional EGL owner preservation must emit a diagnostic")
+if "Preserving EGL owner after off-thread destruction request" not in destroy_fn:
+    raise SystemExit("BLOCKED: off-thread EGL destruction refusal must be logged")
+if destroy_fn.find("if (!on_owner_thread(owner))") > destroy_fn.find("teardown(owner)"):
+    raise SystemExit("BLOCKED: EGL teardown must not run before owner-thread validation")
+
 
 
 print("PASS: EGL suspend, release and teardown preserve native ownership on failure and report unrecoverable cleanup.")
