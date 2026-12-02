@@ -25,6 +25,9 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1
 
+      - name: Audit Android 5 source integration (no compilation)
+        run: python3 ports/crash-bandicoot-1/scripts/audit_android5_source.py
+
       - name: Build PCSX-ReARMed core for API 22 / ARMv7
         shell: bash
         run: |
