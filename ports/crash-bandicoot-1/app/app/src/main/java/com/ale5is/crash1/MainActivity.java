@@ -103,7 +103,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     private void persistReadPermission(Uri uri) {
         try { getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-        catch(SecurityException ignored) { /* The file is copied immediately; a persistent grant is optional. */ }
+        catch(RuntimeException ignored) { /* The file is copied immediately; a persistent grant is optional. */ }
     }
 
     private void pickGameFolder() {
@@ -298,7 +298,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if(!loaded) return super.onKeyDown(keyCode,e);
         int id=mapKey(keyCode);
         if(id>=0) { NativeCore.setButton(id,true); return true; }
-        if(keyCode==KeyEvent.KEYCODE_MENU) { showMenu(); return true; }
         return super.onKeyDown(keyCode,e);
     }
     @Override public boolean onKeyUp(int keyCode,KeyEvent e) {
@@ -344,9 +343,9 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override protected void onDestroy() {
         if(inputManager!=null) inputManager.unregisterInputDeviceListener(this);
-        if(audio!=null) { audio.pause(); audio.flush(); audio.release(); audio=null; }
-        if(loaded) NativeCore.unload();
+        NativeCore.unload();
         NativeCore.setActivity(null);
+        if(audio!=null) { audio.pause(); audio.flush(); audio.release(); audio=null; }
         super.onDestroy();
     }
 }
