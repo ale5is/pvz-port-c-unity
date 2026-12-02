@@ -72,6 +72,37 @@ for key, marker in CORE_EXPECTED.items():
     print(("PASS: " if marker in core else "FAIL: ") + f"scanner core {key} -> {marker}")
 
 bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
+
+# World identity must use the save-folder key, not only a display name.
+WORLD_ID_EXPECTED = (
+    "fn world_key(game: &Game<'_>, settings: m::Settings)",
+    "remote.save_folder.as_deref()",
+    "icon.path.parent()?.file_name()",
+    "m::server_key(settings.server_folder",
+    "state.world.clone()",
+)
+for marker in WORLD_ID_EXPECTED:
+    if marker not in bridge:
+        missing.append(f"world identity: {marker}")
+    print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
+
+# Keep the mobile minimap controls real and exposed: all four corners,
+# square/round shape, plus the top-right JourneyMap-style new-install default.
+corner_options = (
+    '("top_left", "Top Left")',
+    '("top_right", "Top Right")',
+    '("bottom_left", "Bottom Left")',
+    '("bottom_right", "Bottom Right")',
+)
+for marker in corner_options + (
+    '("square", "Square")',
+    '("round", "Round")',
+    'corner: usize = 1, "corner", "Position"',
+    'round: bool = false, "shape", "Shape"',
+):
+    if marker not in core:
+        missing.append(f"minimap option: {marker}")
+    print(("PASS: " if marker in core else "FAIL: ") + f"minimap option -> {marker}")
 for marker in (
     "scan_loaded_chunks(game, cut, settings,",
     "m::scan_block_is_filtered",
