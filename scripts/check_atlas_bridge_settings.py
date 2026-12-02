@@ -76,7 +76,6 @@ bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 # World identity must use the save-folder key, and State::load_world must reset the CPU minimap cache before the GPU sprite is blanked.
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
-    "remote.save_folder.as_deref()",
     "icon.path.parent()?.file_name()",
     "m::server_key(settings.server_folder",
     "state.world.clone()",
@@ -87,6 +86,11 @@ for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
         missing.append(f"world identity: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
+if "remote.save_folder" in bridge:
+    missing.append("world identity: API-80 Remote has no save_folder field")
+    print("FAIL: world identity -> unsupported Remote::save_folder reference")
+else:
+    print("PASS: world identity -> no unsupported Remote::save_folder reference")
 
 # Keep the mobile minimap controls real and exposed: all four corners,
 # square/round shape, plus the top-right JourneyMap-style new-install default.
