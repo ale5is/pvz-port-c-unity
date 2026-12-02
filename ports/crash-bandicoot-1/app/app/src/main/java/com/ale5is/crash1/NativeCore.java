@@ -4,6 +4,7 @@ final class NativeCore {
     static { System.loadLibrary("pavo_libretro_host"); }
     private NativeCore() {}
     static native void setActivity(MainActivity activity);
+    static native void setTouchButton(int id, boolean down);
     static native boolean load(String corePath, String gamePath, String systemDir, String saveDir);
     static native void unload();
     static native void initGraphics(int width, int height);

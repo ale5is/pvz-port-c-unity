@@ -1,25 +1,21 @@
 # Crash Bandicoot Android 5.1 frontend
 
-A minimal API-22 / armeabi-v7a / OpenGL ES 2 libretro host. The commercial game image and any BIOS/firmware remain user supplied; none are bundled.
+Minimal API-22 / armeabi-v7a / OpenGL ES 2 libretro host. No commercial game image or BIOS is bundled.
 
 ## Build prerequisites
-- JDK 17
-- Android SDK platform 35
-- Android NDK 27.2.12479018
-- CMake 3.22.1
-- Gradle 8.7
+- JDK 17, Android SDK platform 35, NDK 27.2.12479018
+- CMake 3.22.1, Gradle 8.7
 
-Build the core first, then copy:
-`artifacts/android/armeabi-v7a/pcsx_rearmed_libretro.so` to
-`app/app/src/main/jniLibs/armeabi-v7a/libpcsx_rearmed_libretro.so`.
-Then run `gradle :app:assembleDebug` from this directory.
+The workflow is manual-only. Do not run it during source work. After source review is complete and the user authorizes the final build, dispatch it once from GitHub Actions.
 
-The app currently accepts a single-file PS1 image selected through Android's document picker (BIN/ISO/CHD/PBP). Multi-track CUE/CCD and disc swapping are not implemented yet. Save states are stored in the app-private files directory. Save RAM is directed to the app-private saves directory.
+The workflow builds PCSX-ReARMed, validates ARMv7 ELF and absence of unresolved NEON GTE entry points, stages the core in jniLibs, and builds the debug APK. Package `com.ale5is.crash1`, minSdk 22, armeabi-v7a.
 
-## Runtime notes
-- Requests an EGL/OpenGL ES 2 context through GLSurfaceView.
-- Runs PCSX-ReARMed through the libretro ABI and renders software frames with a GLES2 texture.
-- Physical gamepad hotplug is counted independently of TV remote/keyboard/mouse; touchscreen overlay is hidden and cleared while one or more gamepads are present.
-- Touch overlay is only enabled when Android reports a touchscreen.
-- The TV target has no assumed touch hardware; a remote can still navigate controls.
-- A successful build does not prove runtime compatibility or playable performance on the Philips TV.
+## Implemented source scope
+- Android document picker copies a single-file BIN/ISO/CHD/PBP image to app-private storage and remembers it.
+- JNI bridge loads the libretro core; GLES2 renders software frames and converts XRGB8888/RGB565/0RGB1555.
+- Android AudioTrack output; gamepad keys and joystick axes; libretro serialization save/load states.
+- Touch and physical input are separate; physical gamepad hotplug hides/clears touch only while a non-virtual GAMEPAD/JOYSTICK is connected.
+- Touch overlay only appears when Android reports a touchscreen. TV remotes still route D-pad/button events without counting as gamepads.
+
+## Remaining scope / no test claim
+Multi-file CUE/CCD, disc swapping, configurable control layout, full core options, BIOS management UI and robust asynchronous audio buffering remain incomplete. This source has not been compiled, installed or tested on the Philips TV. A successful build would not prove game boot or performance.

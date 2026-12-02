@@ -12,12 +12,10 @@ import java.util.Map;
 final class TouchOverlayView extends View {
     private final Paint paint = new Paint(3);
     private final Map<Integer, Integer> pointers = new HashMap<>();
-    private final MainActivity host;
-    private boolean enabled = true;
+        private boolean enabled = true;
 
     TouchOverlayView(Context context, MainActivity host) {
         super(context);
-        this.host = host;
         setClickable(true);
     }
 
@@ -42,12 +40,11 @@ final class TouchOverlayView extends View {
             else m |= ay < -.035f ? (1 << 4) : ay > .035f ? (1 << 5) : 0;
         } else {
             if (dx > .83f && dy > .70f) m |= (1 << 8);       // Cross
-            if (dx > .67f && dx <= .83f && dy > .54f) m |= (1 << 0); // Circle
+            if (dx > .67f && dx <= .83f && dy > .54f && dy <= .78f) m |= (1 << 0); // Circle
             if (dx > .68f && dx <= .84f && dy > .78f) m |= (1 << 9); // Square
             if (dx > .84f && dy > .52f && dy <= .70f) m |= (1 << 1); // Triangle
             if (dx > .50f && dx <= .68f && dy > .52f && dy <= .72f) m |= (1 << 10); // L1
             if (dx > .50f && dx <= .68f && dy > .72f) m |= (1 << 11); // R1
-            if (dx > .68f && dx <= .84f && dy > .54f && dy <= .70f) m |= (1 << 0); // Circle
         }
         return m;
     }
@@ -55,7 +52,7 @@ final class TouchOverlayView extends View {
     private void publish() {
         int combined = 0;
         for (int value : pointers.values()) combined |= value;
-        for (int id = 0; id < 16; id++) NativeCore.setButton(id, (combined & (1 << id)) != 0);
+        for (int id = 0; id < 16; id++) NativeCore.setTouchButton(id, (combined & (1 << id)) != 0);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {

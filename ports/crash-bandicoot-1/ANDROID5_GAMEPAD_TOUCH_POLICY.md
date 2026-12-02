@@ -37,4 +37,4 @@ The upstream Crash Bandicoot Launcher currently has an Android host with `Androi
 
 ## Current status
 
-Branch and implementation specification only. Runtime code has not yet been ported; no APK build or device test is claimed.
+The Java touch overlay and Android input-device listener are source-integrated in the minimal host. Touch and physical-controller buttons are stored separately; hotplug hides touch only for non-virtual GAMEPAD/JOYSTICK sources. This remains unbuilt and untested on hardware.

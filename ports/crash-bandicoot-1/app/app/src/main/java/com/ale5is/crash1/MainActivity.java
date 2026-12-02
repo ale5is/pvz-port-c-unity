@@ -24,7 +24,6 @@ import android.opengl.GLSurfaceView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.nio.ShortBuffer;
 import java.util.HashSet;
 import java.util.Set;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -41,6 +40,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private final Set<Integer> pads = new HashSet<>();
     private boolean hasTouch;
     private volatile boolean loaded;
+    private File currentGame;
     private GLSurfaceView surface;
 
     @Override public void onCreate(Bundle state) {
@@ -90,7 +90,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             if(which==0) pickGame();
             else if(which==1) saveState();
             else if(which==2) loadState();
-            else if(which==3 && loaded) surface.queueEvent(()->NativeCore.unload());
+            else if(which==3 && currentGame!=null) startGame(currentGame);
             else if(which==4) finish();
         }).show();
     }
@@ -127,6 +127,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void startGame(File game) {
+        currentGame=game;
         File core=new File(getApplicationInfo().nativeLibraryDir,"libpcsx_rearmed_libretro.so");
         File sys=new File(getFilesDir(),"system"); sys.mkdirs();
         File saves=new File(getFilesDir(),"saves"); saves.mkdirs();
@@ -162,11 +163,14 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void rescanPads() {
+        boolean before=!pads.isEmpty();
         pads.clear();
         for(int id:InputDevice.getDeviceIds()) {
             InputDevice d=InputDevice.getDevice(id);
             if(isPhysicalPad(d)) pads.add(id);
         }
+        boolean after=!pads.isEmpty();
+        if(before!=after) for(int i=0;i<16;i++) NativeCore.setButton(i,false);
         applyTouchPolicy();
     }
 
@@ -175,8 +179,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         int s=d.getSources();
         boolean pad=(s & InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD ||
                     (s & InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK;
-        boolean keyboard=(s & InputDevice.SOURCE_KEYBOARD)==InputDevice.SOURCE_KEYBOARD;
-        return pad && !keyboard;
+        return pad;
     }
 
     private void applyTouchPolicy() {
@@ -187,7 +190,6 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             touch.setFocusable(visible);
             touch.setVisibility(visible?View.VISIBLE:View.GONE);
         }
-        if(!visible) for(int i=0;i<16;i++) NativeCore.setButton(i,false);
     }
 
     @Override public void onInputDeviceAdded(int id) { rescanPads(); }

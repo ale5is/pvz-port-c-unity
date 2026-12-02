@@ -2,7 +2,7 @@
 
 Branch: `port/crash1-android5-gamepad`
 
-Status: source audit complete; no APK or game code has been ported.
+Status: a minimal Android API22 frontend and PCSX-ReARMed build scaffold are present; source integration remains unbuilt and untested.
 
 ## 1. Verified upstream architecture
 
@@ -65,7 +65,7 @@ This is the fallback if Route A fails its runtime or memory gates. A 32-bit ARM 
 - ability to load a legally supplied Crash Bandicoot 1 disc image;
 - RAM use and audio/video performance at 1280×720.
 
-No emulator has been selected or integrated yet. Do not claim compatibility until its source/build configuration and minimum API are verified.
+PCSX-ReARMed is selected as the emulator core. A small Java/JNI host has been added, but neither build nor runtime behavior is verified.
 
 ## 4. Gamepad/touch behavior — required acceptance contract
 
@@ -152,3 +152,11 @@ Sources:
 ## 9. Current recommendation
 
 Proceed with a **custom, minimal RetroArch + PCSX-ReARMed Android 5.1 ARMv7/GLES2 build** as the first playable proof, not a full static-recompilation port. Use the RetroArch frontend only as a proven compatibility scaffold initially; once core boot, audio, video and input work on API 22, reduce/customize the launcher UI. Keep the static-recompilation route documented as a future separate project, not as a prerequisite for the first playable build.
+
+
+## 10. Android frontend source integration (unbuilt)
+The `app/` project contains a Java Activity, JNI libretro bridge, GLES2 software-frame upload, pixel-format conversion, AudioTrack output, Android gamepad key/axis input, a multitouch overlay, SAF single-file image selection and serialization save states. The touch overlay and hardware input use independent button-state arrays.
+
+The last observed core build failed at link time on four unresolved NEON GTE entry points. The core build flags now force `-mfpu=vfpv3-d16`, and the script checks that those NEON symbols are absent. This correction is source-only until the final authorized build.
+
+Current gaps: multi-file CUE/CCD, disc swapping, full core options, BIOS management UI, configurable touch layout and runtime/performance verification. No copyrighted game data or BIOS is included.
