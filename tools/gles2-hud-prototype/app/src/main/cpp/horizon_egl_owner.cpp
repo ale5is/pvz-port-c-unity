@@ -383,7 +383,14 @@ extern "C" int pavo_egl_swap(PavoEglOwner* owner) {
 }
 
 extern "C" void pavo_egl_destroy(PavoEglOwner* owner) {
-    if (!owner || !on_owner_thread(owner)) return;
+    if (!owner) return;
+    if (!on_owner_thread(owner)) {
+        __android_log_print(
+            ANDROID_LOG_ERROR, "PavoHorizonEGL",
+            "Preserving EGL owner after off-thread destruction request: %s",
+            owner->error.c_str());
+        return;
+    }
     if (!teardown(owner)) {
         __android_log_print(
             ANDROID_LOG_ERROR, "PavoHorizonEGL",
