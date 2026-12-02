@@ -46,6 +46,15 @@ check("surface.onPause()" in activity and "surface.onResume()" in activity,
       "GLSurfaceView follows Activity lifecycle")
 check("saveRam()" in activity and "retro_get_memory_size" in native_cpp,
       "SRAM is persisted through libretro memory APIs")
+check("File f=stateFile()" in activity, "Save-state load path is per game")
+permission_helper = re.search(r"private void persistReadPermission\\(Uri uri\\)\\s*\\{(.*?)\\}", activity, re.S)
+check(permission_helper is not None and "takePersistableUriPermission" in permission_helper.group(1)
+      and "persistReadPermission(uri)" not in permission_helper.group(1),
+      "SAF permission helper calls the resolver and cannot recurse")
+check("std::atomic" in native_cpp and "memory_order_relaxed" in native_cpp,
+      "Touch and hardware input updates are thread-safe")
+check("retro_get_system_av_info" in native_cpp and "g_aspect" in native_cpp,
+      "Renderer uses the core display aspect ratio")
 check("setTouchButton" in touch and "g_touch_buttons" in native_cpp,
       "Touch and physical controller button state are independent")
 check("(1 << 2)" in touch and "(1 << 3)" in touch,

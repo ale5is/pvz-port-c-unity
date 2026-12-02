@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdarg>
 #include "libretro_min.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR,"Crash1Host",__VA_ARGS__)
@@ -51,7 +52,16 @@ FN(size_t,retro_serialize_size,(void));
 FN(bool,retro_serialize,(void*,size_t));
 FN(bool,retro_unserialize,(const void*,size_t));
 
-static void log_cb(int,const char* fmt,...) { (void)fmt; }
+static void log_cb(int level,const char* fmt,...) {
+    if(!fmt) return;
+    int priority=ANDROID_LOG_INFO;
+    if(level>=3) priority=ANDROID_LOG_ERROR;
+    else if(level==2) priority=ANDROID_LOG_WARN;
+    else if(level==0) priority=ANDROID_LOG_DEBUG;
+    va_list args; va_start(args,fmt);
+    __android_log_vprint(priority,"PCSX-ReARMed",fmt,args);
+    va_end(args);
+}
 static bool environment(unsigned cmd,void* data) {
     switch(cmd) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool*>(data)=true; return true;
