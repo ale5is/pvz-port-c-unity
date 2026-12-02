@@ -17,9 +17,12 @@ replacement = """        if gl && (!self.menu.needs_world_renderer() || !self.me
             return Ok(());
         }
         if gl {
-            // Keep wgpu-GL as the only surface owner until finish releases it.
-            // Native EGL/GLES must be created on this event thread after release.
-            return Ok(());
+            // GraphicsApi::OpenGl here is wgpu's GL backend, not the native
+            // GLES2 runtime. Do not silently continue into build_renderer(),
+            // which would create another wgpu renderer and reproduce the
+            // unsupported Android 5 path. Fail closed until Loading::finish
+            // transfers an event-thread-owned native GLES2 Runtime into Game.
+            return Err("Android 5 native GLES2 renderer is not connected to Loading/Game yet".into());
         }
         let _ = previous.wait_idle();"""
 if source.count(anchor) == 0:
