@@ -63,21 +63,25 @@ The active Pavo mixin now wires the portable Atlas core into the built-in Androi
 - `M` opens the full-screen world map using the published `screen_render_post` hook. It uses a modal paused-screen container with the pause menu hidden, rather than depending on the unavailable API-415 mod-screen hooks. In a normal singleplayer world this pauses the local world; multiplayer remains server-driven.
 - The published API-80 mouse press/release hooks handle map buttons and waypoint markers. Android single-finger menu touches are routed through the same cursor and mouse-button path: finger press, movement and release pan the map once, with the frame bridge as the single consumer of cursor deltas. The direct touch handler must not pan the map a second time.
 - The top toolbar reserves a dedicated Close target and computes the width from all ten controls, preventing the Layers shortcut from colliding with Close on narrow layouts. Compact captions are used when needed, and the decorative title is hidden when it would compete with the touch targets.
-- Android two-finger pinch is adapted in the API-80 Android input bridge. It tracks two active touch IDs, applies incremental zoom around their midpoint, clamps per-event zoom changes, releases the one-finger drag capture when the second finger joins, and consumes the gesture until all fingers lift. Desktop mouse-wheel zoom remains unavailable through the published screen hook; `[` / `]` remain the keyboard fallback.
+- Android two-finger pinch is adapted in the API-80 Android input bridge. It tracks active touch IDs, applies incremental zoom around their midpoint, releases the one-finger drag capture when the second finger joins, and returns the remaining finger to normal one-finger panning as soon as fewer than two touches remain. Cancelled gestures clear their capture state. Desktop mouse-wheel zoom remains unavailable through the published screen hook; `[` / `]` remain the keyboard fallback.
 - Drag pans the map; Android two-finger pinch and `[` / `]` zoom; `Space` recentres; `B` creates a waypoint at the player; right-click creates one at the map pointer; `U` opens the waypoint list; `D` toggles drawing and `Z` undoes a stroke.
 - The root mixin manifest is audited against the pinned API-80 hook registry by `scripts/check_atlas_api80.py`. Unsupported screen-wheel, screen-key and character hooks are not registered.
 
 This is implementation status, not a device acceptance result. Both Android ARM64 and ARMv7/API-22 compile checks must pass, and real-device tests must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
 
-## Port order
+## Implementation completion
 
-1. Keep the current built-in Horizon Minimap available as a fallback.
-2. Port Atlas's map data model, per-world/per-server persistence and waypoint manager.
-3. Port the entity scan and radar (mobs, players, dropped items), with configurable categories and vertical fade.
-4. Port world-map screen interactions, dimension switching, cave/layer modes and waypoint markers.
-5. Port day/night shading and block-light contribution.
-6. Add mobile-safe defaults: conservative map cache, capped update frequency, reduced entity scan rate, and settings to disable faces/icons and world-map background updates.
-7. Add a Pavo built-in toggle and test the map on an Android 5.1 ARMv7 phone/tablet and an ARM64 Android phone/tablet before enabling it by default.
+The original port sequence is implemented in the active API-80 adapter and portable JourneyMap core:
+
+1. **Complete:** retain the built-in Horizon minimap/radar as the fallback and integrate JourneyMap's map texture, markers and radar data.
+2. **Complete:** map data model, per-world/per-server/per-dimension persistence and waypoint manager.
+3. **Complete:** entity scan and radar categories with configurable visibility and vertical handling.
+4. **Complete:** world-map interactions, dimension switching, cave/height layers and waypoint markers.
+5. **Complete:** day/night shading, captured skylight and block-light contribution.
+6. **Complete:** bounded background scanning, resumable per-column work, cache admission control, LRU persistence and mobile-oriented rendering limits.
+7. **Complete in source; validation pending:** built-in Pavo toggle and coexistence with the existing Android mod bundle.
+
+The remaining work is verification rather than another placeholder port phase: current-head ARM64 and ARMv7/API-22 checks, APK package/signature audits, then real Android mobile acceptance for touch gestures, persistence, layers, waypoints, radar, IME, performance and Jade/SVC coexistence. Do not label the integration release-ready until those checks pass.
 
 ## Core test coverage
 
