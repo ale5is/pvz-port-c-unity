@@ -16,6 +16,6 @@ The core crate is deliberately standalone and uses only Rust's standard library.
 
     cargo test --manifest-path mod/atlas-upstream/Cargo.toml
 
-The upstream source remains a comparison and standalone test baseline; it is not injected into the Android APK. The active PavoHorizon API-80 adaptation is maintained separately in `mod/atlas.rs`, `mod/atlas_bridge.rs` and the native HUD/screen adapters. Both this upstream test suite and `mod/atlas-active-tests/` must pass. The remaining gate is physical-device acceptance on Android 5.1 ARMv7 and a modern ARM64 device.
+The upstream source remains a comparison and standalone test baseline; it is not injected into the Android APK. The active PavoHorizon API-80 adaptation is maintained separately in `mod/atlas.rs`, `mod/atlas_bridge.rs` and the native HUD/screen adapters. Both this upstream test suite and `mod/atlas-active-tests/` must pass. The remaining gate is physical-device acceptance on the target Android ARM64 device.
 
 Retain the upstream MIT licence and copyright notices in `LICENSE`.
