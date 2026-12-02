@@ -63,6 +63,12 @@ if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in upload_texture:
     raise SystemExit("BLOCKED: HUD texture creation must preserve the shared GLES2 texture state")
 if "class HudTextureUploadState" not in hud_source or "GL_TEXTURE_BINDING_2D" not in hud_source:
     raise SystemExit("BLOCKED: HUD texture upload state guard is missing its binding restoration")
+guard_start = hud_source.find("class HudTextureUploadState")
+guard_end = hud_source.find("};", guard_start)
+guard = hud_source[guard_start:guard_end]
+for restoration in ("glBindTexture(GL_TEXTURE_2D", "glPixelStorei(GL_UNPACK_ALIGNMENT", "glActiveTexture(static_cast<GLenum>(active_texture_))"):
+    if restoration not in guard:
+        raise SystemExit("BLOCKED: HUD upload guard does not restore " + restoration)
 if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in draw:
     raise SystemExit("BLOCKED: HUD glyph patch uploads must preserve the shared GLES2 texture state")
 
