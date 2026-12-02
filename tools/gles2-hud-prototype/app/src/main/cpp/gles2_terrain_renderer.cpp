@@ -403,7 +403,11 @@ bool Gles2TerrainRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_
                                       int atlas_height, const std::uint8_t* lightmap_rgba,
                                       int lightmap_width, int lightmap_height, int sprite_size) {
     if (!bind_or_check_owner_thread("initialize")) return false;
+    // release() deliberately clears the previous context's owner identity.
+    // Rebind immediately after cleanup so every GL allocation below and every
+    // subsequent draw/upload remains tied to this EGL owner thread.
     release();
+    if (!bind_or_check_owner_thread("initialize")) return false;
     std::size_t atlas_bytes = 0;
     std::size_t lightmap_bytes = 0;
     if (sprite_size <= 0 || sprite_size > atlas_width || sprite_size > atlas_height ||
