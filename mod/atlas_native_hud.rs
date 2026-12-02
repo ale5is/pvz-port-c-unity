@@ -460,36 +460,36 @@ pub(super) fn atlas_native_hud(
         info_lines.push(title.clone());
     }
     if settings.coords {
-        info_lines.push(format!("X: {:.0}  Y: {:.0}  Z: {:.0}", player.x, player.y, player.z));
+        info_lines.push(format!("{}: X {:.0}  Y {:.0}  Z {:.0}", crate::game::atlas_bridge::atlas_localized_text("Coordinates", &language), player.x, player.y, player.z));
     }
     if settings.biome {
         if let Some(name) = crate::game::atlas_bridge::current_biome_name(game, block_x, block_y, block_z) {
-            info_lines.push(format!("Biome: {name}"));
+            info_lines.push(format!("{}: {name}", crate::game::atlas_bridge::atlas_localized_text("Biome", &language)));
         }
     }
     if settings.facing {
         // Horizon yaw 0 faces south and 90 faces west.
         const DIRECTIONS: [&str; 8] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"];
         let index = ((player.yaw.rem_euclid(360.0) + 22.5) / 45.0).floor() as usize % 8;
-        info_lines.push(format!("Facing: {}", DIRECTIONS[index]));
+        info_lines.push(format!("{}: {}", crate::game::atlas_bridge::atlas_localized_text("Facing", &language), DIRECTIONS[index]));
     }
     if settings.dimension_line {
-        info_lines.push(format!("Dimension: {}", player.dimension));
+        info_lines.push(format!("{}: {}", crate::game::atlas_bridge::atlas_localized_text("Dimension", &language), player.dimension));
     }
     let block_x = player.x.floor() as i32;
     let block_y = player.y.floor() as i32;
     let block_z = player.z.floor() as i32;
     if settings.chunk_line {
-        info_lines.push(format!("Chunk: {}, {}", block_x >> 4, block_z >> 4));
+        info_lines.push(format!("{}: {}, {}", crate::game::atlas_bridge::atlas_localized_text("Chunk", &language), block_x >> 4, block_z >> 4));
     }
     if settings.light_line {
         let packed = game.world.light(block_x, block_y, block_z);
-        info_lines.push(format!("Light: sky {} / block {}", packed >> 4, packed & 15));
+        info_lines.push(format!("{}: {} {} / {} {}", crate::game::atlas_bridge::atlas_localized_text("Light Level", &language), crate::game::atlas_bridge::atlas_localized_text("Sky", &language), packed >> 4, crate::game::atlas_bridge::atlas_localized_text("Block", &language), packed & 15));
     }
     if settings.weather_line {
         let weather = game.world.weather;
         let label = if weather.thundering { "Thunder" } else if weather.raining { "Rain" } else { "Clear" };
-        info_lines.push(format!("Weather: {label}"));
+        info_lines.push(format!("{}: {}", crate::game::atlas_bridge::atlas_localized_text("Weather", &language), crate::game::atlas_bridge::atlas_localized_text(label, &language)));
     }
     if !info_lines.is_empty() {
         let scale = settings.info_scale.clamp(0.4, 1.5);
