@@ -3,6 +3,8 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 on:
   push:
     branches: [fix/atlas-android-back-map]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +22,7 @@ jobs:
       - name: Checkout Pavo port (${{ github.sha }})
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Checkout pinned Horizon 0.7.8 source
         uses: actions/checkout@v4
