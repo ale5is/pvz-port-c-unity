@@ -24,7 +24,7 @@ The provider callbacks are a compile-time client extension point only. They do n
 
 Upstream reference: https://github.com/Joeypc6/Jade-Horizon, revision `9f63f5c78c5e4938d4544c9567e06feb45649656`. Jade is licensed CC BY-NC-SA 4.0; this adaptation is non-commercial and must retain the same licence. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
-The Android workflow builds a public ARM64 APK. Only a successful workflow run with its artifact checks passing should be treated as a valid build. Runtime behavior still requires installation and testing on a physical Android device.
+The Android workflow builds public `arm64-v8a` and `armeabi-v7a` APKs with Android 5.1/API 22 as the minimum. The ARMv7 artifact is required for 32-bit Android TVs; both packages must pass package, ABI, min-SDK and v1+v2 signature checks. Only a successful workflow run with its artifact checks passing should be treated as a valid build. Runtime behavior still requires installation and testing on physical Android devices.
 
 
 ## JourneyMap
