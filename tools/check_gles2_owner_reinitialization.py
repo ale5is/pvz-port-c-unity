@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed if GLES2 initialize() loses thread ownership after release()."""
+"""Fail closed if GLES2 release/reinitialize breaks EGL thread ownership."""
 import re
 import sys
 from pathlib import Path
@@ -7,40 +7,42 @@ from pathlib import Path
 if len(sys.argv) != 2:
     raise SystemExit("usage: check_gles2_owner_reinitialization.py <cpp-source-root>")
 
-root = Path(sys.argv[1]).resolve()
-renderer = root / "gles2_terrain_renderer.cpp"
-source = renderer.read_text(encoding="utf-8")
-
-# Strip comments before checking so documentation cannot satisfy the contract.
+source = (Path(sys.argv[1]).resolve() / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
 code = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
-start = code.find("bool Gles2TerrainRenderer::initialize(")
-end = code.find("\nbool Gles2TerrainRenderer::update_atlas_layer(", start)
-if start < 0 or end < 0:
-    raise SystemExit("BLOCKED: cannot isolate GLES2 initialize()")
-initialize = code[start:end]
 
-release = re.search(r"(?m)^\s*release\(\);\s*$", initialize)
-if not release:
-    raise SystemExit("BLOCKED: initialize() no longer clears the previous renderer")
-rebind = re.search(
-    r'bind_or_check_owner_thread\("initialize"\)',
-    initialize[release.end():],
+def body(signature, next_signature):
+    start = code.find(signature)
+    end = code.find(next_signature, start)
+    if start < 0 or end < 0:
+        raise SystemExit("BLOCKED: cannot isolate " + signature)
+    return code[start:end]
+
+initialize = body(
+    "bool Gles2TerrainRenderer::initialize(",
+    "\nbool Gles2TerrainRenderer::update_atlas_layer(",
 )
-if not rebind:
-    raise SystemExit(
-        "BLOCKED: release() clears owner_thread_set_; initialize() must rebind "
-        "the current EGL thread before creating GL programs or textures"
-    )
+release = body(
+    "void Gles2TerrainRenderer::release()",
+    "\n}  // namespace pavo",
+)
+abandon = body(
+    "void Gles2TerrainRenderer::abandon_context()",
+    "\nvoid Gles2TerrainRenderer::release()",
+)
+
+if not re.search(r'bind_or_check_owner_thread\("initialize"\)', initialize):
+    raise SystemExit("BLOCKED: initialize() must bind/check the EGL owner before GL work")
+release_call = re.search(r"(?m)^\s*release\(\);\s*$", initialize)
 first_gl = re.search(r"create_programs\(\)|upload_texture\(", initialize)
-if not first_gl or release.end() > len(initialize) or release.end() + rebind.start() > first_gl.start():
-    raise SystemExit("BLOCKED: EGL owner is not restored before GL resource creation")
+if not release_call or not first_gl or release_call.start() > first_gl.start():
+    raise SystemExit("BLOCKED: initialize() must release old resources before recreating GL resources")
+if "owner_thread_set_ = false;" in release:
+    raise SystemExit("BLOCKED: release() must preserve owner identity for same-context reinitialization")
+if "owner_thread_set_ = false;" not in abandon:
+    raise SystemExit("BLOCKED: abandon_context() must invalidate owner identity after EGL context loss")
+if not re.search(r"if \(!check_owner_thread\(\"release\"\)\) return;", release):
+    raise SystemExit("BLOCKED: release() must enforce EGL owner-thread affinity")
+if not re.search(r"if \(!check_owner_thread\(\"initialize\"\)\) return false;", initialize):
+    raise SystemExit("BLOCKED: initialize() must reject a different EGL owner thread")
 
-cleanup = re.search(
-    r"void Gles2TerrainRenderer::release\(\)(.*?)\n}",
-    code,
-    re.S,
-)
-if not cleanup or "owner_thread_set_ = false;" not in cleanup.group(1):
-    raise SystemExit("BLOCKED: release() ownership reset changed; re-audit lifecycle")
-
-print("PASS: GLES2 reinitialization restores EGL owner-thread identity before GL allocations.")
+print("PASS: release preserves same-context owner; abandon_context invalidates it; initialize enforces thread affinity.")
