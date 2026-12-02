@@ -1864,16 +1864,6 @@ fn check_new_chunks(game: &Game<'_>) {
     }
 }
 
-/// Where the player is, for `atlas_mod`.
-pub(super) fn here(game: &Game<'_>) -> Option<m::Here> {
-    let p = game.native_player()?;
-    Some(m::Here {
-        pos: [p.x, p.y, p.z],
-        dimension: p.dimension.to_owned(),
-        yaw: p.yaw,
-    })
-}
-
 /// The cut the maps show for the player now.
 fn current_cut(game: &Game<'_>, settings: &m::Settings) -> Option<m::Cut> {
     let p = game.player.as_ref()?;
