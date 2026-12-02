@@ -455,13 +455,13 @@ impl Backend {
 
 impl Drop for Backend {
     fn drop(&mut self) {
-        if self.abandoned {
-            return;
-        }
         if thread::current().id() != self.owner {
             log::error!("Refusing to destroy GLES2 backend outside its EGL owner thread");
             return;
         }
+        // abandon() invalidates GL names but deliberately keeps the native
+        // handle allocated. destroy() is still required to free that handle;
+        // its C++ release() is a no-op after pavo_gles2_abandon().
         unsafe { pavo_gles2_destroy(self.handle.as_ptr()) };
     }
 }
