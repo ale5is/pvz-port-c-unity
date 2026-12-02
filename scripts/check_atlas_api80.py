@@ -150,7 +150,11 @@ def main() -> None:
     if "game.pack.context.clone()" not in bridge or "game.worker_context()" in bridge:
         missing_share.append("shared map palette must use the pinned API-80 PackResources context")
     core = (ROOT / "mod/atlas.rs").read_text(encoding="utf-8")
-    if "self.hello_for = None;" not in core or "an incomplete transfer must be retried" not in core:
+    if (
+        "self.hello_for = None;" not in core
+        or "an incomplete transfer must be retried" not in core
+        or "&& !f.done_sent" not in core
+    ):
         missing_share.append("client consent/overflow retry must reopen the map-share hello gate")
     if missing_share:
         raise SystemExit("JourneyMap server/client map sharing is not fully wired:\\n" + "\\n".join(missing_share))
