@@ -166,7 +166,11 @@ static void draw(unsigned vw,unsigned vh) {
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     glDisableVertexAttribArray(g_pos); glDisableVertexAttribArray(g_uv);
 }
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm,void*) { g_vm=vm; return JNI_VERSION_1_6; }
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm,void*) {
+    g_vm=vm;
+    for(int i=0;i<16;i++) { g_buttons[i].store(0,std::memory_order_relaxed); g_touch_buttons[i].store(0,std::memory_order_relaxed); }
+    return JNI_VERSION_1_6;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_setActivity(JNIEnv* env,jclass,jobject activity) {
