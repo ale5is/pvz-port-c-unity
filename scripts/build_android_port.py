@@ -239,6 +239,12 @@ def patch_android_api22_compatibility(stage):
 
     gradle = stage / "packaging/android/build.gradle"
     gradle_text = gradle.read_text(encoding="utf-8")
+    old_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('28').toInteger()"
+    new_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('22').toInteger()"
+    if gradle_text.count(old_gradle_floor) != 1:
+        raise SystemExit("Could not uniquely locate the Android Gradle minimum SDK fallback.")
+    gradle_text = gradle_text.replace(old_gradle_floor, new_gradle_floor, 1)
+
     old_key_password = "            keyPassword 'android'"
     new_key_password = (
         "            keyPassword 'android'\n"
