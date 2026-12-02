@@ -1,6 +1,7 @@
 #include "horizon_egl_owner.h"
 
 #include <android/native_window.h>
+#include <android/log.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
@@ -363,7 +364,13 @@ extern "C" int pavo_egl_swap(PavoEglOwner* owner) {
 
 extern "C" void pavo_egl_destroy(PavoEglOwner* owner) {
     if (!owner || !on_owner_thread(owner)) return;
-    if (!teardown(owner)) return;
+    if (!teardown(owner)) {
+        __android_log_print(
+            ANDROID_LOG_ERROR, "PavoHorizonEGL",
+            "Preserving EGL owner and native-window reference after teardown failure: %s",
+            owner->error.c_str());
+        return;
+    }
     delete owner;
 }
 
