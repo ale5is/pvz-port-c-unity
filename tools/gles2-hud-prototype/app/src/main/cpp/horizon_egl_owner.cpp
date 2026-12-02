@@ -186,15 +186,31 @@ extern "C" std::uint64_t pavo_egl_context_generation(const PavoEglOwner* owner) 
 
 extern "C" int pavo_egl_suspend(PavoEglOwner* owner) {
     if (!on_owner_thread(owner) || owner->display == EGL_NO_DISPLAY) return 0;
-    eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+        const EGLint error = eglGetError();
+        if (error == EGL_CONTEXT_LOST) {
+            // The old GL names are no longer usable. Invalidate the context now;
+            // resume() will create a fresh ES2 context and advance its generation.
+            invalidate_lost_context(owner);
+        } else {
+            // Keep the surface and acquired ANativeWindow intact. The caller must
+            // not mark the runtime detached when EGL failed to release ownership.
+            set_error(owner, "eglMakeCurrent during suspend", error);
+            return 0;
+        }
+    }
     if (owner->surface != EGL_NO_SURFACE) {
-        eglDestroySurface(owner->display, owner->surface);
+        if (eglDestroySurface(owner->display, owner->surface) != EGL_TRUE) {
+            fail(owner, "eglDestroySurface during suspend");
+            return 0;
+        }
         owner->surface = EGL_NO_SURFACE;
     }
     if (owner->window) {
         ANativeWindow_release(owner->window);
         owner->window = nullptr;
     }
+    owner->error.clear();
     return 1;
 }
 
