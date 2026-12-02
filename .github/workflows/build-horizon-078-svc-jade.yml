@@ -31,10 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - name: Checkout Pavo port (${{ github.ref }})
+      - name: Checkout Pavo port (${{ github.sha }})
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
 
       - name: Checkout pinned Horizon 0.7.8 source
         uses: actions/checkout@v4
