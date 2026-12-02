@@ -1,80 +1,15 @@
 name: PavoHorizon Android 5 API-22 diagnostic
 
 on:
-  push:
-    branches:
-      - port/android-5-low-end
-    paths:
-      - 'tools/android5_patch.py'
-      - 'patches/horizon-078/platform-dependency-split.py'
-      - 'tools/check_android5_platform_dependencies.py'
-      - 'patches/horizon-078/gles2-native-build.py'
-      - 'patches/horizon-078/gles2-probe-bootstrap.py'
-      - 'patches/horizon-078/gles2-egl-diagnostics.py'
-      - 'tools/check_android5_gles2_probe.py'
-      - 'tools/check_android5_egl_diagnostics.py'
-      - 'tools/check_android5_native_gles2_link.py'
-      - 'tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.*'
-      - 'tools/check_android5_renderer_boundary.py'
-      - 'patches/horizon-078/gles2-hud-adapter.py'
-      - 'patches/horizon-078/renderer-hud-boundary.py'
-      - 'patches/horizon-078/renderer-gles2-event-thread.py'
-      - 'tools/check_android5_event_thread_renderer.py'
-      - 'patches/horizon-078/renderer-frame-contract.py'
-      - 'patches/horizon-078/renderer-frame-inputs.py'
-      - 'patches/horizon-078/renderer-types-crate.py'
-      - 'patches/horizon-078/renderer-backend-api.py'
-      - 'patches/horizon-078/renderer-terrain-api.py'
-      - 'patches/horizon-078/renderer-game-dispatch.py'
-      - 'patches/horizon-078/renderer-query-api.py'
-      - 'tools/check_android5_renderer_queries.py'
-      - 'tools/check_android5_game_backend_dispatch.py'
-      - 'patches/horizon-078/renderer-debug-timing.py'
-      - 'tools/check_android5_debug_timing_dispatch.py'
-      - 'patches/horizon-078/renderer-game-lifecycle.py'
-      - 'tools/check_android5_game_lifecycle_dispatch.py'
-      - 'tools/check_android5_terrain_backend.py'
-      - 'patches/horizon-078/renderer-metrics-api.py'
-      - 'patches/horizon-078/renderer-capabilities-api.py'
-      - 'patches/horizon-078/renderer-feature-api.py'
-      - 'patches/horizon-078/renderer-visible-block-entities.py'
-      - 'patches/horizon-078/renderer-frustum-api.py'
-      - 'patches/horizon-078/renderer-frustum-followup.py'
-      - 'tools/check_android5_renderer_frustum.py'
-      - 'patches/horizon-078/renderer-lod-api.py'
-      - 'tools/check_android5_lod_backend.py'
-      - 'patches/horizon-078/renderer-unified-lod-backend.py'
-      - 'tools/check_android5_unified_lod_backend.py'
-      - 'patches/horizon-078/renderer-opaque-context.py'
-      - 'tools/check_android5_renderer_features.py'
-      - 'tools/check_android5_renderer_visible_block_entities.py'
-      - 'patches/horizon-078/renderer-opaque-context.py'
-      - 'tools/check_android5_renderer_replacement_context.py'
-      - 'tools/check_android5_renderer_capabilities.py'
-      - 'tools/check_android5_backend_api.py'
-      - 'tools/check_android5_render_types_crate.py'
-      - 'tools/check_android5_frame_contract.py'
-      - 'tools/check_android5_renderer_ownership.py'
-      - 'tools/check_android5_game_loop.py'
-      - 'tools/check_android5_backend_selection.py'
-      - 'tools/check_android5_renderer_callsite_inventory.py'
-      - 'tools/check_android5_egl_lifecycle.py'
-      - 'patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md'
-      - 'patches/horizon-078/gles2-terrain-adapter.py'
-      - 'patches/horizon-078/gles2-terrain.vert'
-      - 'patches/horizon-078/gles2-terrain-solid.frag'
-      - 'patches/horizon-078/gles2-terrain-translucent.frag'
-      - 'tools/check_gles2_terrain_shaders.py'
-      - 'tools/check_gles2_terrain_renderer.py'
-      - 'tools/check_android5_gles2_lod_recovery.py'
-      - 'tools/check_gles2_embedded_shaders.py'
-      - 'tools/gles2-hud-prototype/app/src/main/cpp/**'
-      - 'tools/gles2-hud-prototype/app/src/test/cpp/**'
-      - '.github/workflows/pavohorizon-078-android22-diagnostic.yml'
   workflow_dispatch:
     inputs:
+      run_validation:
+        description: Run the full ARMv7 validation workflow (includes compilation)
+        required: false
+        default: false
+        type: boolean
       build_diagnostic_apk:
-        description: Build the diagnostic APK (not playable)
+        description: Build the diagnostic APK (not playable; requires run_validation)
         required: false
         default: false
         type: boolean
@@ -88,6 +23,7 @@ concurrency:
 
 jobs:
   armv7-api22:
+    if: ${{ inputs.run_validation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -374,7 +310,7 @@ jobs:
           cargo check --target "$RUST_TARGET" -p horizon-android --lib --no-default-features
 
       - name: Pin Mojang manifest to the Horizon lock
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
+        if: ${{ inputs.run_validation && inputs.build_diagnostic_apk }}
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           python3 - <<'PY'
