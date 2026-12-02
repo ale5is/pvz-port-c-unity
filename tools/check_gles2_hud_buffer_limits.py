@@ -8,9 +8,9 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_gles2_hud_buffer_limits.py <native-cpp-root>")
 
 source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
-code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", source, flags=re.S)
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
 start = code.find("bool Gles2HudRenderer::draw(")
-end = code.find("\\nvoid Gles2HudRenderer::release()", start)
+end = code.find("\nvoid Gles2HudRenderer::release()", start)
 if start < 0 or end < 0:
     raise SystemExit("BLOCKED: cannot isolate GLES2 HUD draw()")
 draw = code[start:end]
