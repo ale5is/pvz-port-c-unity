@@ -58,6 +58,8 @@ check("std::atomic" in native_cpp and "memory_order_relaxed" in native_cpp,
       "Touch and hardware input updates are thread-safe")
 check("retro_get_system_av_info" in native_cpp and "g_aspect" in native_cpp,
       "Renderer uses the core display aspect ratio")
+check("g_frame_interval_ns" in native_cpp and "CLOCK_MONOTONIC" in native_cpp,
+      "Emulation frame cadence follows the core-reported FPS")
 check("setTouchButton" in touch and "g_touch_buttons" in native_cpp,
       "Touch and physical controller button state are independent")
 check("(1 << 2)" in touch and "(1 << 3)" in touch,

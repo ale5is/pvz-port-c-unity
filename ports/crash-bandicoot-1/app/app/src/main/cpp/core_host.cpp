@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <time.h>
 #include <cstdarg>
 #include "libretro_min.h"
 
@@ -24,6 +25,7 @@ static retro_audio_sample_batch_t cb_audio=nullptr;
 static retro_input_state_t cb_input=nullptr;
 static unsigned g_w=0,g_h=0,g_tex_w=0,g_tex_h=0,g_pixel_format=RETRO_PIXEL_FORMAT_XRGB8888;
 static float g_aspect=4.0f/3.0f;
+static uint64_t g_frame_interval_ns=16683333ULL, g_next_frame_ns=0;
 static GLenum g_format=GL_RGBA;
 static std::vector<uint8_t> g_pixels;
 static GLuint g_texture=0,g_program=0;
@@ -91,6 +93,7 @@ static bool environment(unsigned cmd,void* data) {
         case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
             const retro_system_av_info* av=static_cast<const retro_system_av_info*>(data);
             if(av && av->geometry.aspect_ratio>0.01f) g_aspect=av->geometry.aspect_ratio;
+            if(av && av->timing.fps>1.0) g_frame_interval_ns=(uint64_t)(1000000000.0/av->timing.fps);
             return true;
         }
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
@@ -226,7 +229,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
         p_retro_set_controller_port_device(0,RETRO_DEVICE_JOYPAD); g_core_initialized=true;
         struct retro_game_info game={gp,nullptr,0,nullptr};
         g_game=p_retro_load_game(&game);
-        if(g_game) { retro_system_av_info av={}; p_retro_get_system_av_info(&av); if(av.geometry.aspect_ratio>0.01f) g_aspect=av.geometry.aspect_ratio; }
+        if(g_game) { retro_system_av_info av={}; p_retro_get_system_av_info(&av); if(av.geometry.aspect_ratio>0.01f) g_aspect=av.geometry.aspect_ratio; if(av.timing.fps>1.0) g_frame_interval_ns=(uint64_t)(1000000000.0/av.timing.fps); g_next_frame_ns=0; }
         if(!g_game) g_error="El core rechazó la imagen. Probá una imagen PS1 válida.";
         else if(p_retro_get_memory_data && p_retro_get_memory_size) {
             void* data=p_retro_get_memory_data(0); size_t size=p_retro_get_memory_size(0);
@@ -253,7 +256,7 @@ Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     if(g_core) dlclose(g_core);
     g_core=nullptr;
     for(int i=0;i<16;i++) { g_buttons[i].store(0,std::memory_order_relaxed); g_touch_buttons[i].store(0,std::memory_order_relaxed); }
-    g_w=0; g_h=0; g_pixels.clear(); g_sram_path.clear();
+    g_w=0; g_h=0; g_pixels.clear(); g_sram_path.clear(); g_next_frame_ns=0;
     g_tex_w=0; g_tex_h=0;
 }
 
@@ -281,7 +284,13 @@ Java_com_ale5is_crash1_NativeCore_initGraphics(JNIEnv*,jclass,jint w,jint h) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_renderFrame(JNIEnv*,jclass,jint w,jint h) {
     if(!g_game || !g_initialized) return;
-    p_retro_run();
+    timespec nowTs{}; clock_gettime(CLOCK_MONOTONIC,&nowTs);
+    uint64_t nowNs=(uint64_t)nowTs.tv_sec*1000000000ULL+(uint64_t)nowTs.tv_nsec;
+    if(g_next_frame_ns==0 || nowNs>=g_next_frame_ns) {
+        p_retro_run();
+        if(g_next_frame_ns==0 || nowNs>g_next_frame_ns+g_frame_interval_ns*2) g_next_frame_ns=nowNs+g_frame_interval_ns;
+        else g_next_frame_ns+=g_frame_interval_ns;
+    }
     if(g_w && g_h) {
         glBindTexture(GL_TEXTURE_2D,g_texture);
         if(g_tex_w!=g_w || g_tex_h!=g_h) { glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr); g_tex_w=g_w; g_tex_h=g_h; }
