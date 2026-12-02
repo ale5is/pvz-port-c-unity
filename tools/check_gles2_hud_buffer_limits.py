@@ -40,4 +40,11 @@ upload_check = draw.find("if (glGetError() != GL_NO_ERROR)", upload)
 if not (0 <= upload < upload_check):
     raise SystemExit("BLOCKED: HUD vertex upload failure is not checked")
 
-print("PASS: HUD vertex counts, byte sizes and growth are bounded by GLsizei/GLsizeiptr; failed allocations do not poison cached capacity.")
+preflight = draw.find("for (std::size_t i = 0; i < frame.run_count; ++i)")
+first_gl_mutation = draw.find("glBindTexture(GL_TEXTURE_2D, atlas_texture_)")
+if not (0 <= preflight < first_gl_mutation):
+    raise SystemExit("BLOCKED: HUD draw runs must be validated before mutating GL state")
+if "run.blend > 5" not in draw:
+    raise SystemExit("BLOCKED: unsupported HUD blend modes are not rejected during preflight")
+
+print("PASS: HUD buffer bounds and complete draw-list preflight are checked before GL state mutation.")
