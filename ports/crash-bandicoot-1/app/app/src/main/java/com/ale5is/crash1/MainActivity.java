@@ -89,7 +89,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void showMenu() {
-        String[] items = {"Cargar imagen BIN/ISO/CHD/PBP", "Importar carpeta CUE multi-pista", "Importar BIOS (opcional)", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
+        String[] items = {"Cargar imagen BIN/IMG/ISO/CHD/PBP", "Importar carpeta CUE multi-pista", "Importar BIOS (opcional)", "Guardar estado", "Cargar estado", "Reiniciar juego", "Cerrar"};
         new AlertDialog.Builder(this).setTitle("Crash Bandicoot").setItems(items,(d,which)->{
             if(which==0) pickGame();
             else if(which==1) pickGameFolder();
@@ -184,8 +184,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             if(name==null || name.trim().isEmpty()) name="disc.bin";
             name=name.replaceAll("[^A-Za-z0-9._-]","_");
             String lower=name.toLowerCase(java.util.Locale.ROOT);
-            if(!(lower.endsWith(".bin")||lower.endsWith(".iso")||lower.endsWith(".chd")||lower.endsWith(".pbp"))) {
-                status.setText("Formato no admitido. Elegí BIN, ISO, CHD o PBP.");
+            if(!(lower.endsWith(".bin")||lower.endsWith(".img")||lower.endsWith(".iso")||lower.endsWith(".chd")||lower.endsWith(".pbp"))) {
+                status.setText("Formato no admitido. Elegí BIN, IMG, ISO, CHD o PBP.");
                 return;
             }
             try(InputStream in=getContentResolver().openInputStream(uri); FileOutputStream out=new FileOutputStream(new File(dir,name))) {

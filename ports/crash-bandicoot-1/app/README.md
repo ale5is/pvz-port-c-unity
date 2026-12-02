@@ -11,7 +11,7 @@ The workflow is manual-only. Do not run it during source work. After source revi
 The workflow builds PCSX-ReARMed, validates ARMv7 ELF and absence of unresolved NEON GTE entry points, stages the core in jniLibs, then builds the debug APK. Package `com.ale5is.crash1`, minSdk22, armeabi-v7a.
 
 ## Implemented source scope
-- Single-file BIN/ISO/CHD/PBP import and remembered selection.
+- Single-file BIN/IMG/ISO/CHD/PBP import and remembered selection.
 - Storage Access Framework folder import for CUE and direct-child BIN/IMG/ISO/WAV/SUB tracks.
 - Optional user-provided BIOS import to app-private system storage.
 - JNI libretro core loader, GLES2 software renderer, XRGB8888/RGB565/0RGB1555 conversion.
