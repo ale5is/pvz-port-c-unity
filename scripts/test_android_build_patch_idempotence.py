@@ -55,17 +55,26 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="pavo-cpal-api22-patch-") as temp:
         source = Path(temp)
         render = source / "crates" / "horizon-client-render"
+        dualsense = source / "crates" / "horizon-dualsense"
         render.mkdir(parents=True)
-        manifest = render / "Cargo.toml"
-        manifest.write_text(
+        dualsense.mkdir(parents=True)
+        render_manifest = render / "Cargo.toml"
+        dualsense_manifest = dualsense / "Cargo.toml"
+        render_manifest.write_text(
             '[dependencies]\ncpal = { version = "0.16", optional = true }\n',
+            encoding="utf-8",
+        )
+        dualsense_manifest.write_text(
+            '[dependencies]\ncpal = "0.16"\n',
             encoding="utf-8",
         )
         BUILD.patch_android_cpal_manifest(source)
         BUILD.patch_android_cpal_manifest(source)
-        patched = manifest.read_text(encoding="utf-8")
-        assert patched.count('cpal = { version = "0.15.3", optional = true }') == 1
-        assert 'version = "0.16"' not in patched
+        render_patched = render_manifest.read_text(encoding="utf-8")
+        dualsense_patched = dualsense_manifest.read_text(encoding="utf-8")
+        assert render_patched.count('cpal = { version = "0.15.3", optional = true }') == 1
+        assert dualsense_patched.count('cpal = "0.15.3"') == 1
+        assert '"0.16"' not in render_patched + dualsense_patched
 
     print("Android source patch idempotence: launcher and CPAL API-22 audio passed.")
 
