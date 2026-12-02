@@ -50,4 +50,27 @@ resume = code[end:code.find('extern "C" int pavo_egl_resize(', end)]
 if "if (context_recreated) ++owner->context_generation;" not in resume:
     raise SystemExit("BLOCKED: recreated EGL context must advance its generation on resume")
 
+release_start = code.find("bool release_window_surface(PavoEglOwner* owner)")
+release_end = code.find("\\n}", release_start)
+if release_start < 0 or release_end < 0:
+    raise SystemExit("BLOCKED: cannot isolate release_window_surface()")
+release = code[release_start:release_end]
+unbind = release.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE")
+error = release.find("const EGLint error = eglGetError();")
+lost = release.find("if (error != EGL_CONTEXT_LOST)")
+invalidate = release.find("invalidate_lost_context(owner);")
+destroy = release.find("eglDestroySurface(owner->display, owner->surface) != EGL_TRUE")
+clear_surface = release.find("owner->surface = EGL_NO_SURFACE;")
+release_window = release.find("ANativeWindow_release(owner->window);")
+clear_window = release.find("owner->window = nullptr;")
+success = release.find("return true;")
+if not (unbind < error < lost < invalidate < destroy < clear_surface < release_window < clear_window < success):
+    raise SystemExit("BLOCKED: release_window_surface() must unbind or invalidate a lost context before releasing the surface/window")
+if "set_error(owner, \"eglMakeCurrent while releasing window surface\", error);" not in release:
+    raise SystemExit("BLOCKED: ordinary EGL unbind failure must preserve ownership and record its error")
+if "fail(owner, \"eglDestroySurface while releasing window surface\");" not in release:
+    raise SystemExit("BLOCKED: failed EGL surface destruction must preserve the native window reference")
+if "return false;" not in release:
+    raise SystemExit("BLOCKED: release failure must be reported to its caller")
+
 print("PASS: suspend preserves ownership on ordinary unbind failure, invalidates EGL_CONTEXT_LOST, and releases window resources in order.")
