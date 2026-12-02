@@ -8856,7 +8856,7 @@ mod tests {
 
         assert_eq!(state.world.as_deref(), Some("world-second-save"));
         assert!(state.mini_image.is_empty());
-        assert_eq!(state.mini_n, MINI);
+        assert_eq!(state.mini_n, 2, "switching worlds preserves the configured minimap texture side");
         assert!(!state.mini_ready);
         assert!(state.mini_uploaded.is_none());
         assert!(state.mini_composed.is_none());
