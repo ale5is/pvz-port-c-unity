@@ -19,7 +19,8 @@ const char* kVertexShader =
     "v_proj=vec4(clip.xy*0.5+0.5,clip.zw); v_glint_uv=a_glint_uv; }";
 
 const char* kFragmentShader =
-    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"\n    "uniform sampler2D u_atlas; uniform sampler2D u_glint;"
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+    "uniform sampler2D u_atlas; uniform sampler2D u_glint;"
     "uniform vec4 u_portal[3]; uniform vec4 u_screen;"
     "varying vec2 v_uv; varying vec4 v_color; varying vec4 v_proj; varying vec2 v_glint_uv;"
     "vec3 portal_sample(vec4 r,vec4 p){ vec2 st=fract(p.xy/p.w);"
@@ -42,7 +43,8 @@ const char* kCrosshairShader =
     "if(c.a==0.0) discard; gl_FragColor=c; }";
 
 const char* kPortalShader =
-    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"\n    "uniform sampler2D u_atlas; uniform vec4 u_portal[3];"
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+    "uniform sampler2D u_atlas; uniform vec4 u_portal[3];"
     "varying vec4 v_proj;"
     "vec3 sample_rect(vec4 r,vec4 p){return texture2D(u_atlas,r.xy+fract(p.xy/p.w)*r.zw).rgb;}"
     "vec4 layer_pos(vec4 p,float n){float a=radians((n*n*4321.0+n*9.0)*2.0);"
