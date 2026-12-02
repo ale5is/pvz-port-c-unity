@@ -121,6 +121,8 @@ jobs:
         run: python3 tools/check_gles2_owner_reinitialization.py tools/gles2-hud-prototype/app/src/main/cpp
       - name: Verify GLES2 abandoned native handle ownership
         run: python3 tools/check_gles2_abandoned_handle_ownership.py tools/gles2-hud-prototype/app/src/main/cpp patches/horizon-078/gles2-native-build.py
+      - name: Verify EGL suspend context-loss ownership
+        run: python3 tools/check_gles2_egl_suspend_context_loss.py tools/gles2-hud-prototype/app/src/main/cpp
 
       - name: Install Horizon HUD GLES2 CPU adapter
         run: python3 patches/horizon-078/gles2-hud-adapter.py "$RUNNER_TEMP/horizon-078"
