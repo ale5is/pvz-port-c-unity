@@ -16,7 +16,7 @@ static JavaVM* g_vm=nullptr;
 static jobject g_activity=nullptr;
 static jmethodID g_audio_method=nullptr;
 static void* g_core=nullptr;
-static std::string g_error, g_system, g_save;
+static std::string g_error, g_system, g_save, g_content;
 static retro_video_refresh_t cb_video=nullptr;
 static retro_audio_sample_batch_t cb_audio=nullptr;
 static retro_input_state_t cb_input=nullptr;
@@ -58,8 +58,8 @@ static bool environment(unsigned cmd,void* data) {
             if(f!=RETRO_PIXEL_FORMAT_XRGB8888 && f!=RETRO_PIXEL_FORMAT_RGB565 && f!=RETRO_PIXEL_FORMAT_0RGB1555) return false;
             g_pixel_format=f; return true;
         }
-        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-        case RETRO_ENVIRONMENT_GET_CONTENT_DIRECTORY: *static_cast<const char**>(data)=g_system.c_str(); return true;
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *static_cast<const char**>(data)=g_system.c_str(); return true;
+        case RETRO_ENVIRONMENT_GET_CONTENT_DIRECTORY: *static_cast<const char**>(data)=g_content.c_str(); return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *static_cast<const char**>(data)=g_save.c_str(); return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool*>(data)=false; return true;
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
@@ -189,7 +189,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
     if(ok) {
         p_retro_get_memory_data=(decltype(p_retro_get_memory_data))dlsym(g_core,"retro_get_memory_data");
         p_retro_get_memory_size=(decltype(p_retro_get_memory_size))dlsym(g_core,"retro_get_memory_size");
-        std::string base=gp; size_t slash=base.find_last_of('/'); if(slash!=std::string::npos) base=base.substr(slash+1);
+        std::string base=gp; size_t slash=base.find_last_of('/'); g_content=(slash==std::string::npos?".":base.substr(0,slash)); if(slash!=std::string::npos) base=base.substr(slash+1);
         size_t dot=base.find_last_of('.'); if(dot!=std::string::npos) base=base.substr(0,dot);
         g_sram_path=g_save+"/"+base+".srm";
         p_retro_set_environment(environment); p_retro_set_video_refresh(video);

@@ -39,8 +39,6 @@ final class TouchOverlayView extends View {
             if (Math.abs(ax) > Math.abs(ay)) m |= ax < -.035f ? (1 << 6) : ax > .035f ? (1 << 7) : 0;
             else m |= ay < -.035f ? (1 << 4) : ay > .035f ? (1 << 5) : 0;
         } else {
-            if (dy > .90f && dx > .45f && dx <= .60f) m |= (1 << 2); // Select
-            if (dy > .90f && dx > .60f && dx <= .75f) m |= (1 << 3); // Start
             if (dx > .83f && dy > .70f) m |= (1 << 8);       // Cross
             if (dx > .67f && dx <= .83f && dy > .54f && dy <= .78f) m |= (1 << 0); // Circle
             if (dx > .68f && dx <= .84f && dy > .78f) m |= (1 << 9); // Square
@@ -97,8 +95,5 @@ final class TouchOverlayView extends View {
         canvas.drawText("■",w*.72f,h*.86f,paint);
         canvas.drawText("✕",w*.86f,h*.86f,paint);
         canvas.drawText("◀  ▲  ▼  ▶",w*.09f,h*.78f,paint);
-        paint.setTextSize(20);
-        canvas.drawText("SELECT",w*.46f,h*.95f,paint);
-        canvas.drawText("START",w*.62f,h*.95f,paint);
     }
 }
