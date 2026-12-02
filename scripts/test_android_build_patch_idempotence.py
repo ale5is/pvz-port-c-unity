@@ -76,7 +76,19 @@ def main() -> None:
         assert dualsense_patched.count('cpal = "0.15.3"') == 1
         assert '"0.16"' not in render_patched + dualsense_patched
 
-    print("Android source patch idempotence: launcher and CPAL API-22 audio passed.")
+    with tempfile.TemporaryDirectory(prefix="pavo-svc-cpal-api22-patch-") as temp:
+        bundle = Path(temp)
+        svc = bundle / "crates" / "svc_client"
+        svc.mkdir(parents=True)
+        manifest = svc / "Cargo.toml"
+        manifest.write_text('[dependencies]\ncpal = "0.16"\n', encoding="utf-8")
+        BUILD.patch_android_mod_bundle_cpal(bundle)
+        BUILD.patch_android_mod_bundle_cpal(bundle)
+        patched = manifest.read_text(encoding="utf-8")
+        assert patched.count('cpal = "0.15.3"') == 1
+        assert '"0.16"' not in patched
+
+    print("Android source patch idempotence: launcher, Horizon CPAL and SVC bundle passed.")
 
 
 if __name__ == "__main__":
