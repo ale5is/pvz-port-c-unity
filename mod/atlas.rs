@@ -8826,6 +8826,42 @@ mod tests {
         s.chars().count() as f32 * 6.0
     }
 
+    #[test]
+    fn minimap_defaults_match_horizon_corner_map_and_expose_shape_choices() {
+        let settings = Settings::default();
+        assert!(settings.minimap);
+        assert_eq!(settings.corner, 1, "fresh installs use the top-right corner");
+        assert_eq!(settings.size, 25);
+        assert!(!settings.round, "square is the default shape");
+        assert!(!settings.rotate, "north-up is the default orientation");
+        assert_eq!(settings.zoom, 1.0);
+        assert_eq!(CORNER_CHOICES.len(), 4);
+        assert_eq!(SHAPES, &[("square", "Square"), ("round", "Round")]);
+    }
+
+    #[test]
+    fn switching_worlds_discards_the_previous_minimap_frame() {
+        let dir = std::env::temp_dir().join(format!("atlas-world-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut state = State::default();
+        state.world = Some("world-first-save".into());
+        state.mini_image = vec![255; 16];
+        state.mini_n = 2;
+        state.mini_ready = true;
+        state.mini_uploaded = Some(Instant::now());
+        state.mini_composed = Some(Instant::now());
+
+        state.load_world(Some("world-second-save".into()), dir.clone());
+
+        assert_eq!(state.world.as_deref(), Some("world-second-save"));
+        assert!(state.mini_image.is_empty());
+        assert_eq!(state.mini_n, 0);
+        assert!(!state.mini_ready);
+        assert!(state.mini_uploaded.is_none());
+        assert!(state.mini_composed.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn grass(height: i16) -> Tile {
         let mut t = Tile::blank(-64);
         t.color = [LAND | 0x5D_A040; 256];
