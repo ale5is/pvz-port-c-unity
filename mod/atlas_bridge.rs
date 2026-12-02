@@ -2885,6 +2885,9 @@ fn share_client(game: &mut Game<'_>, settings: &m::Settings) {
         return;
     }
     if !settings.server_map {
+        // Re-enabling server maps later must issue a fresh hello rather than
+        // reusing a request gate from before the setting was disabled.
+        m::with(|s| s.maps.shared.hello_for = None);
         return;
     }
     if let Some(hint) = m::with(|s| s.take_share_hint()) {
