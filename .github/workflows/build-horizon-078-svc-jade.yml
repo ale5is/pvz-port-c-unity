@@ -2,11 +2,7 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
   push:
-    branches: [main]
-    paths:
-      - ".github/workflows/build-horizon-078-svc-jade.yml"
-      - "scripts/build_android_port.py"
-      - "mod/**"
+    branches: [fix/atlas-android-back-map]
   workflow_dispatch:
 
 permissions:
@@ -21,8 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - name: Checkout Pavo port (main)
+      - name: Checkout exact pushed PavoHorizon commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Checkout pinned Horizon 0.7.8 source
         uses: actions/checkout@v4
