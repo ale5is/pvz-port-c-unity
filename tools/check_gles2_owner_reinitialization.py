@@ -42,7 +42,7 @@ if "owner_thread_set_ = false;" not in abandon:
     raise SystemExit("BLOCKED: abandon_context() must invalidate owner identity after EGL context loss")
 if not re.search(r"if \(!check_owner_thread\(\"release\"\)\) return;", release):
     raise SystemExit("BLOCKED: release() must enforce EGL owner-thread affinity")
-if not re.search(r"if \(!check_owner_thread\(\"initialize\"\)\) return false;", initialize):
+if not re.search(r"if \(!bind_or_check_owner_thread\(\"initialize\"\)\) return false;", initialize):
     raise SystemExit("BLOCKED: initialize() must reject a different EGL owner thread")
 
 print("PASS: release preserves same-context owner; abandon_context invalidates it; initialize enforces thread affinity.")
