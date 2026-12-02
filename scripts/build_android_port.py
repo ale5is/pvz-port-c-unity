@@ -491,9 +491,7 @@ def patch_pavo_native_builds(source):
     renamed_file = launcher / "pavo_native_builds.rs"
     renamed_dir = launcher / "pavo_native_builds"
 
-    # ARM64 and ARMv7 are built sequentially from the same pinned source
-    # checkout. The first pass renames/disables this module, so subsequent
-    # passes must validate and reuse that already-patched state.
+    # Repeated application validates and reuses the already-patched state.
     if renamed_file.exists() or renamed_dir.exists():
         if not (renamed_file.is_file() and renamed_dir.is_dir() and main_file.is_file() and mods_page.is_file()):
             raise SystemExit("Pinned launcher Pavo Native Builds patch is only partially present.")
