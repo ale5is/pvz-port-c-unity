@@ -162,6 +162,20 @@ def patch_android_cpal_manifest(source):
     print("Android audio: CPAL 0.15.3 / Oboe selected for API-22 compatibility in both consumers.", flush=True)
 
 
+def patch_android_mod_bundle_cpal(bundle):
+    # The bundled Simple Voice Chat client also uses CPAL. Keep the Android
+    # bundle aligned with Horizon's API-22-compatible lockfile; do not alter
+    # the repository's desktop/dev dependency manifest.
+    manifest = bundle / "crates/svc_client/Cargo.toml"
+    content = manifest.read_text(encoding="utf-8")
+    content = replace_once_or_already(
+        content, 'cpal = "0.16"', 'cpal = "0.15.3"',
+        "Simple Voice Chat Android CPAL dependency",
+    )
+    manifest.write_text(content, encoding="utf-8")
+    print("Android mod bundle: Simple Voice Chat uses CPAL 0.15.3.", flush=True)
+
+
 def patch_android_microphone(stage):
     manifest = stage / "packaging/android/AndroidManifest.xml"
     text = manifest.read_text(encoding="utf-8")
@@ -9078,6 +9092,7 @@ def main():
         shutil.rmtree(mods_root)
     mods_root.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "mod", bundle, ignore=shutil.ignore_patterns("atlas-upstream"))
+    patch_android_mod_bundle_cpal(bundle)
     if args.jade_source is not None:
         jade_source = args.jade_source.expanduser().resolve()
         jade_bundle_source = jade_source / "mixins" / "jade"
