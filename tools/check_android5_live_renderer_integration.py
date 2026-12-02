@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Fail closed until native GLES2 owns and draws real Horizon frames."""
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check_android5_live_renderer_integration.py <horizon-source-root>")
+root = Path(sys.argv[1]).resolve()
+
+def read(relative: str) -> str:
+    path = root / relative
+    if not path.is_file():
+        raise SystemExit(f"BLOCKED: required source is missing: {relative}")
+    return path.read_text(encoding="utf-8")
+
+game = read("crates/horizon-client/src/game.rs")
+launcher = read("crates/horizon-client/src/android/launcher.rs")
+android_main = read("crates/horizon-client/src/android_main.rs")
+frame = read("crates/horizon-client-render/src/frame.rs")
+egl = read("crates/horizon-client/src/android/gles2_egl.rs")
+blockers = []
+
+if "renderer: Option<Renderer>" in game:
+    blockers.append("Game still owns a concrete wgpu Renderer")
+if "renderer: Option<Renderer>" in launcher:
+    blockers.append("Launcher still owns a separate concrete wgpu Renderer")
+if "game::loading_renderer(" in launcher:
+    blockers.append("Launcher still constructs its loading renderer through wgpu")
+if "pub(crate) mod gles2_egl;" not in android_main:
+    blockers.append("Android entry does not expose the native EGL runtime")
+if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)" not in egl:
+    blockers.append("Native EGL Runtime is not available to the Android renderer owner")
+if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &frame)" in game:
+    blockers.append("Game frame submission still dispatches to the wgpu-only renderer")
+if "draw_sections(" not in game:
+    blockers.append("No Game call site submits streamed terrain to GLES2")
+if "draw_hud(" not in game:
+    blockers.append("No Game call site submits the live HUD to GLES2")
+if "draw_pages()" not in launcher:
+    blockers.append("Launcher UI draw loop is missing")
+required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
+missing = [name for name in required_passes if name not in frame]
+if missing:
+    blockers.append("Pinned Frame contract lacks expected pass inputs: " + ", ".join(missing))
+for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
+    if marker not in egl:
+        blockers.append("Native GLES2 runtime is missing " + marker)
+
+if blockers:
+    print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
+    for item in blockers:
+        print(" - " + item)
+    print("No compilation or APK packaging is permitted until every blocker is resolved.")
+    raise SystemExit(2)
+print("PASS: static live-renderer integration gate.")
+print("NOTE: actual Android 5.1/Mali-450 gameplay validation is still required.")
