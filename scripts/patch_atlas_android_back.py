@@ -353,7 +353,12 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
         if source.count(menu_anchor) != 1:
             raise SystemExit("Expected one Android menu-touch method for JourneyMap pinch support.")
         pinch_method = """    // Pavo: apply two-finger pinch to the JourneyMap world map.
-    fn android_atlas_pinch(&mut self, touch: &Touch) -> bool {
+    fn android_atlas_pinch(
+        &mut self,
+        touch: &Touch,
+        events: &dyn super::event_loop::EventLoopCtl,
+        id: WindowId,
+    ) -> bool {
         let map_open = crate::game::atlas_mod::with(|state| {
             matches!(&state.mode, crate::game::atlas_mod::Mode::Map)
         });
@@ -425,6 +430,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             if just_started {
                 // End the first finger's one-pointer drag and clear winit's
                 // synthetic pointer capture before switching to a pinch.
+                let _ = self.android_menu_mouse(events, id, false, false);
                 self.pad.touch_ui.cancel();
                 crate::game::atlas_mod::with(|state| {
                     let held: Vec<i32> = state.pointer_buttons.iter().copied().collect();
@@ -460,7 +466,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             call_anchor,
             """        let atlas_screen_open = crate::game::atlas_mod::screen_open();
         // Pavo: dispatch pinch before the single-pointer virtual mouse path.
-        if self.android_atlas_pinch(t) {
+        if self.android_atlas_pinch(t, events, id) {
             return;
         }
         if self.pad.touch_ui.virtual_mouse && !atlas_screen_open {
@@ -583,6 +589,8 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "state.pointer_buttons.clear();" in input_patched
     assert "PAVO_ATLAS_PINCH" in input_patched
     assert "fn android_atlas_pinch" in input_patched
+    assert "self.android_menu_mouse(events, id, false, false)" in input_patched
+    assert "if self.android_atlas_pinch(t, events, id)" in input_patched
     assert "if self.android_atlas_pinch(t)" in input_patched
     assert "state.map.zoom(f64::from(steps), midpoint, state.screen_size);" in input_patched
     assert "self.pad.touch_ui.cancel();" in input_patched
