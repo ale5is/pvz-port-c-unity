@@ -101,6 +101,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }).show();
     }
 
+    private void persistReadPermission(Uri uri) {
+        try { persistReadPermission(uri); }
+        catch(SecurityException ignored) { /* The file is copied immediately; a persistent grant is optional. */ }
+    }
+
     private void pickGameFolder() {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -110,7 +115,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private void importCueFolder(Uri treeUri) {
         android.database.Cursor cursor=null;
         try {
-            getContentResolver().takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            persistReadPermission(treeUri);
             String treeId=android.provider.DocumentsContract.getTreeDocumentId(treeUri);
             Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri,treeId);
             cursor=getContentResolver().query(children,
@@ -157,14 +162,16 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         super.onActivityResult(requestCode,resultCode,data);
         if(resultCode!=RESULT_OK || data==null) return;
         Uri uri=data.getData();
+        if(uri==null) return;
         if(requestCode==PICK_GAME_FOLDER) { importCueFolder(uri); return; }
         if(requestCode==PICK_BIOS) {
             try {
                 android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
                 String name="scph1001.bin";
                 if(c!=null) { try { if(c.moveToFirst()) name=c.getString(0); } finally { c.close(); } }
-                name=name.replaceAll("[^A-Za-z0-9._-]","_");
-                String lower=name.toLowerCase(java.util.Locale.ROOT);
+                name=name.replaceAll("[^A-Za-z0-9._-]","_").toLowerCase(java.util.Locale.ROOT);
+                if(name.endsWith(".rom")) name=name.substring(0,name.length()-4)+".bin";
+                String lower=name;
                 if(!(lower.endsWith(".bin")||lower.endsWith(".rom"))) { status.setText("Elegí un archivo BIOS .bin/.rom."); return; }
                 File dir=new File(getFilesDir(),"system"); dir.mkdirs();
                 try(InputStream in=getContentResolver().openInputStream(uri); FileOutputStream out=new FileOutputStream(new File(dir,name))) {
