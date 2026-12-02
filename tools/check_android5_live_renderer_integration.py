@@ -35,13 +35,13 @@ if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &
     blockers.append("Game frame submission still dispatches to the wgpu-only renderer")
 # A bare substring also matches comments and method definitions. Require
 # member-call syntax so a declaration or TODO cannot satisfy the live-path gate.
-game_code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", game, flags=re.S)
-launcher_code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", launcher, flags=re.S)
-if not re.search(r"\\.\\s*draw_sections\\s*\\(", game_code):
+game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
+launcher_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher, flags=re.S)
+if not re.search(r"\.\s*draw_sections\s*\(", game_code):
     blockers.append("No Game call site submits streamed terrain to GLES2")
-if not re.search(r"\\.\\s*draw_hud\\s*\\(", game_code):
+if not re.search(r"\.\s*draw_hud\s*\(", game_code):
     blockers.append("No Game call site submits the live HUD to GLES2")
-if not re.search(r"\\.\\s*draw_pages\\s*\\(", launcher_code):
+if not re.search(r"\.\s*draw_pages\s*\(", launcher_code):
     blockers.append("Launcher UI draw loop is missing")
 required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
 missing = [name for name in required_passes if name not in frame]
