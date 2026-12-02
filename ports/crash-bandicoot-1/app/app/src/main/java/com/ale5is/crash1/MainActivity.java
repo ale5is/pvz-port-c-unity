@@ -51,6 +51,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         root = new FrameLayout(this);
         surface = new GLSurfaceView(this);
         surface.setEGLContextClientVersion(2);
+        surface.setFocusable(false);
+        surface.setFocusableInTouchMode(false);
         surface.setRenderer(new GLSurfaceView.Renderer() {
             public void onSurfaceCreated(GL10 gl, EGLConfig config) {
                 NativeCore.initGraphics(surface.getWidth(), surface.getHeight());
@@ -72,6 +74,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(-2,-2, android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL);
         root.addView(top, topParams);
         setContentView(root);
+        menu.setFocusableInTouchMode(true);
+        menu.requestFocus();
         audio = new AudioTrack(AudioManager.STREAM_MUSIC, 44100, AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT, 16384, AudioTrack.MODE_STREAM);
         audio.play();
@@ -275,12 +279,15 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     @Override public boolean onKeyDown(int keyCode,KeyEvent e) {
+        if(keyCode==KeyEvent.KEYCODE_MENU || keyCode==KeyEvent.KEYCODE_BACK) { showMenu(); return true; }
+        if(!loaded) return super.onKeyDown(keyCode,e);
         int id=mapKey(keyCode);
         if(id>=0) { NativeCore.setButton(id,true); return true; }
         if(keyCode==KeyEvent.KEYCODE_MENU) { showMenu(); return true; }
         return super.onKeyDown(keyCode,e);
     }
     @Override public boolean onKeyUp(int keyCode,KeyEvent e) {
+        if(!loaded) return super.onKeyUp(keyCode,e);
         int id=mapKey(keyCode);
         if(id>=0) { NativeCore.setButton(id,false); return true; }
         return super.onKeyUp(keyCode,e);
