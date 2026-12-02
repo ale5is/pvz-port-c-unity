@@ -6,6 +6,8 @@ PavoHorizon keeps the Android application ID stable:
 
 The launcher version shown by Android is read from PAVO_VERSION (currently 1.0.0). The underlying Horizon engine remains pinned to 0.7.8; these are different version numbers.
 
+The Android 5.1/API-22 compatibility build must publish both `arm64-v8a` and `armeabi-v7a` APKs. A 32-bit Android TV (including the Philips MT5593 device) must use the `armeabi-v7a` artifact; the ARM64 artifact cannot run on a 32-bit-only system. Both artifacts must declare `minSdkVersion 22` and verify with APK Signature Scheme v1 and v2 before distribution.
+
 The build assigns a monotonically increasing Android versionCode using 100000 + GITHUB_RUN_NUMBER. This lets Android recognize later APKs as upgrades rather than downgrades.
 
 ## One-time signing key setup
