@@ -33,7 +33,7 @@ A direct comparison of Atlas 0.3.0's 23 injection targets with the pinned Horizo
 - `native_camera_pose_now`: no direct API-80 equivalent. The active HUD uses Horizon's `game.locator_camera` snapshot for world-space waypoint labels; camera pose freshness and third-person behavior remain device/runtime acceptance items.
 - `native_level_unload`: use the existing `native_world_lifecycle` hook (API 44) and handle the final-close/failure phases explicitly; do not reuse the newer no-argument helper unchanged.
 
-The 17 remaining upstream Atlas injection targets exist in the API-80 registry. This count only confirms hook-name availability; it does not prove matching signatures or compatible game data structures. The active Pavo adapters are separately audited by `scripts/check_atlas_api80.py`; the Android ARM64 check must pass on the current PR head.
+The 17 remaining upstream Atlas injection targets exist in the API-80 registry. This count only confirms hook-name availability; it does not prove matching signatures or compatible game data structures. The active Pavo adapters are separately audited by `scripts/check_atlas_api80.py`; both Android ARM64 and ARMv7/API-22 checks must pass on the current PR head.
 
 ## Biome capture and persistence status
 
@@ -67,7 +67,7 @@ The active Pavo mixin now wires the portable Atlas core into the built-in Androi
 - Drag pans the map; Android two-finger pinch and `[` / `]` zoom; `Space` recentres; `B` creates a waypoint at the player; right-click creates one at the map pointer; `U` opens the waypoint list; `D` toggles drawing and `Z` undoes a stroke.
 - The root mixin manifest is audited against the pinned API-80 hook registry by `scripts/check_atlas_api80.py`. Unsupported screen-wheel, screen-key and character hooks are not registered.
 
-This is implementation status, not a device acceptance result. The latest Android ARM64 compile check must pass, and a real in-game test must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
+This is implementation status, not a device acceptance result. Both Android ARM64 and ARMv7/API-22 compile checks must pass, and real-device tests must still verify map opening/closing, one-finger pan, pinch zoom, persistence, waypoints, radar, IME, the enlarged-minimap controls, and Jade/SVC coexistence before calling the feature complete.
 
 ## Port order
 
@@ -77,7 +77,7 @@ This is implementation status, not a device acceptance result. The latest Androi
 4. Port world-map screen interactions, dimension switching, cave/layer modes and waypoint markers.
 5. Port day/night shading and block-light contribution.
 6. Add mobile-safe defaults: conservative map cache, capped update frequency, reduced entity scan rate, and settings to disable faces/icons and world-map background updates.
-7. Add a Pavo built-in toggle and test the map on Android ARM64 before enabling it by default.
+7. Add a Pavo built-in toggle and test the map on an Android 5.1 ARMv7 TV and an ARM64 Android device before enabling it by default.
 
 ## Core test coverage
 
@@ -85,6 +85,8 @@ The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` pr
 
 ## Acceptance checks
 
+- The published APK declares `minSdkVersion 22`, contains the matching native ABI, and verifies with APK Signature Scheme v1 and v2.
+- The Philips Android 5.1 / 32-bit TV receives the `armeabi-v7a` APK, never the ARM64-only package.
 - Waypoints survive closing and reopening a world and are isolated between worlds/servers and dimensions.
 - Players and mobs appear with separate symbols and can be toggled independently.
 - The map visibly darkens at night and lit blocks remain visible.
