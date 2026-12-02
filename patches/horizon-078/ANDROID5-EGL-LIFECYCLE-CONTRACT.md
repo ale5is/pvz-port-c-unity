@@ -116,3 +116,10 @@ The pinned source was re-opened at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. T
 - [ ] Playable game validation on Android 5.1 / Mali-450.
 
 No build or APK generation was performed for this audit.
+
+## Build gate hardening (2026-12-02)
+
+- Added `tools/check_android5_live_renderer_integration.py`. It fails closed while Game or Launcher still owns a concrete wgpu renderer, while the live Game frame has no GLES2 terrain/HUD submission call sites, or while the Android renderer lacks the required frame-pass inputs.
+- Moved the two backend API `cargo test` steps behind this gate in the manually dispatched workflow. Therefore a validation run cannot compile the API, native renderer, Android library, or APK while the live renderer integration gate is unsatisfied.
+- The gate is expected to fail against the current source. This is intentional: it makes the remaining integration blockers executable and prevents another diagnostic-only APK from being packaged as progress toward a playable game.
+- The workflow remains manual-only, and its `run_validation` input remains false by default. No workflow was dispatched and no compilation was started.
