@@ -23,6 +23,7 @@ class ShaderPatchContractTests(unittest.TestCase):
         self.assertIn('PIXEL = "88e276f8d34c2fbc.glslc"', self.java)
         self.assertIn('if (g == null || !TITLE_ID.equalsIgnoreCase(g.id)) return null;', self.java)
         self.assertNotIn("listFiles()", self.java)
+        self.assertIn("canonical.getName().equals(name)", self.java)
 
     def test_saf_contract_and_recreation_state(self):
         for value in (

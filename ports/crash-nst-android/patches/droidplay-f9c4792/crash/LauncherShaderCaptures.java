@@ -160,7 +160,7 @@ final class LauncherShaderCaptures {
     private File checkedFile(File root, String name) throws IOException {
         File f = new File(root, name);
         File canonical = f.getCanonicalFile();
-        if (!canonical.getParentFile().equals(root) || !canonical.isFile())
+        if (!canonical.getParentFile().equals(root) || !canonical.getName().equals(name) || !canonical.isFile())
             throw new IOException("missing or unsafe capture: " + name);
         long size = canonical.length();
         if (size < 0x48 || size > MAX_FILE_BYTES)

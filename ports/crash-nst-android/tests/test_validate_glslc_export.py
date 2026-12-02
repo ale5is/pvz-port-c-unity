@@ -1,4 +1,4 @@
-import hashlib, json, sys, tempfile, unittest, zipfile
+import hashlib, json, os, sys, tempfile, unittest, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from validate_glslc_export import REQUIRED, TITLE_ID, ExportError, extract_verified, validate_archive
@@ -72,6 +72,49 @@ class ExportValidationTests(unittest.TestCase):
             out = root / "captures"
             extract_verified(self.make_zip(root), out)
             self.assertEqual({p.name for p in out.iterdir()}, REQUIRED)
+
+    def test_conflict_preflight_prevents_partial_install(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = self.make_zip(root)
+            out = root / "captures"
+            out.mkdir()
+            second = sorted(REQUIRED)[1]
+            (out / second).write_bytes(b"different existing capture")
+            with self.assertRaises(ExportError):
+                extract_verified(archive, out)
+            self.assertFalse((out / sorted(REQUIRED)[0]).exists())
+
+    def test_symbolic_link_destination_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = self.make_zip(root)
+            real = root / "real"
+            real.mkdir()
+            link = root / "linked"
+            try:
+                link.symlink_to(real, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaises(ExportError):
+                extract_verified(archive, link)
+
+    def test_symbolic_link_capture_target_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = self.make_zip(root)
+            out = root / "captures"
+            out.mkdir()
+            target = out / sorted(REQUIRED)[0]
+            outside = root / "outside"
+            outside.write_bytes(b"keep")
+            try:
+                target.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("file symlinks are unavailable")
+            with self.assertRaises(ExportError):
+                extract_verified(archive, out)
+            self.assertEqual(outside.read_bytes(), b"keep")
 
 if __name__ == "__main__":
     unittest.main()

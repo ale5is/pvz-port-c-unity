@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate a DroidPlay GLSLC capture ZIP exported through Android SAF."""
 from __future__ import annotations
-import argparse, hashlib, json, re, sys, zipfile
+import argparse, hashlib, json, os, re, sys, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 
 TITLE_ID = "0100D1B006744000"
@@ -83,15 +83,45 @@ def validate_archive(archive: Path) -> dict:
 
 def extract_verified(archive: Path, destination: Path) -> dict:
     report = validate_archive(archive)
+    if destination.is_symlink():
+        raise ExportError(f"refusing to use a symbolic-link destination: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
+    if not destination.is_dir():
+        raise ExportError(f"destination is not a directory: {destination}")
+
+    # Preflight every destination before writing either capture. A conflict in
+    # the second file must not leave the first file partially installed.
     with zipfile.ZipFile(archive, "r") as zf:
-        for name in sorted(REQUIRED):
-            target = destination / name
-            if target.exists() and target.read_bytes() != zf.read(name):
+        payloads = {name: zf.read(name) for name in sorted(REQUIRED)}
+    for name, data in payloads.items():
+        target = destination / name
+        if target.is_symlink():
+            raise ExportError(f"refusing to replace a symbolic link: {target}")
+        if target.exists():
+            if not target.is_file():
+                raise ExportError(f"capture destination is not a regular file: {target}")
+            if target.read_bytes() != data:
                 raise ExportError(f"refusing to overwrite a different existing capture: {target}")
-            temp = destination / (name + ".tmp")
-            temp.write_bytes(zf.read(name))
-            temp.replace(target)
+
+    # Write each missing file to a unique same-directory temporary file, then
+    # atomically replace the final path. Existing identical captures are kept.
+    for name, data in payloads.items():
+        target = destination / name
+        if target.exists():
+            continue
+        fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=destination)
+        temp = Path(temp_name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, target)
+        finally:
+            try:
+                temp.unlink()
+            except FileNotFoundError:
+                pass
     return report
 
 def main() -> int:

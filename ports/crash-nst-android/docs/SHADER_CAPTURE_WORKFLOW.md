@@ -52,9 +52,9 @@ Se retiraron prepare_provisional_profile.py y los dos wrappers build_provisional
 - No declarar resuelto el flujo sin verificar host_profile, run_time_missing, run_time_note, pull_captures y el modo de perfil que realmente selecciona la app de escritorio.
 - Mantener el dump y las claves fuera de CI y GitHub.
 
-## Siguiente implementación sin depender de ADB
+## Implementación SAF añadida
 
-Agregar una acción de exportación de capturas al launcher Android, reutilizando el patrón SAF que ya usa LauncherSaves.java:
+La acción de exportación de capturas ya está implementada en `patches/droidplay-f9c4792/crash/LauncherShaderCaptures.java` y se integra mediante el patcher fijado. Reutiliza el patrón SAF de `LauncherSaves.java`:
 
 1. Añadir una acción 'Exportar shaders de ejecución' en los ajustes del juego.
 2. Crear un ZIP temporal dentro del almacenamiento privado de la app con los archivos .glslc de ese title ID.
@@ -64,8 +64,8 @@ Agregar una acción de exportación de capturas al launcher Android, reutilizand
 6. En PC, validar el ZIP y extraer solo los archivos .glslc esperados al directorio de captura local.
 7. Añadir pruebas unitarias para ZIP/manifest y una prueba manual de exportación en Android 11.
 
-La acción SAF todavía no está implementada. El launcher ya demuestra que puede exportar partidas con ACTION_CREATE_DOCUMENT y ContentResolver, pero hay que crear una clase hermana para shaders, conectarla al menú de ajustes y compilar la APK. La implementación debe manejar URI cancelada, falta de espacio, cero capturas, escritura parcial y recreación de la Activity mientras el selector está abierto.
+La fuente del helper y el patcher están versionados. El selector conserva el title ID en preferencias para sobrevivir a la recreación de Activity; cancelación, ausencia de capturas, proveedor sin escritura y errores de escritura se manejan sin borrar el documento elegido. La compilación Java fijada y la prueba SAF real todavía están pendientes.
 
-## Criterio de salida
+## Estado actualizado\n\n- [x] Helper SAF limitado al title ID Crash y a los dos nombres GLSLC exactos.\n- [x] Patcher anclado al commit y blob SHA upstream.\n- [x] Validador ZIP/manifest y extracción local con prevalidación de conflictos, temporales únicos y reemplazo atómico.\n- [x] Pruebas sintéticas de exportación, hashes, cabeceras y seguridad de extracción.\n- [ ] Compilación Java contra Android SDK 35.\n- [ ] Build del host Android ARM64.\n- [ ] Exportación SAF real desde Android y reutilización de capturas en build final.\n\n## Criterio de salida
 
 El flujo queda resuelto únicamente cuando una build provisional genuina captura los shaders en Android, el usuario puede exportarlos por SAF sin ADB, el PC valida el ZIP y las capturas, y la build final con el perfil oficial pasa la comprobación de tablas. Hasta entonces el estado es: auditoría de código completada; implementación SAF pendiente.

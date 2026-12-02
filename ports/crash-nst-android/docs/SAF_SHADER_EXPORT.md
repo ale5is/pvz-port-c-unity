@@ -61,6 +61,8 @@ La implementación fuente está en `patches/droidplay-f9c4792/crash/LauncherShad
 - valida nombres, tamaño, magic y longitud interna; calcula SHA-256 y genera el manifest;
 - escribe el ZIP en worker thread mediante `ContentResolver`, verifica que los archivos no cambiaron y no altera los originales. Si la escritura falla, informa el error y deja el documento incompleto para que el usuario decida si lo descarta; nunca elimina automáticamente el URI elegido.
 
+La carpeta `Launcher.Game.dir` corresponde a `games/<title ID>` en el launcher upstream fijado; coincide con `DM_GLSLC_CAPTURE` de `front_android.c`, por lo que el helper busca `games/<title ID>/glslc_capture/` y no una carpeta de versión inventada.
+
 Aplicación en un checkout desechable del SHA fijado:
 ```sh
 python3 ports/crash-nst-android/patches/droidplay-f9c4792/apply_patch.py /ruta/droidplay-core
@@ -79,7 +81,7 @@ Windows PowerShell:
 .\\ports\\crash-nst-android\\scripts\\verify_crash_java_patch_windows.ps1 -UpstreamRoot C:\\ruta\\droidplay-core -AndroidSdkRoot $env:ANDROID_HOME
 ```
 
-Ambos verificadores aplican el patch al checkout indicado y compilan contra `platforms/android-35/android.jar`. Conviene usar una copia descartable del checkout upstream porque el patcher modifica `Launcher.java` y agrega el helper. La compilación y prueba SAF real en Android todavía están pendientes.
+Ambos verificadores aplican el patch al checkout indicado y compilan contra `platforms/android-35/android.jar`. Conviene usar una copia descartable del checkout upstream porque el patcher modifica `Launcher.java` y agrega el helper. La compilación Java de esta integración y la prueba SAF real en Android todavía están pendientes. Las pruebas Python cubren también la prevalidación de conflictos de extracción y el rechazo de destinos/enlaces simbólicos.
 
 ## Pruebas y límites
 
