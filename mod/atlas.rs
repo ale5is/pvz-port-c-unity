@@ -2123,7 +2123,7 @@ settings! {
     mode: MapMode = MapMode::Auto, "mode", "Map Mode", BlockMap, Kind::Choice(MODES);
     map_light: usize = 0, "map_light", "Surface Lighting", Layers, Kind::Choice(MAP_LIGHT_MODES);
     topography: bool = false, "topography", "Map Topography", Layers, Kind::Toggle;
-    biome_map: bool = false, "biome_map", "Biome Colour Map", Layers, Kind::Toggle;
+    biome_map: bool = false, "biome_map", "Surface Biome Colour Map", Layers, Kind::Toggle;
     cave_biome_map: bool = false, "cave_biome_map", "Cave Biome Colour Map", Layers, Kind::Toggle;
     show_water: bool = true, "show_water", "Water Layer", Layers, Kind::Toggle;
     always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
@@ -2256,6 +2256,15 @@ settings! {
     compass_scale: f32 = 1.0, "compass_scale", "Compass Scale", Waypoints,
         Kind::Slider { min: 50, max: 200, div: 100, unit: "x", zero: None };
     north_color: usize = 0, "north_color", "North Compass Color", Waypoints, Kind::Choice(NORTH_COLORS);
+}
+
+/// Whether biome tint is enabled for this exact vertical map cut. Surface
+/// and cave/height maps are independent; each uses its own persisted samples.
+fn biome_layer_enabled(settings: &Settings, cut: Cut) -> bool {
+    match cut {
+        Cut::Surface => settings.biome_map,
+        Cut::Below(_) => settings.cave_biome_map,
+    }
 }
 
 /// What Options > Mods > JourneyMap shows: the main switches. The rest are on the
@@ -4928,7 +4937,7 @@ impl State {
         let reach = (n as f64 * grid.bpp * std::f64::consts::SQRT_2 / 2.0).ceil() as i32 + 2;
         let (bx, bz) = (x.floor() as i32, z.floor() as i32);
         let cut = if is_other { self.other_cut } else { self.cut };
-        let biome_enabled = st.biome_map || (matches!(cut, Cut::Below(_)) && st.cave_biome_map);
+        let biome_enabled = biome_layer_enabled(&st, cut);
         let how = self.shading(cut);
         let view_square = self.view_distance.filter(|_| st.view_square && !is_other);
         let maps = if is_other { &mut self.other_maps } else { &mut self.maps };
@@ -6138,7 +6147,7 @@ impl State {
         let stamp = store.view_stamp(x0, z0, x1, z1);
         store.view_budget = budget;
         let settings = self.settings();
-        let biome_enabled = settings.biome_map || (matches!(key.cut, Cut::Below(_)) && settings.cave_biome_map);
+        let biome_enabled = biome_layer_enabled(&settings, key.cut);
         let biome_revision = if biome_enabled {
             self.view_maps().biome_revision(key.cut)
         } else {
@@ -6187,7 +6196,7 @@ impl State {
         let mut kinds = Vec::new();
         let how = self.shading(key.cut);
         let settings = self.settings();
-        let biome_map = settings.biome_map || (matches!(key.cut, Cut::Below(_)) && settings.cave_biome_map);
+        let biome_map = biome_layer_enabled(&settings, key.cut);
         let base_complete = {
             let store = self.view_maps().store(key.cut);
             store.view_short = false;
@@ -10466,6 +10475,16 @@ mod tests {
         let settings = loaded.settings_with(|_| Some("biome_map=true\ntopography=true\n".into()));
         assert!(settings.biome_map);
         assert!(!settings.topography, "conflicting persisted palettes normalize on load");
+    }
+
+    #[test]
+    fn surface_and_cave_biome_layers_are_independent() {
+        let surface = Settings { biome_map: true, cave_biome_map: false, ..Settings::default() };
+        assert!(biome_layer_enabled(&surface, Cut::Surface));
+        assert!(!biome_layer_enabled(&surface, Cut::Below(32)));
+        let cave = Settings { biome_map: false, cave_biome_map: true, ..Settings::default() };
+        assert!(!biome_layer_enabled(&cave, Cut::Surface));
+        assert!(biome_layer_enabled(&cave, Cut::Below(32)));
     }
 
     #[test]
