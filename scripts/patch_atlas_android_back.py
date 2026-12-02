@@ -442,7 +442,8 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             }
             if let Some((steps, midpoint)) = pinch {
                 crate::game::atlas_mod::with(|state| {
-                    state.map.zoom(f64::from(steps), midpoint, state.screen_size);
+                    let size = state.screen_size;
+                    state.map.zoom(f64::from(steps), midpoint, size);
                 });
             }
         }
@@ -592,7 +593,7 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "self.android_menu_mouse(events, id, false, false)" in input_patched
     assert "if self.android_atlas_pinch(t, events, id)" in input_patched
     assert "if self.android_atlas_pinch(t)" in input_patched
-    assert "state.map.zoom(f64::from(steps), midpoint, state.screen_size);" in input_patched
+    assert "state.map.zoom(f64::from(steps), midpoint, size);" in input_patched
     assert "self.pad.touch_ui.cancel();" in input_patched
     assert "distance >= previous * 1.45" in input_patched
     assert "distance <= previous / 1.45" in input_patched
