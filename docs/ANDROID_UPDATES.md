@@ -8,6 +8,8 @@ The launcher version shown by Android is read from PAVO_VERSION (currently 1.0.0
 
 The Android 5.1/API-22 compatibility build must publish both `arm64-v8a` and `armeabi-v7a` APKs. A 32-bit Android mobile device must use the `armeabi-v7a` artifact; the ARM64 artifact cannot run on a 32-bit-only system. Both artifacts must declare `minSdkVersion 22` and verify with APK Signature Scheme v1 and v2 before distribution.
 
+The Android build pins CPAL 0.15.3 for the Android target. CPAL 0.16 changed its Android backend from Oboe to direct AAudio and requires API 26; CPAL 0.15.3 retains Oboe, which uses OpenSL ES on older Android versions. Do not upgrade this Android audio dependency to CPAL 0.16 without first providing and testing an API-22-compatible backend. The build script applies this target-specific dependency adjustment to the pinned Horizon checkout and resolves the matching lockfile before compiling either ABI.
+
 The build assigns a monotonically increasing Android versionCode using 100000 + GITHUB_RUN_NUMBER. This lets Android recognize later APKs as upgrades rather than downgrades.
 
 ## One-time signing key setup
