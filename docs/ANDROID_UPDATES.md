@@ -6,7 +6,9 @@ PavoHorizon keeps the Android application ID stable:
 
 The launcher version shown by Android is read from PAVO_VERSION (currently 1.0.0). The underlying Horizon engine remains pinned to 0.7.8; these are different version numbers.
 
-The Android build for this project targets only `arm64-v8a` and retains Horizon 0.7.8's existing `minSdkVersion 28` (Android 9). This JourneyMap integration does not add Android 5.1/API-22 or ARMv7 compatibility. Keep Horizon's existing CPAL 0.16 dependency; do not downgrade it for an unrelated Android 5.1 target.\n\nThe build assigns a monotonically increasing Android versionCode using 100000 + GITHUB_RUN_NUMBER. This lets Android recognize later APKs as upgrades rather than downgrades.
+The Android build for this project targets only `arm64-v8a` and retains Horizon 0.7.8's existing `minSdkVersion 28` (Android 9). This JourneyMap integration does not add Android 5.1/API-22 or ARMv7 compatibility. Keep Horizon's existing CPAL 0.16 dependency; do not downgrade it for an unrelated Android 5.1 target.
+
+The build assigns a monotonically increasing Android versionCode using 100000 + GITHUB_RUN_NUMBER. This lets Android recognize later APKs as upgrades rather than downgrades.
 
 ## One-time signing key setup
 
