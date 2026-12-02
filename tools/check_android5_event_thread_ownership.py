@@ -32,11 +32,17 @@ launcher_open = section(launcher, "fn open(&mut self", "fn fail(", "Launcher::op
 
 blockers = []
 spawn = prepare.find(".spawn(move ||")
-guard = re.search(r"if gl\s*\{(?:(?!\n\s*\}).)*?return Ok\(\(\)\);", prepare, re.S)
+guard = re.search(
+    r'if gl\s*\{(?:(?!\n\s*\}).)*?return Err\("Android 5 native GLES2 renderer is not connected to Loading/Game yet"\.into\(\)\);',
+    prepare,
+    re.S,
+)
 if spawn < 0:
     blockers.append("Renderer preparation worker boundary disappeared; review thread ownership manually")
 elif not guard or guard.start() > spawn:
-    blockers.append("OpenGL path can reach the background renderer worker before deferring to the event thread")
+    blockers.append("OpenGL path does not fail closed before the background wgpu renderer worker")
+elif "build_renderer(" in finish and "Native GLES2 renderer is not connected" not in prepare:
+    blockers.append("Unconnected wgpu GL path could silently fall through to build_renderer()")
 if "Renderer::new_with_context(" not in prepare:
     blockers.append("Expected wgpu worker construction was not found; re-audit the replacement path")
 if "Some(context)" not in prepare:
@@ -62,5 +68,5 @@ if blockers:
         print(" - " + blocker)
     raise SystemExit(2)
 
-print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and the GL worker path remains deferred.")
+print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and the unsupported wgpu GL path fails closed before the worker.")
 print("NOTE: this is an ownership safety audit, not proof of a live GLES2 renderer.")
