@@ -141,6 +141,21 @@ def copy_prepared_data(source, stage):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(controls, destination)
 
+def patch_android_cpal_manifest(source):
+    # CPAL 0.16 switched Android from Oboe to direct AAudio and therefore
+    # requires API 26. PavoHorizon still targets API 22, so retain CPAL 0.15.3:
+    # its Oboe backend falls back to OpenSL ES on older Android releases.
+    manifest = source / "crates/horizon-client-render/Cargo.toml"
+    content = manifest.read_text(encoding="utf-8")
+    old = 'cpal = { version = "0.16", optional = true }'
+    new = 'cpal = { version = "0.15.3", optional = true }'
+    content = replace_once_or_already(
+        content, old, new, "CPAL Android API-22-compatible version"
+    )
+    manifest.write_text(content, encoding="utf-8")
+    print("Android audio: CPAL 0.15.3 / Oboe selected for API-22 compatibility.", flush=True)
+
+
 def patch_android_microphone(stage):
     manifest = stage / "packaging/android/AndroidManifest.xml"
     text = manifest.read_text(encoding="utf-8")
@@ -9031,6 +9046,14 @@ def main():
     source = args.horizon_source.expanduser().resolve()
     stage = args.out.expanduser().resolve()
     verify_source(source)
+    patch_android_cpal_manifest(source)
+    run(
+        ["cargo", "update", "--manifest-path", source / "Cargo.toml", "-p", "cpal", "--precise", "0.15.3"],
+        cwd=source,
+    )
+    lockfile = (source / "Cargo.lock").read_text(encoding="utf-8")
+    if 'name = "cpal"\nversion = "0.15.3"' not in lockfile or 'name = "oboe"' not in lockfile:
+        raise SystemExit("Android audio dependency lock did not resolve CPAL 0.15.3 with Oboe.")
     patch_pavo_native_builds(source)
     if args.jade_source is not None:
         verify_jade_compatibility(args.jade_source.expanduser().resolve())
