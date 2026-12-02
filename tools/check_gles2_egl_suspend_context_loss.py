@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed on unsafe EGL suspend behavior after unbind/context-loss errors."""
+"""Fail closed on unsafe EGL suspend, release and teardown after EGL errors."""
 import re
 import sys
 from pathlib import Path
@@ -125,4 +125,4 @@ if "Preserving EGL owner and native-window reference after teardown failure" not
     raise SystemExit("BLOCKED: intentional EGL owner preservation must emit a diagnostic")
 
 
-print("PASS: suspend preserves ownership on ordinary unbind failure, invalidates EGL_CONTEXT_LOST, and releases window resources in order.")
+print("PASS: EGL suspend, release and teardown preserve native ownership on failure and report unrecoverable cleanup.")
