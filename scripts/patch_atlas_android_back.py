@@ -371,6 +371,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             touch.location.x as f32 / gui.scale,
             touch.location.y as f32 / gui.scale,
         ];
+        let was_active = gesture.active;
         match touch.phase {
             TouchPhase::Started => {
                 gesture.points.insert(touch.id, point);
@@ -388,6 +389,7 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
             }
         }
         let active = gesture.active;
+        let just_started = !was_active && active;
         let pinch = if active && gesture.points.len() >= 2 {
             let mut points = gesture.points.values();
             let a = *points.next().expect("two touch points");
@@ -420,14 +422,19 @@ static PAVO_ATLAS_PINCH: std::sync::LazyLock<std::sync::Mutex<PavoAtlasPinch>> =
         drop(gesture);
 
         if active {
-            crate::game::atlas_mod::with(|state| {
-                let held: Vec<i32> = state.pointer_buttons.iter().copied().collect();
-                for button in held {
-                    state.release(button);
-                }
-                state.pointer_buttons.clear();
-            });
-            if let Some((steps, midpoint)) = pinch.filter(|(steps, _)| steps.abs() >= 0.015) {
+            if just_started {
+                // End the first finger's one-pointer drag and clear winit's
+                // synthetic pointer capture before switching to a pinch.
+                self.pad.touch_ui.cancel();
+                crate::game::atlas_mod::with(|state| {
+                    let held: Vec<i32> = state.pointer_buttons.iter().copied().collect();
+                    for button in held {
+                        state.release(button);
+                    }
+                    state.pointer_buttons.clear();
+                });
+            }
+            if let Some((steps, midpoint)) = pinch {
                 crate::game::atlas_mod::with(|state| {
                     state.map.zoom(f64::from(steps), midpoint, state.screen_size);
                 });
