@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.ale5is.crash1'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.ale5is.crash1'
+        minSdk 22
+        targetSdk 28
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'armeabi-v7a' }
+        externalNativeBuild {
+            cmake { cppFlags '-std=c++17 -fexceptions -frtti' }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' }
+    }
+
+    sourceSets {
+        main { jniLibs.srcDirs = ['src/main/jniLibs'] }
+    }
+
+    packaging { jniLibs { useLegacyPackaging true } }
+}
