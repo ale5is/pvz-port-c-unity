@@ -3,6 +3,39 @@ use crate::game::atlas_mod as m;
 use horizon_client::blocks::{Fluid, MAP_COLORS};
 use std::time::{Duration, Instant};
 
+/// Resolve a stable storage identity before loading any map state.
+///
+/// A display name is not a world identity: two local saves can have the same
+/// name. Prefer Horizon's save-folder identifier, then the world icon's
+/// parent folder, and only use the display name as a last-resort fallback.
+/// Remote servers remain keyed by their configured server identity.
+fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
+    game.native_player()?;
+
+    if let (None, Some(remote)) = (&game.integrated, &game.remote) {
+        return Some(m::server_key(settings.server_folder, &remote.session.address, &[]));
+    }
+
+    if let Some(folder) = game.remote.as_ref().and_then(|remote| remote.save_folder.as_deref()) {
+        return Some(format!("world-{folder}"));
+    }
+
+    if let Some(folder) = game
+        .world_icon
+        .as_ref()
+        .and_then(|icon| icon.path.parent()?.file_name())
+    {
+        return Some(format!("world-{}", folder.to_string_lossy()));
+    }
+
+    // Some API-80 launch paths do not expose the save folder until the
+    // world icon is populated. Keep the already-loaded unique key during
+    // that short transition instead of switching to a shared display name.
+    let current = m::with(|state| state.world.clone()).filter(|key| key.starts_with("world-"));
+    let named = game.integrated.as_ref().map(|world| format!("world-{}", world.world_name));
+    current.or(named).or_else(|| Some("world".into()))
+}
+
 /// API-80 adapter: keep world discovery and chunk scanning independent of
 /// the newer Atlas rendering, networking and screen APIs.
 pub(super) fn frame(game: &mut Game<'_>) {
@@ -67,13 +100,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
 
     let native_player = game.native_player();
     let dimension = native_player.as_ref().map(|p| p.dimension.to_owned());
-    let key = if let Some(world) = game.integrated.as_ref() {
-        Some(format!("world-{}", world.world_name))
-    } else if let Some(remote) = game.remote.as_ref() {
-        Some(m::server_key(settings.server_folder, &remote.session.address, &[]))
-    } else {
-        None
-    };
+    let key = world_key(game, settings);
     m::with(|state| {
         state.load_world(key.clone(), dir.clone());
         let maps = match (&key, &dimension) {
