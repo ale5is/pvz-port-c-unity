@@ -293,6 +293,8 @@ jobs:
 
       - name: Check native GLES2 renderer ABI and emission path
         run: python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
+      - name: Check 32-bit GLES2 HUD buffer limits
+        run: python3 tools/check_gles2_hud_buffer_limits.py tools/gles2-hud-prototype/app/src/main/cpp
 
       - name: Check GLES2 LOD cache and EGL recovery
         run: python3 tools/check_android5_gles2_lod_recovery.py patches/horizon-078/gles2-native-build.py
