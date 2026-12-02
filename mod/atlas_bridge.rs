@@ -101,6 +101,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     let native_player = game.native_player();
     let dimension = native_player.as_ref().map(|p| p.dimension.to_owned());
     let key = world_key(game, settings);
+    let world_changed = m::with(|state| state.world != key);
     m::with(|state| {
         state.load_world(key.clone(), dir.clone());
         let maps = match (&key, &dimension) {
@@ -109,6 +110,9 @@ pub(super) fn frame(game: &mut Game<'_>) {
         };
         state.load_map(dimension.clone(), maps);
     });
+    if world_changed {
+        clear_minimap_sprite(game);
+    }
 
     let Some(native_player) = native_player else {
         m::with(|state| state.save_now_and_then(1.0));
@@ -140,6 +144,27 @@ pub(super) fn frame(game: &mut Game<'_>) {
         upload_map_tiles(game);
     }
     m::with(|state| state.save_now_and_then(1.0));
+}
+
+/// Blank Horizon's shared minimap sprite immediately on a world change.
+/// This matters when the player entity is not ready yet: otherwise the GPU
+/// atlas can keep showing the previous world's last uploaded image.
+fn clear_minimap_sprite(game: &mut Game<'_>) {
+    let atlas = &game.gui.atlas;
+    let Some(rect) = atlas.sprites.get(horizon_client::hud::MINIMAP_SPRITE).copied() else {
+        return;
+    };
+    let (width, height) = rect.texels((atlas.width, atlas.height));
+    if width == 0 || height == 0 {
+        return;
+    }
+    game.map_patches.push(horizon_client::font::Patch {
+        x: (rect.u0 * atlas.width as f32).round() as u32,
+        y: (rect.v0 * atlas.height as f32).round() as u32,
+        width,
+        height,
+        rgba: vec![0; width as usize * height as usize * 4],
+    });
 }
 
 /// Compose Atlas' persistent tile cache into the exact sprite Horizon draws.
