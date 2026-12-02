@@ -111,6 +111,14 @@ pub(super) fn frame(game: &mut Game<'_>) {
         state.load_map(dimension.clone(), maps);
     });
     if world_changed {
+        // Drop the CPU-side image as well as blanking Horizon's GPU atlas.
+        // Otherwise upload_minimap can republish the previous world's pixels
+        // on the first frame after the player becomes available.
+        m::with(|state| {
+            state.mini_image.clear();
+            state.mini_ready = false;
+            state.mini_n = 0;
+        });
         clear_minimap_sprite(game);
     }
 
