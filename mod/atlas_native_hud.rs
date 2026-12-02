@@ -462,6 +462,9 @@ pub(super) fn atlas_native_hud(
     if settings.coords {
         info_lines.push(format!("{}: X {:.0}  Y {:.0}  Z {:.0}", crate::game::atlas_bridge::atlas_localized_text("Coordinates", &language), player.x, player.y, player.z));
     }
+    let block_x = player.x.floor() as i32;
+    let block_y = player.y.floor() as i32;
+    let block_z = player.z.floor() as i32;
     if settings.biome {
         if let Some(name) = crate::game::atlas_bridge::current_biome_name(game, block_x, block_y, block_z) {
             info_lines.push(format!("{}: {name}", crate::game::atlas_bridge::atlas_localized_text("Biome", &language)));
@@ -476,9 +479,6 @@ pub(super) fn atlas_native_hud(
     if settings.dimension_line {
         info_lines.push(format!("{}: {}", crate::game::atlas_bridge::atlas_localized_text("Dimension", &language), player.dimension));
     }
-    let block_x = player.x.floor() as i32;
-    let block_y = player.y.floor() as i32;
-    let block_z = player.z.floor() as i32;
     if settings.chunk_line {
         info_lines.push(format!("{}: {}, {}", crate::game::atlas_bridge::atlas_localized_text("Chunk", &language), block_x >> 4, block_z >> 4));
     }
