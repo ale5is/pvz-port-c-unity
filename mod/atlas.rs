@@ -4565,7 +4565,14 @@ impl State {
             .and_then(|t| parse_flag(t.trim()));
         self.share_later = false;
         self.share_told = false;
+        // Do not retain the previous world's GPU-upload source while the
+        // next world's first chunks are still being discovered.
         self.mini_key = None;
+        self.mini_image.clear();
+        self.mini_n = 0;
+        self.mini_ready = false;
+        self.mini_uploaded = None;
+        self.mini_composed = None;
         self.world = key;
         self.dir = Some(dir);
         self.scroll = 0;
