@@ -1,80 +1,36 @@
-# Crash Bandicoot 1 Android 5 — port engineering checkpoint
+# Crash Bandicoot 1 — Android 5.1 engineering status
 
 Repository: `ale5is/pvz-port-c-unity`
 Branch: `port/crash1-android5-gamepad`
 
-This directory isolates the Crash Bandicoot 1 port work from the repository's existing projects. The branch is a workspace, not a claim that the Crash upstream source has already been imported or that an APK exists.
+## Selected architecture
+The first playable target is a dedicated Android API22 / armeabi-v7a frontend around the PCSX-ReARMed libretro core. The upstream CrashBandicoot-Launcher static-recompilation app is not being retargeted: its current Android host requires API26+, .NET10/CoreCLR, ARM64 native dependencies and GLES3. That is a separate future project.
 
-## Upstream audit
+## Android host source now present
+- Java Activity, Android TV launcher category/banner, landscape fullscreen and API22 minimum.
+- JNI bridge dynamically loads PCSX-ReARMed through the libretro ABI.
+- GLES2 software-frame renderer with XRGB8888/RGB565/0RGB1555 conversion.
+- AudioTrack output.
+- SAF single-file BIN/ISO/CHD/PBP import and direct-child CUE-folder import (BIN/IMG/ISO/WAV/SUB tracks).
+- Optional user-provided BIOS import into app-private system storage.
+- Save states through libretro serialization; per-game SRAM through libretro memory APIs, saved on core unload and activity pause.
+- Gamepad key, joystick X/Y, hat and trigger input.
+- Multitouch virtual controls; separate physical/touch button state.
+- Only non-virtual GAMEPAD/JOYSTICK devices hide touch. D-pad-only remotes, keyboards and mice do not count. Multiple controllers keep touch hidden until the last qualifying controller disconnects. Rescan on activity resume and input-device changes.
 
-The selected upstream is `Matteo842/CrashBandicoot-Launcher`, which describes Crash 1 as a statically recompiled native game, not a conventional PS1 emulator. Its Android host already contains:
+## Core target
+- Pinned upstream PCSX-ReARMed commit: `921faa093e588c892d702b96419af2196f3d08dc`.
+- Android NDK r27c, API22 clang, ARMv7-A, VFPv3-D16, softfp ABI.
+- Ari64 ARM dynarec, PEOPS built-in GPU, no NEON requirement.
+- API22 lacks bionic ftello/fseeko; aliases to ftell/fseek mean disc files must remain below 2 GiB.
+- ELF32/ARM validation plus rejection of unresolved NEON GTE references.
 
-- `AndroidRuntimeHost/AndroidGamepad.cs`: Android InputManager listener, controller enumeration, HID key/axis handling, and a `ConnectionChanged` callback.
-- `AndroidRuntimeHost/TouchControllerView.cs`: multitouch virtual PlayStation pad.
-- `AndroidRuntimeHost/MainActivity.cs`: creates the touch overlay and calls `SyncTouchOverlay()` when controller connection changes.
-- `AndroidRuntimeHost/GameTouchRoot.cs`: touch-root gesture handling.
+## Build policy and evidence
+The Actions workflow is manual-only. Pushes do not start compilation. No build or APK has been run after these source additions. Do not dispatch until source work and audit are complete and the user explicitly authorizes the one final build.
 
-The upstream's current `SyncTouchOverlay()` hides the touch view with `ViewStates.Gone` and calls `DismissInput()` when a physical pad is connected. This is the behavior to preserve. The listener rescans on device added/removed/changed and at startup. A TV remote/keyboard must not count as a gamepad; retain the upstream source filtering in `IsPadDevice`.
-
-## Important compatibility finding
-
-The upstream Android project currently targets `net10.0-android` with `SupportedOSPlatformVersion=26`, and its documented/packaged Android path is ARM64. That is not compatible with the requested Philips Android 5.1/API 22 + ARMv7 target as-is. Lowering the manifest minimum alone will not make .NET 10 run on API 22.
-
-Therefore the first engineering gate is not the touch overlay: it is replacing/porting the Android host/runtime toolchain to one that supports API 22 and producing ARMv7 native dependencies. The current upstream cannot be honestly described as Android 5-compatible.
-
-## Gamepad-driven touch overlay policy
-
-When the Android host is ported, wire the following policy into its activity:
-
-1. Attach the Android input-device listener at activity creation; enumerate existing devices immediately.
-2. A device counts only when it is non-virtual and advertises `SOURCE_GAMEPAD` or `SOURCE_JOYSTICK`, after excluding known virtual/OEM input devices. Do not count `SOURCE_DPAD` alone: many TV remotes use it.
-3. On the first physical gamepad connection, clear all virtual-pad state before hiding the overlay. Set visibility to `GONE`, and set `Enabled=false` so it cannot receive input or accessibility focus.
-4. On the last gamepad disconnect, show and enable the overlay only if the device has a touchscreen. For a TV without a touchscreen, leave it hidden.
-5. If a pad connects while a virtual pointer is held, cancel all pointer ownership and publish a zero virtual-pad mask. On disconnect, also start from a neutral mask.
-6. Re-scan on activity resume to handle controllers connected while the app was backgrounded.
-7. Keep physical input routing independent of overlay visibility. Hiding touch must never disable the hardware controller.
-
-### Reference integration pattern
-
-The upstream's existing `MainActivity.SyncTouchOverlay()` is the integration point. Preserve its `DismissInput()` call and strengthen it to explicitly disable interaction:
-
-```csharp
-void SyncTouchOverlay()
-{
-    if (_touchOverlay == null) return;
-
-    bool padConnected = AndroidGamepad.IsConnected;
-    if (padConnected)
-    {
-        _touchOverlay.DismissInput(); // release every pointer and clear virtual buttons
-        _touchOverlay.Enabled = false;
-        _touchOverlay.Focusable = false;
-        _touchOverlay.Visibility = ViewStates.Gone;
-        return;
-    }
-
-    bool hasTouchscreen = PackageManager?.HasSystemFeature(
-        Android.Content.PM.PackageManager.FeatureTouchscreen) == true;
-
-    _touchOverlay.Enabled = hasTouchscreen;
-    _touchOverlay.Focusable = hasTouchscreen;
-    _touchOverlay.Visibility = hasTouchscreen
-        ? ViewStates.Visible
-        : ViewStates.Gone;
-}
-```
-
-This snippet is an integration target, not yet compiled into the upstream application. The repository branch does not contain the upstream Android host source, so the change must be applied when that source is imported into this isolated port workspace.
-
-## Build and validation gates
-
-| Gate | Required evidence | Status |
-|---|---|---|
-| A. Source/toolchain audit | Exact Android API, ABI, NDK/JDK/runtime requirements | Completed; API 22/ARMv7 mismatch found |
-| B. Android 5 host | Host/runtime builds for API 22 + armeabi-v7a | Not started |
-| C. Controller policy | Device listener, touch overlay hidden, touch state cleared | Specified; not integrated |
-| D. Renderer | GLES 2.0 path on Mali-450 | Not started |
-| E. First boot | APK launches on API 22 device | Not started |
-| F. Gameplay | Title screen, first level, audio, save/load, controller | Not started |
-
-No APK, runtime integration, physical-device test, or playable port is claimed at this checkpoint.
+## Remaining limitations
+- Nested-directory CUE, CCD, disc swapping and multi-disc management.
+- Full core-option UI and configurable touch layout.
+- Audio currently uses synchronous AudioTrack writes from the libretro callback; latency and stability need runtime evaluation.
+- No game boot, audio, performance, save/load or controller test on the Philips TV.
+- No copyrighted game image or BIOS is bundled.

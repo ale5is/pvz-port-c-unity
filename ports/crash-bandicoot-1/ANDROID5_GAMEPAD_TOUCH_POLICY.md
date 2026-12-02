@@ -1,40 +1,25 @@
 # Crash Bandicoot 1 — Android 5 gamepad/touch policy
 
-This work is isolated on `port/crash1-android5-gamepad` in `ale5is/pvz-port-c-unity`. Do not merge into `main` until the port builds and is tested.
+Target: Android 5.1 / API22, armeabi-v7a, GLES2 Philips Android TV.
 
-## Target device
+## Implemented source behavior
+- Enumerate devices at Activity creation, input-device add/remove/change and Activity resume.
+- Count only non-virtual devices advertising SOURCE_GAMEPAD or SOURCE_JOYSTICK. D-pad-only TV remotes, keyboards, mice and touchscreens do not trigger gamepad mode.
+- When one or more physical gamepads are present, hide the touch overlay with GONE, disable it for input/focus, clear all touch pointers and release the touch-button mask.
+- Keep physical controller state in a separate native button array; clearing touch never erases a held hardware button.
+- Keep touch hidden while any qualifying controller remains connected.
+- Restore touch only if PackageManager reports FEATURE_TOUCHSCREEN. The Philips TV without a touchscreen therefore never shows virtual buttons.
+- Rescan on resume and clear stale physical button states after device changes.
+- Map gamepad buttons, joystick axes, hat axes and trigger axes to libretro joypad inputs. D-pad-only remote key events can still control the game without counting as a gamepad.
 
-- Android 5.1 / API 22
-- `armeabi-v7a` (32-bit ARM)
-- Mali-450, OpenGL ES 2.0
-- Philips Android TV; remote/gamepad navigation must work without touch.
+## Acceptance tests still required
+- Touchscreen device with no pad: touch controls work.
+- Connect one pad: touch becomes GONE and stops receiving taps; physical input works.
+- Connect a second pad, then remove the first: touch stays hidden.
+- Remove the last pad: touch returns only on touchscreen hardware.
+- Plug/unplug while a touch pointer is down: no stuck virtual button.
+- TV remote, keyboard or mouse alone: touch policy does not switch to gamepad mode.
+- Background/resume with a pad attached: rescan restores correct state.
 
-## Input policy
-
-The Android host must detect a physical game controller and hide/disable the complete on-screen touch-control layer while at least one supported controller is connected.
-
-1. Enumerate connected input devices at activity start and whenever the device configuration changes.
-2. Count only actual game controllers (joystick/gamepad sources); do not classify keyboards, TV remotes, mice, or touchscreens as gamepads.
-3. When the first gamepad becomes available, disable touch controls immediately: remove them from hit-testing and accessibility focus as well as hiding their visuals. Do not merely make them transparent.
-4. When the last gamepad disconnects, restore touch controls if the device has a touchscreen. On a TV without a touchscreen, keep them hidden.
-5. If a controller is connected while a touch pointer is down, cancel that pointer safely so it cannot leave a stuck virtual button.
-6. If a controller disconnects while a touch control is held, restore the overlay in a neutral state; do not synthesize a stuck press.
-7. Re-evaluate after activity resume and device add/remove/configuration events. Debounce transient disconnect/reconnect events to avoid flicker.
-8. Keep controller input active regardless of touch-overlay visibility. Never route a gamepad through the virtual touch layer.
-
-## Implementation notes
-
-The upstream Crash Bandicoot Launcher currently has an Android host with `AndroidGamepad.cs`, `GameTouchRoot.cs`, and `TouchControllerView.cs`. The target policy belongs in the Android host layer, not in game logic. Port the minimal device-detection and visibility/input-gating behavior; do not copy unrelated UI or runtime code into this repository.
-
-## Acceptance tests
-
-- Start with no controller: touch controls are visible and usable on a touchscreen.
-- Connect a USB/Bluetooth gamepad: all touch controls disappear and cannot receive taps; gamepad controls work.
-- Disconnect the gamepad: touch controls return only when a touchscreen is present.
-- Connect/disconnect during a held virtual button: no stuck input.
-- TV remote/keyboard/mouse alone must not trigger gamepad mode.
-- Reconnect after app resume: state is recalculated correctly.
-
-## Current status
-
-The Java touch overlay and Android input-device listener are source-integrated in the minimal host. Touch and physical-controller buttons are stored separately; hotplug hides touch only for non-virtual GAMEPAD/JOYSTICK sources. This remains unbuilt and untested on hardware.
+## Status
+The behavior is source-integrated but unbuilt and untested on the Philips TV. Do not mark the acceptance tests as passed until the final APK is installed and exercised on hardware.

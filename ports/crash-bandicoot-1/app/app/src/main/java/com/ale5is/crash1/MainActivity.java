@@ -262,6 +262,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
 
     @Override protected void onPause() {
         if(surface!=null) surface.onPause();
+        if(loaded) NativeCore.saveRam();
         if(audio!=null) audio.pause();
         super.onPause();
     }

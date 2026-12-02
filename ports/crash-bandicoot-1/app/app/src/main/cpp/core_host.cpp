@@ -212,6 +212,9 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_ale5is_crash1_NativeCore_saveRam(JNIEnv*,jclass) { save_sram(); }
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     if(g_game) save_sram();
     if(g_game && p_retro_unload_game) p_retro_unload_game();

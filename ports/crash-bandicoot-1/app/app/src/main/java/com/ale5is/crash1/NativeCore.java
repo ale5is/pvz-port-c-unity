@@ -7,6 +7,7 @@ final class NativeCore {
     static native void setTouchButton(int id, boolean down);
     static native boolean load(String corePath, String gamePath, String systemDir, String saveDir);
     static native void unload();
+    static native void saveRam();
     static native void initGraphics(int width, int height);
     static native void renderFrame(int width, int height);
     static native void setButton(int id, boolean down);
