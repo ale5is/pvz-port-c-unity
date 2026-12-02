@@ -98,7 +98,7 @@ else:
 # unavailable newer Horizon APIs.
 import re
 for name in ("world_key", "server_key", "frame", "upload_minimap", "upload_map_tiles", "paint", "here"):
-    count = len(re.findall(rf"(?m)^(?:pub(?:\\([^)]*\\))?\\s+)?fn\\s+{name}\\b", bridge))
+    count = len(re.findall(rf"(?m)^(?:pub(?:\([^)]*\))?\s+)?fn\s+{name}\b", bridge))
     if count != 1:
         missing.append(f"bridge entry point {name}: expected one definition, found {count}")
     print(("PASS: " if count == 1 else "FAIL: ") + f"bridge entry point {name}: {count}")
