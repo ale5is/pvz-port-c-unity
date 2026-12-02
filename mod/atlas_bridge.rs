@@ -117,7 +117,6 @@ pub(super) fn frame(game: &mut Game<'_>) {
         m::with(|state| {
             state.mini_image.clear();
             state.mini_ready = false;
-            state.mini_n = 0;
         });
         clear_minimap_sprite(game);
     }
