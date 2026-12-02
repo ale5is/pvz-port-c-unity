@@ -135,7 +135,11 @@ No marcar "compatible", "jugable" ni "30 FPS" basándose solo en una compilació
 - [x] Driver stock del G20 investigado con informes públicos.
 - [ ] Auditoría automatizada de upstream en nuestro CI.
 - [ ] Build host Android ARM64 en Actions.
-- [ ] Resolución del flujo de shaders GLSLC runtime.
+- [x] Implementación del exportador SAF Android para las dos capturas GLSLC runtime.
+- [x] Validador ZIP/manifest y extracción local segura con prevalidación de conflictos.
+- [x] Pruebas sintéticas de cabeceras, hashes, conflictos y enlaces simbólicos.
+- [ ] Compilación Java del launcher parcheado contra Android SDK 35.
+- [ ] Resolución real del flujo de shaders GLSLC runtime (captura en Android y reutilización en build final).
 - [ ] APK local con copia legal.
 - [ ] Primer render y primer nivel.
 - [ ] Memoria y rendimiento medidos.
