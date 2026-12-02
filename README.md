@@ -13,7 +13,7 @@ The target is the Android APK, not a dynamically loaded desktop `.hnmod`. Horizo
 
 ```sh
 python scripts/build_android_port.py --horizon-source /path/to/starling --abi arm64-v8a --sdk /path/to/Android/Sdk --java-home /path/to/jdk --trust-native-code
-# For a 32-bit Android 5.1 TV, use: --abi armeabi-v7a
+# For a 32-bit Android 5.1 mobile device, use: --abi armeabi-v7a
 ```
 
 The script installs the exact `horizon-mixins` revision used by Horizon 0.7.8 if it is not already on PATH, applies the API-80 bundle to a separate staged source tree, copies the prepared engine data, and invokes Horizon's own Android build script. Use `--check-only --trust-native-code` first to type-check without packaging an APK. The trust flag is required because Cargo executes the mod's reviewed build script.
