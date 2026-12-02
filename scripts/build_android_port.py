@@ -141,41 +141,6 @@ def copy_prepared_data(source, stage):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(controls, destination)
 
-def patch_android_cpal_manifest(source):
-    # CPAL 0.16 switched Android from Oboe to direct AAudio and therefore
-    # requires API 26. PavoHorizon still targets API 22, so retain CPAL 0.15.3:
-    # its Oboe backend falls back to OpenSL ES on older Android releases.
-    manifests = [
-        (source / "crates/horizon-client-render/Cargo.toml",
-         'cpal = { version = "0.16", optional = true }',
-         'cpal = { version = "0.15.3", optional = true }'),
-        (source / "crates/horizon-dualsense/Cargo.toml",
-         'cpal = "0.16"',
-         'cpal = "0.15.3"'),
-    ]
-    for manifest, old, new in manifests:
-        content = manifest.read_text(encoding="utf-8")
-        content = replace_once_or_already(
-            content, old, new, f"CPAL Android API-22-compatible version in {manifest}"
-        )
-        manifest.write_text(content, encoding="utf-8")
-    print("Android audio: CPAL 0.15.3 / Oboe selected for API-22 compatibility in both consumers.", flush=True)
-
-
-def patch_android_mod_bundle_cpal(bundle):
-    # The bundled Simple Voice Chat client also uses CPAL. Keep the Android
-    # bundle aligned with Horizon's API-22-compatible lockfile; do not alter
-    # the repository's desktop/dev dependency manifest.
-    manifest = bundle / "crates/svc_client/Cargo.toml"
-    content = manifest.read_text(encoding="utf-8")
-    content = replace_once_or_already(
-        content, 'cpal = "0.16"', 'cpal = "0.15.3"',
-        "Simple Voice Chat Android CPAL dependency",
-    )
-    manifest.write_text(content, encoding="utf-8")
-    print("Android mod bundle: Simple Voice Chat uses CPAL 0.15.3.", flush=True)
-
-
 def patch_android_microphone(stage):
     manifest = stage / "packaging/android/AndroidManifest.xml"
     text = manifest.read_text(encoding="utf-8")
@@ -271,56 +236,24 @@ def patch_android_identity(stage):
 
 
 
-def patch_android_api22_compatibility(stage):
-    # Horizon 0.7.8 defaults ARM64 to API 28 and legacy ARMv7 to API 27.
-    # PavoHorizon's Android 5.1 target requires API 22 for both the NDK
-    # compiler target and the packaged manifest.
-    android_build = stage / "tools/android_build.py"
-    build_text = android_build.read_text(encoding="utf-8")
-    old_floor = "    # NDK spells the ARMv7 compiler triple differently from Rust. Android 8.1\n    # is the legacy build's floor; the modern builds keep their existing floor."
-    new_floor = "    # NDK spells the ARMv7 compiler triple differently from Rust.\n    # PavoHorizon targets Android 5.1 (API 22) on ARMv7 and ARM64."
-    old_min_sdk = "    min_sdk = 27 if legacy else 28"
-    new_min_sdk = "    min_sdk = 22"
-    # The pinned upstream comment is documentation only and may be changed by
-    # upstream without changing the actual SDK policy. The assignment is the
-    # authoritative patch point; do not fail the Android build because a comment
-    # differs. Accept an already-patched assignment for idempotent reruns.
-    floor_count = build_text.count(old_min_sdk)
-    if floor_count == 1:
-        build_text = build_text.replace(old_min_sdk, new_min_sdk, 1)
-    elif floor_count == 0 and new_min_sdk not in build_text:
-        raise SystemExit(
-            "Could not locate Horizon's min_sdk assignment "
-            f"(expected {old_min_sdk!r} or already-patched {new_min_sdk!r})."
-        )
-    elif floor_count > 1:
-        raise SystemExit("Horizon min_sdk assignment is ambiguous; refusing to patch.")
-    if build_text.count(old_floor) == 1:
-        build_text = build_text.replace(old_floor, new_floor, 1)
-    android_build.write_text(build_text, encoding="utf-8")
-
+def patch_android_signing_schemes(stage):
     gradle = stage / "packaging/android/build.gradle"
     gradle_text = gradle.read_text(encoding="utf-8")
-    old_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('28').toInteger()"
-    new_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('22').toInteger()"
-    gradle_text = replace_once_or_already(
-        gradle_text, old_gradle_floor, new_gradle_floor, "Android Gradle minimum SDK fallback"
-    )
-
     old_key_password = "            keyPassword 'android'"
     new_key_password = (
-        "            keyPassword 'android'\n"
-        "            enableV1Signing true\n"
-        "            enableV2Signing true\n"
+        "            keyPassword 'android'\\n"
+        "            enableV1Signing true\\n"
+        "            enableV2Signing true\\n"
     )
     if gradle_text.count(new_key_password) == 1 and gradle_text.count(old_key_password) == 1:
-        pass  # Already patched; old_key_password is the first line of the new block.
+        pass
     elif gradle_text.count(old_key_password) == 1 and gradle_text.count(new_key_password) == 0:
         gradle_text = gradle_text.replace(old_key_password, new_key_password, 1)
     else:
         raise SystemExit("Could not uniquely locate the persistent Android signing configuration.")
     gradle.write_text(gradle_text, encoding="utf-8")
-    print("Android compatibility: minSdk=22 and persistent APK v1+v2 signing enabled.", flush=True)
+    print("Android signing: persistent APK v1+v2 schemes enabled.", flush=True)
+
 
 def write_pavo_launcher_icon(path):
     import struct
@@ -9013,7 +8946,7 @@ def verify_no_starlight_in_apk(apk):
 
 
 
-def verify_android_api22_release(apk, sdk, java_home, build_tools_version, abi):
+def verify_android_arm64_release(apk, sdk, java_home, build_tools_version, abi):
     import subprocess
 
     tools = sdk / "build-tools" / build_tools_version
@@ -9025,8 +8958,8 @@ def verify_android_api22_release(apk, sdk, java_home, build_tools_version, abi):
         text=True,
         stderr=subprocess.STDOUT,
     )
-    if "sdkVersion:'22'" not in badging:
-        raise SystemExit("APK is not installable on Android 5.1: expected minSdkVersion 22.")
+    if "sdkVersion:'28'" not in badging:
+        raise SystemExit("ARM64 APK must retain Horizon 0.7.8 minSdkVersion 28 (Android 9).")
     if f"native-code: '{abi}'" not in badging:
         raise SystemExit(f"APK does not contain the requested native ABI: {abi}.")
 
@@ -9043,8 +8976,8 @@ def verify_android_api22_release(apk, sdk, java_home, build_tools_version, abi):
     )
     missing = [line for line in required if line not in signature]
     if missing:
-        raise SystemExit("APK is not compatible with Android 5.1 update signing; missing: " + ", ".join(missing))
-    print(f"Android release audit: API 22, {abi}, persistent v1+v2 signature verified.", flush=True)
+        raise SystemExit("APK is missing required persistent v1+v2 update signing: " + ", ".join(missing))
+    print(f"Android release audit: API 28, {abi}, persistent v1+v2 signature verified.", flush=True)
 
 def main():
     parser = argparse.ArgumentParser(description="Apply the API-80 voice-chat mixin and build a Horizon Android APK.")
@@ -9066,14 +8999,6 @@ def main():
     source = args.horizon_source.expanduser().resolve()
     stage = args.out.expanduser().resolve()
     verify_source(source)
-    patch_android_cpal_manifest(source)
-    run(
-        ["cargo", "update", "--manifest-path", source / "Cargo.toml", "-p", "cpal", "--precise", "0.15.3"],
-        cwd=source,
-    )
-    lockfile = (source / "Cargo.lock").read_text(encoding="utf-8")
-    if 'name = "cpal"\nversion = "0.15.3"' not in lockfile or 'name = "oboe"' not in lockfile:
-        raise SystemExit("Android audio dependency lock did not resolve CPAL 0.15.3 with Oboe.")
     patch_pavo_native_builds(source)
     if args.jade_source is not None:
         verify_jade_compatibility(args.jade_source.expanduser().resolve())
@@ -9092,7 +9017,6 @@ def main():
         shutil.rmtree(mods_root)
     mods_root.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "mod", bundle, ignore=shutil.ignore_patterns("atlas-upstream"))
-    patch_android_mod_bundle_cpal(bundle)
     if args.jade_source is not None:
         jade_source = args.jade_source.expanduser().resolve()
         jade_bundle_source = jade_source / "mixins" / "jade"
@@ -9149,7 +9073,7 @@ def main():
 
     patch_android_microphone(stage)
     patch_android_identity(stage)
-    patch_android_api22_compatibility(stage)
+    patch_android_signing_schemes(stage)
     patch_android_launcher_branding(stage)
     patch_android_language(stage)
     patch_android_catalog_compatibility(stage)
@@ -9185,7 +9109,7 @@ def main():
         apk_name = "horizon-android-public.apk" if args.public else "horizon-android.apk"
         apk = stage / ".local/android/apk" / args.abi / apk_name
         verify_no_starlight_in_apk(apk)
-        verify_android_api22_release(apk, args.sdk, args.java_home, args.build_tools_version, args.abi)
+        verify_android_arm64_release(apk, args.sdk, args.java_home, args.build_tools_version, args.abi)
         print(f"APK: {apk}", flush=True)
 
 if __name__ == "__main__":
