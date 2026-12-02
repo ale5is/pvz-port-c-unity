@@ -110,5 +110,10 @@ destroy_end = code.find('\n}', destroy_start)
 destroy_fn = code[destroy_start:destroy_end]
 if "if (!teardown(owner)) return;" not in destroy_fn or "delete owner;" not in destroy_fn:
     raise SystemExit("BLOCKED: explicit EGL destruction must retain the owner if teardown fails")
+if '#include <android/log.h>' not in source:
+    raise SystemExit("BLOCKED: preserved EGL teardown failures must be visible in Android logs")
+if "Preserving EGL owner and native-window reference after teardown failure" not in destroy_fn:
+    raise SystemExit("BLOCKED: intentional EGL owner preservation must emit a diagnostic")
+
 
 print("PASS: suspend preserves ownership on ordinary unbind failure, invalidates EGL_CONTEXT_LOST, and releases window resources in order.")
