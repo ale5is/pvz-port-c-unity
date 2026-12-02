@@ -47,6 +47,14 @@ if not (0 <= preflight < first_gl_mutation):
 if "run.blend > 5" not in draw:
     raise SystemExit("BLOCKED: unsupported HUD blend modes are not rejected during preflight")
 
+patch_preflight = draw.find("if (!p.rgba || p.width == 0 || p.height == 0")
+patch_upload = draw.find("glTexSubImage2D(")
+patch_loop_end = draw.find("if (frame.vertex_count == 0)", patch_preflight)
+if not (0 <= patch_preflight < patch_loop_end < patch_upload):
+    raise SystemExit("BLOCKED: every HUD glyph patch must be validated before the first atlas upload")
+if "frame.patch_count == 0" not in draw:
+    raise SystemExit("BLOCKED: empty HUD frames must not perform unnecessary atlas writes")
+
 hud_source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 for shader_name in ("kFragmentShader", "kPortalShader"):
     shader_start = hud_source.find("const char* " + shader_name)
