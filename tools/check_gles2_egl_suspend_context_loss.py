@@ -101,9 +101,16 @@ if any(position < 0 for position in positions) or positions != sorted(positions)
 for operation in ("eglDestroySurface during teardown", "eglDestroyContext during teardown", "eglTerminate during teardown"):
     if f'fail(owner, "{operation}");' not in teardown:
         raise SystemExit("BLOCKED: teardown does not report " + operation)
-if code.count("if (teardown(owner)) delete owner;") != 8:
-    raise SystemExit("BLOCKED: create failure paths must not delete EGL owner after failed teardown")
-if "if (owner && teardown(owner)) delete owner;" not in code:
+if code.count("discard_failed_creation(owner); return nullptr;") != 8:
+    raise SystemExit("BLOCKED: all create failure paths must preserve EGL owner after failed teardown")
+failed_cleanup_start = code.find("void discard_failed_creation(PavoEglOwner* owner)")
+failed_cleanup_end = code.find("\n}", failed_cleanup_start)
+failed_cleanup = code[failed_cleanup_start:failed_cleanup_end]
+if "if (!teardown(owner))" not in failed_cleanup or "delete owner;" not in failed_cleanup:
+    raise SystemExit("BLOCKED: failed-create cleanup must delete only after successful teardown")
+if "Preserving EGL owner after initialization cleanup failure" not in failed_cleanup:
+    raise SystemExit("BLOCKED: failed-create teardown leaks must be logged")
+if "discard_failed_creation(owner);" not in code[code.find("} catch (...) {"):code.find("extern \"C\" bool")]:
     raise SystemExit("BLOCKED: exception cleanup must preserve EGL owner on teardown failure")
 destroy_start = code.find('extern "C" void pavo_egl_destroy(')
 destroy_end = code.find('\n}', destroy_start)
