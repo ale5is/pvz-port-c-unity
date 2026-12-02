@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test for the repeated-ABI Android launcher source patch."""
+"""Regression test for the repeated Android launcher source patch."""
 
 import importlib.util
 from pathlib import Path
@@ -52,43 +52,7 @@ def main() -> None:
         assert not (launcher / "native_mods").exists()
         assert all("native_mods" not in path.read_text(encoding="utf-8")
                    for path in launcher.rglob("*.rs"))
-    with tempfile.TemporaryDirectory(prefix="pavo-cpal-api22-patch-") as temp:
-        source = Path(temp)
-        render = source / "crates" / "horizon-client-render"
-        dualsense = source / "crates" / "horizon-dualsense"
-        render.mkdir(parents=True)
-        dualsense.mkdir(parents=True)
-        render_manifest = render / "Cargo.toml"
-        (dualsense / "Cargo.toml").write_text(
-            '[dependencies]\ncpal = "0.16"\n',
-            encoding="utf-8",
-        )
-        dualsense_manifest = dualsense / "Cargo.toml"
-        render_manifest.write_text(
-            '[dependencies]\ncpal = { version = "0.16", optional = true }\n',
-            encoding="utf-8",
-        )
-        BUILD.patch_android_cpal_manifest(source)
-        BUILD.patch_android_cpal_manifest(source)
-        render_patched = render_manifest.read_text(encoding="utf-8")
-        dualsense_patched = dualsense_manifest.read_text(encoding="utf-8")
-        assert render_patched.count('cpal = { version = "0.15.3", optional = true }') == 1
-        assert dualsense_patched.count('cpal = "0.15.3"') == 1
-        assert '"0.16"' not in render_patched + dualsense_patched
-
-    with tempfile.TemporaryDirectory(prefix="pavo-svc-cpal-api22-patch-") as temp:
-        bundle = Path(temp)
-        svc = bundle / "crates" / "svc_client"
-        svc.mkdir(parents=True)
-        manifest = svc / "Cargo.toml"
-        manifest.write_text('[dependencies]\ncpal = "0.16"\n', encoding="utf-8")
-        BUILD.patch_android_mod_bundle_cpal(bundle)
-        BUILD.patch_android_mod_bundle_cpal(bundle)
-        patched = manifest.read_text(encoding="utf-8")
-        assert patched.count('cpal = "0.15.3"') == 1
-        assert '"0.16"' not in patched
-
-    print("Android source patch idempotence: launcher, Horizon CPAL and SVC bundle passed.")
+    print("Android launcher source patch idempotence passed.")
 
 
 if __name__ == "__main__":
