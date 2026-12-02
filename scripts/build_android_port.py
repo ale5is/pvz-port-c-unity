@@ -145,15 +145,21 @@ def patch_android_cpal_manifest(source):
     # CPAL 0.16 switched Android from Oboe to direct AAudio and therefore
     # requires API 26. PavoHorizon still targets API 22, so retain CPAL 0.15.3:
     # its Oboe backend falls back to OpenSL ES on older Android releases.
-    manifest = source / "crates/horizon-client-render/Cargo.toml"
-    content = manifest.read_text(encoding="utf-8")
-    old = 'cpal = { version = "0.16", optional = true }'
-    new = 'cpal = { version = "0.15.3", optional = true }'
-    content = replace_once_or_already(
-        content, old, new, "CPAL Android API-22-compatible version"
-    )
-    manifest.write_text(content, encoding="utf-8")
-    print("Android audio: CPAL 0.15.3 / Oboe selected for API-22 compatibility.", flush=True)
+    manifests = [
+        (source / "crates/horizon-client-render/Cargo.toml",
+         'cpal = { version = "0.16", optional = true }',
+         'cpal = { version = "0.15.3", optional = true }'),
+        (source / "crates/horizon-dualsense/Cargo.toml",
+         'cpal = "0.16"',
+         'cpal = "0.15.3"'),
+    ]
+    for manifest, old, new in manifests:
+        content = manifest.read_text(encoding="utf-8")
+        content = replace_once_or_already(
+            content, old, new, f"CPAL Android API-22-compatible version in {manifest}"
+        )
+        manifest.write_text(content, encoding="utf-8")
+    print("Android audio: CPAL 0.15.3 / Oboe selected for API-22 compatibility in both consumers.", flush=True)
 
 
 def patch_android_microphone(stage):
