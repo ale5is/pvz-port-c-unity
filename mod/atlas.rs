@@ -11335,7 +11335,11 @@ mod tests {
                     assert!(!overlap, "JourneyMap HUD controls {i} and {j} overlap at {size:?}: {a:?} / {b:?}");
                 }
             }
-            let close = rects[9];
+            let close_index = controls
+                .iter()
+                .position(|action| *action == Action::Close)
+                .expect("Close action is included in the HUD controls");
+            let close = rects[close_index];
             assert!(close[0] + close[2] >= size[0] - 4.0, "X must stay at the upper-right edge: {close:?}");
         }
     }
