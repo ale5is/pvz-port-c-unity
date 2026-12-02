@@ -585,6 +585,9 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "fn android_atlas_pinch" in input_patched
     assert "if self.android_atlas_pinch(t)" in input_patched
     assert "state.map.zoom(f64::from(steps), midpoint, state.screen_size);" in input_patched
+    assert "self.pad.touch_ui.cancel();" in input_patched
+    assert "distance >= previous * 1.45" in input_patched
+    assert "distance <= previous / 1.45" in input_patched
     input_again, input_changed_again = patch_input_text(input_patched)
     assert not input_changed_again and input_again == input_patched
     print("Android Atlas patch self-test: passed (Back, touch overlays, single-path map swipes, IME routing; idempotent).")
