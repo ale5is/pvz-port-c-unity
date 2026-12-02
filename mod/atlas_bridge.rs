@@ -4,6 +4,42 @@ use horizon_client::blocks::{BlockFacts, Fluid, MAP_COLORS};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+thread_local! {
+    /// Cache the server folder identity for the lifetime of one connection.
+    static SERVER_KEY: RefCell<Option<(String, usize, String)>> = const { RefCell::new(None) };
+}
+
+/// Resolve the configured server identity, reading saved server names once
+/// per connection rather than doing filesystem work on every frame.
+fn server_key(address: &str, mode: usize) -> String {
+    SERVER_KEY.with(|cell| {
+        let mut cached = cell.borrow_mut();
+        if let Some((previous_address, previous_mode, key)) = cached.as_ref()
+            && previous_address == address
+            && *previous_mode == mode
+        {
+            return key.clone();
+        }
+        let servers: Vec<(String, String)> = if mode == m::FOLDER_NAME {
+            std::env::current_dir()
+                .map(|dir| {
+                    horizon_protocol::servers::load(
+                        &horizon_client::multiplayer::servers_file(&dir.join("saves")),
+                    )
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .map(|entry| (entry.name, entry.ip))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let key = m::server_key(mode, address, &servers);
+        *cached = Some((address.to_owned(), mode, key.clone()));
+        key
+    })
+}
+
 /// Resolve a stable storage identity before loading any map state.
 ///
 /// A display name is not a world identity: two local saves can have the same
@@ -13,8 +49,12 @@ use std::time::{Duration, Instant};
 fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
     game.native_player()?;
 
+    let on_server = matches!((&game.integrated, &game.remote), (None, Some(_)));
+    if !on_server {
+        SERVER_KEY.with(|key| *key.borrow_mut() = None);
+    }
     if let (None, Some(remote)) = (&game.integrated, &game.remote) {
-        return Some(m::server_key(settings.server_folder, &remote.session.address, &[]));
+        return Some(server_key(&remote.session.address, settings.server_folder));
     }
 
     if let Some(folder) = game
