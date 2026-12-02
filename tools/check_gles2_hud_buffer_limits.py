@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Fail closed if GLES2 HUD buffer sizes can overflow on 32-bit Android."""
+import re
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check_gles2_hud_buffer_limits.py <native-cpp-root>")
+
+source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
+code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", source, flags=re.S)
+start = code.find("bool Gles2HudRenderer::draw(")
+end = code.find("\\nvoid Gles2HudRenderer::release()", start)
+if start < 0 or end < 0:
+    raise SystemExit("BLOCKED: cannot isolate GLES2 HUD draw()")
+draw = code[start:end]
+
+required = (
+    "std::numeric_limits<GLsizeiptr>::max()",
+    "frame.vertex_count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())",
+    "bytes > gl_sizeiptr_max",
+    "vertex_capacity_ > gl_sizeiptr_max / 2",
+    "glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(new_capacity)",
+    "vertex_capacity_ = new_capacity;",
+    "Could not allocate the GLES2 HUD vertex buffer",
+    "Could not upload the GLES2 HUD vertex data",
+)
+missing = [item for item in required if item not in draw]
+if missing:
+    raise SystemExit("BLOCKED: HUD draw lacks safe 32-bit buffer handling: " + ", ".join(missing))
+
+allocation = draw.find("glBufferData(")
+allocation_check = draw.find("if (glGetError() != GL_NO_ERROR)", allocation)
+capacity_commit = draw.find("vertex_capacity_ = new_capacity;", allocation)
+if not (0 <= allocation < allocation_check < capacity_commit):
+    raise SystemExit("BLOCKED: capacity must only advance after successful GL allocation")
+
+upload = draw.find("glBufferSubData(")
+upload_check = draw.find("if (glGetError() != GL_NO_ERROR)", upload)
+if not (0 <= upload < upload_check):
+    raise SystemExit("BLOCKED: HUD vertex upload failure is not checked")
+
+print("PASS: HUD vertex counts, byte sizes and growth are bounded by GLsizei/GLsizeiptr; failed allocations do not poison cached capacity.")
