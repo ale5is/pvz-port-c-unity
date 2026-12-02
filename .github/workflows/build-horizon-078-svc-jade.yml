@@ -39,6 +39,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate Android build and audit scripts
+        run: python -m compileall -q scripts
+
       - name: Install JDK 17 for Android packaging
         uses: actions/setup-java@v4
         with:
