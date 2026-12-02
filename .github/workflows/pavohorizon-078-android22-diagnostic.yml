@@ -117,6 +117,9 @@ jobs:
       - name: Verify Android GLES2 native library linkage
         run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Verify GLES2 EGL owner survives renderer reinitialization
+        run: python3 tools/check_gles2_owner_reinitialization.py tools/gles2-hud-prototype/app/src/main/cpp
+
       - name: Install Horizon HUD GLES2 CPU adapter
         run: python3 patches/horizon-078/gles2-hud-adapter.py "$RUNNER_TEMP/horizon-078"
 
