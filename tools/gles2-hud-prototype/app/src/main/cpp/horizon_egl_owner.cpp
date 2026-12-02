@@ -50,12 +50,24 @@ bool on_owner_thread(PavoEglOwner* owner) {
     return false;
 }
 
-void release_window_surface(PavoEglOwner* owner) {
-    if (!owner) return;
+bool release_window_surface(PavoEglOwner* owner) {
+    if (!owner) return false;
     if (owner->display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            const EGLint error = eglGetError();
+            if (error != EGL_CONTEXT_LOST) {
+                set_error(owner, "eglMakeCurrent while releasing window surface", error);
+                return false;
+            }
+            // A lost context is no longer current; its GL names are invalid and
+            // eglDestroyContext below remains the definitive resource cleanup.
+            invalidate_lost_context(owner);
+        }
         if (owner->surface != EGL_NO_SURFACE) {
-            eglDestroySurface(owner->display, owner->surface);
+            if (eglDestroySurface(owner->display, owner->surface) != EGL_TRUE) {
+                fail(owner, "eglDestroySurface while releasing window surface");
+                return false;
+            }
             owner->surface = EGL_NO_SURFACE;
         }
     }
@@ -63,6 +75,7 @@ void release_window_surface(PavoEglOwner* owner) {
         ANativeWindow_release(owner->window);
         owner->window = nullptr;
     }
+    return true;
 }
 
 void teardown(PavoEglOwner* owner) {
@@ -274,7 +287,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
         eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
         width <= 0 || height <= 0) {
         fail(owner, "eglQuerySurface after resume");
-        release_window_surface(owner);
+        (void)release_window_surface(owner);
         return 0;
     }
     glViewport(0, 0, width, height);
