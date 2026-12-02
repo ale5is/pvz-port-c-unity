@@ -221,6 +221,9 @@ jobs:
       - name: Audit remaining renderer GPU ownership references
         run: python3 tools/check_android5_renderer_ownership.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Audit GLES2 event-thread ownership before integration gate
+        run: python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
+
       - name: Gate builds on live GLES2 game-renderer integration
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
