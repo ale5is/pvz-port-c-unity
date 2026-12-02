@@ -8,6 +8,30 @@
 namespace pavo {
 namespace {
 
+// Keep HUD texture uploads isolated from the terrain renderer and other
+// passes sharing this GLES2 context. Restore the previously active unit,
+// that unit's 2D binding, and unpack alignment on every exit path.
+class HudTextureUploadState {
+public:
+    explicit HudTextureUploadState(GLenum unit) {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment_);
+        glActiveTexture(unit);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_binding_);
+    }
+    ~HudTextureUploadState() {
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_binding_));
+        glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment_);
+        glActiveTexture(static_cast<GLenum>(active_texture_));
+    }
+    HudTextureUploadState(const HudTextureUploadState&) = delete;
+    HudTextureUploadState& operator=(const HudTextureUploadState&) = delete;
+private:
+    GLint active_texture_ = GL_TEXTURE0;
+    GLint texture_binding_ = 0;
+    GLint unpack_alignment_ = 4;
+};
+
 const char* kVertexShader =
     "attribute vec2 a_position; attribute vec2 a_uv; attribute vec4 a_color;"
     "attribute float a_depth; attribute vec2 a_glint_uv;"
@@ -158,7 +182,9 @@ bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixel
     if (!pixels || width <= 0 || height <= 0) { error_ = "Invalid HUD texture data"; return false; }
     GLint maximum = 0; glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) { error_ = "HUD texture exceeds GL_MAX_TEXTURE_SIZE"; return false; }
+    HudTextureUploadState upload_state(GL_TEXTURE0);
     glGenTextures(1, texture);
+    if (!*texture) { error_ = "Could not allocate HUD texture"; return false; }
     glBindTexture(GL_TEXTURE_2D, *texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -232,6 +258,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
     if (frame.patch_count != 0) {
+        HudTextureUploadState upload_state(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, atlas_texture_);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         for (std::size_t i = 0; i < frame.patch_count; ++i) {
