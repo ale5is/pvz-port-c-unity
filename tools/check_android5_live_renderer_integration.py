@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fail closed until native GLES2 owns and draws real Horizon frames."""
+import re
 import sys
 from pathlib import Path
 
@@ -32,11 +33,15 @@ if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)
     blockers.append("Native EGL Runtime is not available to the Android renderer owner")
 if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &frame)" in game:
     blockers.append("Game frame submission still dispatches to the wgpu-only renderer")
-if "draw_sections(" not in game:
+# A bare substring also matches comments and method definitions. Require
+# member-call syntax so a declaration or TODO cannot satisfy the live-path gate.
+game_code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", game, flags=re.S)
+launcher_code = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", launcher, flags=re.S)
+if not re.search(r"\\.\\s*draw_sections\\s*\\(", game_code):
     blockers.append("No Game call site submits streamed terrain to GLES2")
-if "draw_hud(" not in game:
+if not re.search(r"\\.\\s*draw_hud\\s*\\(", game_code):
     blockers.append("No Game call site submits the live HUD to GLES2")
-if "draw_pages()" not in launcher:
+if not re.search(r"\\.\\s*draw_pages\\s*\\(", launcher_code):
     blockers.append("Launcher UI draw loop is missing")
 required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
 missing = [name for name in required_passes if name not in frame]
