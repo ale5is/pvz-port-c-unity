@@ -9012,7 +9012,46 @@ def main():
     if mods_root.exists():
         shutil.rmtree(mods_root)
     mods_root.mkdir(parents=True, exist_ok=True)
+    # The active API-80 manifest keeps the portable JourneyMap core at the
+    # bundle root, but its map-sharing adapters live in atlas-upstream/.
+    # Exclude the full upstream checkout (it targets a newer Horizon API),
+    # then vendor only the helper files explicitly referenced by our manifest.
     shutil.copytree(ROOT / "mod", bundle, ignore=shutil.ignore_patterns("atlas-upstream"))
+    import tomllib
+    manifest_path = bundle / "horizon-mixin.toml"
+    if not manifest_path.is_file():
+        raise SystemExit(f"Simple Voice Chat/JourneyMap manifest was not staged: {manifest_path}")
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    upstream_helpers = {
+        item["helper"]
+        for item in manifest.get("injection", [])
+        if item.get("helper", "").startswith("atlas-upstream/")
+    }
+    upstream_source = ROOT / "mod" / "atlas-upstream"
+    for relative in sorted(upstream_helpers):
+        source_file = ROOT / "mod" / relative
+        if not source_file.is_file():
+            raise SystemExit(f"JourneyMap API-80 helper is missing from source: {source_file}")
+        destination = bundle / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_file, destination)
+    # Validate every manifest path before invoking horizon-mixins. The CLI
+    # reports the manifest as context for missing helper files, which can
+    # otherwise misleadingly look like a missing manifest itself.
+    referenced = [
+        item.get("source") for item in manifest.get("module", [])
+    ] + [
+        item.get("helper") for item in manifest.get("injection", [])
+    ]
+    missing = [path for path in referenced if path and not (bundle / path).is_file()]
+    if missing:
+        raise SystemExit("Native mod bundle has missing manifest sources/helpers:\\n" + "\\n".join(sorted(missing)))
+    print(
+        f"Native mod bundle validated: manifest present; "
+        f"{len(referenced)} module/helper references resolved; "
+        f"{len(upstream_helpers)} JourneyMap API-80 sharing helpers staged.",
+        flush=True,
+    )
     if args.jade_source is not None:
         jade_source = args.jade_source.expanduser().resolve()
         jade_bundle_source = jade_source / "mixins" / "jade"
