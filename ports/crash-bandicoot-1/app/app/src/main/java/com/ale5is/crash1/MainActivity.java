@@ -102,7 +102,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     private void persistReadPermission(Uri uri) {
-        try { persistReadPermission(uri); }
+        try { getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
         catch(SecurityException ignored) { /* The file is copied immediately; a persistent grant is optional. */ }
     }
 
@@ -168,7 +168,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             try {
                 android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
                 String name="scph1001.bin";
-                if(c!=null) { try { if(c.moveToFirst()) name=c.getString(0); } finally { c.close(); } }
+                if(c!=null) { try { if(c.moveToFirst() && c.getString(0)!=null) name=c.getString(0); } finally { c.close(); } }
                 name=name.replaceAll("[^A-Za-z0-9._-]","_").toLowerCase(java.util.Locale.ROOT);
                 if(name.endsWith(".rom")) name=name.substring(0,name.length()-4)+".bin";
                 String lower=name;
@@ -183,7 +183,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         }
         if(requestCode!=PICK_GAME) return;
         try {
-            getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            persistReadPermission(uri);
             File dir=new File(getFilesDir(),"game"); dir.mkdirs();
             String name="disc.bin";
             android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
@@ -237,7 +237,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if(!loaded) return;
         surface.queueEvent(()->{
             try {
-                File f=new File(getFilesDir(),"crash1.state");
+                File f=stateFile();
                 if(f.isFile()) {
                     byte[] b=new byte[(int)f.length()];
                     try(java.io.FileInputStream in=new java.io.FileInputStream(f)) { int p=0,n; while(p<b.length&&(n=in.read(b,p,b.length-p))>0)p+=n; }
