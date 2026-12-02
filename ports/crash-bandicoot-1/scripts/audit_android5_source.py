@@ -39,6 +39,8 @@ check("gteRTPS_sf1lm0" in build_script and "llvm-readelf" in build_script,
       "Core ELF audit checks for unresolved NEON GTE symbols")
 check("SOURCE_GAMEPAD" in activity and "SOURCE_JOYSTICK" in activity and "isVirtual()" in activity,
       "Only physical gamepad/joystick input sources count")
+check("retro_set_controller_port_device" in native_cpp and "RETRO_DEVICE_JOYPAD" in native_cpp,
+      "Libretro port 0 is explicitly configured as a PlayStation joypad")
 check("ACTION_OPEN_DOCUMENT_TREE" in activity and "buildChildDocumentsUriUsingTree" in activity,
       "CUE folder import is implemented")
 check("PICK_BIOS" in activity and "system" in activity, "Optional user BIOS import exists")

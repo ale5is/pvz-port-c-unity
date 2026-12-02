@@ -41,6 +41,7 @@ FN(void,retro_set_audio_sample,(retro_audio_sample_t));
 FN(void,retro_set_audio_sample_batch,(retro_audio_sample_batch_t));
 FN(void,retro_set_input_poll,(retro_input_poll_t));
 FN(void,retro_set_input_state,(retro_input_state_t));
+FN(void,retro_set_controller_port_device,(unsigned,unsigned));
 FN(void,retro_init,(void));
 FN(void,retro_deinit,(void));
 FN(void,retro_get_system_info,(struct retro_system_info*));
@@ -206,6 +207,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
       bind("retro_set_audio_sample_batch",(void**)&p_retro_set_audio_sample_batch) &&
       bind("retro_set_input_poll",(void**)&p_retro_set_input_poll) &&
       bind("retro_set_input_state",(void**)&p_retro_set_input_state) &&
+      bind("retro_set_controller_port_device",(void**)&p_retro_set_controller_port_device) &&
       bind("retro_init",(void**)&p_retro_init) && bind("retro_deinit",(void**)&p_retro_deinit) &&
       bind("retro_get_system_av_info",(void**)&p_retro_get_system_av_info) &&
       bind("retro_load_game",(void**)&p_retro_load_game) && bind("retro_unload_game",(void**)&p_retro_unload_game) &&
@@ -220,7 +222,8 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
         p_retro_set_environment(environment); p_retro_set_video_refresh(video);
         p_retro_set_audio_sample(audio_sample); p_retro_set_audio_sample_batch(audio_batch);
         p_retro_set_input_poll(input_poll); p_retro_set_input_state(input_state);
-        p_retro_init(); g_core_initialized=true;
+        p_retro_init();
+        p_retro_set_controller_port_device(0,RETRO_DEVICE_JOYPAD); g_core_initialized=true;
         struct retro_game_info game={gp,nullptr,0,nullptr};
         g_game=p_retro_load_game(&game);
         if(g_game) { retro_system_av_info av={}; p_retro_get_system_av_info(&av); if(av.geometry.aspect_ratio>0.01f) g_aspect=av.geometry.aspect_ratio; }
