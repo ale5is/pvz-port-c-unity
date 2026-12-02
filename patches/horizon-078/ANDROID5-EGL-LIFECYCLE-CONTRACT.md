@@ -82,3 +82,37 @@ Before wiring this owner into Horizon:
 - [ ] An Android integration test exercises initial attach, suspend/resume, window replacement, context loss and shutdown.
 
 Until these gates are met, the GLES2 NativeActivity prototype remains an isolated renderer experiment. It is not integrated into Horizon's launcher or game loop, and no APK should be described as playable.
+
+
+## Live Horizon frame integration audit (2026-12-02)
+
+The pinned source was re-opened at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. The current native GLES2 runtime is still an isolated implementation; the following are confirmed call-site facts, not assumptions:
+
+- `Game::render` builds one borrowed `Frame` containing the camera, sky/environment, fog, terrain-related state, outline/debug geometry, HUD, entities and spans, glowing geometry, weather, dynamic and colored lights, clouds/lightning, hand/first-person state, screen effects, shader-pack inputs, world border, portal/crumbling sprites, darkness/night vision, boss/menu effects, chunk fade and post effects. It then submits that entire value through `Renderer::render(&frame)`.
+- The current GLES2 runtime exposes separate `draw_sections`, `draw_hud`, and `present` operations. Its terrain API accepts an already-built GLES2 vertex stream plus a supplied MVP/camera/fog tuple. Its HUD adapter accepts `HudBatch` and `HudAtlas`. No adapter currently translates the complete Horizon `Frame` into these operations.
+- The Android Launcher still creates a concrete wgpu `Renderer` through `game::loading_renderer`, calls `set_loading_ui`, and stores it independently. The Android Game also stores its own `Option<Renderer>`. Replacing only the Game field would leave loading/installer rendering on wgpu and would not provide a single EGL owner.
+- The existing event-thread guard intentionally exits the OpenGL renderer-handoff path before the background-context handoff. It is a safety barrier, not a GLES2 selection path. It must remain until the replacement owns the window and can service both launcher and game.
+- The GLES2 runtime constructor creates an EGL owner and native backend on the calling thread. Its `!Send + !Sync` ownership and generation checks are deliberate; moving it through the existing background renderer worker would violate the owner-thread contract.
+
+### Required implementation sequence (do not mark complete until all pass)
+
+1. Replace the concrete renderer ownership in Android Launcher, Loading and Game with one event-thread-owned Android renderer owner. Transfer ownership explicitly between launcher/loading/game; never create two EGL owners for one native window.
+2. Add a real frame adapter at the Game render boundary. It must consume the live `Frame` and referenced CPU data, not reconstruct a partial frame from global state. It must preserve frame ordering and report unsupported features rather than silently dropping them.
+3. Wire resource creation and updates: block/sprite atlas, GUI atlas, glyph patches, glint/end-portal resources, lightmap, animated sprite updates, section meshes, LOD meshes and eviction. Keep CPU copies for context-loss recovery and avoid duplicate full-atlas allocations on the 1 GiB target.
+4. Implement and sequence the missing scene passes: sky/panorama, opaque terrain, cutout/translucent terrain and fluids, block entities, entities/name tags, weather/particles, first-person hand, outlines/debug overlays, HUD, and the applicable fog/lighting/screen effects. Shader-pack-only inputs need an explicit unsupported/disabled policy on GLES2; they must not make the normal vanilla frame fail.
+5. Route resize/suspend/resume/window replacement/shutdown through the same EGL owner on the winit event thread. Keep the existing generation checks and ensure context loss rebuilds every GPU object from CPU-owned data.
+6. Add source-level integration audits for both Launcher and Game call sites, plus device validation on the actual API-22 GLES2 implementation. A native probe or blue-screen diagnostic APK is not a gameplay validation.
+
+### Current completion status
+
+- [x] Native EGL owner, ES2 context creation, context-loss reporting and lifecycle generation guards.
+- [x] Native GLES2 terrain and HUD primitives, with CPU-side cache/recovery scaffolding.
+- [x] HUD batch/atlas conversion helper and terrain mesh conversion helper.
+- [ ] One shared Launcher/Loading/Game GLES2 owner.
+- [ ] Live Game `Frame` conversion and frame submission call site.
+- [ ] Full vanilla scene pass coverage and correct ordering.
+- [ ] Live texture/lightmap/animation/mesh update call sites.
+- [ ] End-to-end suspend/resume and context-loss exercise through the actual game loop.
+- [ ] Playable game validation on Android 5.1 / Mali-450.
+
+No build or APK generation was performed for this audit.
