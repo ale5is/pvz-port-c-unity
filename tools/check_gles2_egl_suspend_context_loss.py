@@ -110,7 +110,9 @@ if "if (!teardown(owner))" not in failed_cleanup or "delete owner;" not in faile
     raise SystemExit("BLOCKED: failed-create cleanup must delete only after successful teardown")
 if "Preserving EGL owner after initialization cleanup failure" not in failed_cleanup:
     raise SystemExit("BLOCKED: failed-create teardown leaks must be logged")
-if "discard_failed_creation(owner);" not in code[code.find("} catch (...) {"):code.find("extern \"C\" bool")]:
+catch_start = code.find("} catch (...) {")
+catch_end = code.find("\n}", catch_start)
+if catch_start < 0 or catch_end < 0 or "discard_failed_creation(owner);" not in code[catch_start:catch_end]:
     raise SystemExit("BLOCKED: exception cleanup must preserve EGL owner on teardown failure")
 destroy_start = code.find('extern "C" void pavo_egl_destroy(')
 destroy_end = code.find('\n}', destroy_start)
