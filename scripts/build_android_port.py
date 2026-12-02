@@ -231,10 +231,22 @@ def patch_android_api22_compatibility(stage):
     new_floor = "    # NDK spells the ARMv7 compiler triple differently from Rust.\n    # PavoHorizon targets Android 5.1 (API 22) on ARMv7 and ARM64."
     old_min_sdk = "    min_sdk = 27 if legacy else 28"
     new_min_sdk = "    min_sdk = 22"
-    if build_text.count(old_floor) != 1 or build_text.count(old_min_sdk) != 1:
-        raise SystemExit("Could not uniquely locate Horizon's Android minimum SDK policy.")
-    build_text = build_text.replace(old_floor, new_floor, 1)
-    build_text = build_text.replace(old_min_sdk, new_min_sdk, 1)
+    # The pinned upstream comment is documentation only and may be changed by
+    # upstream without changing the actual SDK policy. The assignment is the
+    # authoritative patch point; do not fail the Android build because a comment
+    # differs. Accept an already-patched assignment for idempotent reruns.
+    floor_count = build_text.count(old_min_sdk)
+    if floor_count == 1:
+        build_text = build_text.replace(old_min_sdk, new_min_sdk, 1)
+    elif floor_count == 0 and new_min_sdk not in build_text:
+        raise SystemExit(
+            "Could not locate Horizon's min_sdk assignment "
+            f"(expected {old_min_sdk!r} or already-patched {new_min_sdk!r})."
+        )
+    elif floor_count > 1:
+        raise SystemExit("Horizon min_sdk assignment is ambiguous; refusing to patch.")
+    if build_text.count(old_floor) == 1:
+        build_text = build_text.replace(old_floor, new_floor, 1)
     android_build.write_text(build_text, encoding="utf-8")
 
     gradle = stage / "packaging/android/build.gradle"
