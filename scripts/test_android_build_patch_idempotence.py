@@ -59,13 +59,13 @@ def main() -> None:
         render.mkdir(parents=True)
         dualsense.mkdir(parents=True)
         render_manifest = render / "Cargo.toml"
+        (dualsense / "Cargo.toml").write_text(
+            '[dependencies]\ncpal = "0.16"\n',
+            encoding="utf-8",
+        )
         dualsense_manifest = dualsense / "Cargo.toml"
         render_manifest.write_text(
             '[dependencies]\ncpal = { version = "0.16", optional = true }\n',
-            encoding="utf-8",
-        )
-        dualsense_manifest.write_text(
-            '[dependencies]\ncpal = "0.16"\n',
             encoding="utf-8",
         )
         BUILD.patch_android_cpal_manifest(source)
