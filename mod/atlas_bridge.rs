@@ -7,18 +7,14 @@ use std::time::{Duration, Instant};
 /// Resolve a stable storage identity before loading any map state.
 ///
 /// A display name is not a world identity: two local saves can have the same
-/// name. Prefer Horizon's save-folder identifier, then the world icon's
-/// parent folder, and only use the display name as a last-resort fallback.
+/// name. Use the world icon's parent folder when available, and only use the display
+/// name as a last-resort fallback because API 80 exposes no stable save folder.
 /// Remote servers remain keyed by their configured server identity.
 fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
     game.native_player()?;
 
     if let (None, Some(remote)) = (&game.integrated, &game.remote) {
         return Some(m::server_key(settings.server_folder, &remote.session.address, &[]));
-    }
-
-    if let Some(folder) = game.remote.as_ref().and_then(|remote| remote.save_folder.as_deref()) {
-        return Some(format!("world-{folder}"));
     }
 
     if let Some(folder) = game
@@ -29,8 +25,8 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
         return Some(format!("world-{}", folder.to_string_lossy()));
     }
 
-    // Some API-80 launch paths do not expose the save folder until the
-    // world icon is populated. Keep the already-loaded unique key during
+    // Some API-80 launch paths do not expose the world identity until the
+    // icon is populated. Keep the already-loaded unique key during
     // that short transition instead of switching to a shared display name.
     let current = m::with(|state| state.world.clone()).filter(|key| key.starts_with("world-"));
     let named = game.integrated.as_ref().map(|world| format!("world-{}", world.world_name));
