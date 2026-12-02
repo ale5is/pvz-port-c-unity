@@ -28,7 +28,7 @@
 ## Build
 - Pinned Horizon source: `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` (0.7.8, native hooks API 80).
 - Android minimum: Android 5.1 (API 22), enforced in both the native NDK target and packaged manifest.
-- Android ABIs: `arm64-v8a` and `armeabi-v7a`; the ARMv7 APK is the required variant for 32-bit Android 5.1 devices such as the Philips TV.
+- Android ABIs: `arm64-v8a` and `armeabi-v7a`; the ARMv7 APK is the compatibility variant for 32-bit Android 5.1 mobile devices.
 - Application label: `PavoHorizon`; application ID: `com.ale5is.pavohorizon`.
 - APK output name: `PavoHorizon-1.0.0.apk`.
 - Build artifacts are valid only when the corresponding GitHub Actions run and artifact upload both succeed.
