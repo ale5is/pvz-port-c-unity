@@ -77,7 +77,7 @@ This is implementation status, not a device acceptance result. Both Android ARM6
 4. Port world-map screen interactions, dimension switching, cave/layer modes and waypoint markers.
 5. Port day/night shading and block-light contribution.
 6. Add mobile-safe defaults: conservative map cache, capped update frequency, reduced entity scan rate, and settings to disable faces/icons and world-map background updates.
-7. Add a Pavo built-in toggle and test the map on an Android 5.1 ARMv7 TV and an ARM64 Android device before enabling it by default.
+7. Add a Pavo built-in toggle and test the map on an Android 5.1 ARMv7 phone/tablet and an ARM64 Android phone/tablet before enabling it by default.
 
 ## Core test coverage
 
@@ -86,7 +86,7 @@ The workflow keeps two distinct test targets: `mod/atlas-upstream/Cargo.toml` pr
 ## Acceptance checks
 
 - The published APK declares `minSdkVersion 22`, contains the matching native ABI, and verifies with APK Signature Scheme v1 and v2.
-- The Philips Android 5.1 / 32-bit TV receives the `armeabi-v7a` APK, never the ARM64-only package.
+- A 32-bit Android mobile device receives the `armeabi-v7a` APK, never the ARM64-only package.
 - Waypoints survive closing and reopening a world and are isolated between worlds/servers and dimensions.
 - Players and mobs appear with separate symbols and can be toggled independently.
 - The map visibly darkens at night and lit blocks remain visible.
