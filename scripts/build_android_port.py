@@ -220,6 +220,37 @@ def patch_android_identity(stage):
 
 
 
+
+def patch_android_api22_compatibility(stage):
+    # Horizon 0.7.8 defaults ARM64 to API 28 and legacy ARMv7 to API 27.
+    # PavoHorizon's Android 5.1 target requires API 22 for both the NDK
+    # compiler target and the packaged manifest.
+    android_build = stage / "tools/android_build.py"
+    build_text = android_build.read_text(encoding="utf-8")
+    old_floor = "    # Android 8.1 is the legacy build's floor; the modern builds keep their existing floor.\\n"
+    new_floor = "    # PavoHorizon supports Android 5.1 (API 22) on ARMv7 and ARM64.\\n"
+    old_min_sdk = "    min_sdk = 27 if legacy else 28"
+    new_min_sdk = "    min_sdk = 22"
+    if build_text.count(old_floor) != 1 or build_text.count(old_min_sdk) != 1:
+        raise SystemExit("Could not uniquely locate Horizon's Android minimum SDK policy.")
+    build_text = build_text.replace(old_floor, new_floor, 1)
+    build_text = build_text.replace(old_min_sdk, new_min_sdk, 1)
+    android_build.write_text(build_text, encoding="utf-8")
+
+    gradle = stage / "packaging/android/build.gradle"
+    gradle_text = gradle.read_text(encoding="utf-8")
+    old_key_password = "            keyPassword 'android'\\n"
+    new_key_password = (
+        "            keyPassword 'android'\\n"
+        "            enableV1Signing true\\n"
+        "            enableV2Signing true\\n"
+    )
+    if gradle_text.count(old_key_password) != 1:
+        raise SystemExit("Could not uniquely locate the persistent Android signing configuration.")
+    gradle_text = gradle_text.replace(old_key_password, new_key_password, 1)
+    gradle.write_text(gradle_text, encoding="utf-8")
+    print("Android compatibility: minSdk=22 and persistent APK v1+v2 signing enabled.", flush=True)
+
 def write_pavo_launcher_icon(path):
     import struct
     import zlib
@@ -8981,6 +9012,7 @@ def main():
 
     patch_android_microphone(stage)
     patch_android_identity(stage)
+    patch_android_api22_compatibility(stage)
     patch_android_launcher_branding(stage)
     patch_android_language(stage)
     patch_android_catalog_compatibility(stage)
