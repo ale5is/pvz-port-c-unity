@@ -242,8 +242,7 @@ def patch_android_signing_schemes(stage):
     old_key_password = "            keyPassword 'android'"
     new_key_password = (
         "            keyPassword 'android'\n"
-        "            v1SigningEnabled true\n"
-        "            v2SigningEnabled true\n"
+        "            enableV2Signing true\n"
     )
     if gradle_text.count(new_key_password) == 1 and gradle_text.count(old_key_password) == 1:
         pass
@@ -252,7 +251,7 @@ def patch_android_signing_schemes(stage):
     else:
         raise SystemExit("Could not uniquely locate the persistent Android signing configuration.")
     gradle.write_text(gradle_text, encoding="utf-8")
-    print("Android signing: persistent APK v1+v2 schemes enabled.", flush=True)
+    print("Android signing: persistent APK v2 scheme enabled (Android 7+).", flush=True)
 
 
 def write_pavo_launcher_icon(path):
@@ -8969,13 +8968,12 @@ def verify_android_arm64_release(apk, sdk, java_home, build_tools_version, abi):
         stderr=subprocess.STDOUT,
     )
     required = (
-        "Verified using v1 scheme (JAR signing): true",
         "Verified using v2 scheme (APK Signature Scheme v2): true",
     )
     missing = [line for line in required if line not in signature]
     if missing:
-        raise SystemExit("APK is missing required persistent v1+v2 update signing: " + ", ".join(missing))
-    print(f"Android release audit: API 28, {abi}, persistent v1+v2 signature verified.", flush=True)
+        raise SystemExit("APK is missing the required persistent v2 update signature: " + ", ".join(missing))
+    print(f"Android release audit: API 28, {abi}, persistent v2 signature verified.", flush=True)
 
 def main():
     parser = argparse.ArgumentParser(description="Apply the API-80 voice-chat mixin and build a Horizon Android APK.")
