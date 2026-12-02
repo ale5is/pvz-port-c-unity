@@ -80,6 +80,9 @@ WORLD_ID_EXPECTED = (
     "icon.path.parent()?.file_name()",
     "m::server_key(settings.server_folder",
     "state.world.clone()",
+    "clear_minimap_sprite(game)",
+    "self.mini_image.clear()",
+    "self.mini_ready = false",
 )
 for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
