@@ -52,7 +52,22 @@ def main() -> None:
         assert not (launcher / "native_mods").exists()
         assert all("native_mods" not in path.read_text(encoding="utf-8")
                    for path in launcher.rglob("*.rs"))
-    print("Android source patch idempotence: passed for sequential ABI builds.")
+    with tempfile.TemporaryDirectory(prefix="pavo-cpal-api22-patch-") as temp:
+        source = Path(temp)
+        render = source / "crates" / "horizon-client-render"
+        render.mkdir(parents=True)
+        manifest = render / "Cargo.toml"
+        manifest.write_text(
+            '[dependencies]\ncpal = { version = "0.16", optional = true }\n',
+            encoding="utf-8",
+        )
+        BUILD.patch_android_cpal_manifest(source)
+        BUILD.patch_android_cpal_manifest(source)
+        patched = manifest.read_text(encoding="utf-8")
+        assert patched.count('cpal = { version = "0.15.3", optional = true }') == 1
+        assert 'version = "0.16"' not in patched
+
+    print("Android source patch idempotence: launcher and CPAL API-22 audio passed.")
 
 
 if __name__ == "__main__":
