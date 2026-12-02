@@ -241,9 +241,9 @@ def patch_android_signing_schemes(stage):
     gradle_text = gradle.read_text(encoding="utf-8")
     old_key_password = "            keyPassword 'android'"
     new_key_password = (
-        "            keyPassword 'android'\\n"
-        "            enableV1Signing true\\n"
-        "            enableV2Signing true\\n"
+        "            keyPassword 'android'\n"
+        "            enableV1Signing true\n"
+        "            enableV2Signing true\n"
     )
     if gradle_text.count(new_key_password) == 1 and gradle_text.count(old_key_password) == 1:
         pass
