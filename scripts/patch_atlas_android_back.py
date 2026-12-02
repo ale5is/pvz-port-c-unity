@@ -273,6 +273,9 @@ def patch_input_text(source: str) -> tuple[str, bool]:
                 f"found {aux_source.count(cancel_anchor)}."
             )
         cancel_insert = cancel_anchor + """            // Pavo: cancel Atlas pointer capture when Android cancels a finger drag.
+            if let Ok(mut pinch) = PAVO_ATLAS_PINCH.lock() {
+                *pinch = PavoAtlasPinch::default();
+            }
             if crate::game::atlas_mod::screen_open() {
                 crate::game::atlas_mod::with(|state| {
                     state.release(0);
@@ -588,6 +591,7 @@ pub(super) fn android_poll_keyboard(&mut self) {
     assert "state.drag(0, delta, p);" not in input_patched
     assert "state.release(0);" in input_patched
     assert "state.pointer_buttons.clear();" in input_patched
+    assert "*pinch = PavoAtlasPinch::default();" in input_patched
     assert "PAVO_ATLAS_PINCH" in input_patched
     assert "fn android_atlas_pinch" in input_patched
     assert "self.android_menu_mouse(events, id, false, false)" in input_patched
