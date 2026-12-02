@@ -192,6 +192,20 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         (frame.run_count && !frame.runs) || (frame.patch_count && !frame.patches)) {
         error_ = "Invalid HUD frame"; return false;
     }
+    // Validate the complete draw list before touching GL state. A malformed
+    // late run must not leave vertex attributes, depth or blending enabled.
+    for (std::size_t i = 0; i < frame.run_count; ++i) {
+        const Gles2HudRun& run = frame.runs[i];
+        if (run.vertex_count == 0) continue;
+        if (run.first_vertex > frame.vertex_count ||
+            run.vertex_count > frame.vertex_count - run.first_vertex ||
+            run.vertex_count > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())) {
+            error_ = "HUD draw run exceeds vertex buffer"; return false;
+        }
+        if (run.blend > 5) {
+            error_ = "Unknown Horizon HUD blend mode"; return false;
+        }
+    }
     for (std::size_t i = 0; i < frame.patch_count; ++i) {
         const Gles2HudPatch& p = frame.patches[i];
         if (!p.rgba || p.x > static_cast<std::uint32_t>(atlas_width_) ||
