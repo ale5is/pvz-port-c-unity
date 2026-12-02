@@ -1935,11 +1935,9 @@ fn world_key(game: &Game<'_>, folder: usize) -> Option<String> {
     if let (None, Some(remote)) = (&game.integrated, &game.remote) {
         return Some(server_key(&remote.session.address, folder));
     }
-    // The single player world's save folder, which the connection keeps
-    // (worlds can share a name, never a folder).
-    if let Some(folder) = game.remote.as_ref().and_then(|r| r.save_folder.as_deref()) {
-        return Some(format!("world-{folder}"));
-    }
+    // API 80 does not expose a stable save-folder field on Remote.
+    // Prefer the world icon's parent directory below, then retain the
+    // active key while the icon is temporarily unavailable.
     if let Some(folder) = game
         .world_icon
         .as_ref()
