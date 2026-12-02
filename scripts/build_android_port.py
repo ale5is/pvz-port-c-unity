@@ -502,6 +502,33 @@ def patch_pavo_native_builds(source):
     main_file = launcher / "main.rs"
     mods_page = launcher / "mods_page.rs"
 
+    renamed_file = launcher / "pavo_native_builds.rs"
+    renamed_dir = launcher / "pavo_native_builds"
+
+    # ARM64 and ARMv7 are built sequentially from the same pinned source
+    # checkout. The first pass renames/disables this module, so subsequent
+    # passes must validate and reuse that already-patched state.
+    if renamed_file.exists() or renamed_dir.exists():
+        if not (renamed_file.is_file() and renamed_dir.is_dir() and main_file.is_file() and mods_page.is_file()):
+            raise SystemExit("Pinned launcher Pavo Native Builds patch is only partially present.")
+        module = renamed_file.read_text(encoding="utf-8")
+        main = main_file.read_text(encoding="utf-8")
+        page = mods_page.read_text(encoding="utf-8")
+        if module.count("pub const ENABLED: bool = false;") != 1:
+            raise SystemExit("Existing Pavo Native Builds module is not safely disabled.")
+        if main.count("if !pavo_native_builds::ENABLED {") != 1:
+            raise SystemExit("Existing Pavo Native Builds entry-point guard is missing or duplicated.")
+        if page.count("if !pavo_native_builds::ENABLED {") != 1:
+            raise SystemExit("Existing Pavo Native Builds UI guard is missing or duplicated.")
+        remaining = [
+            str(path) for path in (source / "launcher").rglob("*.rs")
+            if "native_mods" in path.read_text(encoding="utf-8")
+        ]
+        if remaining:
+            raise SystemExit("Old native_mods identifiers remain in launcher sources: " + ", ".join(remaining))
+        print("Pavo Native Builds: existing disabled patch verified (idempotent rerun).", flush=True)
+        return
+
     required = [module_file, module_dir, main_file, mods_page]
     missing = [str(path) for path in required if not path.exists()]
     if missing:
@@ -513,10 +540,6 @@ def patch_pavo_native_builds(source):
         if renamed != text:
             path.write_text(renamed, encoding="utf-8")
 
-    renamed_file = launcher / "pavo_native_builds.rs"
-    renamed_dir = launcher / "pavo_native_builds"
-    if renamed_file.exists() or renamed_dir.exists():
-        raise SystemExit("Pavo Native Builds paths already exist; refusing to overwrite launcher sources.")
     module_file.rename(renamed_file)
     module_dir.rename(renamed_dir)
 
