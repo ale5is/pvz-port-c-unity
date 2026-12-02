@@ -1,6 +1,6 @@
 # PavoHorizon 1.0.0
 
-PavoHorizon is an Android build based on Horizon 0.7.8, with integrated JourneyMap, Jade and Simple Voice Chat modules. The Android 5.1/API-22 release targets both `arm64-v8a` and `armeabi-v7a`; 32-bit Android TVs must use the ARMv7 APK. The Pavo application version is independent of the underlying Horizon engine version.
+PavoHorizon is an Android build based on Horizon 0.7.8, with integrated JourneyMap, Jade and Simple Voice Chat modules. The Android release targets `arm64-v8a` and retains Horizon 0.7.8's minimum Android 9 (API 28). The Pavo application version is independent of the underlying Horizon engine version.
 
 The target is the Android APK, not a dynamically loaded desktop `.hnmod`. Horizon 0.7.8's `launcher/src/native_mods.rs` compiler builds a desktop `horizon-client` executable; its toolchain does not target Android. The Android app has its own `tools/android_build.py` pipeline. This port therefore uses the same pinned `horizon-mixins` source transformation directly on the Android source tree, then compiles `horizon-android`.
 
@@ -13,14 +13,14 @@ The target is the Android APK, not a dynamically loaded desktop `.hnmod`. Horizo
 
 ```sh
 python scripts/build_android_port.py --horizon-source /path/to/starling --abi arm64-v8a --sdk /path/to/Android/Sdk --java-home /path/to/jdk --trust-native-code
-# For a 32-bit Android 5.1 mobile device, use: --abi armeabi-v7a
+# The Android workflow builds ARM64: --abi arm64-v8a
 ```
 
 The script installs the exact `horizon-mixins` revision used by Horizon 0.7.8 if it is not already on PATH, applies the API-80 bundle to a separate staged source tree, copies the prepared engine data, and invokes Horizon's own Android build script. Use `--check-only --trust-native-code` first to type-check without packaging an APK. The trust flag is required because Cargo executes the mod's reviewed build script.
 
 The Opus C/H source is kept under `mod/data/vendor/` because Horizon mixin bundles only permit C/H files inside the `data/` payload area. The mixins staging process places it under `native-data/simple-voice-chat/vendor/`, where the crate build script reads it.
 
-An earlier ARM64 APK build completed, but its minSdk/signing audit exposed that it was not suitable for Android 5.1. The current release workflow is being corrected to enforce minSdk 22, v1+v2 signing, and both ARM64 and ARMv7 outputs. Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing.
+The Android release workflow builds only ARM64 and retains Horizon 0.7.8's minSdk 28, with persistent v1+v2 signing. Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing. Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing.
 
 The launcher version is stored in `PAVO_VERSION`. Android in-place updates require the persistent signing key described in [Android updates](docs/ANDROID_UPDATES.md). The current Horizon engine pin remains 0.7.8.
 
