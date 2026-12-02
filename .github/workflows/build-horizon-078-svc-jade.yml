@@ -1,4 +1,4 @@
-name: Build Horizon 0.7.8 SVC + Jade Android APK
+name: Build Horizon 0.7.8 SVC + Jade Android APKs (ARM64 + ARMv7)
 
 on:
   push:
@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-arm64-apk:
+  build-android-apks:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
