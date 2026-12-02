@@ -123,3 +123,16 @@ No build or APK generation was performed for this audit.
 - Moved the two backend API `cargo test` steps behind this gate in the manually dispatched workflow. Therefore a validation run cannot compile the API, native renderer, Android library, or APK while the live renderer integration gate is unsatisfied.
 - The gate is expected to fail against the current source. This is intentional: it makes the remaining integration blockers executable and prevents another diagnostic-only APK from being packaged as progress toward a playable game.
 - The workflow remains manual-only, and its `run_validation` input remains false by default. No workflow was dispatched and no compilation was started.
+
+## Loading-worker ownership constraint (verified against the pinned source)
+
+The renderer preparation path is a second, distinct ownership boundary that must be removed for GLES2 rather than worked around:
+
+- Loading::prepare_renderer (around lines 20443–20516) currently checks the previous wgpu adapter, obtains previous.background_context(), suspends the old surface for GL, then spawns a dedicated Renderer preparation worker.
+- That worker calls Renderer::new_with_context(...) and waits for the wgpu device to become idle. The native GLES2 Runtime is deliberately !Send + !Sync, so it cannot be captured by this closure or transported in BackendContext (Box<dyn Any + Send>).
+- The current renderer-gles2-event-thread.py guard returns before this handoff for GL. This is correct: removing it without replacing the worker path would either move EGL/GL ownership to the wrong thread or contend with the old wgpu surface.
+- Loading::finish (around lines 20818–20940) activates a prepared renderer or reuses/builds the loading renderer, then assigns the result to game.renderer. This is the natural event-thread transfer point, but it currently transfers a concrete wgpu Renderer.
+
+Therefore the implementation must split renderer preparation into CPU-only worker preparation and event-thread GPU owner activation. The worker may produce owned CPU buffers and immutable asset data; it must not construct EGL/GL objects, own a Window surface, or carry the GLES2 runtime. On the event thread, Loading::finish must activate the one shared Android owner and transfer its handle to Game. The same owner must remain usable for the Launcher while the loading UI is displayed. Do not solve this by changing BackendContext to non-Send alone: the existing unconditional thread::spawn closure captures the context, so the whole GL worker branch must be redesigned before a thread-affine payload can type-check.
+
+The live integration gate was tightened in commit ba14592584c54b8d5e9f1de6859842553983eab4 and corrected in c3ee5d7395a6d543996276b07c63d39952497f4a: terrain/HUD/launcher checks now require member-call syntax after comment removal, instead of accepting a method declaration, comment or TODO containing the same substring. This makes the gate harder to satisfy accidentally; it does not claim the integration is complete.
