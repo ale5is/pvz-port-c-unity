@@ -6,6 +6,7 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include "libretro_min.h"
 
@@ -26,7 +27,7 @@ static GLenum g_format=GL_RGBA;
 static std::vector<uint8_t> g_pixels;
 static GLuint g_texture=0,g_program=0;
 static GLint g_pos=-1,g_uv=-1,g_sampler=-1;
-static int16_t g_buttons[16]={}, g_touch_buttons[16]={};
+static std::atomic<int16_t> g_buttons[16], g_touch_buttons[16];
 static bool g_initialized=false,g_core_initialized=false,g_game=false;
 static void* (*p_retro_get_memory_data)(unsigned)=nullptr;
 static size_t (*p_retro_get_memory_size)(unsigned)=nullptr;
@@ -127,9 +128,9 @@ static void input_poll() {}
 static int16_t input_state(unsigned port,unsigned device,unsigned index,unsigned id) {
     if(port || device!=RETRO_DEVICE_JOYPAD) return 0;
     if(id==RETRO_DEVICE_ID_JOYPAD_MASK) {
-        uint16_t m=0; for(int i=0;i<16;i++) if(g_buttons[i] || g_touch_buttons[i]) m|=(1u<<i); return (int16_t)m;
+        uint16_t m=0; for(int i=0;i<16;i++) if(g_buttons[i].load(std::memory_order_relaxed) || g_touch_buttons[i].load(std::memory_order_relaxed)) m|=(1u<<i); return (int16_t)m;
     }
-    return id<16?(g_buttons[id] || g_touch_buttons[id]):0;
+    return id<16?((g_buttons[id].load(std::memory_order_relaxed) || g_touch_buttons[id].load(std::memory_order_relaxed))?1:0):0;
 }
 static void save_sram() {
     if(!g_game || !p_retro_get_memory_data || !p_retro_get_memory_size) return;
@@ -234,7 +235,7 @@ Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     g_core_initialized=false;
     if(g_core) dlclose(g_core);
     g_core=nullptr;
-    memset(g_buttons,0,sizeof(g_buttons)); memset(g_touch_buttons,0,sizeof(g_touch_buttons));
+    for(int i=0;i<16;i++) { g_buttons[i].store(0,std::memory_order_relaxed); g_touch_buttons[i].store(0,std::memory_order_relaxed); }
     g_w=0; g_h=0; g_pixels.clear(); g_sram_path.clear();
     g_tex_w=0; g_tex_h=0;
 }
@@ -273,11 +274,11 @@ Java_com_ale5is_crash1_NativeCore_renderFrame(JNIEnv*,jclass,jint w,jint h) {
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_setButton(JNIEnv*,jclass,jint id,jboolean down) {
-    if(id>=0 && id<16) g_buttons[id]=down?1:0;
+    if(id>=0 && id<16) g_buttons[id].store(down?1:0,std::memory_order_relaxed);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_ale5is_crash1_NativeCore_setTouchButton(JNIEnv*,jclass,jint id,jboolean down) {
-    if(id>=0 && id<16) g_touch_buttons[id]=down?1:0;
+    if(id>=0 && id<16) g_touch_buttons[id].store(down?1:0,std::memory_order_relaxed);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_ale5is_crash1_NativeCore_serialize(JNIEnv* env,jclass) {
