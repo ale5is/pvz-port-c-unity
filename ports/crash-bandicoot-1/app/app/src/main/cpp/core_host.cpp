@@ -21,6 +21,7 @@ static retro_video_refresh_t cb_video=nullptr;
 static retro_audio_sample_batch_t cb_audio=nullptr;
 static retro_input_state_t cb_input=nullptr;
 static unsigned g_w=0,g_h=0,g_tex_w=0,g_tex_h=0,g_pixel_format=RETRO_PIXEL_FORMAT_XRGB8888;
+static float g_aspect=4.0f/3.0f;
 static GLenum g_format=GL_RGBA;
 static std::vector<uint8_t> g_pixels;
 static GLuint g_texture=0,g_program=0;
@@ -70,8 +71,16 @@ static bool environment(unsigned cmd,void* data) {
         case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: return true;
         case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: return true;
         case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO: return true;
-        case RETRO_ENVIRONMENT_SET_GEOMETRY: return true;
-        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: return true;
+        case RETRO_ENVIRONMENT_SET_GEOMETRY: {
+            const retro_game_geometry* geo=static_cast<const retro_game_geometry*>(data);
+            if(geo && geo->aspect_ratio>0.01f) g_aspect=geo->aspect_ratio;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+            const retro_system_av_info* av=static_cast<const retro_system_av_info*>(data);
+            if(av && av->geometry.aspect_ratio>0.01f) g_aspect=av->geometry.aspect_ratio;
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: return true;
         default: return false;
     }
@@ -143,7 +152,7 @@ static GLuint shader(GLenum type,const char* src) {
 static void draw(unsigned vw,unsigned vh) {
     if(!g_texture || !g_w || !g_h || !vw || !vh) return;
     glViewport(0,0,vw,vh); glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT);
-    float aspect=(float)g_w/(float)g_h, screen=(float)vw/(float)vh;
+    float aspect=g_aspect>0.01f?g_aspect:(float)g_w/(float)g_h, screen=(float)vw/(float)vh;
     float sx=1,sy=1;
     if(screen>aspect) sx=aspect/screen; else sy=screen/aspect;
     GLfloat vertices[]={-sx,-sy,0,1, sx,-sy,1,1, -sx,sy,0,0, sx,sy,1,0};
@@ -183,6 +192,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
       bind("retro_set_input_poll",(void**)&p_retro_set_input_poll) &&
       bind("retro_set_input_state",(void**)&p_retro_set_input_state) &&
       bind("retro_init",(void**)&p_retro_init) && bind("retro_deinit",(void**)&p_retro_deinit) &&
+      bind("retro_get_system_av_info",(void**)&p_retro_get_system_av_info) &&
       bind("retro_load_game",(void**)&p_retro_load_game) && bind("retro_unload_game",(void**)&p_retro_unload_game) &&
       bind("retro_run",(void**)&p_retro_run) && bind("retro_serialize_size",(void**)&p_retro_serialize_size) &&
       bind("retro_serialize",(void**)&p_retro_serialize) && bind("retro_unserialize",(void**)&p_retro_unserialize);
@@ -198,6 +208,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
         p_retro_init(); g_core_initialized=true;
         struct retro_game_info game={gp,nullptr,0,nullptr};
         g_game=p_retro_load_game(&game);
+        if(g_game) { retro_system_av_info av={}; p_retro_get_system_av_info(&av); if(av.geometry.aspect_ratio>0.01f) g_aspect=av.geometry.aspect_ratio; }
         if(!g_game) g_error="El core rechazó la imagen. Probá una imagen PS1 válida.";
         else if(p_retro_get_memory_data && p_retro_get_memory_size) {
             void* data=p_retro_get_memory_data(0); size_t size=p_retro_get_memory_size(0);
