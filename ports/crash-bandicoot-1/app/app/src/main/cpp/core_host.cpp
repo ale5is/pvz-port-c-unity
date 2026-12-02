@@ -19,7 +19,7 @@ static std::string g_error, g_system, g_save;
 static retro_video_refresh_t cb_video=nullptr;
 static retro_audio_sample_batch_t cb_audio=nullptr;
 static retro_input_state_t cb_input=nullptr;
-static unsigned g_w=0,g_h=0;
+static unsigned g_w=0,g_h=0,g_tex_w=0,g_tex_h=0,g_pixel_format=RETRO_PIXEL_FORMAT_XRGB8888;
 static GLenum g_format=GL_RGBA;
 static std::vector<uint8_t> g_pixels;
 static GLuint g_texture=0,g_program=0;
@@ -51,7 +51,8 @@ static bool environment(unsigned cmd,void* data) {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool*>(data)=true; return true;
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
             unsigned f=*static_cast<unsigned*>(data);
-            return f==RETRO_PIXEL_FORMAT_XRGB8888 || f==RETRO_PIXEL_FORMAT_RGB565 || f==RETRO_PIXEL_FORMAT_0RGB1555;
+            if(f!=RETRO_PIXEL_FORMAT_XRGB8888 && f!=RETRO_PIXEL_FORMAT_RGB565 && f!=RETRO_PIXEL_FORMAT_0RGB1555) return false;
+            g_pixel_format=f; return true;
         }
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
         case RETRO_ENVIRONMENT_GET_CONTENT_DIRECTORY: *static_cast<const char**>(data)=g_system.c_str(); return true;
@@ -76,12 +77,17 @@ static void video(const void* data,unsigned w,unsigned h,size_t pitch) {
     g_w=w; g_h=h; g_pixels.resize((size_t)w*h*4);
     const uint8_t* src=(const uint8_t*)data;
     for(unsigned y=0;y<h;y++) {
-        const uint32_t* row=(const uint32_t*)(src+y*pitch);
         uint8_t* dst=&g_pixels[(size_t)y*w*4];
         for(unsigned x=0;x<w;x++) {
-            uint32_t p=row[x];
-            dst[x*4+0]=(p>>16)&255; dst[x*4+1]=(p>>8)&255;
-            dst[x*4+2]=p&255; dst[x*4+3]=255;
+            unsigned r=0,g=0,b=0;
+            if(g_pixel_format==RETRO_PIXEL_FORMAT_XRGB8888) {
+                uint32_t p=((const uint32_t*)(src+y*pitch))[x]; r=(p>>16)&255; g=(p>>8)&255; b=p&255;
+            } else {
+                uint16_t p=((const uint16_t*)(src+y*pitch))[x];
+                if(g_pixel_format==RETRO_PIXEL_FORMAT_RGB565) { r=((p>>11)&31)*255/31; g=((p>>5)&63)*255/63; b=(p&31)*255/31; }
+                else { r=((p>>10)&31)*255/31; g=((p>>5)&31)*255/31; b=(p&31)*255/31; }
+            }
+            dst[x*4]=(uint8_t)r; dst[x*4+1]=(uint8_t)g; dst[x*4+2]=(uint8_t)b; dst[x*4+3]=255;
         }
     }
 }
@@ -141,6 +147,13 @@ static void draw(unsigned vw,unsigned vh) {
 }
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm,void*) { g_vm=vm; return JNI_VERSION_1_6; }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_ale5is_crash1_NativeCore_setActivity(JNIEnv* env,jclass,jobject activity) {
+    if(g_activity) env->DeleteGlobalRef(g_activity);
+    g_activity=activity?env->NewGlobalRef(activity):nullptr;
+    g_audio_method=nullptr;
+    if(g_activity) { jclass cls=env->GetObjectClass(g_activity); g_audio_method=env->GetMethodID(cls,"writeAudio","([S)V"); env->DeleteLocalRef(cls); }
+}
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstring gamePath,jstring systemDir,jstring saveDir) {
     if(g_core) return JNI_TRUE;
@@ -150,7 +163,7 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
     const char* sv=env->GetStringUTFChars(saveDir,nullptr);
     g_system=sp; g_save=sv;
     g_core=dlopen(cp,RTLD_NOW|RTLD_LOCAL);
-    if(!g_core) g_error=dlerror()?dlerror():"No se pudo abrir el core";
+    if(!g_core) { const char* err=dlerror(); g_error=err?err:"No se pudo abrir el core"; }
     bool ok=g_core &&
       bind("retro_set_environment",(void**)&p_retro_set_environment) &&
       bind("retro_set_video_refresh",(void**)&p_retro_set_video_refresh) &&
@@ -172,10 +185,6 @@ Java_com_ale5is_crash1_NativeCore_load(JNIEnv* env,jclass,jstring corePath,jstri
         if(!g_game) g_error="El core rechazó la imagen. Probá un BIN/CHD/PBP válido.";
     }
     if(!g_game && g_core) { if(p_retro_deinit) p_retro_deinit(); dlclose(g_core); g_core=nullptr; }
-    if(g_activity) env->DeleteGlobalRef(g_activity);
-    jclass cls=env->FindClass("com/ale5is/crash1/MainActivity");
-    jmethodID ctor=env->GetMethodID(cls,"<init>","()V");
-    (void)ctor;
     env->ReleaseStringUTFChars(corePath,cp); env->ReleaseStringUTFChars(gamePath,gp);
     env->ReleaseStringUTFChars(systemDir,sp); env->ReleaseStringUTFChars(saveDir,sv);
     return g_game?JNI_TRUE:JNI_FALSE;
@@ -189,8 +198,7 @@ Java_com_ale5is_crash1_NativeCore_unload(JNIEnv*,jclass) {
     g_initialized=false;
     if(g_core) dlclose(g_core);
     g_core=nullptr;
-    if(g_texture) glDeleteTextures(1,&g_texture);
-    g_texture=0;
+    g_texture=0; g_tex_w=0; g_tex_h=0;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -205,7 +213,7 @@ Java_com_ale5is_crash1_NativeCore_initGraphics(JNIEnv*,jclass,jint w,jint h) {
     glLinkProgram(g_program); glDeleteShader(v); glDeleteShader(f);
     g_pos=glGetAttribLocation(g_program,"aPos"); g_uv=glGetAttribLocation(g_program,"aUv");
     g_sampler=glGetUniformLocation(g_program,"tex");
-    if(!g_texture) glGenTextures(1,&g_texture);
+    g_texture=0; glGenTextures(1,&g_texture); g_tex_w=0; g_tex_h=0;
     glBindTexture(GL_TEXTURE_2D,g_texture);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
@@ -220,7 +228,8 @@ Java_com_ale5is_crash1_NativeCore_renderFrame(JNIEnv*,jclass,jint w,jint h) {
     p_retro_run();
     if(g_w && g_h) {
         glBindTexture(GL_TEXTURE_2D,g_texture);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,g_pixels.data());
+        if(g_tex_w!=g_w || g_tex_h!=g_h) { glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr); g_tex_w=g_w; g_tex_h=g_h; }
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,g_w,g_h,GL_RGBA,GL_UNSIGNED_BYTE,g_pixels.data());
         draw((unsigned)w,(unsigned)h);
     }
 }

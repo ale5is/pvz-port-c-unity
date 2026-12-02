@@ -40,7 +40,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     private InputManager inputManager;
     private final Set<Integer> pads = new HashSet<>();
     private boolean hasTouch;
-    private boolean loaded;
+    private volatile boolean loaded;
     private GLSurfaceView surface;
 
     @Override public void onCreate(Bundle state) {
@@ -75,11 +75,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         audio = new AudioTrack(AudioManager.STREAM_MUSIC, 44100, AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT, 16384, AudioTrack.MODE_STREAM);
         audio.play();
+        NativeCore.setActivity(this);
         inputManager.registerInputDeviceListener(this, null);
         rescanPads();
         applyTouchPolicy();
-        File game = new File(getFilesDir(),"game/disc.bin");
-        if (game.isFile()) startGame(game);
+        String saved = getPreferences(MODE_PRIVATE).getString("game_file", "");
+        File game = saved.isEmpty() ? null : new File(getFilesDir(), "game/" + saved);
+        if (game != null && game.isFile()) startGame(game);
     }
 
     private void showMenu() {
@@ -107,10 +109,19 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
             File dir=new File(getFilesDir(),"game"); dir.mkdirs();
             String name="disc.bin";
-            String ext=getContentResolver().getType(uri);
+            android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null);
+            if(cursor!=null) { try { if(cursor.moveToFirst()) name=cursor.getString(0); } finally { cursor.close(); } }
+            if(name==null || name.trim().isEmpty()) name="disc.bin";
+            name=name.replaceAll("[^A-Za-z0-9._-]","_");
+            String lower=name.toLowerCase(java.util.Locale.ROOT);
+            if(!(lower.endsWith(".bin")||lower.endsWith(".iso")||lower.endsWith(".chd")||lower.endsWith(".pbp"))) {
+                status.setText("Formato no admitido. Elegí BIN, ISO, CHD o PBP.");
+                return;
+            }
             try(InputStream in=getContentResolver().openInputStream(uri); FileOutputStream out=new FileOutputStream(new File(dir,name))) {
                 byte[] b=new byte[32768]; int n; while((n=in.read(b))>0) out.write(b,0,n);
             }
+            getPreferences(MODE_PRIVATE).edit().putString("game_file",name).apply();
             startGame(new File(dir,name));
         } catch(Exception e) { status.setText("No se pudo copiar la imagen: "+e.getMessage()); }
     }
@@ -119,8 +130,12 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         File core=new File(getApplicationInfo().nativeLibraryDir,"libpcsx_rearmed_libretro.so");
         File sys=new File(getFilesDir(),"system"); sys.mkdirs();
         File saves=new File(getFilesDir(),"saves"); saves.mkdirs();
-        loaded=NativeCore.load(core.getAbsolutePath(),game.getAbsolutePath(),sys.getAbsolutePath(),saves.getAbsolutePath());
-        status.setText(loaded?"Core listo · "+game.getName():NativeCore.lastError());
+        surface.queueEvent(()->{
+            NativeCore.unload();
+            boolean ok=NativeCore.load(core.getAbsolutePath(),game.getAbsolutePath(),sys.getAbsolutePath(),saves.getAbsolutePath());
+            loaded=ok;
+            runOnUiThread(()->status.setText(ok?"Core listo · "+game.getName():NativeCore.lastError()));
+        });
     }
 
     private void saveState() {
@@ -229,6 +244,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         if(inputManager!=null) inputManager.unregisterInputDeviceListener(this);
         if(audio!=null) { audio.pause(); audio.flush(); audio.release(); audio=null; }
         if(loaded) NativeCore.unload();
+        NativeCore.setActivity(null);
         super.onDestroy();
     }
 }

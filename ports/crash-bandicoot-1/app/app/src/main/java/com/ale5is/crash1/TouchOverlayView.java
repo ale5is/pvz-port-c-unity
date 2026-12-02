@@ -38,16 +38,16 @@ final class TouchOverlayView extends View {
         if (dx < .43f) {
             float cx = .20f, cy = .76f;
             float ax = dx - cx, ay = dy - cy;
-            if (Math.abs(ax) > Math.abs(ay)) m |= ax < -.035f ? 6 : ax > .035f ? 7 : 0;
-            else m |= ay < -.035f ? 4 : ay > .035f ? 5 : 0;
+            if (Math.abs(ax) > Math.abs(ay)) m |= ax < -.035f ? (1 << 6) : ax > .035f ? (1 << 7) : 0;
+            else m |= ay < -.035f ? (1 << 4) : ay > .035f ? (1 << 5) : 0;
         } else {
-            if (dx > .83f && dy > .70f) m |= 8;       // Cross
-            if (dx > .67f && dx <= .83f && dy > .54f) m |= 0; // Circle zone assigned below
-            if (dx > .68f && dx <= .84f && dy > .78f) m |= 9; // Square
-            if (dx > .84f && dy > .52f && dy <= .70f) m |= 1; // Triangle
-            if (dx > .50f && dx <= .68f && dy > .52f && dy <= .72f) m |= 10; // L1
-            if (dx > .50f && dx <= .68f && dy > .72f) m |= 11; // R1
-            if (dx > .68f && dx <= .84f && dy > .54f && dy <= .70f) m |= 0; // Circle
+            if (dx > .83f && dy > .70f) m |= (1 << 8);       // Cross
+            if (dx > .67f && dx <= .83f && dy > .54f) m |= (1 << 0); // Circle
+            if (dx > .68f && dx <= .84f && dy > .78f) m |= (1 << 9); // Square
+            if (dx > .84f && dy > .52f && dy <= .70f) m |= (1 << 1); // Triangle
+            if (dx > .50f && dx <= .68f && dy > .52f && dy <= .72f) m |= (1 << 10); // L1
+            if (dx > .50f && dx <= .68f && dy > .72f) m |= (1 << 11); // R1
+            if (dx > .68f && dx <= .84f && dy > .54f && dy <= .70f) m |= (1 << 0); // Circle
         }
         return m;
     }
