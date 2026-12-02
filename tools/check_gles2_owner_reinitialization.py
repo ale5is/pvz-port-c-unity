@@ -32,7 +32,7 @@ if not rebind:
         "the current EGL thread before creating GL programs or textures"
     )
 first_gl = re.search(r"create_programs\\(\\)|upload_texture\\(", initialize)
-if not first_gl or release.end() > len(initialize) or rebind.start() > first_gl.start():
+if not first_gl or release.end() > len(initialize) or release.end() + rebind.start() > first_gl.start():
     raise SystemExit("BLOCKED: EGL owner is not restored before GL resource creation")
 
 cleanup = re.search(
