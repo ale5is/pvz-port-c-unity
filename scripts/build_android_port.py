@@ -164,45 +164,58 @@ def patch_android_microphone(stage):
         raise SystemExit(f"Missing microphone permission adapter: {source}")
     shutil.copy2(source, java)
 
+def replace_once_or_already(text, old, new, label):
+    old_count = text.count(old)
+    new_count = text.count(new)
+    if old_count == 1 and new_count == 0:
+        return text.replace(old, new, 1)
+    if old_count == 0 and new_count == 1:
+        return text
+    raise SystemExit(
+        f"Could not uniquely locate {label} (old={old_count}, already-patched={new_count})."
+    )
+
+
 def patch_android_identity(stage):
     import re
 
     manifest = stage / "packaging/android/AndroidManifest.xml"
     manifest_text = manifest.read_text(encoding="utf-8")
-    manifest_text, label_count = re.subn(
-        r'android:label="Horizon Android"',
-        'android:label="PavoHorizon"',
+    manifest_text = replace_once_or_already(
         manifest_text,
-        count=1,
+        'android:label="Horizon Android"',
+        'android:label="PavoHorizon"',
+        "Android application label",
     )
-    if label_count != 1:
-        raise SystemExit("Could not uniquely locate the Horizon Android application label.")
     manifest.write_text(manifest_text, encoding="utf-8")
 
     gradle = stage / "packaging/android/build.gradle"
     gradle_text = gradle.read_text(encoding="utf-8")
     old_app_id = "applicationId providers.gradleProperty('appId').getOrElse('dev.horizon.android')"
     new_app_id = "applicationId providers.gradleProperty('appId').getOrElse('com.ale5is.pavohorizon')"
-    if old_app_id not in gradle_text:
-        raise SystemExit("Could not locate the default Android application ID.")
-    gradle_text = gradle_text.replace(old_app_id, new_app_id, 1)
+    gradle_text = replace_once_or_already(
+        gradle_text, old_app_id, new_app_id, "default Android application ID"
+    )
     old_version_code = "versionCode providers.gradleProperty('devVersionCode').getOrElse('30').toInteger()"
     new_version_code = "versionCode providers.gradleProperty('pavoVersionCode').getOrElse('31').toInteger()"
     old_version_name = "versionName '0.7.8' + (providers.gradleProperty('devVersionCode').isPresent() ? '-dev.' + providers.gradleProperty('devBuild').get() : '')"
     new_version_name = "versionName providers.gradleProperty('pavoVersionName').getOrElse('1.0.0')"
-    if old_version_code not in gradle_text or old_version_name not in gradle_text:
-        raise SystemExit("Could not locate both Horizon Android version fields.")
-    gradle_text = gradle_text.replace(old_version_code, new_version_code, 1)
-    gradle_text = gradle_text.replace(old_version_name, new_version_name, 1)
+    gradle_text = replace_once_or_already(
+        gradle_text, old_version_code, new_version_code, "Android version code"
+    )
+    gradle_text = replace_once_or_already(
+        gradle_text, old_version_name, new_version_name, "Android version name"
+    )
     gradle.write_text(gradle_text, encoding="utf-8")
 
     android_build = stage / "tools/android_build.py"
     build_text = android_build.read_text(encoding="utf-8")
     old_check_arg = "*(['--app-id', 'dev.horizon.android.dev'] if args.dev_build else [])"
     new_check_arg = "*(['--app-id', 'dev.horizon.android.dev'] if args.dev_build else ['--app-id', 'com.ale5is.pavohorizon'])"
-    if old_check_arg not in build_text:
-        raise SystemExit("Could not locate the upstream Android package audit argument.")
-    android_build.write_text(build_text.replace(old_check_arg, new_check_arg, 1), encoding="utf-8")
+    build_text = replace_once_or_already(
+        build_text, old_check_arg, new_check_arg, "upstream Android package audit argument"
+    )
+    android_build.write_text(build_text, encoding="utf-8")
 
     checker = stage / "tools/check_android_release.py"
     checker_text = checker.read_text(encoding="utf-8")
@@ -210,10 +223,12 @@ def patch_android_identity(stage):
     new_default = "def audit(path, aapt2, public=False, app_id='com.ale5is.pavohorizon'):"
     old_choices = "parser.add_argument('--app-id', choices=['dev.horizon.android', 'dev.horizon.android.dev'], default='dev.horizon.android')"
     new_choices = "parser.add_argument('--app-id', choices=['dev.horizon.android', 'dev.horizon.android.dev', 'com.ale5is.pavohorizon'], default='com.ale5is.pavohorizon')"
-    if old_default not in checker_text or old_choices not in checker_text:
-        raise SystemExit("Could not locate both Android package identity defaults and CLI choices in the release audit.")
-    checker_text = checker_text.replace(old_default, new_default, 1)
-    checker_text = checker_text.replace(old_choices, new_choices, 1)
+    checker_text = replace_once_or_already(
+        checker_text, old_default, new_default, "Android release audit default package ID"
+    )
+    checker_text = replace_once_or_already(
+        checker_text, old_choices, new_choices, "Android release audit CLI package choices"
+    )
     checker.write_text(checker_text, encoding="utf-8")
 
     print("Android identity: label=PavoHorizon, applicationId=com.ale5is.pavohorizon; release audit aligned; Gradle project name preserved for upstream build compatibility.", flush=True)
@@ -253,9 +268,9 @@ def patch_android_api22_compatibility(stage):
     gradle_text = gradle.read_text(encoding="utf-8")
     old_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('28').toInteger()"
     new_gradle_floor = "minSdk providers.gradleProperty('minSdk').getOrElse('22').toInteger()"
-    if gradle_text.count(old_gradle_floor) != 1:
-        raise SystemExit("Could not uniquely locate the Android Gradle minimum SDK fallback.")
-    gradle_text = gradle_text.replace(old_gradle_floor, new_gradle_floor, 1)
+    gradle_text = replace_once_or_already(
+        gradle_text, old_gradle_floor, new_gradle_floor, "Android Gradle minimum SDK fallback"
+    )
 
     old_key_password = "            keyPassword 'android'"
     new_key_password = (
@@ -263,9 +278,12 @@ def patch_android_api22_compatibility(stage):
         "            enableV1Signing true\n"
         "            enableV2Signing true\n"
     )
-    if gradle_text.count(old_key_password) != 1:
+    if gradle_text.count(new_key_password) == 1 and gradle_text.count(old_key_password) == 1:
+        pass  # Already patched; old_key_password is the first line of the new block.
+    elif gradle_text.count(old_key_password) == 1 and gradle_text.count(new_key_password) == 0:
+        gradle_text = gradle_text.replace(old_key_password, new_key_password, 1)
+    else:
         raise SystemExit("Could not uniquely locate the persistent Android signing configuration.")
-    gradle_text = gradle_text.replace(old_key_password, new_key_password, 1)
     gradle.write_text(gradle_text, encoding="utf-8")
     print("Android compatibility: minSdk=22 and persistent APK v1+v2 signing enabled.", flush=True)
 
