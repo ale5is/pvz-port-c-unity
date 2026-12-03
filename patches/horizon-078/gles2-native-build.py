@@ -720,6 +720,54 @@ fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
     lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity())
 }
 
+#[cfg(test)]
+mod terrain_recovery_cache_tests {
+    use super::{
+        lod_recovery_bytes, lod_recovery_size, section_recovery_bytes,
+        section_recovery_size, CachedLod, CachedSection,
+    };
+
+    #[test]
+    fn section_budget_counts_reserved_capacity_not_only_length() {
+        let section = CachedSection {
+            solid: Vec::with_capacity(17),
+            translucent: Vec::with_capacity(9),
+            ranges: Vec::with_capacity(5),
+        };
+        assert_eq!(
+            section_recovery_bytes(&section),
+            section_recovery_size(
+                section.solid.capacity(),
+                section.translucent.capacity(),
+                section.ranges.capacity(),
+            ),
+        );
+        assert_eq!(section.solid.len(), 0);
+        assert!(section_recovery_bytes(&section).unwrap() > 0);
+    }
+
+    #[test]
+    fn lod_budget_counts_reserved_capacity_not_only_length() {
+        let tile = CachedLod {
+            solid: Vec::with_capacity(13),
+            translucent: Vec::with_capacity(7),
+        };
+        assert_eq!(
+            lod_recovery_bytes(&tile),
+            lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity()),
+        );
+        assert_eq!(tile.solid.len(), 0);
+        assert!(lod_recovery_bytes(&tile).unwrap() > 0);
+    }
+
+    #[test]
+    fn terrain_recovery_size_rejects_integer_overflow() {
+        assert!(section_recovery_size(usize::MAX, 1, 0).is_none());
+        assert!(lod_recovery_size(usize::MAX, 1).is_none());
+        assert!(section_recovery_size(0, 0, usize::MAX).is_none());
+    }
+}
+
 struct CachedAssets {
     sprite_pixels: Arc<[u8]>,
 
