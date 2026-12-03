@@ -20,6 +20,7 @@ launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
+lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 blockers = []
 native_build = read("patches/horizon-078/gles2-native-build.py")
 
@@ -33,6 +34,18 @@ if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
 if "GLES2 context changed before presentation; redraw the HUD on the restored context" not in native_build:
     blockers.append("HUD-only EGL presentation can swap a frame invalidated by context recovery")
+if "update_lightmap_from_frame" not in native_build or "gles2_lightmap::build(" not in native_build:
+    blockers.append("GLES2 runtime cannot derive its lightmap from the active Horizon frame")
+for marker in ("frame.darkness.0", "frame.night_vision", "frame.block_flicker", "frame.boss_darken"):
+    if marker not in native_build:
+        blockers.append("Frame-driven GLES2 lightmap omits " + marker)
+for marker in ("sky.sky_light_factor", "sky.sky_light_color", "sky.block_light_tint", "sky.ambient_light_color", "pixels.fill(255)"):
+    if marker not in lightmap:
+        blockers.append("GLES2 lightmap parity implementation is missing " + marker)
+if "pub mod gles2_lightmap;" not in read("crates/horizon-client-render/src/lib.rs"):
+    blockers.append("GLES2 lightmap module is not exposed by horizon-client-render")
+if "fullbright_is_opaque_white" not in lightmap or "normal_lightmap_has_rgba_alpha" not in lightmap:
+    blockers.append("GLES2 lightmap invariants have no regression tests")
 if "renderer: Option<Renderer>" in game:
     blockers.append("Game still owns a concrete wgpu Renderer")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
