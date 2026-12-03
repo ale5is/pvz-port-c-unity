@@ -47,6 +47,17 @@ launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
+frame_contract = read("patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md")
+for marker in (
+    "Frame data that must survive the backend switch",
+    "Frame ordering and state isolation",
+    "CPU/GPU asset handoff",
+    "Runtime ownership and failure behavior",
+    "Required integration gate",
+    "No full Game pass graph, EGL Game handoff, final build or TV gameplay validation is claimed",
+):
+    if marker not in frame_contract:
+        blockers.append("Android 5 Game frame migration contract is missing " + marker)
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
@@ -349,7 +360,7 @@ if "let (Some(r), Some(gui)) = (&self.renderer, &self.gui)" in launcher_pages_co
     blockers.append("Launcher activation still requires a WGPU renderer and blocks GLES2 input")
 if "let [rw, rh] = self.launcher_framebuffer_size();" not in launcher_pages_code or "let [width, height] = self.launcher_framebuffer_size();" not in launcher_pages_code:
     blockers.append("Launcher touch editor or activation still reads WGPU-only framebuffer dimensions")
-required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
+required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud", "water", "portal", "shaders")
 missing = [name for name in required_passes if name not in frame]
 if missing:
     blockers.append("Pinned Frame contract lacks expected pass inputs: " + ", ".join(missing))
