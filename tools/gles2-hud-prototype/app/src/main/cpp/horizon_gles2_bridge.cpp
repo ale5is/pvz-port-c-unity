@@ -139,7 +139,7 @@ extern "C" int pavo_gles2_upload_lod(
     }
     const bool ok = pavo::upload_horizon_lod(
         &handle->renderer, key, solid, solid_count, translucent, translucent_count,
-        handle->atlas, handle->uv_steps, &handle->error);
+        handle->atlas, &handle->error);
     return ok ? 1 : 0;
 }
 
