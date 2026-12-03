@@ -43,8 +43,10 @@ fn server_key(address: &str, mode: usize) -> String {
 /// Resolve a stable storage identity before loading any map state.
 ///
 /// A display name is not a world identity: two local saves can have the same
-/// name. Use the world icon's parent folder when available, and only use the display
-/// name as a last-resort fallback because API 80 exposes no stable save folder.
+/// name. Use only the world icon's parent folder as the local save identity.
+/// API 80 does not expose another stable save-folder field, so when the icon
+/// path is not ready we deliberately suspend local map scanning instead of
+/// assigning a potentially shared display-name key.
 /// Remote servers remain keyed by their configured server identity.
 fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
     game.native_player()?;
@@ -65,13 +67,9 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
         return Some(format!("world-{}", folder.to_string_lossy()));
     }
 
-    // During world transitions API 80 can briefly leave world_icon empty.
-    // Never reuse state.world here: it may still belong to the previous save
-    // and would make the new world's chunks overwrite that map. Use the
-    // integrated world's name as a transition-safe fallback; once the icon
-    // arrives, its save-folder name becomes the canonical identity.
-    let named = game.integrated.as_ref().map(|world| format!("world-{}", world.world_name));
-    named.or_else(|| Some("world".into()))
+    // No stable local identity yet. Returning None makes frame() flush and
+    // detach the previous world, then wait until the new icon path is ready.
+    None
 }
 
 /// API-80 adapter: keep world discovery and chunk scanning independent of
@@ -157,6 +155,14 @@ pub(super) fn frame(game: &mut Game<'_>) {
             state.mini_ready = false;
         });
         clear_minimap_sprite(game);
+    }
+
+    // Never scan a local world into an unidentified save. API 80 only exposes
+    // the stable save-folder identity through the world icon path; until it
+    // arrives, keep the map detached and retry on the next frame.
+    if game.integrated.is_some() && key.is_none() {
+        m::with(|state| state.save_now_and_then(1.0));
+        return;
     }
 
     let Some(native_player) = native_player else {
