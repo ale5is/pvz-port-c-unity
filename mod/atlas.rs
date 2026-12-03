@@ -8876,7 +8876,7 @@ mod tests {
         assert_eq!(settings.zoom, 1.0);
         assert_eq!(settings.names, 0, "match JourneyMap no-name radar default");
         assert_eq!(settings.arrow_color, 0, "match JourneyMap red arrow default");
-        assert!(!settings.always_map_caves, "fresh installs do not pre-scan every underground height band");
+        assert!(settings.always_map_caves, "fresh installs keep independent height bands populated like the configured JourneyMap layer behavior");
         assert_eq!(CORNER_CHOICES[settings.corner], ("top_left", "Top Left"));
         assert_eq!(NAME_MODES[settings.names], ("none", "No Names"));
         assert_eq!(ARROW_COLORS[settings.arrow_color], ("red", "Red"));
