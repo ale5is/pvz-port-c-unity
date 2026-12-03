@@ -86,7 +86,7 @@ if loading_start < 0 or loading_impl < 0:
     blockers.append("Cannot isolate Android Loading renderer ownership")
 else:
     loading_decl = game_code[loading_start:loading_impl]
-    if re.search(r"\\brenderer\\s*:\\s*Option<Renderer>", loading_decl):
+    if re.search(r"\brenderer\s*:\s*Option<Renderer>", loading_decl):
         blockers.append("Android Loading still owns a concrete WGPU Renderer")
     if "gles2" not in loading_decl.lower():
         blockers.append("Android Loading has no native GLES2 runtime owner")
