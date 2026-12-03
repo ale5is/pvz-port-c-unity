@@ -73,7 +73,7 @@ for key, marker in CORE_EXPECTED.items():
 
 bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 
-# World identity must prefer the API-80 world-icon folder, preserve the active key during transitions, and clear both CPU/GPU minimap images on a world change.
+# World identity must use the API-80 world-icon folder, suspend scans while it is unavailable, and clear both CPU/GPU minimap images on a world change.
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
     "icon.path.parent()?.file_name()",
@@ -89,7 +89,7 @@ for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
         missing.append(f"world identity: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
-if "let current = m::with(|state| state.world.clone())" in bridge:
+if "let current = m::with(|state| state.world.clone())" in bridge or "world_name))" in bridge:
     missing.append("world identity: stale previous-world fallback is still active")
     print("FAIL: world identity -> stale previous-world fallback")
 else:
