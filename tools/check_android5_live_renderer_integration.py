@@ -86,8 +86,8 @@ if loading_start < 0 or loading_impl < 0:
     blockers.append("Cannot isolate Android Loading renderer ownership")
 else:
     loading_decl = game_code[loading_start:loading_impl]
-    if "gles2: Option<super::gles2_egl::Runtime>" not in loading_decl:
-        blockers.append("Android Loading has no native GLES2 runtime owner")
+    if '#[cfg(target_os = "android")]\n    gles2: Option<super::gles2_egl::Runtime>' not in loading_decl:
+        blockers.append("Android Loading has no Android-scoped native GLES2 runtime owner")
     # WGPU remains as a fallback for non-Android/non-OpenGL builds. The
     # Android OpenGL selection itself must exclusively construct EGL/GLES2.
     if "renderer: Option<Renderer>" not in loading_decl:
@@ -99,8 +99,10 @@ if loading_resume_start < 0 or loading_resume_end < 0:
     blockers.append("Cannot isolate Loading::resumed")
 else:
     loading_resume = game_code[loading_resume_start:loading_resume_end]
-    if "let use_gles2 = matches!(" not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
+    if '#[cfg(target_os = "android")]\n        let use_gles2 = matches!(' not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
         blockers.append("Android OpenGL Loading does not create EGL/GLES2 on the event thread")
+    if '#[cfg(target_os = "android")]\n        if use_gles2' not in loading_resume:
+        blockers.append("Desktop builds are not isolated from the Android EGL constructor")
     if "if !use_gles2" not in loading_resume or "loading_renderer(" not in loading_resume:
         blockers.append("Non-GLES loading fallback was not kept separate from the Android GLES2 path")
 
@@ -112,6 +114,8 @@ else:
     loading_draw = game_code[loading_draw_start:loading_draw_end]
     if "renderer.draw_pages(generation, &batch, atlas, size)" not in loading_draw or "renderer.present(generation)" not in loading_draw:
         blockers.append("Loading HUD does not draw and present through native GLES2")
+    if '#[cfg(target_os = "android")]\n        if let Some(renderer) = &mut self.gles2' not in loading_draw:
+        blockers.append("Loading GLES2 draw path is not isolated to Android builds")
     if "self.window.as_ref().map(|window|" not in loading_draw:
         blockers.append("Loading GLES2 path cannot obtain framebuffer size without WGPU")
 
