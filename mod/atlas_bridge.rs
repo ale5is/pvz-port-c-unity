@@ -134,6 +134,14 @@ pub(super) fn frame(game: &mut Game<'_>) {
         game.send_chat(&message);
     }
 
+    // The portable core already creates, persists and optionally removes
+    // death waypoints. Wire the API-80 player's real death screen into it;
+    // without this call the feature existed in settings/tests but never ran.
+    if let Some(here) = here(game) {
+        let dead = game.screen == crate::game::Screen::Dead;
+        m::with(|state| state.track_death(dead, &here));
+    }
+
     let native_player = game.native_player();
     let dimension = native_player.as_ref().map(|p| p.dimension.to_owned());
     let key = world_key(game, settings);
