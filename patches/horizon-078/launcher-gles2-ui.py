@@ -88,3 +88,63 @@ new=("        if let Some(renderer) = &mut self.gles2 {\n"
 "        }\n"+old)
 ls=once(ls,old,new,"suspend")
 lp.write_text(ls,encoding="utf-8")
+
+old=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
+"        // Page drawing borrows self mutably, so lend the renderer and its resources out.\n"
+"        let Some(mut r) = self.renderer.take() else {\n"
+"            return Ok(());\n"
+"        };\n"
+"        let Some(gui) = self.gui.take() else {\n"
+"            self.renderer = Some(r);\n"
+"            return Ok(());\n"
+"        };\n"
+"        let result = self.draw_pages_with(&mut r, &gui);\n"
+"        self.renderer = Some(r);\n"
+"        self.gui = Some(gui);\n"
+"        result\n"
+"    }\n\n"
+"    /// Draws one launcher frame with the renderer lent out.\n"
+"    fn draw_pages_with(&mut self, r: &mut Renderer, gui: &game::UiResources) -> Result<()> {\n"
+"        if r.suspended {\n"
+"            return Ok(());\n"
+"        }")
+new=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
+"        let Some(gui) = self.gui.take() else { return Ok(()); };\n"
+"        if let Some(mut r) = self.renderer.take() {\n"
+"            let width = r.config.width;\n"
+"            let height = r.config.height;\n"
+"            let result = if r.suspended { Ok(()) } else {\n"
+"                self.draw_pages_with(width,height,&gui,|batch| r.render(&game::loading_frame(batch)))\n"
+"            };\n"
+"            self.renderer = Some(r); self.gui = Some(gui); return result;\n"
+"        }\n"
+"        if let Some(mut r) = self.gles2.take() {\n"
+"            let Some(window) = self.window.as_ref() else {\n"
+"                self.gles2 = Some(r); self.gui = Some(gui); return Ok(());\n"
+"            };\n"
+"            let size = window.inner_size();\n"
+"            let width = size.width.max(1);\n"
+"            let height = size.height.max(1);\n"
+"            let generation = r.window_generation();\n"
+"            let atlas = &gui.atlas;\n"
+"            let result = self.draw_pages_with(width,height,&gui,|batch| {\n"
+"                r.draw_pages(generation,batch,atlas,[width,height]).map_err(anyhow::Error::msg)?;\n"
+"                r.present(generation).map_err(anyhow::Error::msg)?;\n"
+"                Ok(true)\n"
+"            });\n"
+"            self.gles2 = Some(r); self.gui = Some(gui); return result;\n"
+"        }\n"
+"        self.gui = Some(gui); Ok(())\n"
+"    }\n\n"
+"    fn draw_pages_with(&mut self,width:u32,height:u32,gui:&game::UiResources,\n"
+"        mut submit:impl FnMut(&HudBatch)->Result<bool>) -> Result<()> {")
+ps=once(ps,old,new,"draw dispatcher")
+ps=ps.replace("r.config.width","width").replace("r.config.height","height")
+if ps.count("r.render(&game::loading_frame(&b))?") != 2:
+    raise SystemExit("Expected exactly two launcher HUD submit sites")
+ps=ps.replace("r.render(&game::loading_frame(&b))?","submit(&b)?")
+if "    gfx::Renderer,\n" in ps:
+    ps=once(ps,"    gfx::Renderer,\n","","unused Renderer import")
+if "r.config." in ps or "r.render(" in ps or "r.suspended" in ps:
+    raise SystemExit("Concrete WGPU references remain in shared page builder")
+pp.write_text(ps,encoding="utf-8")
