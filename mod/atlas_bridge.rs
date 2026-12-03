@@ -11,6 +11,9 @@ thread_local! {
     /// only while the integrated world's name still matches; server start
     /// clears it so a same-named save cannot inherit the previous map.
     static LOCAL_WORLD_KEY: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    /// Portal block-state kinds, cached against the resource state's backing
+    /// slice so the overlay does not rebuild this lookup every frame.
+    static PORTAL_KINDS: RefCell<Option<(usize, usize, Vec<u8>)>> = const { RefCell::new(None) };
 }
 
 /// Resolve the configured server identity, reading saved server names once
@@ -223,6 +226,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     // Keep the optional new/old chunk overlay populated on remote servers.
     // The checker skips integrated worlds and has its own bounded time budget.
     check_new_chunks(game);
+    scan_portals(game, settings, native_player.x, native_player.z);
     scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
     scan_biomes(game, cut, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
@@ -1912,6 +1916,57 @@ fn scan_tile(scan: &mut Scan<'_>, air: u32, cut: m::Cut) -> m::Tile {
         }
     }
     tile
+}
+
+/// Portal kinds for the current block-state registry. Cache by the
+/// registry slice identity and length; resource reloads replace the slice.
+fn cached_portal_kinds(facts: &BlockFacts) -> Vec<u8> {
+    let identity = facts.states.as_ptr() as usize;
+    let count = facts.states.len();
+    PORTAL_KINDS.with(|cell| {
+        let mut cached = cell.borrow_mut();
+        if cached.as_ref().is_none_or(|(ptr, len, _)| *ptr != identity || *len != count) {
+            let kinds = facts.states.iter().map(|state| {
+                match state.name.strip_prefix("minecraft:").unwrap_or(&state.name) {
+                    "nether_portal" => m::NETHER_PORTAL,
+                    "end_portal" => m::END_PORTAL,
+                    "end_gateway" => m::END_GATEWAY,
+                    _ => 0,
+                }
+            }).collect();
+            *cached = Some((identity, count, kinds));
+        }
+        cached.as_ref().map_or_else(Vec::new, |(_, _, kinds)| kinds.clone())
+    })
+}
+
+/// Scan loaded chunks only, on a small budget. Empty chunks are tracked too,
+/// and a changed world revision makes them eligible for a later refresh.
+fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z: f64) {
+    if !settings.portals {
+        return;
+    }
+    let facts = game.res.facts();
+    let kinds = cached_portal_kinds(facts);
+    let revision = game.world.revision;
+    let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
+    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
+    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+    let started = Instant::now();
+    for (key, chunk) in chunks {
+        let key = *key;
+        if !m::with(|state| state.wants_portal_scan(key, revision, 5.0)) {
+            continue;
+        }
+        let found = portals_in(chunk, &kinds);
+        m::with(|state| {
+            state.mark_portal_scan(key, revision);
+            state.put_portals(key, found);
+        });
+        if started.elapsed() >= Duration::from_micros(1000) {
+            return;
+        }
+    }
 }
 
 /// The kinds of portal in a chunk: each section's palette is asked first,
