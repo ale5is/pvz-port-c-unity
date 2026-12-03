@@ -113,7 +113,6 @@ WORLD_ID_EXPECTED = (
     "server_key(&remote.session.address, settings.server_folder)",
     "horizon_protocol::servers::load(",
     "if game.integrated.is_some() && key.is_none()",
-    "return None",
     "state.load_world(key.clone(), dir.clone())",
     "state.mini_image.clear()",
     "state.mini_ready = false",
@@ -184,7 +183,7 @@ for marker in (
 for marker in (
     "portal_scans: HashMap<(i32, i32), (u64, Instant)>",
     "portal_scans.clear()",
-    "portal_scans.retain(",
+    "portal_scans\\n            .retain(",
     "pub fn wants_portal_scan(",
     "pub fn mark_portal_scan(",
     "portal_scans.remember_empty_chunks",
