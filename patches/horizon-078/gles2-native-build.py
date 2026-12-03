@@ -706,7 +706,8 @@ fn section_recovery_size(solid: usize, translucent: usize, ranges: usize) -> Opt
 }
 
 fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
-    section_recovery_size(section.solid.len(), section.translucent.len(), section.ranges.len())
+    // Account allocator-reserved storage, not only initialized elements.
+    section_recovery_size(section.solid.capacity(), section.translucent.capacity(), section.ranges.capacity())
 }
 
 fn lod_recovery_size(solid: usize, translucent: usize) -> Option<usize> {
@@ -715,7 +716,8 @@ fn lod_recovery_size(solid: usize, translucent: usize) -> Option<usize> {
 }
 
 fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
-    lod_recovery_size(tile.solid.len(), tile.translucent.len())
+    // Vec capacity is the actual retained allocation and may exceed its length.
+    lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity())
 }
 
 struct CachedAssets {
