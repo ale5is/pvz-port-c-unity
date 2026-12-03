@@ -222,6 +222,9 @@ jobs:
           python3 patches/horizon-078/renderer-opaque-context.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_replacement_context.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Connect Android launcher UI to native GLES2
+        run: python3 patches/horizon-078/launcher-gles2-ui.py "$RUNNER_TEMP/horizon-078"
+
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
