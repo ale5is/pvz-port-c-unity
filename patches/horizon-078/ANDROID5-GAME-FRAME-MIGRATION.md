@@ -1,0 +1,117 @@
+# Android 5 GLES2: complete Game frame migration
+
+Status: audited requirements, not an implementation claim. The GLES2 HUD and
+terrain entry points are primitives. They do not constitute the full
+`horizon_client_render::Frame` pipeline, and the Loading HUD is not the world
+renderer.
+
+## Frame data that must survive the backend switch
+
+The Game backend must consume the actual frame built by Horizon. It must not
+construct a substitute title/loading frame or silently omit optional-looking
+inputs whose values affect world appearance.
+
+| Frame input / subsystem | Required GLES2 behavior |
+|---|---|
+| camera, eye, yaw/pitch, FOV, first-person, bob and spin | Match world projection, view transform and held-item orientation |
+| sky, skybox, end sky and sky sprite | Render the active dimension's sky and horizon transitions |
+| fog, underwater, sky blocked, depth far | Match distance fog, water fog and dimension-specific visibility |
+| terrain sections and LOD | Draw opaque and translucent meshes with depth, culling, atlas UVs, light and correct LOD fade |
+| water plane and water surface | Preserve water height, tint, depth sorting and underwater state |
+| entities and block entities | Preserve transforms, model/texture selection, animation, lighting and translucency |
+| weather and weather time | Render rain/snow with the current world time and camera-relative placement |
+| dynamic lights | Apply current light sources to the same frame's terrain and entities |
+| clouds and lightning | Preserve dimension rules, animation and flash contribution |
+| hand and held item | Render first-person hand/item, arm pose, item glint and overlays |
+| outline and selection | Preserve target block/entity outline, depth test and line width |
+| screen effects and portal | Preserve hurt, fire, pumpkin, powder-snow, portal and other overlays |
+| shaders and post effects | Either implement equivalent GLES2 passes or explicitly reject unsupported configurations; never silently claim parity |
+| HUD | Draw the actual live HUD batch after the world passes, with correct scaling and safe-area dimensions |
+
+The table is a migration checklist, not evidence that these passes currently
+exist in GLES2. A missing implementation must remain a visible blocker.
+
+## Frame ordering and state isolation
+
+The backend must establish all GL state it relies on for each pass. In
+particular, depth test/write, blend equation/function, culling, scissor,
+viewport, texture bindings, active texture unit, shader program, vertex
+attributes and framebuffer must not leak between passes or survive an EGL
+context recreation as stale GL names.
+
+Required ordering is:
+
+1. Validate owner thread and window generation; make the EGL context current.
+2. Apply framebuffer dimensions and viewport.
+3. Update lightmap and frame-dependent texture/animation state.
+4. Clear color/depth using the active dimension's frame state.
+5. Render sky/background and fog state.
+6. Render opaque terrain and opaque entities with depth writes.
+7. Render cutout terrain/entities with the correct alpha test emulation.
+8. Render translucent terrain, water, weather and particles in the appropriate
+   depth-sorted order.
+9. Render outlines, hand, screen effects, portal and post effects.
+10. Render the live HUD and publish the frame.
+11. Present exactly once; propagate EGL swap errors to the Game error path.
+
+This ordering may be refined to match the pinned WGPU pass graph, but passes
+must not be omitted merely to make the first frame appear.
+
+## CPU/GPU asset handoff
+
+The GLES2 Game backend needs the complete CPU-side world assets before its
+first frame:
+
+- block atlas pixels, sprite size, minimum sprite size and texture layer count;
+- sprite mip chains and animation metadata;
+- forcefield texture and dimensions;
+- GUI atlas, glint atlases, font cache reset and text shader compatibility;
+- PBR normal/specular data policy (supported equivalent or explicit fallback);
+- lightmap generated from the same `Frame.sky`, darkness, gamma,
+  night-vision, flicker and boss-darkening values as WGPU;
+- terrain section and LOD meshes, including translucent geometry and material
+  flags;
+- entity/model textures and all per-frame animation resources.
+
+CPU preparation may run off-thread. EGL/GL object creation and upload must run
+on the event thread while the correct Runtime context is current. Retain CPU
+source data needed for recovery; never retain stale GL object names as recovery
+state.
+
+## Runtime ownership and failure behavior
+
+The `Runtime` is `!Send + !Sync`. Loading owns it on the event thread, then
+transfers it directly to Game on that same thread. No worker, channel payload,
+or `Box<dyn Any + Send>` may own it.
+
+On suspend, detach the EGL surface but preserve CPU resources. On resume, verify
+the window generation, recreate the context/surface, rebuild all GL resources,
+replay cached terrain and assets, restore viewport and only then permit draw.
+Any failed mandatory asset upload or unsupported required pass must stop the
+frame with an actionable error; it must not present an apparently valid but
+incomplete blue/empty world.
+
+## Required integration gate
+
+A complete integration must demonstrate all of the following in source:
+
+- Game owns the native Runtime for the full Ready state.
+- Every Game frame path dispatches to the backend-neutral Frame contract.
+- The GLES2 implementation consumes the real Frame values listed above.
+- All required pass categories have actual draw call sites, not comments or
+  string literals in a test fixture.
+- Streaming section/LOD uploads and removals target that same Runtime.
+- Loading-to-Game handoff transfers the Runtime, not a WGPU renderer.
+- Resize, suspend, resume, context recovery and destruction are event-thread
+  safe and generation-checked.
+- Missing pass implementations remain fail-closed.
+- One final build and real Philips QM152E Android 5.1 validation are performed
+  only after implementation and static audits are complete.
+
+## Current blockers
+
+At the audited revision, Loading's GLES2 finish path deliberately refuses the
+handoff because Game does not yet own a complete GLES2 frame backend. The
+upstream Game still contains WGPU-specific renderer ownership, frame
+preparation, streaming metadata and render services. No full Game pass graph,
+EGL Game handoff, final build or TV gameplay validation is claimed.
