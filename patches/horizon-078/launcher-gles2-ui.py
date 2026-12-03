@@ -21,11 +21,11 @@ ls=once(ls,"    renderer: Option<Renderer>,\n    gui: Option<game::UiResources>,
 
 old=("        if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {\n"
 "            if let Some(size) = crate::display::prepare(window)? {\n"
-"                renderer.resize(size[0], size[1]);\n"
+"                horizon_render_api::RenderBackend::resize(renderer, size[0], size[1]);\n"
 "            }\n"
-"            renderer.recreate_surface()?;\n"
+"            horizon_render_api::RenderBackend::recreate_surface(renderer)?;\n"
 "            let size = window.inner_size();\n"
-"            renderer.resize(size.width, size.height);\n"
+"            horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);\n"
 "            return Ok(());\n"
 "        }")
 new=("        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {\n"
@@ -78,7 +78,7 @@ ls=once(ls,"            self.renderer = None;\n            self.window = None;\n
 ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            gui: None,","constructor")
 
 old=("        if let Some(renderer) = &mut self.renderer {\n"
-"            renderer.suspend_surface();\n"
+"            horizon_render_api::RenderBackend::suspend_surface(renderer);\n"
 "        }")
 new=("        if let Some(renderer) = &mut self.gles2 {\n"
 "            let generation = renderer.window_generation();\n"
