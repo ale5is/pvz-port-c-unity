@@ -1000,11 +1000,15 @@ impl Runtime {
         generation: WindowGeneration,
         batch: &horizon_client::hud::HudBatch,
         atlas: &horizon_client::hud::HudAtlas,
-        framebuffer_size: [u32; 2],
+        _framebuffer_size: [u32; 2],
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
+        // EGL back buffers are undefined after a swap. Start every launcher
+        // page with a deterministic opaque clear before drawing its full HUD.
+        self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])?;
+        let framebuffer_size = self.egl.resize()?;
         let frame = horizon_client_render::gles2_hud::prepare(batch, atlas);
         self.renderer.draw_hud(&frame, framebuffer_size)?;
         self.hud_ready = true;
