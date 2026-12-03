@@ -27,6 +27,8 @@ native_build = read("patches/horizon-078/gles2-native-build.py")
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_adapter_bridge = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+mesher = read("crates/horizon-client-render/src/mesher.rs")
 
 # Rust's 24-byte source ABI is intentionally not the 48-byte GL vertex.
 # The C++ adapter expands quads, remaps atlas layers, and decodes Horizon's
@@ -71,6 +73,29 @@ for marker in (
         blockers.append("Horizon-to-GLES2 terrain conversion is missing " + marker)
 if "(vertex_count % 4) != 0" not in terrain_adapter or "converted.push_back(quad[2])" not in terrain_adapter:
     blockers.append("GLES2 adapter no longer validates and expands Horizon quad meshes")
+# Horizon packs section UVs at 1/32768 but far-tile UVs at 1/32
+# block. Feeding both through the section divisor silently shrinks LOD
+# textures by 1024x and makes the distant terrain look incorrectly sampled.
+if "pub const TILED_UV_STEPS: f32 = 32.0;" not in mesher:
+    blockers.append("Pinned Horizon tiled-terrain UV scale changed; review GLES2 LOD conversion")
+lod_adapter_start = terrain_adapter.find("bool upload_horizon_lod(")
+lod_adapter_end = terrain_adapter.find("bool upload_horizon_section_with_ranges(", lod_adapter_start)
+if lod_adapter_start < 0 or lod_adapter_end < 0:
+    blockers.append("Cannot isolate the GLES2 far-terrain UV conversion")
+else:
+    lod_adapter = terrain_adapter[lod_adapter_start:lod_adapter_end]
+    if "HORIZON_TILED_UV_STEPS = 32.0f" not in lod_adapter:
+        blockers.append("GLES2 LOD conversion does not use Horizon's 1/32-block UV scale")
+    if lod_adapter.count("HORIZON_TILED_UV_STEPS") != 3:
+        blockers.append("Both solid and translucent LOD vertices must use tiled UV scale")
+    if "float uv_steps" in lod_adapter:
+        blockers.append("GLES2 LOD adapter still accepts the section-only UV scale")
+section_adapter_start = terrain_adapter.find("bool upload_horizon_section(")
+section_adapter_end = terrain_adapter.find("bool upload_horizon_lod(", section_adapter_start)
+if section_adapter_start < 0 or section_adapter_end < 0 or "atlas, uv_steps" not in terrain_adapter[section_adapter_start:section_adapter_end]:
+    blockers.append("Near-section UV conversion no longer uses Horizon's 1/32768 scale")
+if "handle->atlas, &handle->error);" not in terrain_adapter_bridge:
+    blockers.append("Native bridge still passes the section UV scale into the LOD converter")
 for marker in (
     "offsetof(Gles2TerrainVertex, position) == 0",
     "offsetof(Gles2TerrainVertex, uv) == 12",
