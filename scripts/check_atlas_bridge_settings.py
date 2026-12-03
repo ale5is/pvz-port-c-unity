@@ -115,6 +115,7 @@ WORLD_ID_EXPECTED = (
     "state.mini_ready = false",
     "clear_minimap_sprite(game)",
     "state.track_death(dead, &here)",
+    "check_new_chunks(game);",
 )
 for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
