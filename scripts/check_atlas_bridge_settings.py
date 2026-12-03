@@ -108,6 +108,7 @@ WORLD_ID_EXPECTED = (
     "icon.path.parent()?.file_name()",
     "static LOCAL_WORLD_KEY: RefCell<Option<(String, String)>>",
     "cached_name == &name",
+    "if game.integrated.is_none()",
     "LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None)",
     "server_key(&remote.session.address, settings.server_folder)",
     "horizon_protocol::servers::load(",
