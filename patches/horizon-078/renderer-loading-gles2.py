@@ -125,7 +125,13 @@ source = once(source,
             if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {""",
     "Loading UI atlas")
 
-source = once(source,
+draw_start = source.find("fn draw(&mut self)", source.find("impl Loading"))
+draw_end = source.find("fn finish(&mut self, loaded: Loaded)", draw_start)
+if draw_start < 0 or draw_end < 0:
+    raise SystemExit("Could not isolate Loading::draw before framebuffer migration")
+draw_section = source[draw_start:draw_end]
+draw_section = once(
+    draw_section,
     """        let Some(size) = self
             .renderer
             .as_ref()
@@ -140,8 +146,9 @@ source = once(source,
                 [size.width.max(1), size.height.max(1)]
             }));
         let Some(size) = size else { return; };""",
-    "Loading framebuffer size")
-
+    "Loading framebuffer size",
+)
+source = source[:draw_start] + draw_section + source[draw_end:]
 tail = """            if let Some(frame_ms) = frame_ms {
                 let cpu = now
                     .elapsed()
