@@ -224,10 +224,46 @@ if cache_upload_start < 0 or cache_upload_end < 0:
     blockers.append("Cannot isolate GLES2 section upload cache ownership")
 else:
     cache_upload = egl[cache_upload_start:cache_upload_end]
-    upload_at = cache_upload.find("self.renderer.upload_section(key, &solid, &translucent, &ranges)?;")
-    cache_at = cache_upload.find("self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });")
-    if upload_at < 0 or cache_at < 0 or cache_at < upload_at:
-        blockers.append("Section CPU staging is not retained only after a successful GPU upload")
+    budget_steps = (
+        "section_recovery_bytes(&replacement)",
+        "self.recovery_cache_bytes.checked_sub(previous_bytes)",
+        "used.checked_add(replacement_bytes)",
+        "next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES",
+        "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;",
+        "self.cached_sections.insert(key, replacement);",
+        "self.recovery_cache_bytes = next_bytes;",
+    )
+    offsets = [cache_upload.find(step) for step in budget_steps]
+    if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
+        blockers.append("Section recovery-cache budget is missing, reordered, or committed before a successful GPU upload")
+if "const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;" not in egl:
+    blockers.append("GLES2 terrain recovery cache has no 32 MiB hard budget")
+for marker in (
+    "fn section_recovery_bytes(section: &CachedSection) -> Option<usize>",
+    "fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize>",
+    "recovery_cache_bytes: usize",
+    "self.recovery_cache_bytes = self.cached_sections.values()",
+    "self.recovery_cache_bytes = self.cached_lods.values()",
+    "self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(removed_bytes);",
+    "self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(expired_bytes);",
+):
+    if marker not in egl:
+        blockers.append("GLES2 recovery-cache accounting is missing " + marker)
+lod_budget_start = egl.find("pub(crate) fn upload_lod(", lod_upload_end)
+lod_budget_end = egl.find("pub(crate) fn remove_lod(", lod_budget_start)
+if lod_budget_start < 0 or lod_budget_end < 0:
+    blockers.append("Cannot isolate GLES2 LOD recovery-cache budget")
+else:
+    lod_budget = egl[lod_budget_start:lod_budget_end]
+    for marker in (
+        "lod_recovery_bytes(&replacement)",
+        "next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES",
+        "self.renderer.upload_lod(key, &replacement.solid, &replacement.translucent)?;",
+        "self.cached_lods.insert(key, replacement);",
+        "self.recovery_cache_bytes = next_bytes;",
+    ):
+        if marker not in lod_budget:
+            blockers.append("GLES2 LOD recovery-cache budget is missing " + marker)
 for marker in (
     "for (key, section) in &self.cached_sections",
     "for (key, tile) in &self.cached_lods",
