@@ -16,6 +16,7 @@ def read(relative: str) -> str:
 
 game = read("crates/horizon-client/src/game.rs")
 launcher = read("crates/horizon-client/src/android/launcher.rs")
+launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
@@ -30,10 +31,11 @@ if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
 if "renderer: Option<Renderer>" in game:
     blockers.append("Game still owns a concrete wgpu Renderer")
-if "renderer: Option<Renderer>" in launcher:
-    blockers.append("Launcher still owns a separate concrete wgpu Renderer")
+if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
+    blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
-    blockers.append("Launcher still constructs its loading renderer through wgpu")
+    if "if self.catalog.config.renderer == crate::catalog::RendererMode::OpenGl" not in launcher or "super::gles2_egl::Runtime::new(&window)" not in launcher:
+        blockers.append("Launcher OpenGL selection does not initialize native EGL/GLES2")
 if "pub(crate) mod gles2_egl;" not in android_main:
     blockers.append("Android entry does not expose the native EGL runtime")
 if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)" not in egl:
@@ -44,12 +46,15 @@ if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &
 # member-call syntax so a declaration or TODO cannot satisfy the live-path gate.
 game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
 launcher_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher, flags=re.S)
+launcher_pages_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher_pages, flags=re.S)
 if not re.search(r"\.\s*draw_sections\s*\(", game_code):
     blockers.append("No Game call site submits streamed terrain to GLES2")
 if not re.search(r"\.\s*draw_hud\s*\(", game_code):
     blockers.append("No Game call site submits the live HUD to GLES2")
-if not re.search(r"\.\s*draw_pages\s*\(", launcher_code):
-    blockers.append("Launcher UI draw loop is missing")
+if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
+    blockers.append("Launcher page builder does not submit HUD through the selected backend")
+if "r.present(generation)" not in launcher_pages_code:
+    blockers.append("Launcher GLES2 HUD submission does not present the EGL frame")
 required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
 missing = [name for name in required_passes if name not in frame]
 if missing:
