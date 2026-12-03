@@ -21,6 +21,7 @@ android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
+gfx = read("crates/horizon-client-render/src/gfx.rs")
 blockers = []
 native_build = read("patches/horizon-078/gles2-native-build.py")
 
@@ -42,6 +43,15 @@ for marker in ("frame.darkness.0", "frame.night_vision", "frame.block_flicker", 
 for marker in ("sky.sky_light_factor", "sky.sky_light_color", "sky.block_light_tint", "sky.ambient_light_color", "pixels.fill(255)"):
     if marker not in lightmap:
         blockers.append("GLES2 lightmap parity implementation is missing " + marker)
+wgpu_lightmap_start = gfx.find("fn update_lightmap(")
+wgpu_lightmap_end = gfx.find("fn animate(", wgpu_lightmap_start)
+if wgpu_lightmap_start < 0 or wgpu_lightmap_end < 0:
+    blockers.append("Cannot isolate the pinned WGPU lightmap reference implementation")
+else:
+    wgpu_lightmap = gfx[wgpu_lightmap_start:wgpu_lightmap_end]
+    for marker in ("brightness(block_level)", "brightness(sky_level)", "sky.sky_light_factor", "sky.ambient_light_color", "sky.block_light_tint", "boss_darken", "inverted.powi(4)", "pixels[i + 3]"):
+        if marker not in wgpu_lightmap:
+            blockers.append("Pinned WGPU lightmap reference is missing " + marker)
 if "pub mod gles2_lightmap;" not in read("crates/horizon-client-render/src/lib.rs"):
     blockers.append("GLES2 lightmap module is not exposed by horizon-client-render")
 if "fullbright_is_opaque_white" not in lightmap or "normal_lightmap_has_rgba_alpha" not in lightmap:
