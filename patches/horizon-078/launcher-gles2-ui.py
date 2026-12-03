@@ -140,13 +140,17 @@ new=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
 "    fn draw_pages_with(&mut self,width:u32,height:u32,gui:&game::UiResources,\n"
 "        mut submit:impl FnMut(&HudBatch)->Result<bool>) -> Result<()> {")
 ps=once(ps,old,new,"draw dispatcher")
-ps=ps.replace("r.config.width","width").replace("r.config.height","height")
-if ps.count("r.render(&game::loading_frame(&b))?") != 2:
+draw_start=ps.index("    fn draw_pages_with(")
+draw_end=ps.index("    /// Material Design 3 Library",draw_start)
+draw=ps[draw_start:draw_end]
+draw=draw.replace("r.config.width","width").replace("r.config.height","height")
+if draw.count("r.render(&game::loading_frame(&b))?") != 2:
     raise SystemExit("Expected exactly two launcher HUD submit sites")
-ps=ps.replace("r.render(&game::loading_frame(&b))?","submit(&b)?")
+draw=draw.replace("r.render(&game::loading_frame(&b))?","submit(&b)?")
+if "r.config." in draw or "r.render(" in draw or "r.suspended" in draw:
+    raise SystemExit("Concrete WGPU references remain in shared page builder")
+ps=ps[:draw_start]+draw+ps[draw_end:]
 if "    gfx::Renderer,\n" in ps:
     ps=once(ps,"    gfx::Renderer,\n","","unused Renderer import")
-if "r.config." in ps or "r.render(" in ps or "r.suspended" in ps:
-    raise SystemExit("Concrete WGPU references remain in shared page builder")
 pp.write_text(ps,encoding="utf-8")
 lp.write_text(ls,encoding="utf-8")
