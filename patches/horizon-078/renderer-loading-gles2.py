@@ -81,7 +81,7 @@ old = """        match loading_renderer(
             }
         }"""
 new = """        #[cfg(target_os = "android")]
-        let use_gles2 = matches!(
+        let use_gles2 = !offscreen && matches!(
             rendering_api(&self.settings),
             horizon_client::graphics::GraphicsApi::OpenGl
         );
