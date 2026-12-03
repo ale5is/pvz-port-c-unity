@@ -1005,6 +1005,8 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
+        // A failed HUD draw must not leave the previous frame eligible for swap.
+        self.hud_ready = false;
         // EGL back buffers are undefined after a swap. Start every launcher
         // page with a deterministic opaque clear before drawing its full HUD.
         self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])?;
