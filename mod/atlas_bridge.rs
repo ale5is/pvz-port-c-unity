@@ -197,6 +197,9 @@ pub(super) fn frame(game: &mut Game<'_>) {
     );
     m::with(|state| state.want_cut(cut));
     share_client(game, &settings);
+    // Keep the optional new/old chunk overlay populated on remote servers.
+    // The checker skips integrated worlds and has its own bounded time budget.
+    check_new_chunks(game);
     scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
     scan_biomes(game, cut, native_player.x, native_player.z);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
