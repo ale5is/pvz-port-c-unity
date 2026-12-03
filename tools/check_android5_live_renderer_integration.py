@@ -54,7 +54,7 @@ for marker in (
     "CPU/GPU asset handoff",
     "Runtime ownership and failure behavior",
     "Required integration gate",
-    "No full Game pass graph, EGL Game handoff, final build or TV gameplay validation is claimed",
+    "The upstream Game still contains WGPU-specific renderer ownership",
 ):
     if marker not in frame_contract:
         blockers.append("Android 5 Game frame migration contract is missing " + marker)
