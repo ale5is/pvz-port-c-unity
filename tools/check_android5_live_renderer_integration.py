@@ -27,6 +27,8 @@ if "hud_ready: bool" not in native_build or "if !self.initialized && !self.hud_r
     blockers.append("Native GLES2 runtime cannot present HUD-only launcher frames before terrain assets load")
 if "self.hud_ready = true" not in native_build:
     blockers.append("Native GLES2 HUD submission does not unlock EGL presentation")
+if "self.hud_ready = false;\n        // EGL back buffers are undefined" not in native_build:
+    blockers.append("Native GLES2 HUD draw does not invalidate the previous frame before rendering")
 if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
 if "GLES2 context changed before presentation; redraw the HUD on the restored context" not in native_build:
