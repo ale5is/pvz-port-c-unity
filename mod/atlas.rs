@@ -2126,7 +2126,7 @@ settings! {
     biome_map: bool = false, "biome_map", "Surface Biome Colour Map", Layers, Kind::Toggle;
     cave_biome_map: bool = false, "cave_biome_map", "Cave Biome Colour Map", Layers, Kind::Toggle;
     show_water: bool = true, "show_water", "Water Layer", Layers, Kind::Toggle;
-    always_map_caves: bool = true, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
+    always_map_caves: bool = false, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
     layer_y: i32 = 64, "layer", "Layer Mode Height", BlockMap,
@@ -8852,6 +8852,7 @@ mod tests {
         assert!(!settings.round, "square is the default shape");
         assert!(!settings.rotate, "north-up is the default orientation");
         assert_eq!(settings.zoom, 1.0);
+        assert!(!settings.always_map_caves, "fresh installs do not pre-scan every underground height band");
         assert_eq!(CORNER_CHOICES.len(), 4);
         assert_eq!(SHAPES, &[("square", "Square"), ("round", "Round")]);
     }
@@ -11298,6 +11299,8 @@ mod tests {
 
     #[test]
     fn atlas_scans_surface_and_every_cave_slice_without_standing_in_them() {
+        let defaults = Settings::default();
+        assert_eq!(cuts_for_chunk(-64, 319, Cut::Surface, defaults.always_map_caves, defaults.always_map_surface), vec![Cut::Surface]);
         let cuts = cuts_for_chunk(-64, 319, Cut::Below(47), true, true);
         assert_eq!(cuts[0], Cut::Below(47));
         assert_eq!(cuts[1], Cut::Surface);
