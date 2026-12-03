@@ -28,8 +28,13 @@ anchors = (
     "            App::Loading(loading) => {\n                loading.surface_lost = true;\n                if !loading.renderer_job_gl",
 )
 for anchor in anchors:
-    if source.count(anchor) != 1:
-        raise SystemExit(f"Upstream anchor count {source.count(anchor)}: {anchor[:90]}")
+    count = source.count(anchor)
+    # This generic framebuffer block occurs in multiple Loading/Game paths;
+    # its replacement is deliberately scoped to Loading::draw below.
+    if count != 1 and not anchor.startswith("        let Some(size) = self"):
+        raise SystemExit(f"Upstream anchor count {count}: {anchor[:90]}")
+    if anchor.startswith("        let Some(size) = self") and count < 1:
+        raise SystemExit("Loading framebuffer-size anchor is missing")
 if main_source.count("pub(crate) mod gles2_egl;") != 1:
     raise SystemExit("Native GLES2 EGL module is not available")
 
