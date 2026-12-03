@@ -28,13 +28,11 @@ anchors = (
     "            App::Loading(loading) => {\n                loading.surface_lost = true;\n                if !loading.renderer_job_gl",
 )
 for anchor in anchors:
+    if anchor.startswith("        let Some(size) = self"):
+        continue  # Checked in the scoped Loading::draw block below.
     count = source.count(anchor)
-    # This generic framebuffer block occurs in multiple Loading/Game paths;
-    # its replacement is deliberately scoped to Loading::draw below.
-    if count != 1 and not anchor.startswith("        let Some(size) = self"):
+    if count != 1:
         raise SystemExit(f"Upstream anchor count {count}: {anchor[:90]}")
-    if anchor.startswith("        let Some(size) = self") and count < 1:
-        raise SystemExit("Loading framebuffer-size anchor is missing")
 if main_source.count("pub(crate) mod gles2_egl;") != 1:
     raise SystemExit("Native GLES2 EGL module is not available")
 
@@ -135,8 +133,14 @@ draw_end = source.find("fn finish(&mut self, loaded: Loaded)", draw_start)
 if draw_start < 0 or draw_end < 0:
     raise SystemExit("Could not isolate Loading::draw before framebuffer migration")
 draw_section = source[draw_start:draw_end]
-draw_section = once(
-    draw_section,
+size_anchors = (
+    """        let Some(size) = self
+            .renderer
+            .as_ref()
+            .map(|r| [r.metrics().width, r.metrics().height])
+        else {
+            return;
+        };""",
     """        let Some(size) = self
             .renderer
             .as_ref()
@@ -144,8 +148,15 @@ draw_section = once(
         else {
             return;
         };""",
+)
+matched_sizes = [anchor for anchor in size_anchors if draw_section.count(anchor) == 1]
+if len(matched_sizes) != 1:
+    raise SystemExit(f"Loading framebuffer anchor is ambiguous or missing: {[draw_section.count(anchor) for anchor in size_anchors]}")
+draw_section = once(
+    draw_section,
+    matched_sizes[0],
     """        let size = self.renderer.as_ref()
-            .map(|renderer| [renderer.config.width, renderer.config.height])
+            .map(|renderer| [renderer.metrics().width, renderer.metrics().height])
             .or_else(|| self.window.as_ref().map(|window| {
                 let size = window.inner_size();
                 [size.width.max(1), size.height.max(1)]
