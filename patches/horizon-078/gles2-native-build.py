@@ -697,6 +697,19 @@ struct CachedLod {
     translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
 }
 
+const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
+    let vertices = section.solid.len().checked_add(section.translucent.len())?;
+    vertices.checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
+        .checked_add(section.ranges.len().checked_mul(std::mem::size_of::<u32>())?)
+}
+
+fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
+    let vertices = tile.solid.len().checked_add(tile.translucent.len())?;
+    vertices.checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())
+}
+
 struct CachedAssets {
     sprite_pixels: Arc<[u8]>,
 
@@ -719,6 +732,8 @@ pub(crate) struct Runtime {
     initialized: bool,
     hud_ready: bool,
     cached_assets: Option<CachedAssets>,
+    /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
+    recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
     cached_lods: std::collections::HashMap<[i32; 3], CachedLod>,
     retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>,
@@ -733,7 +748,8 @@ impl Runtime {
         Ok(Self {
             renderer, egl, context_generation, window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
-            cached_assets: None, cached_sections: std::collections::HashMap::new(),
+            cached_assets: None, recovery_cache_bytes: 0,
+            cached_sections: std::collections::HashMap::new(),
             cached_lods: std::collections::HashMap::new(),
             retiring_lods: std::collections::HashMap::new(),
         })
@@ -962,9 +978,25 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
+        let replacement = CachedSection { solid, translucent, ranges };
+        let replacement_bytes = section_recovery_bytes(&replacement)
+            .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
+        let previous_bytes = self.cached_sections.get(&key)
+            .and_then(section_recovery_bytes).unwrap_or(0);
+        let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
+            .and_then(|used| used.checked_add(replacement_bytes))
+            .ok_or_else(|| "Horizon section recovery-cache accounting overflow".to_owned())?;
+        if next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Horizon terrain recovery cache budget exceeded: {} MiB used, {} MiB limit",
+                next_bytes / (1024 * 1024),
+                MAX_TERRAIN_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
         self.ensure_context_current()?;
-        self.renderer.upload_section(key, &solid, &translucent, &ranges)?;
-        self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });
+        self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;
+        self.cached_sections.insert(key, replacement);
+        self.recovery_cache_bytes = next_bytes;
         Ok(())
     }
 
@@ -995,10 +1027,26 @@ impl Runtime {
         if !(0..=22).contains(&key[2]) {
             return Err("Horizon LOD level must be between 0 and 22".to_owned());
         }
+        let replacement = CachedLod { solid, translucent };
+        let replacement_bytes = lod_recovery_bytes(&replacement)
+            .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?;
+        let previous_bytes = self.cached_lods.get(&key).and_then(lod_recovery_bytes).unwrap_or(0)
+            .saturating_add(self.retiring_lods.get(&key).and_then(|(tile, _)| lod_recovery_bytes(tile)).unwrap_or(0));
+        let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
+            .and_then(|used| used.checked_add(replacement_bytes))
+            .ok_or_else(|| "Horizon LOD recovery-cache accounting overflow".to_owned())?;
+        if next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Horizon terrain recovery cache budget exceeded: {} MiB used, {} MiB limit",
+                next_bytes / (1024 * 1024),
+                MAX_TERRAIN_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
         self.ensure_context_current()?;
-        self.renderer.upload_lod(key, &solid, &translucent)?;
+        self.renderer.upload_lod(key, &replacement.solid, &replacement.translucent)?;
         self.retiring_lods.remove(&key);
-        self.cached_lods.insert(key, CachedLod { solid, translucent });
+        self.cached_lods.insert(key, replacement);
+        self.recovery_cache_bytes = next_bytes;
         Ok(())
     }
 
@@ -1026,6 +1074,8 @@ impl Runtime {
         self.renderer.clear_lods()?;
         self.cached_lods.clear();
         self.retiring_lods.clear();
+        self.recovery_cache_bytes = self.cached_sections.values()
+            .filter_map(section_recovery_bytes).fold(0usize, usize::saturating_add);
         Ok(())
     }
 
@@ -1035,7 +1085,15 @@ impl Runtime {
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
         self.renderer.remove_column(x, z)?;
-        self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);
+        let mut removed_bytes = 0usize;
+        self.cached_sections.retain(|key, section| {
+            let keep = key[0] != x || key[2] != z;
+            if !keep {
+                removed_bytes = removed_bytes.saturating_add(section_recovery_bytes(section).unwrap_or(usize::MAX));
+            }
+            keep
+        });
+        self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(removed_bytes);
         Ok(())
     }
 
@@ -1046,6 +1104,10 @@ impl Runtime {
         self.ensure_context_current()?;
         self.renderer.clear_sections()?;
         self.cached_sections.clear();
+        self.recovery_cache_bytes = self.cached_lods.values()
+            .filter_map(lod_recovery_bytes)
+            .chain(self.retiring_lods.values().filter_map(|(tile, _)| lod_recovery_bytes(tile)))
+            .fold(0usize, usize::saturating_add);
         Ok(())
     }
 
@@ -1058,9 +1120,15 @@ impl Runtime {
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
         self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance)?;
-        self.retiring_lods.retain(|_, (_, retired_at)| {
-            retired_at.elapsed() < Duration::from_millis(600)
+        let mut expired_bytes = 0usize;
+        self.retiring_lods.retain(|_, (tile, retired_at)| {
+            let keep = retired_at.elapsed() < Duration::from_millis(600);
+            if !keep {
+                expired_bytes = expired_bytes.saturating_add(lod_recovery_bytes(tile).unwrap_or(usize::MAX));
+            }
+            keep
         });
+        self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(expired_bytes);
         Ok(())
     }
 
