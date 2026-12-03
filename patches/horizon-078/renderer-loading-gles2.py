@@ -77,9 +77,15 @@ old = """        match loading_renderer(
                 return;
             }
         }"""
-new = """        if cfg!(target_os = "android")
-            && matches!(rendering_api(&self.settings), horizon_client::graphics::GraphicsApi::OpenGl)
-        {
+new = """        #[cfg(target_os = "android")]
+        let use_gles2 = matches!(
+            rendering_api(&self.settings),
+            horizon_client::graphics::GraphicsApi::OpenGl
+        );
+        #[cfg(not(target_os = "android"))]
+        let use_gles2 = false;
+        #[cfg(target_os = "android")]
+        if use_gles2 {
             match super::gles2_egl::Runtime::new(&window) {
                 Ok(renderer) => self.gles2 = Some(renderer),
                 Err(error) => {
@@ -88,7 +94,8 @@ new = """        if cfg!(target_os = "android")
                     return;
                 }
             }
-        } else {
+        }
+        if !use_gles2 {
             match loading_renderer(
                 window.clone(), offscreen, Some(&self.boot), None, None,
                 rendering_api(&self.settings),
