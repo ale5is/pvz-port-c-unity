@@ -114,7 +114,7 @@ for name in ("world_key", "server_key", "frame", "upload_minimap", "upload_map_t
     print(("PASS: " if count == 1 else "FAIL: ") + f"bridge entry point {name}: {count}")
 
 # Keep the mobile minimap controls real and exposed: all four corners,
-# square/round shape, plus the top-right JourneyMap-style new-install default.
+# square/round shape, plus JourneyMap's top-left new-install default.
 corner_options = (
     '("top_left", "Top Left")',
     '("top_right", "Top Right")',
@@ -124,8 +124,10 @@ corner_options = (
 for marker in corner_options + (
     '("square", "Square")',
     '("round", "Round")',
-    'corner: usize = 1, "corner", "Position"',
+    'corner: usize = 0, "corner", "Position"',
     'round: bool = false, "shape", "Shape"',
+    'names: usize = 0, "names", "Display Names"',
+    'arrow_color: usize = 0, "arrow_color", "Arrow Color"',
 ):
     if marker not in core:
         missing.append(f"minimap option: {marker}")
