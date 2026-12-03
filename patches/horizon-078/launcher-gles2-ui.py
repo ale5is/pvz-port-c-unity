@@ -88,6 +88,49 @@ new=("        if let Some(renderer) = &mut self.gles2 {\n"
 "        }\n"+old)
 ls=once(ls,old,new,"suspend")
 
+size_helper=("    fn launcher_framebuffer_size(&self) -> [u32; 2] {\n"
+"        if let Some(renderer) = &self.renderer {\n"
+"            [renderer.config.width.max(1), renderer.config.height.max(1)]\n"
+"        } else if let Some(window) = &self.window {\n"
+"            let size = window.inner_size();\n"
+"            [size.width.max(1), size.height.max(1)]\n"
+"        } else {\n"
+"            [1920, 1080]\n"
+"        }\n"
+"    }\n\n"
+"    pub(super) fn ui_density(&self) -> f32 {\n"
+"        let Some(gui) = &self.gui else { return 1.0; };\n"
+"        let [width, height] = self.launcher_framebuffer_size();\n"
+"        let mut batch = HudBatch::new([width, height]);\n"
+"        Ui::mobile(&gui.atlas, &mut batch, (0.0, 0.0)).density\n"
+"    }")
+ui_old=("    pub(super) fn ui_density(&self) -> f32 {\n"
+"        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) else {\n"
+"            return 1.0;\n"
+"        };\n"
+"        let mut batch = HudBatch::new([r.config.width, r.config.height]);\n"
+"        Ui::mobile(&gui.atlas, &mut batch, (0.0, 0.0)).density\n"
+"    }")
+if ps.count(ui_old)!=1:
+    raise SystemExit("Could not uniquely locate renderer-dependent UI density")
+ps=ps.replace(ui_old,size_helper)
+touch_old=("            let (rw, rh) = self.renderer.as_ref().map_or((1920, 1080), |r| {\n"
+"                (r.config.width.max(1), r.config.height.max(1))\n"
+"            });")
+touch_new="            let [rw, rh] = self.launcher_framebuffer_size();"
+if ps.count(touch_old)!=1:
+    raise SystemExit("Could not uniquely locate touch editor framebuffer query")
+ps=ps.replace(touch_old,touch_new)
+activate_old=("        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) else {\n"
+"            return Ok(());\n"
+"        };\n"
+"        let mut b = HudBatch::new([r.config.width, r.config.height]);")
+activate_new=("        let Some(gui) = &self.gui else { return Ok(()); };\n"
+"        let [width, height] = self.launcher_framebuffer_size();\n"
+"        let mut b = HudBatch::new([width, height]);")
+if ps.count(activate_old)!=1:
+    raise SystemExit("Could not uniquely locate renderer-dependent launcher activation")
+ps=ps.replace(activate_old,activate_new)
 old=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
 "        // Page drawing borrows `self` mutably (settings and the project modal do), so lend the\n"
 "        // renderer and its resources out as plain locals while the frame is built, and put them\n"
