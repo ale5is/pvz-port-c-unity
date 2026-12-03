@@ -2126,7 +2126,7 @@ settings! {
     biome_map: bool = false, "biome_map", "Surface Biome Colour Map", Layers, Kind::Toggle;
     cave_biome_map: bool = false, "cave_biome_map", "Cave Biome Colour Map", Layers, Kind::Toggle;
     show_water: bool = true, "show_water", "Water Layer", Layers, Kind::Toggle;
-    always_map_caves: bool = false, "always_map_caves", "Always Map Caves", BlockMap, Kind::Toggle;
+    always_map_caves: bool = true, "always_map_caves", "Always Map Height Layers", BlockMap, Kind::Toggle;
     always_map_surface: bool = true, "always_map_surface", "Always Map Surface", BlockMap, Kind::Toggle;
     surface_above_caves: bool = true, "surface_above_caves", "Show Surface Above Caves", BlockMap, Kind::Toggle;
     layer_y: i32 = 64, "layer", "Layer Mode Height", BlockMap,
