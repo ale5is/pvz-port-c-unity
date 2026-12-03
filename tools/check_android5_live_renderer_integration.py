@@ -251,6 +251,10 @@ if "const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;" not in eg
 for marker in (
     "fn section_recovery_bytes(section: &CachedSection) -> Option<usize>",
     "fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize>",
+    "fn check_section_cache_budget(",
+    "fn check_lod_cache_budget(",
+    "used.checked_add(replacement)",
+    "next > MAX_TERRAIN_RECOVERY_CACHE_BYTES",
     "recovery_cache_bytes: usize",
     "self.recovery_cache_bytes = self.cached_sections.values()",
     "self.recovery_cache_bytes = self.cached_lods.values()",
