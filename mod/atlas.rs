@@ -2092,7 +2092,7 @@ const CORNER_CHOICES: &[(&str, &str)] = &[
 
 settings! {
     minimap: bool = true, "minimap", "Minimap", Main, Kind::Toggle;
-    corner: usize = 1, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
+    corner: usize = 0, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
 
     size: i32 = 25, "size", "Size", View,
         Kind::Slider { min: 10, max: 60, div: 1, unit: "%", zero: None };
@@ -8869,7 +8869,7 @@ mod tests {
     fn minimap_defaults_match_horizon_corner_map_and_expose_shape_choices() {
         let settings = Settings::default();
         assert!(settings.minimap);
-        assert_eq!(settings.corner, 1, "JourneyMap minimap defaults to the top-right corner");
+        assert_eq!(settings.corner, 0, "shared JourneyMap minimap default must match upstream");
         assert_eq!(settings.size, 25);
         assert!(!settings.round, "square is the default shape");
         assert!(!settings.rotate, "north-up is the default orientation");
@@ -8877,7 +8877,7 @@ mod tests {
         assert_eq!(settings.names, 0, "match JourneyMap no-name radar default");
         assert_eq!(settings.arrow_color, 0, "match JourneyMap red arrow default");
         assert!(!settings.always_map_caves, "fresh installs do not pre-scan every underground height band");
-        assert_eq!(CORNER_CHOICES[settings.corner], ("top_right", "Top Right"));
+        assert_eq!(CORNER_CHOICES[settings.corner], ("top_left", "Top Left"));
         assert_eq!(NAME_MODES[settings.names], ("none", "No Names"));
         assert_eq!(ARROW_COLORS[settings.arrow_color], ("red", "Red"));
         assert_eq!(CORNER_CHOICES.len(), 4);
