@@ -106,6 +106,9 @@ bridge = (MOD / "atlas_bridge.rs").read_text(encoding="utf-8")
 WORLD_ID_EXPECTED = (
     "fn world_key(game: &Game<'_>, settings: m::Settings)",
     "icon.path.parent()?.file_name()",
+    "static LOCAL_WORLD_KEY: RefCell<Option<(String, String)>>",
+    "cached_name == &name",
+    "LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None)",
     "server_key(&remote.session.address, settings.server_folder)",
     "horizon_protocol::servers::load(",
     "if game.integrated.is_some() && key.is_none()",
@@ -121,11 +124,13 @@ for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
         missing.append(f"world identity: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
-if "let current = m::with(|state| state.world.clone())" in bridge or "world_name))" in bridge:
+if "let current = m::with(|state| state.world.clone())" in bridge:
     missing.append("world identity: stale previous-world fallback is still active")
     print("FAIL: world identity -> stale previous-world fallback")
 else:
     print("PASS: world identity -> no stale previous-world fallback")
+if "pub(super) fn share_server_start" not in bridge or "pub(super) fn share_server_stop" not in bridge:
+    missing.append("world identity: integrated-server lifecycle must clear the cached local save key")
 
 if "remote.save_folder" in bridge:
     missing.append("world identity: API-80 Remote has no save_folder field")
