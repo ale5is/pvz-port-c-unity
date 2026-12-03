@@ -79,14 +79,22 @@ WORLD_ID_EXPECTED = (
     "icon.path.parent()?.file_name()",
     "server_key(&remote.session.address, settings.server_folder)",
     "horizon_protocol::servers::load(",
-    "state.world.clone()",
+    "let named = game.integrated.as_ref().map(|world| format!(\"world-{}\", world.world_name))",
     "state.load_world(key.clone(), dir.clone())",
+    "state.mini_image.clear()",
+    "state.mini_ready = false",
     "clear_minimap_sprite(game)",
 )
 for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
         missing.append(f"world identity: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
+if "let current = m::with(|state| state.world.clone())" in bridge:
+    missing.append("world identity: stale previous-world fallback is still active")
+    print("FAIL: world identity -> stale previous-world fallback")
+else:
+    print("PASS: world identity -> no stale previous-world fallback")
+
 if "remote.save_folder" in bridge:
     missing.append("world identity: API-80 Remote has no save_folder field")
     print("FAIL: world identity -> unsupported Remote::save_folder reference")
@@ -122,6 +130,7 @@ for marker in corner_options + (
     print(("PASS: " if marker in core else "FAIL: ") + f"minimap option -> {marker}")
 for marker in (
     "scan_loaded_chunks(game, cut, settings,",
+    "if cut_y > top",
     "m::scan_block_is_filtered",
     "m::scan_block_color",
 ):
