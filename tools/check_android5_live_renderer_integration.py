@@ -52,6 +52,37 @@ else:
     for marker in ("brightness(block_level)", "brightness(sky_level)", "sky.sky_light_factor", "sky.ambient_light_color", "sky.block_light_tint", "boss_darken", "inverted.powi(4)", "pixels[i + 3]"):
         if marker not in wgpu_lightmap:
             blockers.append("Pinned WGPU lightmap reference is missing " + marker)
+    # Compare the GLES2 implementation with the pinned WGPU equations in
+    # execution order. Presence-only checks miss regressions such as applying
+    # darkness before the boss tint, swapping the lightmap axes, or omitting
+    # the gamma interpolation while retaining all field names.
+    gles2_steps = (
+        "let block_brightness = brightness(block_level) * (1.4 + flicker);",
+        "let sky_brightness = brightness(sky_level) * sky.sky_light_factor;",
+        "sky.ambient_light_color[0].max(0.6 * night_vision)",
+        "color[c] += sky.sky_light_color[c] * sky_brightness;",
+        "let parabolic = (2.0 * block_level - 1.0).powi(2);",
+        "let block_color = sky.block_light_tint[c]",
+        "color[c] += block_color * block_brightness;",
+        "let darkened = color[c] * [0.7, 0.6, 0.6][c];",
+        "color[c] += (darkened - color[c]) * boss_darken;",
+        "color[c] = (color[c] - darkness).clamp(0.0, 1.0);",
+        "let max = color[0].max(color[1]).max(color[2]).max(1e-6);",
+        "let scaled = 1.0 - inverted.powi(4);",
+        "let factor = scaled / max;",
+        "*channel += (not_gamma - *channel) * gamma;",
+        "let i = (s * 16 + b) * 4;",
+        "pixels[i + 3] = 255;",
+    )
+    offsets = [lightmap.find(step) for step in gles2_steps]
+    if any(offset < 0 for offset in offsets):
+        blockers.append("GLES2 lightmap no longer matches the pinned WGPU equation sequence")
+    elif offsets != sorted(offsets):
+        blockers.append("GLES2 lightmap applies the pinned WGPU equations in a different order")
+    if "for s in 0..16" not in lightmap or "for b in 0..16" not in lightmap:
+        blockers.append("GLES2 lightmap axes no longer match the WGPU (sky, block) pixel layout")
+    if "if fullbright { pixels.fill(255); }" not in lightmap:
+        blockers.append("GLES2 fullbright override no longer matches WGPU")
 if "pub mod gles2_lightmap;" not in read("crates/horizon-client-render/src/lib.rs"):
     blockers.append("GLES2 lightmap module is not exposed by horizon-client-render")
 if "fullbright_is_opaque_white" not in lightmap or "normal_lightmap_has_rgba_alpha" not in lightmap:
