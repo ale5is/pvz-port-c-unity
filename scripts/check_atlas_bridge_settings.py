@@ -139,6 +139,15 @@ for marker in (
         missing.append(f"scanner wiring: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + marker)
 
+if "always_map_caves: bool = false" not in core:
+    missing.append("default cave scanning: fresh installs must not pre-scan every vertical cave band")
+    print("FAIL: default cave scanning -> disabled on fresh installs")
+else:
+    print("PASS: default cave scanning -> disabled on fresh installs")
+
+if "Auto mode keeps the surface map active" not in (ROOT / "PORTING_STATUS.md").read_text(encoding="utf-8"):
+    missing.append("cave-mode documentation: surface/underground selection behaviour is undocumented")
+
 if missing:
     raise SystemExit("JourneyMap API-80 bridge settings are not wired: " + "; ".join(missing))
 print("JourneyMap API-80 bridge settings checks passed.")
