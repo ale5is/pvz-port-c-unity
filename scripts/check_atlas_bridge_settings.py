@@ -205,11 +205,11 @@ for marker in (
         missing.append(f"portal discovery: {marker}")
     print(("PASS: " if present else "FAIL: ") + f"portal discovery -> {marker}")
 
-if "always_map_caves: bool = false" not in core:
-    missing.append("default cave scanning: fresh installs must not pre-scan every vertical cave band")
-    print("FAIL: default cave scanning -> disabled on fresh installs")
+if 'always_map_caves: bool = true, "always_map_caves", "Always Map Height Layers"' not in core:
+    missing.append("default height layers: fresh installs must map independent 16-block altitude bands")
+    print("FAIL: default height layers -> independent altitude bands disabled on fresh installs")
 else:
-    print("PASS: default cave scanning -> disabled on fresh installs")
+    print("PASS: default height layers -> independent altitude bands enabled on fresh installs")
 
 if "Auto mode keeps the surface map active" not in (ROOT / "PORTING_STATUS.md").read_text(encoding="utf-8"):
     missing.append("cave-mode documentation: surface/underground selection behaviour is undocumented")
