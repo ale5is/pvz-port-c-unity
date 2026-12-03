@@ -180,11 +180,18 @@ for marker in (
         missing.append(f"scanner wiring: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + marker)
 
-if "portal_scans: HashMap<(i32, i32), (u64, Instant)>" not in core or "portal_scans.clear()" not in core:
-    missing.append("portal discovery: per-dimension scan tracking and reset are not wired")
-    print("FAIL: portal discovery -> scan tracking")
-else:
-    print("PASS: portal discovery -> scan tracking")
+for marker in (
+    "portal_scans: HashMap<(i32, i32), (u64, Instant)>",
+    "portal_scans.clear()",
+    "portal_scans.retain(",
+    "pub fn wants_portal_scan(",
+    "pub fn mark_portal_scan(",
+    "portal_scans.remember_empty_chunks",
+):
+    present = marker in core or (marker == "portal_scans.remember_empty_chunks" and "portal_scans_remember_empty_chunks" in core)
+    if not present:
+        missing.append(f"portal discovery: {marker}")
+    print(("PASS: " if present else "FAIL: ") + f"portal discovery -> {marker}")
 
 if "always_map_caves: bool = false" not in core:
     missing.append("default cave scanning: fresh installs must not pre-scan every vertical cave band")
