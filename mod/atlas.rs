@@ -11348,9 +11348,13 @@ mod tests {
     }
 
     #[test]
-    fn atlas_scans_surface_and_every_cave_slice_without_standing_in_them() {
+    fn journeymap_scans_independent_height_slices_even_above_ground_by_default() {
         let defaults = Settings::default();
-        assert_eq!(cuts_for_chunk(-64, 319, Cut::Surface, defaults.always_map_caves, defaults.always_map_surface), vec![Cut::Surface]);
+        let default_cuts = cuts_for_chunk(-64, 319, Cut::Surface, defaults.always_map_caves, defaults.always_map_surface);
+        assert!(default_cuts.contains(&Cut::Surface));
+        for y in (-49..=319).step_by(16) {
+            assert!(default_cuts.contains(&Cut::Below(y)), "missing default height slice {y}");
+        }
         let cuts = cuts_for_chunk(-64, 319, Cut::Below(47), true, true);
         assert_eq!(cuts[0], Cut::Below(47));
         assert_eq!(cuts[1], Cut::Surface);
@@ -11381,9 +11385,9 @@ mod tests {
         for layer_y in [-64, 0, 64, 128, 320] {
             assert_eq!(cut_for(MapMode::Auto, layer_y, 70, false, false), Cut::Surface);
         }
-        // Raising or lowering the player in open sky must not create a new
-        // map layer; height slices are only selected in covered Auto mode,
-        // explicit Cave mode, or explicit Layer mode.
+        // The live Auto minimap stays on the surface in open sky. Background
+        // height slices are independently scanned by cuts_for_chunk above,
+        // so changing altitude never overwrites the surface or another band.
         for head in [64, 70, 96, 128, 192, 256] {
             assert_eq!(cut_for(MapMode::Auto, 64, head, false, false), Cut::Surface);
         }
