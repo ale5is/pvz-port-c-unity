@@ -24,6 +24,67 @@ lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 blockers = []
 native_build = read("patches/horizon-078/gles2-native-build.py")
+terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
+terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
+terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+
+# Rust's 24-byte source ABI is intentionally not the 48-byte GL vertex.
+# The C++ adapter expands quads, remaps atlas layers, and decodes Horizon's
+# packed color/material/light bits. Guard both sides of this boundary.
+rust_vertex = native_build.find("pub(crate) struct HorizonTerrainVertex")
+rust_vertex_end = native_build.find("/// Copy Horizon's native SectionMesh", rust_vertex)
+if rust_vertex < 0 or rust_vertex_end < 0:
+    blockers.append("Cannot isolate the Rust Horizon terrain vertex ABI")
+else:
+    rust_abi = native_build[rust_vertex:rust_vertex_end]
+    for marker in (
+        "size_of::<HorizonTerrainVertex>() == 24",
+        "offset_of!(HorizonTerrainVertex, position) == 0",
+        "offset_of!(HorizonTerrainVertex, uv) == 12",
+        "offset_of!(HorizonTerrainVertex, layer) == 16",
+        "offset_of!(HorizonTerrainVertex, light) == 18",
+        "offset_of!(HorizonTerrainVertex, color) == 20",
+    ):
+        if marker not in rust_abi:
+            blockers.append("Rust terrain vertex ABI is missing " + marker)
+for marker in (
+    "offsetof(HorizonTerrainVertex, position) == 0",
+    "offsetof(HorizonTerrainVertex, uv) == 12",
+    "offsetof(HorizonTerrainVertex, layer) == 16",
+    "offsetof(HorizonTerrainVertex, light) == 18",
+    "offsetof(HorizonTerrainVertex, color) == 20",
+    "sizeof(HorizonTerrainVertex) == 24",
+):
+    if marker not in terrain_adapter_h:
+        blockers.append("C++ Horizon terrain ABI is missing " + marker)
+for marker in (
+    "vertex.position",
+    "input.uv[0]",
+    "input.uv[1]",
+    "input.layer & 0x7fffu",
+    "input.layer & 0x8000u",
+    "input.light",
+    "input.color",
+    "quad[0]", "quad[1]", "quad[2]", "quad[3]",
+):
+    if marker not in terrain_adapter:
+        blockers.append("Horizon-to-GLES2 terrain conversion is missing " + marker)
+if "(vertex_count % 4) != 0" not in terrain_adapter or "converted.push_back(quad[2])" not in terrain_adapter:
+    blockers.append("GLES2 adapter no longer validates and expands Horizon quad meshes")
+for marker in (
+    "offsetof(Gles2TerrainVertex, position) == 0",
+    "offsetof(Gles2TerrainVertex, uv) == 12",
+    "offsetof(Gles2TerrainVertex, atlas_origin) == 20",
+    "offsetof(Gles2TerrainVertex, atlas_scale) == 28",
+    "offsetof(Gles2TerrainVertex, color) == 36",
+    "offsetof(Gles2TerrainVertex, emission) == 40",
+    "offsetof(Gles2TerrainVertex, material_flags) == 41",
+    "offsetof(Gles2TerrainVertex, light) == 42",
+    "offsetof(Gles2TerrainVertex, opaque_layer) == 44",
+    "sizeof(Gles2TerrainVertex) == 48",
+):
+    if marker not in terrain_renderer_h:
+        blockers.append("GL terrain vertex ABI is missing " + marker)
 
 if "hud_ready: bool" not in native_build or "if !self.initialized && !self.hud_ready" not in native_build:
     blockers.append("Native GLES2 runtime cannot present HUD-only launcher frames before terrain assets load")
