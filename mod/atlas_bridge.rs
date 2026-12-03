@@ -65,12 +65,13 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
         return Some(format!("world-{}", folder.to_string_lossy()));
     }
 
-    // Some API-80 launch paths do not expose the world identity until the
-    // icon is populated. Keep the already-loaded unique key during
-    // that short transition instead of switching to a shared display name.
-    let current = m::with(|state| state.world.clone()).filter(|key| key.starts_with("world-"));
+    // During world transitions API 80 can briefly leave world_icon empty.
+    // Never reuse state.world here: it may still belong to the previous save
+    // and would make the new world's chunks overwrite that map. Use the
+    // integrated world's name as a transition-safe fallback; once the icon
+    // arrives, its save-folder name becomes the canonical identity.
     let named = game.integrated.as_ref().map(|world| format!("world-{}", world.world_name));
-    current.or(named).or_else(|| Some("world".into()))
+    named.or_else(|| Some("world".into()))
 }
 
 /// API-80 adapter: keep world discovery and chunk scanning independent of
@@ -324,6 +325,14 @@ fn scan_loaded_chunks(
             let (key_ref, chunk) = *entry;
             let key = *key_ref;
             let top = *top;
+            // A cave/layer cut above this chunk's highest solid section is
+            // open sky, not another copy of its surface map. Do not publish
+            // duplicate surface terrain into every upper height band.
+            if let m::Cut::Below(cut_y) = current_cut {
+                if cut_y > top {
+                    continue;
+                }
+            }
             let interval = if current_cut == cut { 1.0 } else { 5.0 };
             if !m::with(|state| state.wants_scan(current_cut, key, revision, interval)) {
                 continue;
