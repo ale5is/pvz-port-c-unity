@@ -75,4 +75,16 @@ new=("        let gui = game::UiResources {\n"
 ls=once(ls,old,new,"open")
 ls=once(ls,"            self.renderer = None;\n            self.window = None;\n            self.gui = None;",
 "            self.gles2 = None;\n            self.renderer = None;\n            self.window = None;\n            self.gui = None;","handoff")
-ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            gui: None;","constructor")
+ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            gui: None,","constructor")
+
+old=("        if let Some(renderer) = &mut self.renderer {\n"
+"            renderer.suspend_surface();\n"
+"        }")
+new=("        if let Some(renderer) = &mut self.gles2 {\n"
+"            let generation = renderer.window_generation();\n"
+"            if let Err(error) = renderer.suspend(generation) {\n"
+"                log::error!(\"Native GLES2 launcher suspend failed: {error}\");\n"
+"            }\n"
+"        }\n"+old)
+ls=once(ls,old,new,"suspend")
+lp.write_text(ls,encoding="utf-8")
