@@ -169,6 +169,9 @@ for marker in corner_options + (
     print(("PASS: " if marker in core else "FAIL: ") + f"minimap option -> {marker}")
 for marker in (
     "scan_loaded_chunks(game, cut, settings,",
+    "scan_portals(game, settings,",
+    "PORTAL_KINDS",
+    "wants_portal_scan(key, revision, 5.0)",
     "if cut_y > top",
     "m::scan_block_is_filtered",
     "m::scan_block_color",
@@ -176,6 +179,12 @@ for marker in (
     if marker not in bridge:
         missing.append(f"scanner wiring: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + marker)
+
+if "portal_scans: HashMap<(i32, i32), (u64, Instant)>" not in core or "portal_scans.clear()" not in core:
+    missing.append("portal discovery: per-dimension scan tracking and reset are not wired")
+    print("FAIL: portal discovery -> scan tracking")
+else:
+    print("PASS: portal discovery -> scan tracking")
 
 if "always_map_caves: bool = false" not in core:
     missing.append("default cave scanning: fresh installs must not pre-scan every vertical cave band")
