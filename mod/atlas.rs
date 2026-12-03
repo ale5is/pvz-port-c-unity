@@ -9091,8 +9091,19 @@ mod tests {
     fn world_files_are_plain_names() {
         assert_eq!(world_file("server-mc.hypixel.net:25565"), "server-mc.hypixel.net_25565.txt");
         assert_eq!(world_file("world-New World"), "world-New_World.txt");
-        let d = map_dir(std::path::Path::new("/d"), "world-A B", NETHER);
+        let root = std::path::Path::new("/d");
+        let d = map_dir(root, "world-A B", NETHER);
         assert_eq!(d, PathBuf::from("/d/maps/world-A_B/minecraft_the_nether"));
+        assert_ne!(
+            map_dir(root, "world-A", OVERWORLD),
+            map_dir(root, "world-B", OVERWORLD),
+            "different local save keys must never share terrain or waypoints"
+        );
+        assert_ne!(
+            map_dir(root, "world-A", OVERWORLD),
+            map_dir(root, "world-A", NETHER),
+            "dimensions keep independent terrain and biome cuts"
+        );
     }
 
     #[test]
