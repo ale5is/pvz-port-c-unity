@@ -63,6 +63,8 @@ if "fn launcher_framebuffer_size(&self) -> [u32; 2]" not in launcher_pages_code:
     blockers.append("Launcher touch and activation paths lack backend-neutral framebuffer dimensions")
 if "let (Some(r), Some(gui)) = (&self.renderer, &self.gui)" in launcher_pages_code:
     blockers.append("Launcher activation still requires a WGPU renderer and blocks GLES2 input")
+if "let [rw, rh] = self.launcher_framebuffer_size();" not in launcher_pages_code or "let [width, height] = self.launcher_framebuffer_size();" not in launcher_pages_code:
+    blockers.append("Launcher touch editor or activation still reads WGPU-only framebuffer dimensions")
 required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
 missing = [name for name in required_passes if name not in frame]
 if missing:
