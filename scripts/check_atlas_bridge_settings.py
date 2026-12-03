@@ -211,7 +211,7 @@ if 'always_map_caves: bool = true, "always_map_caves", "Always Map Height Layers
 else:
     print("PASS: default height layers -> independent altitude bands enabled on fresh installs")
 
-if "Auto mode keeps the surface map active" not in (ROOT / "PORTING_STATUS.md").read_text(encoding="utf-8"):
+if "Auto mode still selects the surface or current cave slice" not in (ROOT / "PORTING_STATUS.md").read_text(encoding="utf-8"):
     missing.append("cave-mode documentation: surface/underground selection behaviour is undocumented")
 
 if missing:
