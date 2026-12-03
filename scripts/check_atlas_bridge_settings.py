@@ -183,7 +183,7 @@ for marker in (
 for marker in (
     "portal_scans: HashMap<(i32, i32), (u64, Instant)>",
     "portal_scans.clear()",
-    "portal_scans\\n            .retain(",
+    "portal_scans\n            .retain(",
     "pub fn wants_portal_scan(",
     "pub fn mark_portal_scan(",
     "portal_scans.remember_empty_chunks",
