@@ -20,7 +20,12 @@ android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 blockers = []
+native_build = read("patches/horizon-078/gles2-native-build.py")
 
+if "hud_ready: bool" not in native_build or "if !self.initialized && !self.hud_ready" not in native_build:
+    blockers.append("Native GLES2 runtime cannot present HUD-only launcher frames before terrain assets load")
+if "self.hud_ready = true" not in native_build:
+    blockers.append("Native GLES2 HUD submission does not unlock EGL presentation")
 if "renderer: Option<Renderer>" in game:
     blockers.append("Game still owns a concrete wgpu Renderer")
 if "renderer: Option<Renderer>" in launcher:
