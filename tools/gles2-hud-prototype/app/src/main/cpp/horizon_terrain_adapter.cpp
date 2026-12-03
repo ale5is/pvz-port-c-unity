@@ -272,17 +272,21 @@ bool upload_horizon_lod(Gles2TerrainRenderer* renderer,
                         const HorizonTerrainVertex* solid, std::size_t solid_count,
                         const HorizonTerrainVertex* translucent,
                         std::size_t translucent_count,
-                        const Gles2TerrainAtlas& atlas, float uv_steps,
+                        const Gles2TerrainAtlas& atlas,
                         std::string* error) {
     if (!renderer || !key || key[2] < 0 || key[2] > 22) {
         set_error(error, "Horizon LOD upload requires a renderer and a valid x/z/level key");
         return false;
     }
+    // TerrainVertex::tiled packs one UV step per 1/32 block. Sections use
+    // UV_STEPS (1/32768), but distant tiles must retain their block-scale
+    // repetition or their textures collapse to a tiny fraction of one sprite.
+    constexpr float HORIZON_TILED_UV_STEPS = 32.0f;
     std::vector<Gles2TerrainVertex> converted_solid;
     std::vector<Gles2TerrainVertex> converted_translucent;
-    if (!convert_horizon_terrain_vertices(solid, solid_count, atlas, uv_steps,
+    if (!convert_horizon_terrain_vertices(solid, solid_count, atlas, HORIZON_TILED_UV_STEPS,
                                           &converted_solid, error) ||
-        !convert_horizon_terrain_vertices(translucent, translucent_count, atlas, uv_steps,
+        !convert_horizon_terrain_vertices(translucent, translucent_count, atlas, HORIZON_TILED_UV_STEPS,
                                           &converted_translucent, error)) {
         return false;
     }
