@@ -3824,6 +3824,10 @@ pub struct State {
     /// When each loaded chunk was last scanned for a cut, and the world's
     /// revision then.
     pub scans: HashMap<(Cut, (i32, i32)), (u64, Instant)>,
+    /// Portal discovery is independent of terrain cuts and also remembers
+    /// chunks with no portal, so enabling the overlay does not rescan them
+    /// every frame. The revision refreshes marks after block changes.
+    pub portal_scans: HashMap<(i32, i32), (u64, Instant)>,
     /// Partial terrain tiles are private until all 256 columns are scanned.
     scan_progress: HashMap<(Cut, (i32, i32)), (u64, usize, Tile)>,
     /// Biome scans are tracked independently of terrain cuts.
@@ -4615,6 +4619,7 @@ impl State {
         self.map_shown = None;
         self.other_maps.open(None);
         self.scans.clear();
+        self.portal_scans.clear();
         self.scan_progress.clear();
         self.biome_scans.clear();
         self.biome_progress.clear();
@@ -4891,6 +4896,20 @@ impl State {
         self.maps.new_chunks.put(chunk, if new { NEW_CHUNK } else { OLD_CHUNK });
     }
 
+    /// Whether the loaded chunk needs a portal scan: new, or its world
+    /// revision changed and the refresh interval elapsed.
+    pub fn wants_portal_scan(&self, chunk: (i32, i32), revision: u64, every: f64) -> bool {
+        match self.portal_scans.get(&chunk) {
+            None => true,
+            Some(&(rev, at)) => rev != revision && at.elapsed().as_secs_f64() >= every,
+        }
+    }
+
+    /// Records a completed portal scan, including chunks that contain none.
+    pub fn mark_portal_scan(&mut self, chunk: (i32, i32), revision: u64) {
+        self.portal_scans.insert(chunk, (revision, Instant::now()));
+    }
+
     /// Chunk `chunk` of the player's dimension holds portals of `kinds`
     /// (0: none).
     pub fn put_portals(&mut self, chunk: (i32, i32), kinds: u8) {
@@ -4902,6 +4921,8 @@ impl State {
             self.scans
                 .retain(|(_, (x, z)), _| (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius);
         }
+        self.portal_scans
+            .retain(|(x, z), _| (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius);
         self.scan_progress
             .retain(|(_, (x, z)), _| (x - centre.0).abs() <= radius && (z - centre.1).abs() <= radius);
     }
@@ -9791,6 +9812,18 @@ mod tests {
         s.open_list(None);
         let (_, w) = s.screen([480.0, 270.0], [0.0, 0.0], None, &measure);
         assert!(w.iter().any(|x| x.action == Action::ToggleAll));
+    }
+
+    #[test]
+    fn portal_scans_remember_empty_chunks_and_refresh_changed_chunks() {
+        let mut state = State::default();
+        let chunk = (4, -7);
+        assert!(state.wants_portal_scan(chunk, 10, 5.0));
+        state.mark_portal_scan(chunk, 10);
+        state.put_portals(chunk, 0);
+        assert!(!state.wants_portal_scan(chunk, 10, 5.0), "empty chunks are still marked scanned");
+        assert!(!state.wants_portal_scan(chunk, 11, 5.0), "wait for the refresh interval after a revision change");
+        assert!(state.wants_portal_scan(chunk, 11, 0.0), "changed chunks become eligible for a refresh");
     }
 
     #[test]
