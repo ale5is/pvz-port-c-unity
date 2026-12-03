@@ -1119,6 +1119,28 @@ impl Runtime {
         self.egl.present()
     }
 
+    /// Rebuild the same lightmap used by the WGPU renderer from the live Horizon frame.
+    /// The caller supplies the active gamma and fullbright settings; upload and CPU
+    /// recovery-cache replacement stay on the EGL owner thread.
+    pub(crate) fn update_lightmap_from_frame(
+        &mut self,
+        generation: WindowGeneration,
+        frame: &horizon_client_render::gfx::Frame<'_>,
+        gamma: f32,
+        fullbright: bool,
+    ) -> Result<(), String> {
+        let pixels = horizon_client_render::gles2_lightmap::build(
+            &frame.sky,
+            frame.darkness.0,
+            gamma,
+            frame.night_vision,
+            frame.block_flicker,
+            frame.boss_darken,
+            fullbright,
+        );
+        self.update_lightmap(generation, &pixels)
+    }
+
     pub(crate) fn update_lightmap(&mut self, generation: WindowGeneration, rgba: &[u8]) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
