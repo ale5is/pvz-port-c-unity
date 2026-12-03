@@ -59,12 +59,12 @@ upstream_core = (MOD / "atlas-upstream" / "core.rs").read_text(encoding="utf-8")
 import re
 def parse_setting_defaults(source):
     start = source.index("settings! {")
-    end = source.index("\\n}", start)
+    end = source.index("\n}", start)
     block = source[start:end]
     return {
         name: default.strip()
         for name, default in re.findall(
-            r'^\\s+(\\w+):\\s+(.+?),\\s+"[^"]+",\\s+\\w+,',
+            r'^\s+(\w+):\s+(.+?),\s+"[^"]+",\s+\w+,',
             block,
             re.MULTILINE,
         )
