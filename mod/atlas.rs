@@ -2092,7 +2092,7 @@ const CORNER_CHOICES: &[(&str, &str)] = &[
 
 settings! {
     minimap: bool = true, "minimap", "Minimap", Main, Kind::Toggle;
-    corner: usize = 1, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
+    corner: usize = 0, "corner", "Position", Main, Kind::Choice(CORNER_CHOICES);
 
     size: i32 = 25, "size", "Size", View,
         Kind::Slider { min: 10, max: 60, div: 1, unit: "%", zero: None };
@@ -2163,7 +2163,7 @@ settings! {
     icons: usize = 1, "icons", "Display Icons", Radar, Kind::Choice(ICON_MODES);
     icon_size: f32 = 1.0, "icon_size", "Entity Icon Scale", Radar,
         Kind::Slider { min: 50, max: 300, div: 100, unit: "x", zero: None };
-    names: usize = 1, "names", "Display Names", Radar, Kind::Choice(NAME_MODES);
+    names: usize = 0, "names", "Display Names", Radar, Kind::Choice(NAME_MODES);
     entity_limit: i32 = 1000, "entity_limit", "Entity Number", Radar,
         Kind::Slider { min: 10, max: 1000, div: 1, unit: "", zero: None };
     height_limit: i32 = 20, "height_limit", "Entity Height Limit", Radar,
@@ -2175,7 +2175,7 @@ settings! {
     main_entity: usize = 1, "main_entity", "Main Entity As", Radar, Kind::Choice(MAIN_ENTITY);
     arrow_scale: f32 = 1.5, "arrow_scale", "Arrow Scale", Radar,
         Kind::Slider { min: 50, max: 300, div: 100, unit: "x", zero: None };
-    arrow_color: usize = 4, "arrow_color", "Arrow Color", Radar, Kind::Choice(ARROW_COLORS);
+    arrow_color: usize = 0, "arrow_color", "Arrow Color", Radar, Kind::Choice(ARROW_COLORS);
     arrow_opacity: i32 = 100, "arrow_opacity", "Arrow Opacity", Radar,
         Kind::Slider { min: 10, max: 100, div: 1, unit: "", zero: None };
     hide_invisible: bool = true, "hide_invisible", "Hide Invisible Entities", Radar, Kind::Toggle;
@@ -8847,12 +8847,17 @@ mod tests {
     fn minimap_defaults_match_horizon_corner_map_and_expose_shape_choices() {
         let settings = Settings::default();
         assert!(settings.minimap);
-        assert_eq!(settings.corner, 1, "fresh installs use the top-right corner");
+        assert_eq!(settings.corner, 0, "match JourneyMap top-left default");
         assert_eq!(settings.size, 25);
         assert!(!settings.round, "square is the default shape");
         assert!(!settings.rotate, "north-up is the default orientation");
         assert_eq!(settings.zoom, 1.0);
+        assert_eq!(settings.names, 0, "match JourneyMap no-name radar default");
+        assert_eq!(settings.arrow_color, 0, "match JourneyMap red arrow default");
         assert!(!settings.always_map_caves, "fresh installs do not pre-scan every underground height band");
+        assert_eq!(CORNER_CHOICES[settings.corner], ("top_left", "Top Left"));
+        assert_eq!(NAME_MODES[settings.names], ("none", "No Names"));
+        assert_eq!(ARROW_COLORS[settings.arrow_color], ("red", "Red"));
         assert_eq!(CORNER_CHOICES.len(), 4);
         assert_eq!(SHAPES, &[("square", "Square"), ("round", "Round")]);
     }
