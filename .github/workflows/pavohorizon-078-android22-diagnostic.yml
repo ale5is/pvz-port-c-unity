@@ -225,6 +225,9 @@ jobs:
       - name: Connect Android launcher UI to native GLES2
         run: python3 patches/horizon-078/launcher-gles2-ui.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Route Android loading HUD and EGL lifecycle through native GLES2
+        run: python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
+
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
