@@ -124,6 +124,18 @@ for marker in WORLD_ID_EXPECTED:
     if marker not in bridge:
         missing.append(f"world identity: {marker}")
     print(("PASS: " if marker in bridge else "FAIL: ") + f"world identity -> {marker}")
+
+# World identity must be resolved while the player entity is absent during
+# title-screen and world-loading transitions; an early native_player()? would
+# bypass the cache invalidation below and risk reusing the previous save key.
+world_key_start = bridge.index("fn world_key(")
+world_key_end = bridge.index("\n}\n", world_key_start)
+world_key_body = bridge[world_key_start:world_key_end]
+if "game.native_player()?" in world_key_body:
+    missing.append("world identity: player readiness must not gate world-key lifecycle")
+    print("FAIL: world identity -> key lifecycle independent of player readiness")
+else:
+    print("PASS: world identity -> key lifecycle independent of player readiness")
 if "let current = m::with(|state| state.world.clone())" in bridge:
     missing.append("world identity: stale previous-world fallback is still active")
     print("FAIL: world identity -> stale previous-world fallback")
