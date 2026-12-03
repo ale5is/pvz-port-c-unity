@@ -75,6 +75,44 @@ for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(c
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)
 
+# Game is not the only owner in the loading-to-world transition. The
+# Android Loading state still creates and draws a concrete wgpu renderer, then
+# transfers it to Game::renderer in finish(). Keep this explicit boundary in
+# the gate so adding a few GLES2 calls to Game cannot accidentally make the
+# diagnostic build appear playable while Loading still owns the surface.
+loading_start = game_code.find("struct Loading {")
+loading_impl = game_code.find("impl Loading", loading_start)
+if loading_start < 0 or loading_impl < 0:
+    blockers.append("Cannot isolate Android Loading renderer ownership")
+else:
+    loading_decl = game_code[loading_start:loading_impl]
+    if re.search(r"\\brenderer\\s*:\\s*Option<Renderer>", loading_decl):
+        blockers.append("Android Loading still owns a concrete WGPU Renderer")
+    if "gles2" not in loading_decl.lower():
+        blockers.append("Android Loading has no native GLES2 runtime owner")
+
+prepare_start = game_code.find("fn prepare_renderer(&mut self)")
+prepare_end = game_code.find("fn resumed(", prepare_start)
+if prepare_start < 0 or prepare_end < 0:
+    blockers.append("Cannot isolate Loading::prepare_renderer")
+else:
+    prepare_code = game_code[prepare_start:prepare_end]
+    if "Android 5 native GLES2 renderer is not connected to Loading/Game yet" in prepare_code:
+        blockers.append("Loading::prepare_renderer deliberately rejects native GLES2 world startup")
+    if "Renderer::new_with_context(" in prepare_code:
+        blockers.append("Loading::prepare_renderer still constructs the replacement renderer through WGPU")
+
+finish_start = game_code.find("fn finish(&mut self, loaded: Loaded)")
+finish_end = game_code.find("/// The application:", finish_start)
+if finish_start < 0 or finish_end < 0:
+    blockers.append("Cannot isolate Loading::finish handoff")
+else:
+    finish_code = game_code[finish_start:finish_end]
+    if "game.renderer = Some(renderer);" in finish_code:
+        blockers.append("Loading::finish transfers a WGPU renderer into Game instead of a native GLES2 backend")
+    if "game.gles2" not in finish_code:
+        blockers.append("Loading::finish does not transfer a native GLES2 runtime into Game")
+
 if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
     for item in blockers:
