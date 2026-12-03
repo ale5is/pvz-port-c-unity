@@ -198,13 +198,18 @@ else:
     for marker in (
         "self.ensure_window_generation(generation)?",
         "self.ensure_surface_attached()?",
+        "visible_solid_ranges(&mesh.sides, eye_in_section)?",
+        "self.check_section_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), ranges.len())?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
-        "visible_solid_ranges(&mesh.sides, eye_in_section)?",
         "self.upload_section(generation, key, solid, translucent, ranges)",
     ):
         if marker not in section_upload:
             blockers.append("Horizon section staging is missing " + marker)
+    preflight = section_upload.find("self.check_section_cache_budget(")
+    first_copy = section_upload.find("copy_section_vertices(")
+    if preflight < 0 or first_copy < 0 or preflight > first_copy:
+        blockers.append("Horizon section staging allocates duplicate vertices before checking the recovery-cache budget")
 lod_upload_start = egl.find("pub(crate) fn upload_lod_mesh(")
 lod_upload_end = egl.find("pub(crate) fn upload_lod(", lod_upload_start)
 if lod_upload_start < 0 or lod_upload_end < 0:
@@ -212,12 +217,17 @@ if lod_upload_start < 0 or lod_upload_end < 0:
 else:
     lod_upload = egl[lod_upload_start:lod_upload_end]
     for marker in (
+        "self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len())?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
         "self.upload_lod(generation, key, solid, translucent)",
     ):
         if marker not in lod_upload:
             blockers.append("Horizon LOD staging is missing " + marker)
+    preflight = lod_upload.find("self.check_lod_cache_budget(")
+    first_copy = lod_upload.find("copy_section_vertices(")
+    if preflight < 0 or first_copy < 0 or preflight > first_copy:
+        blockers.append("Horizon LOD staging allocates duplicate vertices before checking the recovery-cache budget")
 cache_upload_start = egl.find("pub(crate) fn upload_section(", section_upload_end)
 cache_upload_end = egl.find("pub(crate) fn upload_lod_mesh(", cache_upload_start)
 if cache_upload_start < 0 or cache_upload_end < 0:
