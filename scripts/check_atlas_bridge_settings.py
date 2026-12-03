@@ -52,6 +52,35 @@ for key, marker in EXPECTED.items():
 # the API-80 adapter. Check the actual helper source rather than requiring
 # their fields to be redundantly copied into atlas_bridge.rs.
 core = (MOD / "atlas.rs").read_text(encoding="utf-8")
+upstream_core = (MOD / "atlas-upstream" / "core.rs").read_text(encoding="utf-8")
+
+# All shared settings must retain the upstream JourneyMap defaults. The port
+# adds twelve Android/API-80 fields, but must not silently change upstream UX.
+import re
+def parse_setting_defaults(source):
+    start = source.index("settings! {")
+    end = source.index("\\n}", start)
+    block = source[start:end]
+    return {
+        name: default.strip()
+        for name, default in re.findall(
+            r'^\\s+(\\w+):\\s+(.+?),\\s+"[^"]+",\\s+\\w+,',
+            block,
+            re.MULTILINE,
+        )
+    }
+
+active_defaults = parse_setting_defaults(core)
+upstream_defaults = parse_setting_defaults(upstream_core)
+default_differences = {
+    key: (upstream_defaults[key], active_defaults.get(key))
+    for key in upstream_defaults
+    if active_defaults.get(key) != upstream_defaults[key]
+}
+if default_differences:
+    missing.append("upstream defaults differ: " + repr(default_differences))
+print(("PASS: " if not default_differences else "FAIL: ") + "shared JourneyMap defaults match upstream")
+
 CORE_EXPECTED = {
     "flowers": "settings.flowers",
     "plants": "settings.plants",
