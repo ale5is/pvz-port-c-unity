@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Route Android Loading HUD frames through the event-thread GLES2 runtime."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+game = root / "crates/horizon-client/src/game.rs"
+main = root / "crates/horizon-client/src/android_main.rs"
+source = game.read_text(encoding="utf-8")
+main_source = main.read_text(encoding="utf-8")
+
+def once(text, old, new, label):
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one anchor, found {count}")
+    return text.replace(old, new, 1)
+
+anchors = (
+    "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
+    "        window: None,\n        renderer: None,\n        boot:",
+    "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
+    "        match loading_renderer(\n            window.clone(),\n            offscreen,\n            Some(&self.boot),",
+    "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",
+    "        let Some(size) = self\n            .renderer\n            .as_ref()\n            .map(|r| [r.config.width, r.config.height])\n        else {\n            return;\n        };",
+    "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
+    "            App::Loading(loading) => {\n                loading.surface_lost = true;\n                if !loading.renderer_job_gl",
+)
+for anchor in anchors:
+    if source.count(anchor) != 1:
+        raise SystemExit(f"Upstream anchor count {source.count(anchor)}: {anchor[:90]}")
+if main_source.count("pub(crate) mod gles2_egl;") != 1:
+    raise SystemExit("Native GLES2 EGL module is not available")
+
+source = once(source,
+    "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
+    "    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    /// The boot screen's atlas",
+    "Loading owner")
+source = once(source,
+    "        window: None,\n        renderer: None,\n        boot:",
+    "        window: None,\n        renderer: None,\n        gles2: None,\n        boot:",
+    "Loading constructor")
+
+source = once(source,
+    "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
+    """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.surface_lost = false;
+        #[cfg(target_os = "android")]
+        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
+            let generation = renderer.window_generation();
+            let result = renderer.resume(generation, window);
+            if let Err(error) = result {
+                self.error = Some(std::io::Error::other(error).into());
+                crate::game::exit_app(event_loop);
+            }
+            return;
+        }""",
+    "Loading resume")
+
+old = """        match loading_renderer(
+            window.clone(),
+            offscreen,
+            Some(&self.boot),
+            None,
+            None,
+            rendering_api(&self.settings),
+        ) {
+            Ok(r) => self.renderer = Some(r),
+            Err(e) => {
+                #[cfg(target_os = "windows")]
+                if let Some(stop) = &boot_paint_stop {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                self.error = Some(e);
+                crate::game::exit_app(event_loop);
+                return;
+            }
+        }"""
+new = """        if cfg!(target_os = "android")
+            && matches!(rendering_api(&self.settings), horizon_client::graphics::GraphicsApi::OpenGl)
+        {
+            match super::android::gles2_egl::Runtime::new(&window) {
+                Ok(renderer) => self.gles2 = Some(renderer),
+                Err(error) => {
+                    self.error = Some(std::io::Error::other(error).into());
+                    crate::game::exit_app(event_loop);
+                    return;
+                }
+            }
+        } else {
+            match loading_renderer(
+                window.clone(), offscreen, Some(&self.boot), None, None,
+                rendering_api(&self.settings),
+            ) {
+                Ok(renderer) => self.renderer = Some(renderer),
+                Err(error) => {
+                    #[cfg(target_os = "windows")]
+                    if let Some(stop) = &boot_paint_stop {
+                        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    self.error = Some(error);
+                    crate::game::exit_app(event_loop);
+                    return;
+                }
+            }
+        }"""
+source = once(source, old, new, "Loading initial EGL")
+
+source = once(source,
+    "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",
+    """        if self.gles2.is_some() {
+            horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
+            return;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {""",
+    "Loading UI atlas")
+
+source = once(source,
+    """        let Some(size) = self
+            .renderer
+            .as_ref()
+            .map(|r| [r.config.width, r.config.height])
+        else {
+            return;
+        };""",
+    """        let size = self.renderer.as_ref()
+            .map(|renderer| [renderer.config.width, renderer.config.height])
+            .or_else(|| self.window.as_ref().map(|window| {
+                let size = window.inner_size();
+                [size.width.max(1), size.height.max(1)]
+            }));
+        let Some(size) = size else { return; };""",
+    "Loading framebuffer size")
+
+tail = """            if let Some(frame_ms) = frame_ms {
+                let cpu = now
+                    .elapsed()
+                    .saturating_sub(renderer.last_wait)
+                    .as_secs_f32()
+                    * 1000.0;
+                self.menu
+                    .frame_graph
+                    .record(frame_ms, cpu, renderer.gpu_times.last().copied());
+                renderer.gpu_times.clear();
+            }
+        }
+        let _ = horizon_client::spans::take();"""
+tail_new = """            if let Some(frame_ms) = frame_ms {
+                let cpu = now
+                    .elapsed()
+                    .saturating_sub(renderer.last_wait)
+                    .as_secs_f32()
+                    * 1000.0;
+                self.menu
+                    .frame_graph
+                    .record(frame_ms, cpu, renderer.gpu_times.last().copied());
+                renderer.gpu_times.clear();
+            }
+        } else if let Some(renderer) = &mut self.gles2 {
+            let generation = renderer.window_generation();
+            let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
+            if let Err(error) = renderer.draw_pages(generation, &batch, atlas, size)
+                .and_then(|()| renderer.present(generation))
+            {
+                log::warn!("Horizon: GLES2 loading HUD frame failed: {error}");
+            }
+        }
+        let _ = horizon_client::spans::take();"""
+source = once(source, tail, tail_new, "Loading GLES2 HUD submission")
+
+source = once(source,
+    "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
+    """        if self.gles2.is_some() {
+            return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
+        }
+        let renderer_at = Instant::now();
+        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {""",
+    "Fail-closed world handoff")
+
+source = once(source,
+    """            App::Loading(loading) => {
+                loading.surface_lost = true;
+                if !loading.renderer_job_gl""",
+    """            App::Loading(loading) => {
+                loading.surface_lost = true;
+                if let Some(renderer) = &mut loading.gles2 {
+                    let generation = renderer.window_generation();
+                    if let Err(error) = renderer.suspend(generation) {
+                        log::error!("Native GLES2 loading suspend failed: {error}");
+                    }
+                }
+                if !loading.renderer_job_gl""",
+    "Loading EGL suspend")
+
+for marker in (
+    "gles2: Option<super::gles2_egl::Runtime>",
+    "super::android::gles2_egl::Runtime::new(&window)",
+    "renderer.resume(generation, window)",
+    "renderer.suspend(generation)",
+    "renderer.draw_pages(generation, &batch, atlas, size)",
+    "renderer.present(generation)",
+    "complete Horizon Game frame backend is not integrated yet",
+):
+    if marker not in source:
+        raise SystemExit(f"Postcondition missing: {marker}")
+
+game.write_text(source, encoding="utf-8")
+print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")
