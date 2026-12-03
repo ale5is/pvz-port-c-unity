@@ -62,6 +62,13 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
     if !on_server {
         SERVER_KEY.with(|key| *key.borrow_mut() = None);
     }
+    // Leaving a local world (to the title screen or a remote server) ends
+    // the lifetime of its cached save-folder identity. Without this reset,
+    // a later save with the same display name could inherit the old folder
+    // while Horizon is still loading its new world icon.
+    if game.integrated.is_none() {
+        LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None);
+    }
     if let (None, Some(remote)) = (&game.integrated, &game.remote) {
         LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None);
         return Some(server_key(&remote.session.address, settings.server_folder));
