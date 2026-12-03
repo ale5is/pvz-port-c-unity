@@ -35,11 +35,11 @@ if main_source.count("pub(crate) mod gles2_egl;") != 1:
 
 source = once(source,
     "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
-    "    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    /// The boot screen's atlas",
+    "    renderer: Option<Renderer>,\n    #[cfg(target_os = \"android\")]\n    gles2: Option<super::gles2_egl::Runtime>,\n    /// The boot screen's atlas",
     "Loading owner")
 source = once(source,
     "        window: None,\n        renderer: None,\n        boot:",
-    "        window: None,\n        renderer: None,\n        gles2: None,\n        boot:",
+    "        window: None,\n        renderer: None,\n        #[cfg(target_os = \"android\")]\n        gles2: None,\n        boot:",
     "Loading constructor")
 
 source = once(source,
@@ -80,7 +80,7 @@ old = """        match loading_renderer(
 new = """        if cfg!(target_os = "android")
             && matches!(rendering_api(&self.settings), horizon_client::graphics::GraphicsApi::OpenGl)
         {
-            match super::android::gles2_egl::Runtime::new(&window) {
+            match super::gles2_egl::Runtime::new(&window) {
                 Ok(renderer) => self.gles2 = Some(renderer),
                 Err(error) => {
                     self.error = Some(std::io::Error::other(error).into());
@@ -158,7 +158,7 @@ tail_new = """            if let Some(frame_ms) = frame_ms {
                     .record(frame_ms, cpu, renderer.gpu_times.last().copied());
                 renderer.gpu_times.clear();
             }
-        } else if let Some(renderer) = &mut self.gles2 {
+        }\n        #[cfg(target_os = \"android\")]\n        if let Some(renderer) = &mut self.gles2 {
             let generation = renderer.window_generation();
             let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
             if let Err(error) = renderer.draw_pages(generation, &batch, atlas, size)
