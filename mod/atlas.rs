@@ -11347,6 +11347,12 @@ mod tests {
         for layer_y in [-64, 0, 64, 128, 320] {
             assert_eq!(cut_for(MapMode::Auto, layer_y, 70, false, false), Cut::Surface);
         }
+        // Raising or lowering the player in open sky must not create a new
+        // map layer; height slices are only selected in covered Auto mode,
+        // explicit Cave mode, or explicit Layer mode.
+        for head in [64, 70, 96, 128, 192, 256] {
+            assert_eq!(cut_for(MapMode::Auto, 64, head, false, false), Cut::Surface);
+        }
         assert_eq!(cut_for(MapMode::Auto, 64, 20, true, false), Cut::Below(31));
         assert_eq!(cut_for(MapMode::Auto, 64, 100, false, true), Cut::Below(111));
         assert_eq!(cut_for(MapMode::Cave, 64, 70, false, false), Cut::Below(79));
