@@ -14,6 +14,7 @@ def read(relative: str) -> str:
         raise SystemExit(f"BLOCKED: required source is missing: {relative}")
     return path.read_text(encoding="utf-8")
 
+blockers = []
 game = read("crates/horizon-client/src/game.rs")
 streaming_contract = read("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 for marker in (
@@ -49,7 +50,6 @@ frame = read("crates/horizon-client-render/src/frame.rs")
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
-blockers = []
 native_build = read("patches/horizon-078/gles2-native-build.py")
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
