@@ -116,7 +116,8 @@ source = once(source, old, new, "Loading initial EGL")
 
 source = once(source,
     "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",
-    """        if self.gles2.is_some() {
+    """        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
             horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
             return;
         }
@@ -179,7 +180,8 @@ source = once(source, tail, tail_new, "Loading GLES2 HUD submission")
 
 source = once(source,
     "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
-    """        if self.gles2.is_some() {
+    """        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
             return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
         }
         let renderer_at = Instant::now();
