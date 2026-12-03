@@ -699,15 +699,23 @@ struct CachedLod {
 
 const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
+fn section_recovery_size(solid: usize, translucent: usize, ranges: usize) -> Option<usize> {
+    solid.checked_add(translucent)?
+        .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
+        .checked_add(ranges.checked_mul(std::mem::size_of::<u32>())?)
+}
+
 fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
-    let vertices = section.solid.len().checked_add(section.translucent.len())?;
-    vertices.checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
-        .checked_add(section.ranges.len().checked_mul(std::mem::size_of::<u32>())?)
+    section_recovery_size(section.solid.len(), section.translucent.len(), section.ranges.len())
+}
+
+fn lod_recovery_size(solid: usize, translucent: usize) -> Option<usize> {
+    solid.checked_add(translucent)?
+        .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())
 }
 
 fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
-    let vertices = tile.solid.len().checked_add(tile.translucent.len())?;
-    vertices.checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())
+    lod_recovery_size(tile.solid.len(), tile.translucent.len())
 }
 
 struct CachedAssets {
@@ -942,6 +950,60 @@ impl Runtime {
         self.initialized
     }
 
+    /// Reject oversized meshes before allocating duplicate CPU staging buffers.
+    fn check_section_cache_budget(
+        &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize,
+    ) -> Result<(), String> {
+        let replacement = section_recovery_size(solid, translucent, ranges)
+            .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
+        let previous = match self.cached_sections.get(&key) {
+            Some(section) => section_recovery_bytes(section)
+                .ok_or_else(|| "Existing Horizon section recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
+        let next = self.recovery_cache_bytes.checked_sub(previous)
+            .and_then(|used| used.checked_add(replacement))
+            .ok_or_else(|| "Horizon section recovery-cache accounting overflow".to_owned())?;
+        if next > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Horizon terrain recovery cache budget exceeded before staging: {} MiB used, {} MiB limit",
+                next / (1024 * 1024),
+                MAX_TERRAIN_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_lod_cache_budget(
+        &self, key: [i32; 3], solid: usize, translucent: usize,
+    ) -> Result<(), String> {
+        let replacement = lod_recovery_size(solid, translucent)
+            .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?;
+        let cached = match self.cached_lods.get(&key) {
+            Some(tile) => lod_recovery_bytes(tile)
+                .ok_or_else(|| "Existing Horizon LOD recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
+        let retiring = match self.retiring_lods.get(&key) {
+            Some((tile, _)) => lod_recovery_bytes(tile)
+                .ok_or_else(|| "Retiring Horizon LOD recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
+        let previous = cached.checked_add(retiring)
+            .ok_or_else(|| "Existing Horizon LOD recovery-cache accounting overflow".to_owned())?;
+        let next = self.recovery_cache_bytes.checked_sub(previous)
+            .and_then(|used| used.checked_add(replacement))
+            .ok_or_else(|| "Horizon LOD recovery-cache accounting overflow".to_owned())?;
+        if next > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Horizon terrain recovery cache budget exceeded before staging: {} MiB used, {} MiB limit",
+                next / (1024 * 1024),
+                MAX_TERRAIN_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn begin_frame(&mut self, generation: WindowGeneration, clear: [f32; 4]) -> Result<[u32; 2], String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
@@ -960,9 +1022,10 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
+        self.check_section_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), ranges.len())?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
-        let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
         self.upload_section(generation, key, solid, translucent, ranges)
     }
 
@@ -1010,6 +1073,7 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len())?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
         self.upload_lod(generation, key, solid, translucent)
