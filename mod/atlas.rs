@@ -3926,6 +3926,7 @@ impl Default for State {
             was_dead: false,
             maps: Maps::default(),
             scans: HashMap::new(),
+            portal_scans: HashMap::new(),
             scan_progress: HashMap::new(),
             biome_scans: HashMap::new(),
             biome_progress: HashMap::new(),
