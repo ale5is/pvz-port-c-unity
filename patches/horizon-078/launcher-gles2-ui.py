@@ -87,10 +87,11 @@ new=("        if let Some(renderer) = &mut self.gles2 {\n"
 "            }\n"
 "        }\n"+old)
 ls=once(ls,old,new,"suspend")
-lp.write_text(ls,encoding="utf-8")
 
 old=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
-"        // Page drawing borrows self mutably, so lend the renderer and its resources out.\n"
+"        // Page drawing borrows `self` mutably (settings and the project modal do), so lend the\n"
+"        // renderer and its resources out as plain locals while the frame is built, and put them\n"
+"        // back whatever the result is.\n"
 "        let Some(mut r) = self.renderer.take() else {\n"
 "            return Ok(());\n"
 "        };\n"
@@ -148,3 +149,4 @@ if "    gfx::Renderer,\n" in ps:
 if "r.config." in ps or "r.render(" in ps or "r.suspended" in ps:
     raise SystemExit("Concrete WGPU references remain in shared page builder")
 pp.write_text(ps,encoding="utf-8")
+lp.write_text(ls,encoding="utf-8")
