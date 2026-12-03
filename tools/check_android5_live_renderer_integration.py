@@ -161,6 +161,63 @@ if "pub(crate) mod gles2_egl;" not in android_main:
     blockers.append("Android entry does not expose the native EGL runtime")
 if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)" not in egl:
     blockers.append("Native EGL Runtime is not available to the Android renderer owner")
+# The low-memory TV cannot afford a second full copy of every streamed
+# section merely to support EGL context recovery. Check the actual staging
+# methods, not only the native upload ABI.
+section_upload_start = egl.find("pub(crate) fn upload_horizon_section(")
+section_upload_end = egl.find("pub(crate) fn upload_section(", section_upload_start)
+if section_upload_start < 0 or section_upload_end < 0:
+    blockers.append("Runtime cannot stage a native Horizon SectionMesh")
+else:
+    section_upload = egl[section_upload_start:section_upload_end]
+    for marker in (
+        "self.ensure_window_generation(generation)?",
+        "self.ensure_surface_attached()?",
+        "copy_section_vertices(&mesh.solid)?",
+        "copy_section_vertices(&mesh.translucent)?",
+        "visible_solid_ranges(&mesh.sides, eye_in_section)?",
+        "self.upload_section(generation, key, solid, translucent, ranges)",
+    ):
+        if marker not in section_upload:
+            blockers.append("Horizon section staging is missing " + marker)
+lod_upload_start = egl.find("pub(crate) fn upload_lod_mesh(")
+lod_upload_end = egl.find("pub(crate) fn upload_lod(", lod_upload_start)
+if lod_upload_start < 0 or lod_upload_end < 0:
+    blockers.append("Runtime cannot stage a native Horizon far-terrain mesh")
+else:
+    lod_upload = egl[lod_upload_start:lod_upload_end]
+    for marker in (
+        "copy_section_vertices(&mesh.solid)?",
+        "copy_section_vertices(&mesh.translucent)?",
+        "self.upload_lod(generation, key, solid, translucent)",
+    ):
+        if marker not in lod_upload:
+            blockers.append("Horizon LOD staging is missing " + marker)
+cache_upload_start = egl.find("pub(crate) fn upload_section(", section_upload_end)
+cache_upload_end = egl.find("pub(crate) fn upload_lod_mesh(", cache_upload_start)
+if cache_upload_start < 0 or cache_upload_end < 0:
+    blockers.append("Cannot isolate GLES2 section upload cache ownership")
+else:
+    cache_upload = egl[cache_upload_start:cache_upload_end]
+    upload_at = cache_upload.find("self.renderer.upload_section(key, &solid, &translucent, &ranges)?;")
+    cache_at = cache_upload.find("self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });")
+    if upload_at < 0 or cache_at < 0 or cache_at < upload_at:
+        blockers.append("Section CPU staging is not retained only after a successful GPU upload")
+for marker in (
+    "for (key, section) in &self.cached_sections",
+    "for (key, tile) in &self.cached_lods",
+    "for (key, (tile, _)) in &self.retiring_lods",
+):
+    if marker not in egl:
+        blockers.append("EGL context recovery omits cached terrain state: " + marker)
+remove_column_start = egl.find("pub(crate) fn remove_column(")
+remove_column_end = egl.find("pub(crate) fn clear_sections(", remove_column_start)
+if remove_column_start < 0 or remove_column_end < 0:
+    blockers.append("Cannot isolate GLES2 streamed-column removal")
+else:
+    remove_column = egl[remove_column_start:remove_column_end]
+    if "self.renderer.remove_column(x, z)?" not in remove_column or "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);" not in remove_column:
+        blockers.append("Unloaded columns are not removed from both GLES2 and its recovery cache")
 if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &frame)" in game:
     blockers.append("Game frame submission still dispatches to the wgpu-only renderer")
 # A bare substring also matches comments and method definitions. Require
