@@ -630,6 +630,7 @@ pub(crate) struct Runtime {
     window_generation: WindowGenerationClock,
     surface_attached: bool,
     initialized: bool,
+    hud_ready: bool,
     cached_assets: Option<CachedAssets>,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
     cached_lods: std::collections::HashMap<[i32; 3], CachedLod>,
@@ -644,7 +645,7 @@ impl Runtime {
         let context_generation = egl.generation()?;
         Ok(Self {
             renderer, egl, context_generation, window_generation: WindowGenerationClock::default(),
-            surface_attached: true, initialized: false,
+            surface_attached: true, initialized: false, hud_ready: false,
             cached_assets: None, cached_sections: std::collections::HashMap::new(),
             cached_lods: std::collections::HashMap::new(),
             retiring_lods: std::collections::HashMap::new(),
@@ -696,6 +697,7 @@ impl Runtime {
         self.renderer.abandon();
         self.renderer = super::gles2_native::Backend::new()?;
         self.initialized = false;
+        self.hud_ready = false;
         if let Some(assets) = self.cached_assets.as_ref() {
             let restore = (|| -> Result<(), String> {
                 self.renderer.initialize(
@@ -789,6 +791,7 @@ impl Runtime {
             self.renderer = super::gles2_native::Backend::new()?;
             self.context_generation = generation;
             self.initialized = false;
+            self.hud_ready = false;
         }
         if self.initialized {
             return Ok(context_changed);
@@ -983,7 +986,9 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
-        self.renderer.draw_hud(frame, framebuffer_size)
+        self.renderer.draw_hud(frame, framebuffer_size)?;
+        self.hud_ready = true;
+        Ok(())
     }
 
     /// Render one launcher's or game's CPU-built HUD page through the native GLES2 path.
@@ -1001,14 +1006,16 @@ impl Runtime {
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
         let frame = horizon_client_render::gles2_hud::prepare(batch, atlas);
-        self.renderer.draw_hud(&frame, framebuffer_size)
+        self.renderer.draw_hud(&frame, framebuffer_size)?;
+        self.hud_ready = true;
+        Ok(())
     }
 
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        if !self.initialized {
-            return Err("GLES2 assets must be initialized before presenting a frame".to_owned());
+        if !self.initialized && !self.hud_ready {
+            return Err("GLES2 HUD or terrain assets must be initialized before presenting a frame".to_owned());
         }
         self.ensure_context_current()?;
         self.egl.present()
