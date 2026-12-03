@@ -31,7 +31,8 @@
 - Application label: `PavoHorizon`; application ID: `com.ale5is.pavohorizon`.
 - APK output name: `PavoHorizon-1.0.0.apk`.
 - The APK workflow downloads every artifact from the pinned 26.3 manifest before Horizon preparation, verifies SHA-1, retries transient failures, and explicitly requires the LWJGL FreeType jar that previously caused a preparation failure.
-- The API-80 bridge no longer relies on a `Remote::save_folder` field absent from Horizon 0.7.8; local world identity uses the world-icon folder with a retained-key fallback, while remote server-name/domain folder modes read the saved server list once per connection.
+- The API-80 bridge no longer relies on a `Remote::save_folder` field absent from Horizon 0.7.8; local world identity uses only the world-icon parent folder. If that path is not ready during a world transition, local scanning pauses and the previous world is detached rather than reusing its key. Remote server-name/domain folder modes read the saved server list once per connection.
+- Background cave-slice pre-scanning is disabled by default. Auto mode keeps the surface map active above ground and switches to the current 16-block cave slice only when the cave detector reports a covered position; users can explicitly enable Always Map Caves to pre-map other height bands.
 - The obsolete duplicate bridge adapter block was removed; the source audit now checks that the active bridge has one definition for each entry point and no unsupported remote save-folder access.
 - APK and ARM64 check workflows remain manual-only during implementation. The APK workflow will be restored to one branch-push trigger for the final build; the PR check workflow will not launch a second compile.
 - Build artifacts are valid only when the corresponding GitHub Actions run and artifact upload both succeed. The current head has not yet produced a new APK.
