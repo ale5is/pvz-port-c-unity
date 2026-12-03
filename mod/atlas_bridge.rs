@@ -56,8 +56,10 @@ fn server_key(address: &str, mode: usize) -> String {
 /// assigning a potentially shared display-name key.
 /// Remote servers remain keyed by their configured server identity.
 fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
-    game.native_player()?;
-
+    // Resolve identity independently of player readiness. native_player() is
+    // absent during world transitions and on the title screen; returning early
+    // here would skip clearing LOCAL_WORLD_KEY and could leak the prior save's
+    // identity into the next world with a matching display name.
     let on_server = matches!((&game.integrated, &game.remote), (None, Some(_)));
     if !on_server {
         SERVER_KEY.with(|key| *key.borrow_mut() = None);
