@@ -86,10 +86,39 @@ if loading_start < 0 or loading_impl < 0:
     blockers.append("Cannot isolate Android Loading renderer ownership")
 else:
     loading_decl = game_code[loading_start:loading_impl]
-    if re.search(r"\brenderer\s*:\s*Option<Renderer>", loading_decl):
-        blockers.append("Android Loading still owns a concrete WGPU Renderer")
-    if "gles2" not in loading_decl.lower():
+    if "gles2: Option<super::gles2_egl::Runtime>" not in loading_decl:
         blockers.append("Android Loading has no native GLES2 runtime owner")
+    # WGPU remains as a fallback for non-Android/non-OpenGL builds. The
+    # Android OpenGL selection itself must exclusively construct EGL/GLES2.
+    if "renderer: Option<Renderer>" not in loading_decl:
+        blockers.append("Loading lost its non-GLES fallback renderer; review desktop startup")
+
+loading_resume_start = game_code.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)", loading_impl)
+loading_resume_end = game_code.find("fn window_event(", loading_resume_start)
+if loading_resume_start < 0 or loading_resume_end < 0:
+    blockers.append("Cannot isolate Loading::resumed")
+else:
+    loading_resume = game_code[loading_resume_start:loading_resume_end]
+    if "let use_gles2 = matches!(" not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
+        blockers.append("Android OpenGL Loading does not create EGL/GLES2 on the event thread")
+    if "if !use_gles2" not in loading_resume or "loading_renderer(" not in loading_resume:
+        blockers.append("Non-GLES loading fallback was not kept separate from the Android GLES2 path")
+
+loading_draw_start = game_code.find("fn draw(&mut self)", loading_impl)
+loading_draw_end = game_code.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
+if loading_draw_start < 0 or loading_draw_end < 0:
+    blockers.append("Cannot isolate Loading::draw")
+else:
+    loading_draw = game_code[loading_draw_start:loading_draw_end]
+    if "renderer.draw_pages(generation, &batch, atlas, size)" not in loading_draw or "renderer.present(generation)" not in loading_draw:
+        blockers.append("Loading HUD does not draw and present through native GLES2")
+    if "self.window.as_ref().map(|window|" not in loading_draw:
+        blockers.append("Loading GLES2 path cannot obtain framebuffer size without WGPU")
+
+if "renderer.resume(generation, window)" not in game_code or "renderer.suspend(generation)" not in game_code:
+    blockers.append("Loading EGL surface is not detached and restored across Android lifecycle")
+if "if self.gles2.is_some()" not in game_code or "complete Horizon Game frame backend is not integrated yet" not in game_code:
+    blockers.append("Loading-to-Game handoff does not fail closed before WGPU fallback")
 
 prepare_start = game_code.find("fn prepare_renderer(&mut self)")
 prepare_end = game_code.find("fn resumed(", prepare_start)
@@ -108,10 +137,10 @@ if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
     finish_code = game_code[finish_start:finish_end]
-    if "game.renderer = Some(renderer);" in finish_code:
-        blockers.append("Loading::finish transfers a WGPU renderer into Game instead of a native GLES2 backend")
-    if "game.gles2" not in finish_code:
-        blockers.append("Loading::finish does not transfer a native GLES2 runtime into Game")
+    handoff_guard = finish_code.find("complete Horizon Game frame backend is not integrated yet")
+    renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
+    if handoff_guard < 0 or renderer_handoff < 0 or handoff_guard > renderer_handoff:
+        blockers.append("Loading::finish can fall through to WGPU before the native GLES2 Game backend exists")
 
 if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
