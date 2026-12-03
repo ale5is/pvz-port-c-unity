@@ -981,8 +981,11 @@ impl Runtime {
         let replacement = CachedSection { solid, translucent, ranges };
         let replacement_bytes = section_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
-        let previous_bytes = self.cached_sections.get(&key)
-            .and_then(section_recovery_bytes).unwrap_or(0);
+        let previous_bytes = match self.cached_sections.get(&key) {
+            Some(section) => section_recovery_bytes(section)
+                .ok_or_else(|| "Existing Horizon section recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
         let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
             .and_then(|used| used.checked_add(replacement_bytes))
             .ok_or_else(|| "Horizon section recovery-cache accounting overflow".to_owned())?;
@@ -1030,8 +1033,18 @@ impl Runtime {
         let replacement = CachedLod { solid, translucent };
         let replacement_bytes = lod_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?;
-        let previous_bytes = self.cached_lods.get(&key).and_then(lod_recovery_bytes).unwrap_or(0)
-            .saturating_add(self.retiring_lods.get(&key).and_then(|(tile, _)| lod_recovery_bytes(tile)).unwrap_or(0));
+        let previous_cached_bytes = match self.cached_lods.get(&key) {
+            Some(tile) => lod_recovery_bytes(tile)
+                .ok_or_else(|| "Existing Horizon LOD recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
+        let previous_retiring_bytes = match self.retiring_lods.get(&key) {
+            Some((tile, _)) => lod_recovery_bytes(tile)
+                .ok_or_else(|| "Retiring Horizon LOD recovery-cache size overflow".to_owned())?,
+            None => 0,
+        };
+        let previous_bytes = previous_cached_bytes.checked_add(previous_retiring_bytes)
+            .ok_or_else(|| "Existing Horizon LOD recovery-cache accounting overflow".to_owned())?;
         let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
             .and_then(|used| used.checked_add(replacement_bytes))
             .ok_or_else(|| "Horizon LOD recovery-cache accounting overflow".to_owned())?;
