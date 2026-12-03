@@ -250,7 +250,12 @@ if "const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;" not in eg
     blockers.append("GLES2 terrain recovery cache has no 32 MiB hard budget")
 for marker in (
     "fn section_recovery_bytes(section: &CachedSection) -> Option<usize>",
+    "section.solid.capacity()",
+    "section.translucent.capacity()",
+    "section.ranges.capacity()",
     "fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize>",
+    "tile.solid.capacity()",
+    "tile.translucent.capacity()",
     "fn check_section_cache_budget(",
     "fn check_lod_cache_budget(",
     "used.checked_add(replacement)",
