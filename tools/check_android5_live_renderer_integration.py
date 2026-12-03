@@ -36,6 +36,8 @@ if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl:
 if "game::loading_renderer(" in launcher:
     if "if self.catalog.config.renderer == crate::catalog::RendererMode::OpenGl" not in launcher or "super::gles2_egl::Runtime::new(&window)" not in launcher:
         blockers.append("Launcher OpenGL selection does not initialize native EGL/GLES2")
+if "renderer.resume(generation, window)" not in launcher or "renderer.suspend(generation)" not in launcher:
+    blockers.append("Launcher does not preserve native EGL ownership across Android suspend/resume")
 if "pub(crate) mod gles2_egl;" not in android_main:
     blockers.append("Android entry does not expose the native EGL runtime")
 if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)" not in egl:
