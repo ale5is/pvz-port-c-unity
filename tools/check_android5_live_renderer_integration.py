@@ -99,7 +99,7 @@ if loading_resume_start < 0 or loading_resume_end < 0:
     blockers.append("Cannot isolate Loading::resumed")
 else:
     loading_resume = game_code[loading_resume_start:loading_resume_end]
-    if '#[cfg(target_os = "android")]\n        let use_gles2 = matches!(' not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
+    if '#[cfg(target_os = "android")]\n        let use_gles2 = !offscreen && matches!(' not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
         blockers.append("Android OpenGL Loading does not create EGL/GLES2 on the event thread")
     if '#[cfg(target_os = "android")]\n        if use_gles2' not in loading_resume:
         blockers.append("Desktop builds are not isolated from the Android EGL constructor")
