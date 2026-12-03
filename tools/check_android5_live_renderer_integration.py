@@ -59,6 +59,10 @@ if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
     blockers.append("Launcher page builder does not submit HUD through the selected backend")
 if "r.present(generation)" not in launcher_pages_code:
     blockers.append("Launcher GLES2 HUD submission does not present the EGL frame")
+if "fn launcher_framebuffer_size(&self) -> [u32; 2]" not in launcher_pages_code:
+    blockers.append("Launcher touch and activation paths lack backend-neutral framebuffer dimensions")
+if "let (Some(r), Some(gui)) = (&self.renderer, &self.gui)" in launcher_pages_code:
+    blockers.append("Launcher activation still requires a WGPU renderer and blocks GLES2 input")
 required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud")
 missing = [name for name in required_passes if name not in frame]
 if missing:
