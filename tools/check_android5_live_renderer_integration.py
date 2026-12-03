@@ -15,6 +15,33 @@ def read(relative: str) -> str:
     return path.read_text(encoding="utf-8")
 
 game = read("crates/horizon-client/src/game.rs")
+streaming_contract = read("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
+for marker in (
+    "Required event-thread ownership",
+    "Backend-neutral streaming adapter",
+    "Mesh lifetime and memory constraints",
+    "nearest-first order",
+    "2 ms per-frame upload slice",
+    "Explicit blockers at this revision",
+    "No build, tests, patcher execution, APK packaging or Philips TV validation",
+):
+    if marker not in streaming_contract:
+        blockers.append("Android 5 Game streaming migration contract is missing " + marker)
+
+# The pinned Game source still has a single WGPU-owned streaming pipeline.
+# Keep its policy visible in the gate until the adapter migration is real;
+# do not allow a launcher-only GLES2 path to satisfy the playable renderer gate.
+for marker in (
+    "if let Some(renderer) = self.renderer.as_mut()",
+    "renderer.upload(*key, mesh)",
+    "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)))",
+    "UploadBudget::with_frame_state",
+    "renderer.last_wait",
+    "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout())",
+    "renderer.upload_lods(std::time::Duration::from_millis(2))",
+):
+    if marker not in game:
+        blockers.append("Game streaming policy inventory changed; re-audit before GLES2 migration: " + marker)
 launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
