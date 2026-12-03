@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 thread_local! {
     /// Cache the server folder identity for the lifetime of one connection.
     static SERVER_KEY: RefCell<Option<(String, usize, String)>> = const { RefCell::new(None) };
+    /// The world icon is consumed after loading. Keep its save-folder key
+    /// only while the integrated world's name still matches; server start
+    /// clears it so a same-named save cannot inherit the previous map.
+    static LOCAL_WORLD_KEY: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 /// Resolve the configured server identity, reading saved server names once
@@ -56,19 +60,38 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
         SERVER_KEY.with(|key| *key.borrow_mut() = None);
     }
     if let (None, Some(remote)) = (&game.integrated, &game.remote) {
+        LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None);
         return Some(server_key(&remote.session.address, settings.server_folder));
     }
 
-    if let Some(folder) = game
-        .world_icon
-        .as_ref()
-        .and_then(|icon| icon.path.parent()?.file_name())
-    {
-        return Some(format!("world-{}", folder.to_string_lossy()));
+    if let Some(world) = game.integrated.as_ref() {
+        let name = world.world_name.clone();
+        if let Some(folder) = game
+            .world_icon
+            .as_ref()
+            .and_then(|icon| icon.path.parent()?.file_name())
+        {
+            let key = format!("world-{}", folder.to_string_lossy());
+            LOCAL_WORLD_KEY.with(|cached| {
+                *cached.borrow_mut() = Some((name, key.clone()));
+            });
+            return Some(key);
+        }
+
+        // Horizon consumes the world icon after loading. Reuse its folder
+        // identity only while this is still the same integrated world.
+        let cached = LOCAL_WORLD_KEY.with(|cached| {
+            cached.borrow().as_ref()
+                .filter(|(cached_name, _)| cached_name == &name)
+                .map(|(_, key)| key.clone())
+        });
+        if let Some(key) = cached {
+            return Some(key);
+        }
     }
 
-    // No stable local identity yet. Returning None makes frame() flush and
-    // detach the previous world, then wait until the new icon path is ready.
+    // No stable identity yet, or a different save is loading. Detach the
+    // previous map and wait for this world's icon path before scanning.
     None
 }
 
@@ -2000,11 +2023,15 @@ fn share_mode(settings: &m::Settings, dedicated: bool) -> usize {
 
 /// The server is starting: whether it is a dedicated one.
 pub(super) fn share_server_start(dedicated: bool) {
+    // A new integrated world can have the same display name as the previous
+    // save; never carry the previous icon-derived key across server starts.
+    LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None);
     SERVER.with(|cell| cell.borrow_mut().dedicated = dedicated);
 }
 
 /// The server is stopping: everything is written, then the disk thread stops.
 pub(super) fn share_server_stop() {
+    LOCAL_WORLD_KEY.with(|key| *key.borrow_mut() = None);
     SERVER.with(|cell| {
         let mut sv = cell.borrow_mut();
         if sv.share.dir.is_some() {
