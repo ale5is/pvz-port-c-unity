@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Expose error-preserving, event-thread GLES2 terrain/LOD streaming contracts."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+api = root / "crates/horizon-render-api/src/lib.rs"
+egl = root / "crates/horizon-client/src/android/gles2_egl.rs"
+for path in (api, egl):
+    if not path.is_file():
+        raise SystemExit("Missing prerequisite for native GLES2 stream adapter: " + str(path))
+
+api_text = api.read_text(encoding="utf-8")
+egl_text = egl.read_text(encoding="utf-8")
+
+traits = r'''
+/// Native terrain upload operations whose context and failures are explicit.
+///
+/// Unlike the WGPU convenience trait, this contract requires the exact EGL
+/// window generation and observer-relative visibility input. It deliberately
+/// has no Send/Sync bounds: implementations may own thread-affine EGL state.
+pub trait NativeTerrainStreamBackend<Mesh> {
+    fn upload_native_section(
+        &mut self,
+        generation: WindowGeneration,
+        key: SectionKey,
+        mesh: &Mesh,
+        eye_in_section: [f32; 3],
+    ) -> Result<(), RenderBackendError>;
+
+    fn evict_native_columns(
+        &mut self,
+        generation: WindowGeneration,
+        columns: &[(i32, i32)],
+    ) -> Result<(), RenderBackendError>;
+}
+
+/// Native far-terrain operations preserve window ownership and surface errors.
+pub trait NativeLodStreamBackend<Mesh> {
+    fn upload_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: &Mesh,
+    ) -> Result<(), RenderBackendError>;
+
+    fn remove_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), RenderBackendError>;
+
+    fn clear_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+    ) -> Result<(), RenderBackendError>;
+}
+'''
+if "pub trait NativeTerrainStreamBackend<Mesh>" not in api_text:
+    anchor = "#[cfg(test)]\nmod tests {"
+    if api_text.count(anchor) != 1:
+        raise SystemExit("Could not uniquely locate renderer API test module")
+    api_text = api_text.replace(anchor, traits + "\n" + anchor, 1)
+elif "pub trait NativeLodStreamBackend<Mesh>" not in api_text:
+    raise SystemExit("Native terrain trait exists but native LOD trait is missing")
+
+impls = r'''
+impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime {
+    fn upload_native_section(
+        &mut self,
+        generation: WindowGeneration,
+        key: horizon_render_api::SectionKey,
+        mesh: &crate::mesher::SectionMesh,
+        eye_in_section: [f32; 3],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn evict_native_columns(
+        &mut self,
+        generation: WindowGeneration,
+        columns: &[(i32, i32)],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.ensure_window_generation(generation)
+            .and_then(|_| self.ensure_surface_attached())
+            .and_then(|_| {
+                for &(x, z) in columns {
+                    self.remove_column(x, z)?;
+                }
+                Ok(())
+            })
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+}
+
+impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime {
+    fn upload_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: &crate::mesher::SectionMesh,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn remove_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.ensure_window_generation(generation)
+            .and_then(|_| self.ensure_surface_attached())
+            .and_then(|_| self.remove_lod([key.0, key.1, key.2]))
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn clear_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.ensure_window_generation(generation)
+            .and_then(|_| self.ensure_surface_attached())
+            .and_then(|_| self.clear_lods())
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+}
+'''
+if "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime" not in egl_text:
+    drop_impl = "impl Drop for Runtime {"
+    if egl_text.count(drop_impl) != 1:
+        raise SystemExit("Could not uniquely locate Runtime drop implementation")
+    egl_text = egl_text.replace(drop_impl, impls + "\n" + drop_impl, 1)
+elif "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime" not in egl_text:
+    raise SystemExit("Native terrain adapter exists but native LOD adapter is missing")
+
+for marker in (
+    "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
+    "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
+    "self.ensure_window_generation(generation)",
+    "self.ensure_surface_attached()",
+    "self.remove_column(x, z)?",
+    "self.remove_lod([key.0, key.1, key.2])",
+    "self.clear_lods()",
+):
+    if marker not in egl_text:
+        raise SystemExit("Native stream adapter is missing required operation: " + marker)
+
+api.write_text(api_text, encoding="utf-8")
+egl.write_text(egl_text, encoding="utf-8")
+print("Installed event-thread native terrain and LOD adapters with generation checks and propagated errors.")
