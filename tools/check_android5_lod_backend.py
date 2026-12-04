@@ -9,11 +9,12 @@ paths = [root / p for p in (
     "crates/horizon-render-api/src/lib.rs",
     "crates/horizon-client-render/src/gfx.rs",
     "crates/horizon-client/src/game.rs",
+    "crates/horizon-client/src/android/gles2_egl.rs",
 )]
 for path in paths:
     if not path.is_file():
         raise SystemExit("FAIL: missing " + str(path))
-t, a, g, m = [p.read_text(encoding="utf-8") for p in paths]
+t, a, g, m, e = [p.read_text(encoding="utf-8") for p in paths]
 for marker in ("pub struct LodTileKey", "pub x: i32", "pub z: i32", "pub level: u8"):
     if marker not in t: raise SystemExit("FAIL: neutral LOD identity missing " + marker)
 for marker in ("pub trait LodStreamBackend<Mesh>", "fn clear_lods(&mut self);", "fn queue_lods(", "fn upload_lods(&mut self, budget: std::time::Duration);", "fn lod_detail_columns(&self) -> Vec<(i32, i32)>;"):
@@ -31,4 +32,14 @@ if "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());" in m:
 print("PASS: neutral LOD tile identity and API.")
 print("PASS: wgpu adapter preserves original renderer operations.")
 print("PASS: Game dispatches LOD operations explicitly through the neutral trait.")
-print("LIMITATION: native GLES2 has not implemented LodStreamBackend yet.")
+for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod(", "fn remove_native_lod(", "fn clear_native_lods("):
+    if marker not in a: raise SystemExit("FAIL: native LOD API missing " + marker)
+for marker in (
+    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
+    "self.remove_lod(generation, [key.0, key.1, key.2])",
+    "self.clear_lods(generation)",
+):
+    if marker not in e: raise SystemExit("FAIL: Runtime native LOD adapter missing " + marker)
+print("PASS: event-thread GLES2 Runtime adapts generation-scoped LOD upload, removal and clear.")
+print("LIMITATION: Game still owns concrete WGPU Renderer; native LOD operations are not yet scheduled by Game.")
