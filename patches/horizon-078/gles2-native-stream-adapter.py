@@ -76,7 +76,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> 
         eye_in_section: [f32; 3],
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)
-            .map_err(horizon_render_api::RenderBackendError::new)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error))
     }
 
     fn evict_native_columns(
@@ -88,7 +88,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> 
             .and_then(|_| self.ensure_surface_attached())
             .and_then(|_| {
                 for &(x, z) in columns {
-                    self.remove_column(x, z)?;
+                    self.remove_column(generation, x, z)?;
                 }
                 Ok(())
             })
@@ -114,7 +114,7 @@ impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for 
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.ensure_window_generation(generation)
             .and_then(|_| self.ensure_surface_attached())
-            .and_then(|_| self.remove_lod([key.0, key.1, key.2]))
+            .and_then(|_| self.remove_lod(generation, [key.0, key.1, key.2]))
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
@@ -124,7 +124,7 @@ impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for 
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.ensure_window_generation(generation)
             .and_then(|_| self.ensure_surface_attached())
-            .and_then(|_| self.clear_lods())
+            .and_then(|_| self.clear_lods(generation))
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 }
@@ -142,9 +142,9 @@ for marker in (
     "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
     "self.ensure_window_generation(generation)",
     "self.ensure_surface_attached()",
-    "self.remove_column(x, z)?",
-    "self.remove_lod([key.0, key.1, key.2])",
-    "self.clear_lods()",
+    "self.remove_column(generation, x, z)?",
+    "self.remove_lod(generation, [key.0, key.1, key.2])",
+    "self.clear_lods(generation)",
 ):
     if marker not in egl_text:
         raise SystemExit("Native stream adapter is missing required operation: " + marker)
