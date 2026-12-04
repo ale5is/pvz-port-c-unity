@@ -49,6 +49,8 @@ The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-own
 - Removal coalesces pending operations for that tile and queues an explicit removal.
 - Queue capacity and byte limits are checked before mutating existing pending work.
 - Each operation carries its `WindowGeneration`; stale work is rejected.
+- Pending operations are discarded when the EGL window generation advances on resume; Game must resubmit current streaming work.
+- The 8 MiB limit accounts for the reserved capacity of both vertex vectors, not only their initialized lengths.
 - Upload scheduling uses a real elapsed-time budget and processes at least one operation when work exists.
 - Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
 - Clearing native LOD residency also clears pending operations and accounting.
