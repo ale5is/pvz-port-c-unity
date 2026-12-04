@@ -211,6 +211,13 @@ jobs:
           python3 patches/horizon-078/renderer-unified-lod-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install generation-safe native GLES2 terrain and LOD adapters
+        run: |
+          python3 patches/horizon-078/gles2-native-stream-adapter.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-native-lod-queue.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
+
       - name: Move camera frustum and AABB culling behind the backend contract
         run: |
           python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
