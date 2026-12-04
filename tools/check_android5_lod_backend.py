@@ -43,19 +43,20 @@ for marker in (
 ):
     if marker not in e: raise SystemExit("FAIL: Runtime native LOD adapter missing " + marker)
 print("PASS: event-thread GLES2 Runtime adapts generation-scoped LOD upload, removal and clear.")
-for marker in ("fn queue_native_lod(", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
+for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD queue API missing " + marker)
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
-    "std::mem::size_of::<horizon_client::mesher::TerrainVertex>()",
+    "std::mem::size_of::<crate::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
-for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods("):
+for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods(", "fn supports_cutout_columns(&self) -> bool { false }"):
     if marker not in e: raise SystemExit("FAIL: generated Runtime queue state missing " + marker)
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("LIMITATION: Game still owns concrete WGPU Renderer; queue scheduling is not yet connected to Game streaming.")
+print("LIMITATION: native GLES2 explicitly reports no WGPU cutout-column policy support.")
