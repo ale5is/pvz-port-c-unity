@@ -9,12 +9,14 @@ api = root / "crates/horizon-render-api/src/lib.rs"
 gfx = root / "crates/horizon-client-render/src/gfx.rs"
 game = root / "crates/horizon-client/src/game.rs"
 manifest = root / "crates/horizon-client/Cargo.toml"
-if not all(path.is_file() for path in (api, gfx, game, manifest)):
+egl = root / "crates/horizon-client/src/android/gles2_egl.rs"
+if not all(path.is_file() for path in (api, gfx, game, manifest, egl)):
     raise SystemExit("FAIL: renderer API, wgpu implementation, Game or manifest is missing")
 a = api.read_text(encoding="utf-8")
 g = gfx.read_text(encoding="utf-8")
 m = game.read_text(encoding="utf-8")
 d = manifest.read_text(encoding="utf-8")
+e = egl.read_text(encoding="utf-8")
 for marker in (
     "pub type SectionKey = (i32, i32, i32);",
     "pub trait TerrainStreamBackend<Mesh>",
@@ -56,4 +58,19 @@ for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_oc
 print("PASS: terrain residency operations have a GPU-independent contract.")
 print("PASS: wgpu Renderer adapts upload, eviction, LOD revision and occlusion.")
 print("PASS: Game streaming uses the contract instead of concrete terrain methods.")
-print("LIMITATION: Game still owns concrete Renderer; GLES2 has not implemented this trait.")
+for marker in (
+    "pub trait NativeTerrainStreamBackend<Mesh>",
+    "fn upload_native_section(",
+    "fn evict_native_columns(",
+):
+    if marker not in a:
+        raise SystemExit(f"FAIL: native terrain API missing {marker}")
+for marker in (
+    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
+    "self.remove_column(generation, x, z)?",
+):
+    if marker not in e:
+        raise SystemExit(f"FAIL: Runtime native terrain adapter missing {marker}")
+print("PASS: event-thread GLES2 Runtime adapts generation-scoped terrain upload and eviction.")
+print("LIMITATION: Game still owns concrete WGPU Renderer; the native adapter is not yet wired into Game streaming.")
