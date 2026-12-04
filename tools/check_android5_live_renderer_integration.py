@@ -79,6 +79,7 @@ render_api = read("crates/horizon-render-api/src/lib.rs")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
+    "fn supports_cutout_columns(&self) -> bool { false }",
     "generation: WindowGeneration",
     "eye_in_section: [f32; 3]",
     "Result<(), RenderBackendError>",
@@ -90,6 +91,7 @@ if "Send" in render_api[render_api.find("pub trait NativeTerrainStreamBackend<Me
 for marker in (
     "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "fn supports_cutout_columns(&self) -> bool { false }",
     "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
     "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
     "self.ensure_window_generation(generation)",
@@ -148,7 +150,7 @@ for marker in (
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "mesh.solid.capacity().checked_add(mesh.translucent.capacity())",
     "Queued operations belong to the previous window generation.",
-    "std::mem::size_of::<horizon_client::mesher::TerrainVertex>()",
+    "std::mem::size_of::<crate::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
