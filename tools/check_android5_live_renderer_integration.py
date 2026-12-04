@@ -73,6 +73,41 @@ egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
+native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
+render_api = read("crates/horizon-render-api/src/lib.rs")
+for marker in (
+    "pub trait NativeTerrainStreamBackend<Mesh>",
+    "pub trait NativeLodStreamBackend<Mesh>",
+    "generation: WindowGeneration",
+    "eye_in_section: [f32; 3]",
+    "Result<(), RenderBackendError>",
+):
+    if marker not in render_api:
+        blockers.append("Native GLES2 streaming API is missing " + marker)
+if "Send" in render_api[render_api.find("pub trait NativeTerrainStreamBackend<Mesh>"):render_api.find("pub trait NativeLodStreamBackend<Mesh>")]:
+    blockers.append("Native terrain API must not require Send or move EGL state to workers")
+for marker in (
+    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
+    "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
+    "self.ensure_window_generation(generation)",
+    "self.ensure_surface_attached()",
+    "self.remove_column(x, z)?",
+    "self.remove_lod([key.0, key.1, key.2])",
+    "self.clear_lods()",
+):
+    if marker not in egl:
+        blockers.append("Runtime native streaming adapter is missing " + marker)
+for marker in (
+    "pub trait NativeTerrainStreamBackend<Mesh>",
+    "pub trait NativeLodStreamBackend<Mesh>",
+    "eye_in_section: [f32; 3]",
+    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+):
+    if marker not in native_stream_adapter:
+        blockers.append("Native stream adapter patcher is missing " + marker)
 # Runtime is intentionally event-thread-only: Backend's raw-pointer marker
 # makes it !Send + !Sync, while the owner check rejects accidental calls from
 # a different thread. Guard this before any future Game trait-object wiring.
