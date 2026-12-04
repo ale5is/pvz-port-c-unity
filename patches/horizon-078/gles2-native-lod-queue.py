@@ -139,22 +139,33 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
         if bytes > MAX_PENDING_LOD_BYTES {
             return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
         }
-        let mut retained = std::collections::VecDeque::with_capacity(self.pending_lods.len() + 1);
+        let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
+            PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
+            _ => None,
+        }).try_fold(0usize, |total, value| total.checked_add(value))
+            .ok_or_else(|| "Pending GLES2 LOD replacement accounting overflow".to_owned())?;
+        let replaced_count = self.pending_lods.iter().filter(|operation| match operation {
+            PendingLodOperation::Upload { key: queued_key, .. }
+            | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
+        }).count();
+        let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
+        let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+            .and_then(|used| used.checked_add(bytes))
+            .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
+        if next_count > MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
+            return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
+        }
+        let mut retained = std::collections::VecDeque::with_capacity(next_count);
         while let Some(operation) = self.pending_lods.pop_front() {
-            match operation {
-                PendingLodOperation::Upload { key: queued_key, bytes: old_bytes, .. } if queued_key == key => {
-                    self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(old_bytes);
-                }
-                PendingLodOperation::Remove { key: queued_key, .. } if queued_key == key => {}
-                other => retained.push_back(other),
+            let same_key = match &operation {
+                PendingLodOperation::Upload { key: queued_key, .. }
+                | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
+            };
+            if !same_key {
+                retained.push_back(operation);
             }
         }
         self.pending_lods = retained;
-        let next_bytes = self.pending_lod_bytes.checked_add(bytes)
-            .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
-        if self.pending_lods.len() >= MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
-            return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
-        }
         self.pending_lods.push_back(PendingLodOperation::Upload { generation, key, mesh, bytes });
         self.pending_lod_bytes = next_bytes;
         Ok(())
