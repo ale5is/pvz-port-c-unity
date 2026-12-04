@@ -124,7 +124,7 @@ if "enum PendingLodOperation" not in egl_text:
 method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
 methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::SectionMesh) -> Result<usize, String> {
         mesh.solid.len().checked_add(mesh.translucent.len())
-            .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::Vertex>()))
+            .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::TerrainVertex>()))
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
 
