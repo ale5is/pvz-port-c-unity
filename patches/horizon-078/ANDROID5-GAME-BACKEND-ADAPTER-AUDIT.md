@@ -70,8 +70,8 @@ Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, 
 ## Required implementation sequence
 
 1. The native-only terrain and LOD adapter contracts are now present; keep the WGPU convenience contracts intact until Game is migrated.
-2. Add a bounded event-thread GLES2 LOD queue with replacement, removal, cutout and failure semantics, or explicitly disable LOD until that queue exists.
-3. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing.
+2. Connect the bounded native queue to Game's event-thread streaming policy; preserve nearest-first ordering and removal semantics, and keep cutout-dependent scheduling disabled until its policy is migrated.
+3. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing. Route native queue submissions only on the EGL owner thread.
 4. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
 5. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
 6. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
