@@ -38,7 +38,7 @@ Current neutral contract in `renderer-lod-api.py`:
 - `clear_lods()` returns no result.
 - `lod_detail_columns()` returns a plain vector.
 
-GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing, replacement scheduling, cutout semantics, and frame-budget policy remain unimplemented.
+GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing and replacement scheduling now exist in Runtime, but Game scheduling, cutout semantics, and frame-budget policy parity remain unimplemented.
 
 ### 3. Bounded native LOD queue is now staged, but not connected to Game
 
@@ -53,7 +53,7 @@ The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-own
 - Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
 - Clearing native LOD residency also clears pending operations and accounting.
 
-This is a native low-level queue, not proof of WGPU parity. The existing WGPU cutout-column policy and Game's nearest-first LOD selection are not yet connected. The native queue does not silently pretend to support cutout semantics.
+This is a native low-level queue, not proof of WGPU parity. The existing WGPU cutout-column policy and Game's nearest-first LOD selection are not yet connected. The native trait now exposes `supports_cutout_columns()`; Runtime explicitly returns `false`, so callers can gate cutout-dependent scheduling instead of assuming WGPU parity.
 
 ### 3. Thread and window generation are part of the contract
 
@@ -79,7 +79,7 @@ Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, 
 
 - No GLES2 implementation of the current `GameRenderBackend` handle.
 - The low-level native terrain/LOD adapter exists, but it is not yet wired into Game's composite backend or streaming loop.
-- A bounded native LOD queue is now staged, but Game does not schedule it and WGPU cutout-column semantics are not yet migrated.
+- A bounded native LOD queue is staged; Game does not schedule it, and Runtime advertises cutout-column support as false.
 - No migration of the Game streaming loop to Runtime.
 - No complete Game frame pass graph or Loading-to-Game transfer.
 - No final build, APK, or TV gameplay validation.
