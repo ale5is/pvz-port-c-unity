@@ -40,6 +40,21 @@ Current neutral contract in `renderer-lod-api.py`:
 
 GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing, replacement scheduling, cutout semantics, and frame-budget policy remain unimplemented.
 
+### 3. Bounded native LOD queue is now staged, but not connected to Game
+
+The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-owner Runtime:
+
+- Maximum 24 pending operations and 8 MiB of queued CPU mesh data.
+- Upload replacement coalesces older pending upload/removal operations for the same tile.
+- Removal coalesces pending operations for that tile and queues an explicit removal.
+- Queue capacity and byte limits are checked before mutating existing pending work.
+- Each operation carries its `WindowGeneration`; stale work is rejected.
+- Upload scheduling uses a real elapsed-time budget and processes at least one operation when work exists.
+- Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
+- Clearing native LOD residency also clears pending operations and accounting.
+
+This is a native low-level queue, not proof of WGPU parity. The existing WGPU cutout-column policy and Game's nearest-first LOD selection are not yet connected. The native queue does not silently pretend to support cutout semantics.
+
 ### 3. Thread and window generation are part of the contract
 
 GLES2 `Runtime` owns EGL and a native backend that is deliberately `!Send + !Sync`. It is created, resumed, suspended, uploaded to, and drawn on the Android event thread. Every upload/draw operation must use the active `WindowGeneration`.
@@ -64,7 +79,7 @@ Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, 
 
 - No GLES2 implementation of the current `GameRenderBackend` handle.
 - The low-level native terrain/LOD adapter exists, but it is not yet wired into Game's composite backend or streaming loop.
-- No GLES2 pending LOD queue equivalent.
+- A bounded native LOD queue is now staged, but Game does not schedule it and WGPU cutout-column semantics are not yet migrated.
 - No migration of the Game streaming loop to Runtime.
 - No complete Game frame pass graph or Loading-to-Game transfer.
 - No final build, APK, or TV gameplay validation.
