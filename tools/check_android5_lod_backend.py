@@ -49,6 +49,8 @@ for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "std::mem::size_of::<crate::mesher::TerrainVertex>()",
+    "mesh.solid.capacity().checked_add(mesh.translucent.capacity())",
+    "Queued operations belong to the previous window generation.",
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
