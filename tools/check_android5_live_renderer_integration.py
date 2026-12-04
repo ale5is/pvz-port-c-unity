@@ -17,6 +17,17 @@ def read(relative: str) -> str:
 blockers = []
 game = read("crates/horizon-client/src/game.rs")
 streaming_contract = read("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
+backend_adapter_audit = read("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
+for marker in (
+    "Exact incompatibilities",
+    "Terrain upload omits data and errors required by GLES2",
+    "LOD contract does not express Runtime's upload queue",
+    "Thread and window generation are part of the contract",
+    "Required implementation sequence",
+    "Explicitly not done",
+):
+    if marker not in backend_adapter_audit:
+        blockers.append("Android 5 Game backend adapter audit is missing " + marker)
 for marker in (
     "Required event-thread ownership",
     "Backend-neutral streaming adapter",
@@ -62,6 +73,25 @@ egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
+# The current neutral streaming traits are intentionally not accepted as a
+# GLES2 adapter: their signatures omit generation/eye/error propagation, and
+# Runtime still has no implementations of either streaming trait.
+if "impl horizon_render_api::TerrainStreamBackend<" not in native_build:
+    blockers.append("GLES2 Runtime has no TerrainStreamBackend implementation")
+if "impl horizon_render_api::LodStreamBackend<" not in native_build:
+    blockers.append("GLES2 Runtime has no LodStreamBackend implementation")
+terrain_api_patcher = read("patches/horizon-078/renderer-terrain-api.py")
+if "fn upload_section(&mut self, key: SectionKey, mesh: &Mesh);" in terrain_api_patcher:
+    blockers.append("TerrainStreamBackend upload contract still omits eye position, window generation and Result")
+if "fn evict_columns(&mut self, columns: &[(i32, i32)]);" in terrain_api_patcher:
+    blockers.append("TerrainStreamBackend eviction contract still cannot propagate GLES2 errors")
+lod_api_patcher = read("patches/horizon-078/renderer-lod-api.py")
+for marker in (
+    "fn clear_lods(&mut self);",
+    "fn upload_lods(&mut self, budget: std::time::Duration);",
+):
+    if marker in lod_api_patcher:
+        blockers.append("LodStreamBackend still suppresses GLES2 upload/clear failures: " + marker)
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
