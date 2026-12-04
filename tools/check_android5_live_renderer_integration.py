@@ -146,6 +146,7 @@ for marker in (
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
+    "std::mem::size_of::<horizon_client::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
