@@ -1,0 +1,10 @@
+[package]
+name = "pavohorizon-journeymap-core"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+publish = false
+description = "Standalone tests for PavoHorizon’s adapted JourneyMap core"
+
+[workspace]

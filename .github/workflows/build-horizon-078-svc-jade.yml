@@ -3,8 +3,6 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 on:
   push:
     branches: [fix/atlas-android-back-map]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +40,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Validate Android build and audit scripts
+        run: python -m compileall -q scripts
 
       - name: Install JDK 17 for Android packaging
         uses: actions/setup-java@v4

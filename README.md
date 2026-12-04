@@ -1,6 +1,6 @@
-# Horizon Port Pavo
+# PavoHorizon 1.0.0
 
-Native Simple Voice Chat port for Horizon Android 0.7.8.
+PavoHorizon is an Android build based on Horizon 0.7.8, with integrated JourneyMap, Jade and Simple Voice Chat modules. The Android release targets `arm64-v8a` and retains Horizon 0.7.8's minimum Android 9 (API 28). The Pavo application version is independent of the underlying Horizon engine version.
 
 The target is the Android APK, not a dynamically loaded desktop `.hnmod`. Horizon 0.7.8's `launcher/src/native_mods.rs` compiler builds a desktop `horizon-client` executable; its toolchain does not target Android. The Android app has its own `tools/android_build.py` pipeline. This port therefore uses the same pinned `horizon-mixins` source transformation directly on the Android source tree, then compiles `horizon-android`.
 
@@ -19,7 +19,11 @@ The script installs the exact `horizon-mixins` revision used by Horizon 0.7.8 if
 
 The Opus C/H source is kept under `mod/data/vendor/` because Horizon mixin bundles only permit C/H files inside the `data/` payload area. The mixins staging process places it under `native-data/simple-voice-chat/vendor/`, where the crate build script reads it.
 
-The build is not yet validated. Android microphone permission handling, audio-device capture/playback, UDP connection, and server interoperability still need runtime testing.
+The Android release workflow builds only ARM64 and retains Horizon 0.7.8's minSdk 28, with the persistent v2 signing key (v1 signing is not required at minSdk 28). Real-device installation, microphone permission, audio capture/playback, UDP connection and server interoperability still require runtime testing.
+
+The launcher version is stored in `PAVO_VERSION`. Android in-place updates require the persistent signing key described in [Android updates](docs/ANDROID_UPDATES.md). The current Horizon engine pin remains 0.7.8.
+
+**JourneyMap** is the target map system for PavoHorizon. The historical upstream reference, Horizon Atlas 0.3.0, is vendored under `mod/atlas-upstream/` for feature comparison only; its API-415 `.hnmod` is not copied into Android. The active implementation is adapted into Pavo's built-in API-80 bundle for Horizon 0.7.8 and is branded JourneyMap in the mod metadata and visible HUD. It includes the minimap/world-map and waypoint port, independent capture and persistence of real biome IDs and grass/foliage/water tints, and selectable Biome Colour Map and Topo elevation-contour layers shared by both minimap and world map. The adapted core and menu/HUD behavior are implemented and covered by upstream plus active-core tests. Physical-device acceptance is still pending; API-80 limitations include the missing screen mouse-wheel hook (Android uses pinch zoom) and runtime validation of camera/IME behavior. Internal `atlas` storage identifiers are retained to preserve existing maps and settings. See [the JourneyMap port plan](docs/ATLAS_PORT_PLAN.md).
 
 ## Source layout
 - `mod/`: adapted hooks, Rust client, protocol and audio implementation.
