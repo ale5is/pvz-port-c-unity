@@ -93,9 +93,9 @@ for marker in (
     "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
     "self.ensure_window_generation(generation)",
     "self.ensure_surface_attached()",
-    "self.remove_column(x, z)?",
-    "self.remove_lod([key.0, key.1, key.2])",
-    "self.clear_lods()",
+    "self.remove_column(generation, x, z)?",
+    "self.remove_lod(generation, [key.0, key.1, key.2])",
+    "self.clear_lods(generation)",
 ):
     if marker not in egl:
         blockers.append("Runtime native streaming adapter is missing " + marker)
