@@ -36,6 +36,10 @@ trait_old = """pub trait NativeLodStreamBackend<Mesh> {
 }
 """
 trait_new = """pub trait NativeLodStreamBackend<Mesh> {
+    /// Whether this backend preserves the WGPU cutout-column residency policy.
+    /// Native GLES2 currently returns false until that policy is migrated.
+    fn supports_cutout_columns(&self) -> bool { false }
+
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
@@ -106,7 +110,7 @@ enum PendingLodOperation {
     Upload {
         generation: WindowGeneration,
         key: [i32; 3],
-        mesh: horizon_client::mesher::SectionMesh,
+        mesh: crate::mesher::SectionMesh,
         bytes: usize,
     },
     Remove {
@@ -122,9 +126,9 @@ if "enum PendingLodOperation" not in egl_text:
     egl_text = egl_text.replace(enum_anchor, enum_source + enum_anchor, 1)
 
 method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
-methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::SectionMesh) -> Result<usize, String> {
+methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -> Result<usize, String> {
         mesh.solid.len().checked_add(mesh.translucent.len())
-            .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::TerrainVertex>()))
+            .and_then(|count| count.checked_mul(std::mem::size_of::<crate::mesher::TerrainVertex>()))
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
 
@@ -132,7 +136,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
         &mut self,
         generation: WindowGeneration,
         key: [i32; 3],
-        mesh: horizon_client::mesher::SectionMesh,
+        mesh: crate::mesher::SectionMesh,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
@@ -248,7 +252,9 @@ if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
 
 impl_anchor = "    fn remove_native_lod(\n"
-impl_methods = r'''    fn queue_native_lod(
+impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
+
+    fn queue_native_lod(
         &mut self,
         generation: WindowGeneration,
         key: (i32, i32, i32),
@@ -305,6 +311,7 @@ for marker in (
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
+    "fn supports_cutout_columns(&self) -> bool { false }",
     "fn queue_native_lod(",
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
