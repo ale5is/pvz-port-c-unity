@@ -73,6 +73,31 @@ egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
+# Runtime is intentionally event-thread-only: Backend's raw-pointer marker
+# makes it !Send + !Sync, while the owner check rejects accidental calls from
+# a different thread. Guard this before any future Game trait-object wiring.
+for marker in (
+    "use std::marker::PhantomData;",
+    "use std::thread::{self, ThreadId};",
+    "owner: ThreadId,",
+    "_not_send_or_sync: PhantomData<*mut ()>,",
+    "owner: thread::current().id(),",
+    "fn check_owner(&self) -> Result<*mut c_void, String>",
+    "GLES2 backend called outside its EGL owner thread",
+):
+    if marker not in native_build:
+        blockers.append("GLES2 thread-affinity guarantee is missing " + marker)
+runtime_start = native_build.find("pub(crate) struct Runtime {")
+runtime_end = native_build.find("\nimpl Runtime {", runtime_start)
+if runtime_start < 0 or runtime_end < 0:
+    blockers.append("Cannot isolate the event-thread GLES2 Runtime owner")
+else:
+    runtime_decl = native_build[runtime_start:runtime_end]
+    for marker in ("renderer: super::gles2_native::Backend", "egl: EglOwner", "window_generation: WindowGenerationClock"):
+        if marker not in runtime_decl:
+            blockers.append("GLES2 Runtime ownership is missing " + marker)
+if "pub(crate) fn window_generation(&self) -> WindowGeneration" not in native_build:
+    blockers.append("GLES2 Runtime does not expose its active window generation to a future adapter")
 # The current neutral streaming traits are intentionally not accepted as a
 # GLES2 adapter: their signatures omit generation/eye/error propagation, and
 # Runtime still has no implementations of either streaming trait.
