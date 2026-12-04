@@ -127,7 +127,7 @@ if "enum PendingLodOperation" not in egl_text:
 
 method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
 methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -> Result<usize, String> {
-        mesh.solid.len().checked_add(mesh.translucent.len())
+        mesh.solid.capacity().checked_add(mesh.translucent.capacity())
             .and_then(|count| count.checked_mul(std::mem::size_of::<crate::mesher::TerrainVertex>()))
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
@@ -246,6 +246,23 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
     }
 
 '''
+resume_anchor = """        let generation = self.egl.resume(window)?;
+        self.advance_window_generation()?;
+        self.surface_attached = true;
+"""
+resume_replacement = """        let generation = self.egl.resume(window)?;
+        self.advance_window_generation()?;
+        # Queued operations belong to the previous window generation. Game
+        # must resubmit them after resume; never let stale work block the queue.
+        self.pending_lods.clear();
+        self.pending_lod_bytes = 0;
+        self.surface_attached = true;
+"""
+if resume_anchor in egl_text:
+    egl_text = egl_text.replace(resume_anchor, resume_replacement, 1)
+elif "Queued operations belong to the previous window generation." not in egl_text:
+    raise SystemExit("Could not invalidate pending LOD work when EGL window generation advances")
+
 if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     if egl_text.count(method_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime method insertion point")
@@ -316,6 +333,7 @@ for marker in (
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
+    "Queued operations belong to the previous window generation.",
 ):
     if marker not in egl_text:
         raise SystemExit("Bounded LOD queue is missing required behavior: " + marker)
