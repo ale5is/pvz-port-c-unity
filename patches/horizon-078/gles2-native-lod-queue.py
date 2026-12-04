@@ -177,20 +177,31 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
         key: [i32; 3],
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
+        let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
+            PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
+            _ => None,
+        }).try_fold(0usize, |total, value| total.checked_add(value))
+            .ok_or_else(|| "Pending GLES2 LOD removal accounting overflow".to_owned())?;
+        let replaced_count = self.pending_lods.iter().filter(|operation| match operation {
+            PendingLodOperation::Upload { key: queued_key, .. }
+            | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
+        }).count();
+        if self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1) > MAX_PENDING_LOD_OPERATIONS {
+            return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
+        }
         let mut retained = std::collections::VecDeque::with_capacity(self.pending_lods.len() + 1);
         while let Some(operation) = self.pending_lods.pop_front() {
-            match operation {
-                PendingLodOperation::Upload { key: queued_key, bytes, .. } if queued_key == key => {
-                    self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(bytes);
-                }
-                PendingLodOperation::Remove { key: queued_key, .. } if queued_key == key => {}
-                other => retained.push_back(other),
+            let same_key = match &operation {
+                PendingLodOperation::Upload { key: queued_key, .. }
+                | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
+            };
+            if !same_key {
+                retained.push_back(operation);
             }
         }
         self.pending_lods = retained;
-        if self.pending_lods.len() >= MAX_PENDING_LOD_OPERATIONS {
-            return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
-        }
+        self.pending_lod_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+            .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
         self.pending_lods.push_back(PendingLodOperation::Remove { generation, key });
         Ok(())
     }
