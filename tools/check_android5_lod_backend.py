@@ -10,11 +10,12 @@ paths = [root / p for p in (
     "crates/horizon-client-render/src/gfx.rs",
     "crates/horizon-client/src/game.rs",
     "crates/horizon-client/src/android/gles2_egl.rs",
+    "patches/horizon-078/gles2-native-lod-queue.py",
 )]
 for path in paths:
     if not path.is_file():
         raise SystemExit("FAIL: missing " + str(path))
-t, a, g, m, e = [p.read_text(encoding="utf-8") for p in paths]
+t, a, g, m, e, q = [p.read_text(encoding="utf-8") for p in paths]
 for marker in ("pub struct LodTileKey", "pub x: i32", "pub z: i32", "pub level: u8"):
     if marker not in t: raise SystemExit("FAIL: neutral LOD identity missing " + marker)
 for marker in ("pub trait LodStreamBackend<Mesh>", "fn clear_lods(&mut self);", "fn queue_lods(", "fn upload_lods(&mut self, budget: std::time::Duration);", "fn lod_detail_columns(&self) -> Vec<(i32, i32)>;"):
@@ -42,4 +43,18 @@ for marker in (
 ):
     if marker not in e: raise SystemExit("FAIL: Runtime native LOD adapter missing " + marker)
 print("PASS: event-thread GLES2 Runtime adapts generation-scoped LOD upload, removal and clear.")
-print("LIMITATION: Game still owns concrete WGPU Renderer; native LOD operations are not yet scheduled by Game.")
+for marker in ("fn queue_native_lod(", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
+    if marker not in a: raise SystemExit("FAIL: native LOD queue API missing " + marker)
+for marker in (
+    "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
+    "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
+    "pub(crate) fn queue_lod_mesh(",
+    "pub(crate) fn queue_lod_removal(",
+    "pub(crate) fn upload_queued_lods(",
+    "self.pending_lods.push_front(operation);",
+):
+    if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
+for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods("):
+    if marker not in e: raise SystemExit("FAIL: generated Runtime queue state missing " + marker)
+print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
+print("LIMITATION: Game still owns concrete WGPU Renderer; queue scheduling is not yet connected to Game streaming.")
