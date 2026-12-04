@@ -74,6 +74,7 @@ lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
+native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
 render_api = read("crates/horizon-render-api/src/lib.rs")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
@@ -133,13 +134,36 @@ else:
             blockers.append("GLES2 Runtime ownership is missing " + marker)
 if "pub(crate) fn window_generation(&self) -> WindowGeneration" not in native_build:
     blockers.append("GLES2 Runtime does not expose its active window generation to a future adapter")
-# The current neutral streaming traits are intentionally not accepted as a
-# GLES2 adapter: their signatures omit generation/eye/error propagation, and
-# Runtime still has no implementations of either streaming trait.
-if "impl horizon_render_api::TerrainStreamBackend<" not in native_build:
-    blockers.append("GLES2 Runtime has no TerrainStreamBackend implementation")
-if "impl horizon_render_api::LodStreamBackend<" not in native_build:
-    blockers.append("GLES2 Runtime has no LodStreamBackend implementation")
+# Native streaming is deliberately a separate event-thread contract;
+# do not force the !Send Runtime into the legacy WGPU convenience traits.
+for marker in (
+    "fn queue_native_lod(",
+    "fn queue_native_lod_removal(",
+    "fn upload_queued_native_lods(",
+):
+    if marker not in native_lod_queue:
+        blockers.append("Bounded GLES2 LOD queue patcher is missing " + marker)
+for marker in (
+    "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
+    "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
+    "pub(crate) fn queue_lod_mesh(",
+    "pub(crate) fn queue_lod_removal(",
+    "pub(crate) fn upload_queued_lods(",
+    "self.pending_lods.push_front(operation);",
+    "self.pending_lod_bytes = 0;",
+):
+    if marker not in native_lod_queue:
+        blockers.append("Bounded GLES2 LOD queue is missing " + marker)
+for marker in (
+    "enum PendingLodOperation",
+    "pending_lods: std::collections::VecDeque<PendingLodOperation>",
+    "pending_lod_bytes: usize",
+    "pub(crate) fn queue_lod_mesh(",
+    "pub(crate) fn queue_lod_removal(",
+    "pub(crate) fn upload_queued_lods(",
+):
+    if marker not in egl:
+        blockers.append("Generated GLES2 Runtime lacks bounded LOD queue state/operation " + marker)
 terrain_api_patcher = read("patches/horizon-078/renderer-terrain-api.py")
 if "fn upload_section(&mut self, key: SectionKey, mesh: &Mesh);" in terrain_api_patcher:
     blockers.append("TerrainStreamBackend upload contract still omits eye position, window generation and Result")
