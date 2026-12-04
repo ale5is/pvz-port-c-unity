@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Add a bounded, generation-aware GLES2 LOD queue on the EGL owner thread."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+api = root / "crates/horizon-render-api/src/lib.rs"
+egl = root / "crates/horizon-client/src/android/gles2_egl.rs"
+for path in (api, egl):
+    if not path.is_file():
+        raise SystemExit("Missing source for bounded native LOD queue: " + str(path))
+
+api_text = api.read_text(encoding="utf-8")
+egl_text = egl.read_text(encoding="utf-8")
+
+trait_old = """pub trait NativeLodStreamBackend<Mesh> {
+    fn upload_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: &Mesh,
+    ) -> Result<(), RenderBackendError>;
+
+    fn remove_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), RenderBackendError>;
+
+    fn clear_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+    ) -> Result<(), RenderBackendError>;
+}
+"""
+trait_new = """pub trait NativeLodStreamBackend<Mesh> {
+    fn upload_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: &Mesh,
+    ) -> Result<(), RenderBackendError>;
+
+    fn queue_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: Mesh,
+    ) -> Result<(), RenderBackendError>;
+
+    fn queue_native_lod_removal(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), RenderBackendError>;
+
+    fn upload_queued_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+        budget: std::time::Duration,
+    ) -> Result<usize, RenderBackendError>;
+
+    fn remove_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), RenderBackendError>;
+
+    fn clear_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+    ) -> Result<(), RenderBackendError>;
+}
+"""
+if trait_old in api_text:
+    api_text = api_text.replace(trait_old, trait_new, 1)
+elif all(x in api_text for x in ("fn queue_native_lod(", "fn queue_native_lod_removal(", "fn upload_queued_native_lods(")):
+    pass
+else:
+    raise SystemExit("Native LOD trait has an unexpected shape; refusing to rewrite it")
+
+field_anchor = "    retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>,\n"
+fields = field_anchor + """    /// Pending far meshes are bounded independently of resident recovery data.
+    pending_lods: std::collections::VecDeque<PendingLodOperation>,
+    pending_lod_bytes: usize,
+"""
+if "pending_lods: std::collections::VecDeque<PendingLodOperation>" not in egl_text:
+    if egl_text.count(field_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Runtime LOD fields")
+    egl_text = egl_text.replace(field_anchor, fields, 1)
+
+init_anchor = "            retiring_lods: std::collections::HashMap::new(),\n"
+init = init_anchor + "            pending_lods: std::collections::VecDeque::new(), pending_lod_bytes: 0,\n"
+if "pending_lods: std::collections::VecDeque::new()" not in egl_text:
+    if egl_text.count(init_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Runtime LOD initialization")
+    egl_text = egl_text.replace(init_anchor, init, 1)
+
+enum_anchor = "pub(crate) struct Runtime {\n"
+enum_source = """const MAX_PENDING_LOD_OPERATIONS: usize = 24;
+const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;
+
+enum PendingLodOperation {
+    Upload {
+        generation: WindowGeneration,
+        key: [i32; 3],
+        mesh: horizon_client::mesher::SectionMesh,
+        bytes: usize,
+    },
+    Remove {
+        generation: WindowGeneration,
+        key: [i32; 3],
+    },
+}
+
+"""
+if "enum PendingLodOperation" not in egl_text:
+    if egl_text.count(enum_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Runtime declaration for queue types")
+    egl_text = egl_text.replace(enum_anchor, enum_source + enum_anchor, 1)
+
+method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
+methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::SectionMesh) -> Result<usize, String> {
+        mesh.solid.len().checked_add(mesh.translucent.len())
+            .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::Vertex>()))
+            .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
+    }
+
+    pub(crate) fn queue_lod_mesh(
+        &mut self,
+        generation: WindowGeneration,
+        key: [i32; 3],
+        mesh: horizon_client::mesher::SectionMesh,
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
+        if bytes > MAX_PENDING_LOD_BYTES {
+            return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
+        }
+        let mut retained = std::collections::VecDeque::with_capacity(self.pending_lods.len() + 1);
+        while let Some(operation) = self.pending_lods.pop_front() {
+            match operation {
+                PendingLodOperation::Upload { key: queued_key, bytes: old_bytes, .. } if queued_key == key => {
+                    self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(old_bytes);
+                }
+                PendingLodOperation::Remove { key: queued_key, .. } if queued_key == key => {}
+                other => retained.push_back(other),
+            }
+        }
+        self.pending_lods = retained;
+        let next_bytes = self.pending_lod_bytes.checked_add(bytes)
+            .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
+        if self.pending_lods.len() >= MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
+            return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
+        }
+        self.pending_lods.push_back(PendingLodOperation::Upload { generation, key, mesh, bytes });
+        self.pending_lod_bytes = next_bytes;
+        Ok(())
+    }
+
+    pub(crate) fn queue_lod_removal(
+        &mut self,
+        generation: WindowGeneration,
+        key: [i32; 3],
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        let mut retained = std::collections::VecDeque::with_capacity(self.pending_lods.len() + 1);
+        while let Some(operation) = self.pending_lods.pop_front() {
+            match operation {
+                PendingLodOperation::Upload { key: queued_key, bytes, .. } if queued_key == key => {
+                    self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(bytes);
+                }
+                PendingLodOperation::Remove { key: queued_key, .. } if queued_key == key => {}
+                other => retained.push_back(other),
+            }
+        }
+        self.pending_lods = retained;
+        if self.pending_lods.len() >= MAX_PENDING_LOD_OPERATIONS {
+            return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
+        }
+        self.pending_lods.push_back(PendingLodOperation::Remove { generation, key });
+        Ok(())
+    }
+
+    pub(crate) fn upload_queued_lods(
+        &mut self,
+        generation: WindowGeneration,
+        budget: std::time::Duration,
+    ) -> Result<usize, String> {
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        let started = Instant::now();
+        let mut completed = 0usize;
+        while !self.pending_lods.is_empty()
+            && (completed == 0 || started.elapsed() < budget)
+        {
+            let operation = self.pending_lods.pop_front().expect("queue checked non-empty");
+            let result = match &operation {
+                PendingLodOperation::Upload { generation: queued_generation, key, mesh, .. } => {
+                    self.ensure_window_generation(*queued_generation)
+                        .and_then(|_| self.upload_lod_mesh(*queued_generation, *key, mesh))
+                }
+                PendingLodOperation::Remove { generation: queued_generation, key } => {
+                    self.ensure_window_generation(*queued_generation)
+                        .and_then(|_| self.remove_lod(*queued_generation, *key))
+                }
+            };
+            if let Err(error) = result {
+                self.pending_lods.push_front(operation);
+                return Err(error);
+            }
+            if let PendingLodOperation::Upload { bytes, .. } = operation {
+                self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(bytes);
+            }
+            completed += 1;
+        }
+        Ok(completed)
+    }
+
+'''
+if "pub(crate) fn queue_lod_mesh(" not in egl_text:
+    if egl_text.count(method_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Runtime method insertion point")
+    egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
+
+impl_anchor = "    fn remove_native_lod(\n"
+impl_methods = r'''    fn queue_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+        mesh: crate::mesher::SectionMesh,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.queue_lod_mesh(generation, [key.0, key.1, key.2], mesh)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn queue_native_lod_removal(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.queue_lod_removal(generation, [key.0, key.1, key.2])
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn upload_queued_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+        budget: std::time::Duration,
+    ) -> Result<usize, horizon_render_api::RenderBackendError> {
+        self.upload_queued_lods(generation, budget)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+'''
+if "fn queue_native_lod(" not in egl_text:
+    if egl_text.count(impl_anchor) != 1:
+        raise SystemExit("Could not uniquely locate native LOD trait implementation")
+    egl_text = egl_text.replace(impl_anchor, impl_methods + impl_anchor, 1)
+
+clear_old = """        self.ensure_window_generation(generation)
+            .and_then(|_| self.ensure_surface_attached())
+            .and_then(|_| self.clear_lods(generation))
+"""
+clear_new = """        self.ensure_window_generation(generation)
+            .and_then(|_| self.ensure_surface_attached())
+            .and_then(|_| self.clear_lods(generation))
+            .map(|_| {
+                self.pending_lods.clear();
+                self.pending_lod_bytes = 0;
+            })
+"""
+if clear_old in egl_text:
+    egl_text = egl_text.replace(clear_old, clear_new, 1)
+elif "self.pending_lods.clear();" not in egl_text:
+    raise SystemExit("Could not add pending-queue cleanup to clear_native_lods")
+
+for marker in (
+    "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
+    "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
+    "pub(crate) fn queue_lod_mesh(",
+    "pub(crate) fn queue_lod_removal(",
+    "pub(crate) fn upload_queued_lods(",
+    "fn queue_native_lod(",
+    "fn queue_native_lod_removal(",
+    "fn upload_queued_native_lods(",
+    "self.pending_lods.push_front(operation);",
+):
+    if marker not in egl_text:
+        raise SystemExit("Bounded LOD queue is missing required behavior: " + marker)
+
+api.write_text(api_text, encoding="utf-8")
+egl.write_text(egl_text, encoding="utf-8")
+print("Installed bounded GLES2 LOD queue: 24 operations, 8 MiB pending CPU meshes, replacement/removal ordering, generation checks, retry-on-failure and event-thread time budget.")
