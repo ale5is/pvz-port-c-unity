@@ -10,7 +10,7 @@ The renderer extraction work has a useful backend-neutral shape:
 - The WGPU `Renderer` has implementations for `RenderBackend`, `TerrainStreamBackend<SectionMesh>`, and `LodStreamBackend<SectionMesh>`.
 - Game's intended handle can therefore be a lifetime-generic trait object, provided the concrete object remains on its owning thread.
 
-However, the current contracts do not yet match the GLES2 Runtime's actual operations.
+The legacy generic contracts still do not match Runtime. A separate native-only contract and concrete Runtime adapters have now been added by `gles2-native-stream-adapter.py`; that is a real adapter boundary, but it is not yet the composite Game backend and does not migrate Game's streaming loop.
 
 ## Exact incompatibilities
 
@@ -27,7 +27,7 @@ Actual GLES2 staging method in `gles2-native-build.py`:
 - Upload can fail on stale generation, detached surface, context loss, memory budget, allocation, or GL errors.
 - `Runtime::remove_column(generation, x, z)` can also fail and must not be silently ignored.
 
-A WGPU adapter can satisfy the current no-error signature, but a GLES2 adapter cannot preserve these failure semantics without swallowing errors or inventing a generation/eye value. Neither is acceptable.
+The new `NativeTerrainStreamBackend` carries `WindowGeneration`, `SectionKey`, and `eye_in_section`, and returns `Result<(), RenderBackendError>`. `Runtime` implements it by forwarding to `upload_horizon_section`; column eviction is generation-scoped and propagates failures. The older `TerrainStreamBackend` remains unchanged for WGPU and must not be mistaken for the native contract.
 
 ### 2. LOD contract does not express Runtime's upload queue
 
@@ -38,7 +38,7 @@ Current neutral contract in `renderer-lod-api.py`:
 - `clear_lods()` returns no result.
 - `lod_detail_columns()` returns a plain vector.
 
-GLES2 currently exposes per-mesh `upload_lod_mesh(generation, key, mesh)`, `remove_lod(generation, key)`, and `clear_lods(generation)`; it does not yet implement the same queued LOD residency policy as WGPU. The adapter must explicitly own a bounded pending queue, preserve removals/cutout semantics, and report upload failures. It must not claim that the WGPU 2 ms queue behavior exists merely because the trait has similarly named methods.
+GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing, replacement scheduling, cutout semantics, and frame-budget policy remain unimplemented.
 
 ### 3. Thread and window generation are part of the contract
 
@@ -52,10 +52,10 @@ Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, 
 
 ## Required implementation sequence
 
-1. Extend the neutral terrain API so upload and eviction carry the required generation/context and eye information and return explicit errors. Keep the WGPU adapter behavior unchanged.
-2. Add a GLES2 adapter owned directly by the event-thread Game state. It must not require `Send`/ `Sync`.
-3. Implement a real bounded GLES2 LOD queue with replacement, removal, cutout and failure semantics, or keep LOD disabled behind an explicit capability until that implementation exists.
-4. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing.
+1. The native-only terrain and LOD adapter contracts are now present; keep the WGPU convenience contracts intact until Game is migrated.
+2. Add a bounded event-thread GLES2 LOD queue with replacement, removal, cutout and failure semantics, or explicitly disable LOD until that queue exists.
+3. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing.
+4. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
 5. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
 6. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
 7. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
@@ -63,7 +63,7 @@ Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, 
 ## Explicitly not done
 
 - No GLES2 implementation of the current `GameRenderBackend` handle.
-- No error-preserving terrain/LOD adapter.
+- The low-level native terrain/LOD adapter exists, but it is not yet wired into Game's composite backend or streaming loop.
 - No GLES2 pending LOD queue equivalent.
 - No migration of the Game streaming loop to Runtime.
 - No complete Game frame pass graph or Loading-to-Game transfer.
