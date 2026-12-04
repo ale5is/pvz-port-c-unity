@@ -252,8 +252,8 @@ resume_anchor = """        let generation = self.egl.resume(window)?;
 """
 resume_replacement = """        let generation = self.egl.resume(window)?;
         self.advance_window_generation()?;
-        # Queued operations belong to the previous window generation. Game
-        # must resubmit them after resume; never let stale work block the queue.
+        // Queued operations belong to the previous window generation. Game
+        // must resubmit them after resume; never let stale work block the queue.
         self.pending_lods.clear();
         self.pending_lod_bytes = 0;
         self.surface_attached = true;
