@@ -54,6 +54,7 @@ for marker in (
     "pub(crate) fn queue_lod_mesh(",
     "Result<(), (String, crate::mesher::SectionMesh)>",
     "return Err((error, mesh));",
+    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
