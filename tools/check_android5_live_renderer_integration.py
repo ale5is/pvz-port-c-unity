@@ -58,6 +58,19 @@ launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
+for marker in (
+    "pub struct HorizonFrameFamily;",
+    "impl horizon_render_api::FrameFamily for HorizonFrameFamily",
+):
+    if marker not in frame:
+        blockers.append("Shared CPU FrameFamily identity is missing " + marker)
+native_game_contract = (
+    "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>",
+    "pub type NativeGameBackendHandle<'a, Frames, Mesh>",
+)
+for marker in native_game_contract:
+    if marker not in render_api:
+        blockers.append("Native Game backend composition is missing " + marker)
 frame_contract = read("patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md")
 for marker in (
     "Frame data that must survive the backend switch",
