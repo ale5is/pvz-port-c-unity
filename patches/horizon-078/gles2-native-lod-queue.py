@@ -52,7 +52,7 @@ trait_new = """pub trait NativeLodStreamBackend<Mesh> {
         generation: WindowGeneration,
         key: (i32, i32, i32),
         mesh: Mesh,
-    ) -> Result<(), RenderBackendError>;
+    ) -> Result<(), (RenderBackendError, Mesh)>;
 
     fn queue_native_lod_removal(
         &mut self,
@@ -137,28 +137,37 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         generation: WindowGeneration,
         key: [i32; 3],
         mesh: crate::mesher::SectionMesh,
-    ) -> Result<(), String> {
-        self.ensure_window_generation(generation)?;
-        let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
-        if bytes > MAX_PENDING_LOD_BYTES {
-            return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
-        }
-        let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
-            PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
-            _ => None,
-        }).try_fold(0usize, |total, value| total.checked_add(value))
-            .ok_or_else(|| "Pending GLES2 LOD replacement accounting overflow".to_owned())?;
-        let replaced_count = self.pending_lods.iter().filter(|operation| match operation {
-            PendingLodOperation::Upload { key: queued_key, .. }
-            | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
-        }).count();
-        let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
-        let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
-            .and_then(|used| used.checked_add(bytes))
-            .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
-        if next_count > MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
-            return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
-        }
+    ) -> Result<(), (String, crate::mesher::SectionMesh)> {
+        // All fallible checks run before the queue is mutated. On rejection,
+        // return ownership of the CPU mesh so Game can retain/retry it.
+        let preflight = (|| -> Result<(usize, usize, usize), String> {
+            self.ensure_window_generation(generation)?;
+            let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
+            if bytes > MAX_PENDING_LOD_BYTES {
+                return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
+            }
+            let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
+                PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
+                _ => None,
+            }).try_fold(0usize, |total, value| total.checked_add(value))
+                .ok_or_else(|| "Pending GLES2 LOD replacement accounting overflow".to_owned())?;
+            let replaced_count = self.pending_lods.iter().filter(|operation| match operation {
+                PendingLodOperation::Upload { key: queued_key, .. }
+                | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
+            }).count();
+            let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
+            let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+                .and_then(|used| used.checked_add(bytes))
+                .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
+            if next_count > MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
+                return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
+            }
+            Ok((bytes, next_count, next_bytes))
+        })();
+        let (bytes, next_count, next_bytes) = match preflight {
+            Ok(values) => values,
+            Err(error) => return Err((error, mesh)),
+        };
         let mut retained = std::collections::VecDeque::with_capacity(next_count);
         while let Some(operation) = self.pending_lods.pop_front() {
             let same_key = match &operation {
@@ -280,7 +289,7 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
         mesh: crate::mesher::SectionMesh,
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.queue_lod_mesh(generation, [key.0, key.1, key.2], mesh)
-            .map_err(horizon_render_api::RenderBackendError::new)
+            .map_err(|(error, mesh)| (horizon_render_api::RenderBackendError::new(error), mesh))
     }
 
     fn queue_native_lod_removal(
@@ -328,10 +337,13 @@ for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "pub(crate) fn queue_lod_mesh(",
+    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "return Err((error, mesh));",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "fn supports_cutout_columns(&self) -> bool { false }",
     "fn queue_native_lod(",
+    "Result<(), (RenderBackendError, Mesh)>",
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
