@@ -140,6 +140,7 @@ if "pub(crate) fn window_generation(&self) -> WindowGeneration" not in native_bu
 # do not force the !Send Runtime into the legacy WGPU convenience traits.
 for marker in (
     "fn queue_native_lod(",
+    "Result<(), (RenderBackendError, Mesh)>",
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
 ):
@@ -152,6 +153,8 @@ for marker in (
     "Queued operations belong to the previous window generation.",
     "std::mem::size_of::<crate::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
+    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "return Err((error, mesh));",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
