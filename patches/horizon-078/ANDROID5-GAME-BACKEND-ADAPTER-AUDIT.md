@@ -46,7 +46,7 @@ The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-own
 
 - Maximum 24 pending operations and 8 MiB of queued CPU mesh data.
 - Upload replacement coalesces older pending upload/removal operations for the same tile.
-- A rejected upload returns ownership of its original CPU mesh with the error; it is not silently dropped when the queue is full or the window generation is stale.
+- A rejected upload returns ownership of its original CPU mesh with the error; it is not silently dropped when the queue is full or the window generation is stale. The native trait expresses this as `Result<(), (RenderBackendError, Mesh)>`.
 - Removal coalesces pending operations for that tile and queues an explicit removal.
 - Queue capacity and byte limits are checked before mutating existing pending work.
 - Each operation carries its `WindowGeneration`; stale work is rejected.
