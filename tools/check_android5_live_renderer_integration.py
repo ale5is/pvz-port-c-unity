@@ -155,6 +155,9 @@ for marker in (
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
+    "let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);",
+    "VecDeque::with_capacity(next_count)",
+    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
     "self.pending_lod_bytes = 0;",
 ):
     if marker not in native_lod_queue:
