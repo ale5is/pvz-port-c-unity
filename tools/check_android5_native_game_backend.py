@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the native Game backend composes only event-thread-safe contracts."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -28,7 +29,8 @@ for marker in required:
 start = a.find("pub trait NativeGameRenderBackend<")
 end = a.find("pub type NativeGameBackendHandle", start)
 block = a[start:end]
-if start < 0 or end < 0 or "Send" in block or "Sync" in block:
+native_code = re.sub(r"//[^\\n]*|/\\*.*?\\*/", "", block, flags=re.S)
+if start < 0 or end < 0 or re.search(r"(?<![A-Za-z0-9_])(Send|Sync)(?![A-Za-z0-9_])", native_code):
     raise SystemExit("Native Game backend leaks a cross-thread ownership bound")
 for marker in (
     "NativeTerrainStreamBackend<Mesh>",
