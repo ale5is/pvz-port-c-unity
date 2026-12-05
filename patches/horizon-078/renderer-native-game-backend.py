@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compose the event-thread native contracts without imposing WGPU Send semantics."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -113,7 +114,8 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
 native_start = source.find("pub trait NativeGameRenderBackend<")
 native_end = source.find("pub type NativeGameBackendHandle", native_start)
 native_block = source[native_start:native_end] if native_start >= 0 and native_end >= 0 else ""
-if not native_block or "Send" in native_block or "Sync" in native_block:
+native_code = re.sub(r"//[^\\n]*|/\\*.*?\\*/", "", native_block, flags=re.S)
+if not native_code or re.search(r"(?<![A-Za-z0-9_])(Send|Sync)(?![A-Za-z0-9_])", native_code):
     raise SystemExit("Native composite backend must remain free of Send/Sync bounds")
 if source.count("pub type NativeGameBackendHandle<'a, Frames, Mesh>") != 1:
     raise SystemExit("NativeGameBackendHandle alias missing or duplicated")
