@@ -58,6 +58,7 @@ launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
+render_api = read("crates/horizon-render-api/src/lib.rs")
 for marker in (
     "pub struct HorizonFrameFamily;",
     "impl horizon_render_api::FrameFamily for HorizonFrameFamily",
@@ -88,7 +89,6 @@ gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
-render_api = read("crates/horizon-render-api/src/lib.rs")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
