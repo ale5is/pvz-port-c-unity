@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Compose the event-thread native contracts without imposing WGPU Send semantics."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+api = root / "crates/horizon-render-api/src/lib.rs"
+if not api.is_file():
+    raise SystemExit("Missing horizon-render-api; install the backend and native stream APIs first")
+
+source = api.read_text(encoding="utf-8")
+for marker in (
+    "pub trait FrameFamily",
+    "pub trait RenderBackend<Frame>",
+    "pub trait NativeTerrainStreamBackend<Mesh>",
+    "pub trait NativeLodStreamBackend<Mesh>",
+    "fn queue_native_lod(",
+    "fn upload_queued_native_lods(",
+):
+    if marker not in source:
+        raise SystemExit("Native game backend prerequisite is missing: " + marker)
+
+trait_marker = "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>"
+if trait_marker not in source:
+    composite = """/// Event-thread-owned complete backend contract for native renderers.
+///
+/// This is intentionally separate from GameRenderBackend: native implementations
+/// may own EGL/GL state and therefore must not inherit WGPU's convenience stream
+/// traits or any Send/Sync requirement. Frame values remain borrowed from Game.
+pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>:
+    for<'frame> RenderBackend<Frames::Frame<'frame>>
+    + NativeTerrainStreamBackend<Mesh>
+    + NativeLodStreamBackend<Mesh>
+{
+}
+
+impl<T, Frames, Mesh> NativeGameRenderBackend<Frames, Mesh> for T
+where
+    Frames: FrameFamily,
+    T: for<'frame> RenderBackend<Frames::Frame<'frame>>
+        + NativeTerrainStreamBackend<Mesh>
+        + NativeLodStreamBackend<Mesh>,
+{
+}
+
+/// Object-safe native backend handle. Its lifetime is the owning event thread's
+/// Game lifetime; the handle deliberately has no Send/Sync bound.
+pub type NativeGameBackendHandle<'a, Frames, Mesh> =
+    dyn NativeGameRenderBackend<Frames, Mesh> + 'a;
+
+"""
+    anchor = "pub type GameBackendHandle<'a, Frames, Mesh> = dyn GameRenderBackend<Frames, Mesh> + 'a;\n"
+    if source.count(anchor) != 1:
+        raise SystemExit("Could not uniquely locate the existing WGPU GameBackendHandle")
+    source = source.replace(anchor, anchor + "\n" + composite, 1)
+
+tests_anchor = "    #[test]\n    fn window_generation_rejects_stale_and_future_work() {"
+if "native_game_backend_is_object_safe_without_send_bounds" not in source:
+    tests = """    struct BorrowedNativeFrame<'a>(&'a [u8]);
+    struct BorrowedNativeFrameFamily;
+
+    impl super::FrameFamily for BorrowedNativeFrameFamily {
+        type Frame<'frame> = BorrowedNativeFrame<'frame>;
+    }
+
+    #[allow(dead_code)]
+    fn native_game_backend_is_object_safe_without_send_bounds(
+        _backend: &mut super::NativeGameBackendHandle<
+            '_, BorrowedNativeFrameFamily, Vec<u8>
+        >,
+    ) {
+    }
+
+    #[allow(dead_code)]
+    fn native_game_backend_dispatches_every_stream_operation(
+        backend: &mut super::NativeGameBackendHandle<
+            '_, BorrowedNativeFrameFamily, Vec<u8>
+        >,
+        frame: &BorrowedNativeFrame<'_>,
+        mesh: &Vec<u8>,
+    ) {
+        let _ = super::RenderBackend::render_frame(backend, frame);
+        let generation = super::WindowGeneration::INITIAL;
+        let _ = super::NativeTerrainStreamBackend::upload_native_section(
+            backend, generation, (0, 0, 0), mesh, [0.0; 3],
+        );
+        let _ = super::NativeTerrainStreamBackend::evict_native_columns(
+            backend, generation, &[],
+        );
+        let _ = super::NativeLodStreamBackend::supports_cutout_columns(backend);
+        let _ = super::NativeLodStreamBackend::queue_native_lod(
+            backend, generation, (0, 0, 0), mesh.clone(),
+        );
+        let _ = super::NativeLodStreamBackend::queue_native_lod_removal(
+            backend, generation, (0, 0, 0),
+        );
+        let _ = super::NativeLodStreamBackend::upload_queued_native_lods(
+            backend, generation, std::time::Duration::from_millis(2),
+        );
+        let _ = super::NativeLodStreamBackend::remove_native_lod(
+            backend, generation, (0, 0, 0),
+        );
+        let _ = super::NativeLodStreamBackend::clear_native_lods(backend, generation);
+    }
+
+"""
+    if source.count(tests_anchor) != 1:
+        raise SystemExit("Could not uniquely locate renderer API tests for native object-safety fixture")
+    source = source.replace(tests_anchor, tests + tests_anchor, 1)
+
+native_start = source.find("pub trait NativeGameRenderBackend<")
+native_end = source.find("pub type NativeGameBackendHandle", native_start)
+native_block = source[native_start:native_end] if native_start >= 0 and native_end >= 0 else ""
+if not native_block or "Send" in native_block or "Sync" in native_block:
+    raise SystemExit("Native composite backend must remain free of Send/Sync bounds")
+if source.count("pub type NativeGameBackendHandle<'a, Frames, Mesh>") != 1:
+    raise SystemExit("NativeGameBackendHandle alias missing or duplicated")
+
+api.write_text(source, encoding="utf-8")
+print("Installed event-thread native composite backend and compile-time borrowed-frame/stream dispatch fixtures.")
