@@ -29,7 +29,7 @@ for marker in required:
 start = a.find("pub trait NativeGameRenderBackend<")
 end = a.find("pub type NativeGameBackendHandle", start)
 block = a[start:end]
-native_code = re.sub(r"//[^\\n]*|/\\*.*?\\*/", "", block, flags=re.S)
+native_code = re.sub(r"//[^\n]*|/\*.*?\*/", "", block, flags=re.S)
 if start < 0 or end < 0 or re.search(r"(?<![A-Za-z0-9_])(Send|Sync)(?![A-Za-z0-9_])", native_code):
     raise SystemExit("Native Game backend leaks a cross-thread ownership bound")
 for marker in (
