@@ -190,10 +190,13 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             PendingLodOperation::Upload { key: queued_key, .. }
             | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
         }).count();
-        if self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1) > MAX_PENDING_LOD_OPERATIONS {
+        let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
+        let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+            .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
+        if next_count > MAX_PENDING_LOD_OPERATIONS {
             return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
         }
-        let mut retained = std::collections::VecDeque::with_capacity(self.pending_lods.len() + 1);
+        let mut retained = std::collections::VecDeque::with_capacity(next_count);
         while let Some(operation) = self.pending_lods.pop_front() {
             let same_key = match &operation {
                 PendingLodOperation::Upload { key: queued_key, .. }
@@ -204,8 +207,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             }
         }
         self.pending_lods = retained;
-        self.pending_lod_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
-            .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
+        self.pending_lod_bytes = next_bytes;
         self.pending_lods.push_back(PendingLodOperation::Remove { generation, key });
         Ok(())
     }
@@ -333,6 +335,9 @@ for marker in (
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
+    "let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);",
+    "VecDeque::with_capacity(next_count)",
+    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
     "Queued operations belong to the previous window generation.",
 ):
     if marker not in egl_text:
