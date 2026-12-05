@@ -44,6 +44,27 @@ if len(assignments) != 1 or not loads or min(loads) <= assignments[0]:
         "Live renderer audit must initialize render_api exactly once before every read"
     )
 
+workflow = root / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+workflow_lines = workflow.read_text(encoding="utf-8").splitlines()
+step_name = None
+run_keys = 0
+for line_number, line in enumerate(workflow_lines, 1):
+    if line.startswith("      - name: "):
+        if step_name is not None and run_keys > 1:
+            raise SystemExit(
+                f"Workflow step {step_name!r} has {run_keys} run keys; "
+                "combine commands into one run block"
+            )
+        step_name = line.removeprefix("      - name: ").strip()
+        run_keys = 0
+    elif line.startswith("        run:"):
+        run_keys += 1
+if step_name is not None and run_keys > 1:
+    raise SystemExit(
+        f"Workflow step {step_name!r} has {run_keys} run keys; "
+        "combine commands into one run block"
+    )
+
 print(
     f"PASS: parsed {len(files)} Android renderer patchers/checkers; "
     "live-renderer audit source ordering is valid."
