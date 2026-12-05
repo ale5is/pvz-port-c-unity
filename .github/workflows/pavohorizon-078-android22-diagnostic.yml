@@ -215,7 +215,9 @@ jobs:
         run: |
           python3 patches/horizon-078/gles2-native-stream-adapter.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-native-lod-queue.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-native-game-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_native_game_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Move camera frustum and AABB culling behind the backend contract
