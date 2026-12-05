@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Verify the native Game backend composes only event-thread-safe contracts."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+api = root / "crates/horizon-render-api/src/lib.rs"
+patcher = root / "patches/horizon-078/renderer-native-game-backend.py"
+for path in (api, patcher):
+    if not path.is_file():
+        raise SystemExit("Missing native Game backend source: " + str(path))
+a = api.read_text(encoding="utf-8")
+p = patcher.read_text(encoding="utf-8")
+required = (
+    "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>",
+    "for<'frame> RenderBackend<Frames::Frame<'frame>>",
+    "+ NativeTerrainStreamBackend<Mesh>",
+    "+ NativeLodStreamBackend<Mesh>",
+    "pub type NativeGameBackendHandle<'a, Frames, Mesh>",
+    "native_game_backend_is_object_safe_without_send_bounds",
+    "native_game_backend_dispatches_every_stream_operation",
+)
+for marker in required:
+    if marker not in a:
+        raise SystemExit("Native Game backend contract is missing: " + marker)
+start = a.find("pub trait NativeGameRenderBackend<")
+end = a.find("pub type NativeGameBackendHandle", start)
+block = a[start:end]
+if start < 0 or end < 0 or "Send" in block or "Sync" in block:
+    raise SystemExit("Native Game backend leaks a cross-thread ownership bound")
+for marker in (
+    "NativeTerrainStreamBackend<Mesh>",
+    "NativeLodStreamBackend<Mesh>",
+    "WindowGeneration::INITIAL",
+    "queue_native_lod(",
+    "upload_queued_native_lods(",
+):
+    if marker not in p:
+        raise SystemExit("Native Game backend patcher omits: " + marker)
+print("PASS: native composite API preserves borrowed frames, generation-aware streaming and !Send event-thread ownership.")
