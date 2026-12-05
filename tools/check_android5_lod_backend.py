@@ -55,6 +55,9 @@ for marker in (
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
+    "let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);",
+    "VecDeque::with_capacity(next_count)",
+    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
 for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods(", "fn supports_cutout_columns(&self) -> bool { false }"):
