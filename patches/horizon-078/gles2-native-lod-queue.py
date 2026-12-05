@@ -287,7 +287,7 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
         generation: WindowGeneration,
         key: (i32, i32, i32),
         mesh: crate::mesher::SectionMesh,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)> {
         self.queue_lod_mesh(generation, [key.0, key.1, key.2], mesh)
             .map_err(|(error, mesh)| (horizon_render_api::RenderBackendError::new(error), mesh))
     }
@@ -338,6 +338,7 @@ for marker in (
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "pub(crate) fn queue_lod_mesh(",
     "Result<(), (String, crate::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
     "return Err((error, mesh));",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
