@@ -12,6 +12,27 @@ The renderer extraction work has a useful backend-neutral shape:
 
 The legacy generic contracts still do not match Runtime. A separate native-only contract and concrete Runtime adapters have now been added by `gles2-native-stream-adapter.py`; that is a real adapter boundary, but it is not yet the composite Game backend and does not migrate Game's streaming loop.
 
+## Backend-neutral frame-family and native composite contracts
+
+The borrowed `HorizonFrameFamily` identity now lives in
+`horizon-client-render/src/frame.rs`, beside the CPU-only `Frame<'a>`
+definition. The WGPU module re-exports that identity rather than owning it.
+This lets a future native implementation name the exact same lifetime-indexed
+frame family without importing WGPU implementation modules.
+
+A native-only `NativeGameRenderBackend` composition has also been added to
+`horizon-render-api`. It combines the generic frame/lifecycle contract with
+the native terrain and LOD contracts and deliberately has no `Send` or
+`Sync` supertrait. Compile-time dispatch fixtures cover borrowed frames,
+terrain eviction, rejected-mesh-preserving LOD queueing, queued uploads and
+removal.
+
+These are API-boundary improvements only. They do **not** mean that
+`gles2_egl::Runtime` implements `RenderBackend<Frame<'_>>`, that Game stores
+a native backend handle, or that the native frame pass graph exists. The
+Loading-to-Game guard must remain in place until those implementations are
+real.
+
 ## Exact incompatibilities
 
 ### 1. Terrain upload omits data and errors required by GLES2
