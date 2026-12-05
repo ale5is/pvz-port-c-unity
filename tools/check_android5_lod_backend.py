@@ -43,7 +43,7 @@ for marker in (
 ):
     if marker not in e: raise SystemExit("FAIL: Runtime native LOD adapter missing " + marker)
 print("PASS: event-thread GLES2 Runtime adapts generation-scoped LOD upload, removal and clear.")
-for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
+for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "Result<(), (RenderBackendError, Mesh)>", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD queue API missing " + marker)
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
@@ -52,6 +52,8 @@ for marker in (
     "mesh.solid.capacity().checked_add(mesh.translucent.capacity())",
     "Queued operations belong to the previous window generation.",
     "pub(crate) fn queue_lod_mesh(",
+    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "return Err((error, mesh));",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
