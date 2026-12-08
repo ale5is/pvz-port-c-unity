@@ -22,6 +22,12 @@ required = (
     "pub type NativeGameBackendHandle<'a, Frames, Mesh>",
     "native_game_backend_is_object_safe_without_send_bounds",
     "native_game_backend_dispatches_every_stream_operation",
+    "RenderBackend::render_frame(backend, frame)",
+    "RenderBackend::resize(backend, 1, 1)",
+    "RenderBackend::suspend_surface(backend)",
+    "RenderBackend::recreate_surface(backend)",
+    "RenderBackend::release_surface(backend)",
+    "RenderBackend::backend_info(backend)",
 )
 for marker in required:
     if marker not in a:
