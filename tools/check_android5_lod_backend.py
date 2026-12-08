@@ -61,6 +61,9 @@ for marker in (
     "GLES2 LOD detail revision exhausted",
     "GLES2 detail section count overflow",
     "GLES2 detail section count underflow",
+    "mod detail_coverage_tests",
+    "only_columns_with_every_dimension_section_are_complete",
+    "complete_column_order_is_deterministic",
 ):
     if marker not in e: raise SystemExit("FAIL: GLES2 complete-column tracking missing " + marker)
 for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "Result<(), (RenderBackendError, Mesh)>", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
