@@ -430,6 +430,19 @@ if egl_native_text.find("rgba8888_attributes") > egl_native_text.find("rgb565_at
     raise SystemExit("FAIL: EGL must prefer RGBA8888 before RGB565")
 print("PASS: EGL prefers RGBA8888 and falls back to RGB565 window configs")
 
+diagnostics_helper = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-egl-diagnostics.py"
+if not diagnostics_helper.is_file():
+    raise SystemExit("FAIL: missing EGL diagnostics helper")
+diagnostics_text = diagnostics_helper.read_text(encoding="utf-8")
+for marker in ('elif "rgba8888_attributes" in source and "rgb565_attributes" in source:',
+               'if "Selected ES2 config:" not in source:',
+               'owner->config, EGL_RED_SIZE'):
+    if marker not in diagnostics_text:
+        raise SystemExit("FAIL: EGL diagnostics helper must preserve the live RGB565 fallback: " + marker)
+print("PASS: EGL diagnostics helper is compatible with the live fallback implementation")
+
+
+
 
 
 print(
