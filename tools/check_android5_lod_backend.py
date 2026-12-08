@@ -33,7 +33,7 @@ if "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());" in m:
 print("PASS: neutral LOD tile identity and API.")
 print("PASS: wgpu adapter preserves original renderer operations.")
 print("PASS: Game dispatches LOD operations explicitly through the neutral trait.")
-for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod(", "fn remove_native_lod(", "fn clear_native_lods("):
+for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod(", "expected_detail_revision: u64", "fn remove_native_lod(", "fn clear_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD API missing " + marker)
 for marker in (
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
