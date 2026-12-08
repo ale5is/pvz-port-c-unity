@@ -112,6 +112,18 @@ for marker in (
     "self.remove_column(generation, x, z)?",
     "self.remove_lod(generation, [key.0, key.1, key.2])",
     "self.clear_lods(generation)",
+    "fn set_world_layout(",
+    "fn set_detail_section(",
+    "fn complete_detail_columns(",
+    "fn complete_detail_columns_for(",
+    "self.detail_revision.checked_add(1)",
+    "GLES2 LOD detail revision exhausted",
+    "GLES2 detail section count overflow",
+    "GLES2 detail section count underflow",
+    "detail_min_y: i32",
+    "detail_sections: u32",
+    "detail_columns: std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>",
+    "detail_revision: u64",
 ):
     if marker not in egl:
         blockers.append("Runtime native streaming adapter is missing " + marker)
@@ -121,6 +133,9 @@ for marker in (
     "eye_in_section: [f32; 3]",
     "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "fn set_native_world_layout(",
+    "fn native_lod_detail_revision(&self) -> u64",
+    "fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>",
 ):
     if marker not in native_stream_adapter:
         blockers.append("Native stream adapter patcher is missing " + marker)
