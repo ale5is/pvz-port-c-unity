@@ -245,6 +245,26 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
+hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
+hud_draw_end = hud_renderer_cpp.find("\\nvoid Gles2HudRenderer::release", hud_draw_start)
+if hud_draw_start < 0 or hud_draw_end < 0:
+    blockers.append("Cannot isolate native GLES2 HUD frame pass")
+else:
+    hud_draw = hud_renderer_cpp[hud_draw_start:hud_draw_end]
+    for marker in (
+        "glDisable(GL_SCISSOR_TEST)",
+        "glDisable(GL_STENCIL_TEST)",
+        "glDisable(GL_CULL_FACE)",
+        "glDisable(GL_POLYGON_OFFSET_FILL)",
+        "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)",
+        "glDisable(GL_DEPTH_TEST)",
+        "glDepthMask(GL_FALSE)",
+        "glBlendEquation(GL_FUNC_ADD)",
+        "glDisableVertexAttribArray",
+    ):
+        if marker not in hud_draw:
+            blockers.append("GLES2 HUD pass does not establish/clean its GL state: " + marker)
 terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_adapter_bridge = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 terrain_draw_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections(")
