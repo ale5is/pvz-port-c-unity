@@ -61,10 +61,27 @@ for marker in (
     "let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);",
     "VecDeque::with_capacity(next_count)",
     "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
+    "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
+    "measured != self.pending_lod_bytes",
+    "measured > MAX_PENDING_LOD_BYTES",
+    "self.pending_lod_queue_accounting()?",
+    "queued_bytes.checked_sub(replaced_bytes)",
+    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "Pending GLES2 LOD queue byte accounting underflow after upload",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
 for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods(", "fn supports_cutout_columns(&self) -> bool { false }"):
     if marker not in e: raise SystemExit("FAIL: generated Runtime queue state missing " + marker)
+queue_start = q.find("pub(crate) fn upload_queued_lods(")
+queue_end = q.find("pub(crate) fn window_generation(", queue_start)
+queue_body = q[queue_start:queue_end]
+if queue_start < 0 or queue_end < 0:
+    raise SystemExit("FAIL: cannot isolate bounded LOD upload scheduling")
+if "self.pending_lod_bytes.saturating_sub(" in queue_body:
+    raise SystemExit("FAIL: LOD queue hides byte-accounting underflow with saturating subtraction")
+if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(*bytes)" not in queue_body:
+    raise SystemExit("FAIL: failed LOD uploads must preserve the operation and checked byte accounting")
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
+print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")
 print("LIMITATION: Game still owns concrete WGPU Renderer; queue scheduling is not yet connected to Game streaming.")
 print("LIMITATION: native GLES2 explicitly reports no WGPU cutout-column policy support.")
