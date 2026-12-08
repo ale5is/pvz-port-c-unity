@@ -1711,6 +1711,12 @@ impl Runtime {
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
+        // Horizon entity vertices are camera-relative and use direct shared-atlas
+        // UVs. Convert each quad to a transient GLES2 triangle list after terrain.
+        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities, *camera)?;
+        self.renderer.draw_entity_batch(
+            &entity_vertices, mvp, camera, fog_color, fog_range,
+        )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)
     }
