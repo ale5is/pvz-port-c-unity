@@ -388,6 +388,20 @@ if "fn queue_native_lod(" not in egl_text:
         raise SystemExit("Could not uniquely locate native LOD trait implementation")
     egl_text = egl_text.replace(impl_anchor, impl_methods + impl_anchor, 1)
 
+coverage_anchor = """        if coverage_changed {
+            let retained_section_bytes = self.cached_sections.values()
+"""
+coverage_replacement = """        if coverage_changed {
+            // All queued LOD work was produced for the previous detail layout.
+            self.pending_lods.clear();
+            self.pending_lod_bytes = 0;
+            let retained_section_bytes = self.cached_sections.values()
+"""
+if coverage_anchor in egl_text:
+    egl_text = egl_text.replace(coverage_anchor, coverage_replacement, 1)
+elif "All queued LOD work was produced for the previous detail layout." not in egl_text:
+    raise SystemExit("Could not invalidate queued LOD work on detail-layout changes")
+
 clear_old = """        self.ensure_window_generation(generation)
             .and_then(|_| self.ensure_surface_attached())
             .and_then(|_| self.clear_lods(generation))
