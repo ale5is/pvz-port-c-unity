@@ -420,6 +420,18 @@ if "stale_error < 16" not in egl_native_text:
     raise SystemExit("FAIL: EGL shared-context error draining must be bounded")
 print("PASS: EGL shared-context error draining is bounded")
 
+for marker in ("rgba8888_attributes", "rgb565_attributes",
+               "EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5",
+               "No compatible GLES2 window config (RGBA8888 or RGB565)",
+               "ANativeWindow_setBuffersGeometry"):
+    if marker not in egl_native_text:
+        raise SystemExit("FAIL: EGL must support Android 5 RGB565 fallback: missing " + marker)
+if egl_native_text.find("rgba8888_attributes") > egl_native_text.find("rgb565_attributes"):
+    raise SystemExit("FAIL: EGL must prefer RGBA8888 before RGB565")
+print("PASS: EGL prefers RGBA8888 and falls back to RGB565 window configs")
+
+
+
 print(
     "Android EGL lifecycle audit passed. This checks source assumptions only; "
     "it does not claim an EGL backend has been implemented."
