@@ -70,7 +70,11 @@ queue_source = queue_patcher.read_text(encoding="utf-8")
 queue_checks = {
     "queued LOD uploads retain the detail revision captured when mesh generation completed":
         "detail_revision: u64" in queue_source and
-        "let detail_revision = self.detail_revision;" in queue_source,
+        "expected_detail_revision: u64" in queue_source and
+        "detail_revision: expected_detail_revision" in queue_source,
+    "queue admission rejects a mesh that was already stale before it entered the queue":
+        "if expected_detail_revision != self.detail_revision" in queue_source and
+        "Rejecting stale GLES2 far mesh" in queue_source,
     "queued LOD uploads discard stale detail revisions instead of blocking newer work":
         "if *detail_revision != self.detail_revision" in queue_source and
         "self.upload_lod_mesh(\n                                *queued_generation, *detail_revision, *key, mesh," in queue_source,
