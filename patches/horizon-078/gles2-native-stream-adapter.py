@@ -182,7 +182,7 @@ elif "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh
 
 for marker in (
     "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
-    "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
+    "self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
     "self.ensure_window_generation(generation)",
     "self.ensure_surface_attached()",
     "self.remove_column(generation, x, z)?",
