@@ -160,6 +160,7 @@ for marker in (
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
+    "expected_detail_revision: u64",
     "eye_in_section: [f32; 3]",
     "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
