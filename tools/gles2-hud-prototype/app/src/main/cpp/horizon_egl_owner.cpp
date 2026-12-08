@@ -238,6 +238,19 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         }
         glViewport(0, 0, width, height);
         owner->error.clear();
+        const char* egl_version = eglQueryString(owner->display, EGL_VERSION);
+        const char* gl_vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        const char* gl_renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        const char* gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        __android_log_print(
+            ANDROID_LOG_INFO, "PavoEGL",
+            "EGL ready: version=%s GLES vendor=%s renderer=%s version=%s surface=%dx%d",
+            egl_version ? egl_version : "unknown",
+            gl_vendor ? gl_vendor : "unknown",
+            gl_renderer ? gl_renderer : "unknown",
+            gl_version ? gl_version : "unknown",
+            width, height
+        );
         return owner;
     } catch (...) {
         discard_failed_creation(owner);
