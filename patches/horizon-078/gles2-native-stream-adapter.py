@@ -81,6 +81,14 @@ if "pub trait NativeTerrainStreamBackend<Mesh>" not in api_text:
 elif "pub trait NativeLodStreamBackend<Mesh>" not in api_text:
     raise SystemExit("Native terrain trait exists but native LOD trait is missing")
 
+for marker in (
+    "fn set_native_world_layout(",
+    "fn native_lod_detail_revision(&self) -> u64",
+    "fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>",
+):
+    if marker not in api_text:
+        raise SystemExit("Native terrain layout contract is incomplete: " + marker)
+
 impls = r'''
 impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime {
     fn upload_native_section(
@@ -178,6 +186,9 @@ for marker in (
     "self.remove_column(generation, x, z)?",
     "self.remove_lod(generation, [key.0, key.1, key.2])",
     "self.clear_lods(generation)",
+    "self.set_world_layout(generation, min_y, sections)",
+    "self.detail_revision",
+    "self.complete_detail_columns()",
 ):
     if marker not in egl_text:
         raise SystemExit("Native stream adapter is missing required operation: " + marker)
