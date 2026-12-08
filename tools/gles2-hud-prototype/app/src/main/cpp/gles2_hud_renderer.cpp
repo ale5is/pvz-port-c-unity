@@ -20,6 +20,16 @@ void clear_gl_errors() {
     }
 }
 
+class HudArrayBufferState {
+public:
+    HudArrayBufferState() { glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &binding_); }
+    ~HudArrayBufferState() { glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(binding_)); }
+    HudArrayBufferState(const HudArrayBufferState&) = delete;
+    HudArrayBufferState& operator=(const HudArrayBufferState&) = delete;
+private:
+    GLint binding_ = 0;
+};
+
 class HudTextureUploadState {
 public:
     explicit HudTextureUploadState(GLenum unit) {
@@ -330,6 +340,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         }
     }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
+    HudArrayBufferState array_buffer_state;
     if (frame.patch_count != 0) {
         HudTextureUploadState upload_state(GL_TEXTURE0);
         clear_gl_errors();
