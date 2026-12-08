@@ -102,6 +102,21 @@ native = Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if not native.is_file():
     raise SystemExit("FAIL: missing native EGL owner implementation")
 native_text = native.read_text(encoding="utf-8")
+require_order(
+    native_text,
+    "EGL frame clear validates color, resets scissor/write masks, clears full surface and checks GL errors",
+    (
+        "int pavo_egl_begin_frame(",
+        "std::isfinite(red)",
+        "glDisable(GL_SCISSOR_TEST)",
+        "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)",
+        "glDepthMask(GL_TRUE)",
+        "glViewport(0, 0, width, height)",
+        "glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)",
+        "const GLenum error = glGetError();",
+        "GLES2 frame clear failed (GL error)",
+    ),
+)
 require(
     native_text,
     "Runtime frame failures detect EGL_CONTEXT_LOST and recover or invalidate the context",
