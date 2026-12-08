@@ -426,7 +426,9 @@ extern "C" int pavo_egl_begin_frame(PavoEglOwner* owner, float red, float green,
     // glClear obeys the scissor rectangle and color/depth write masks.
     // Reset these first so a previous HUD or portal pass cannot leave stale
     // state that only clears part of the next world frame.
-    while (glGetError() != GL_NO_ERROR) {}
+    for (int stale_error = 0; stale_error < 16; ++stale_error) {
+        if (glGetError() == GL_NO_ERROR) break;
+    }
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
