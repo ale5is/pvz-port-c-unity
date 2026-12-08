@@ -125,7 +125,12 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
-    for marker in ("u_direct_uv", "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)"):
+    for marker in (
+        "u_direct_uv",
+        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+        "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
+        "material_flags: (vertex.layer & 0xff) as u8",
+    ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
