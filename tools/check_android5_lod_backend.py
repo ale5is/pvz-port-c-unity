@@ -66,7 +66,7 @@ for marker in (
     "measured > MAX_PENDING_LOD_BYTES",
     "self.pending_lod_queue_accounting()?",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "self.pending_lod_bytes.checked_sub(bytes)",
     "Pending GLES2 LOD queue byte accounting underflow after upload",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
@@ -79,7 +79,7 @@ if queue_start < 0 or queue_end < 0:
     raise SystemExit("FAIL: cannot isolate bounded LOD upload scheduling")
 if "self.pending_lod_bytes.saturating_sub(" in queue_body:
     raise SystemExit("FAIL: LOD queue hides byte-accounting underflow with saturating subtraction")
-if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(*bytes)" not in queue_body:
+if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(bytes)" not in queue_body:
     raise SystemExit("FAIL: failed LOD uploads must preserve the operation and checked byte accounting")
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")
