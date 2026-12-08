@@ -244,6 +244,9 @@ extern "C" int pavo_egl_make_current(PavoEglOwner* owner) {
         return recreate_context(owner) ? 1 : 0;
     }
     if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) == EGL_TRUE) {
+        // A recovered current context supersedes any diagnostic left by an
+        // earlier transient make-current failure.
+        owner->error.clear();
         return 1;
     }
     const EGLint error = eglGetError();
