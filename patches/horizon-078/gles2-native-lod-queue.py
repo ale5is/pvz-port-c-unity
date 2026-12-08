@@ -109,6 +109,7 @@ const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;
 enum PendingLodOperation {
     Upload {
         generation: WindowGeneration,
+        detail_revision: u64,
         key: [i32; 3],
         mesh: crate::mesher::SectionMesh,
         bytes: usize,
@@ -215,7 +216,9 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             }
         }
         self.pending_lods = retained;
-        self.pending_lods.push_back(PendingLodOperation::Upload { generation, key, mesh, bytes });
+        self.pending_lods.push_back(PendingLodOperation::Upload {
+            generation, detail_revision: self.detail_revision, key, mesh, bytes,
+        });
         self.pending_lod_bytes = next_bytes;
         Ok(())
     }
@@ -275,9 +278,17 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         {
             let operation = self.pending_lods.pop_front().expect("queue checked non-empty");
             let result = match &operation {
-                PendingLodOperation::Upload { generation: queued_generation, key, mesh, .. } => {
-                    self.ensure_window_generation(*queued_generation)
-                        .and_then(|_| self.upload_lod_mesh(*queued_generation, *key, mesh))
+                PendingLodOperation::Upload {
+                    generation: queued_generation, detail_revision, key, mesh, ..
+                } => {
+                    if *detail_revision != self.detail_revision {
+                        Ok(())
+                    } else {
+                        self.ensure_window_generation(*queued_generation)
+                            .and_then(|_| self.upload_lod_mesh(
+                                *queued_generation, *detail_revision, *key, mesh,
+                            ))
+                    }
                 }
                 PendingLodOperation::Remove { generation: queued_generation, key } => {
                     self.ensure_window_generation(*queued_generation)
@@ -289,6 +300,8 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 return Err(error);
             }
             let uploaded_bytes = match &operation {
+                // Stale revision uploads are intentionally discarded as
+                // successfully consumed queue work; they must not block newer LODs.
                 PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
                 PendingLodOperation::Remove { .. } => None,
             };
