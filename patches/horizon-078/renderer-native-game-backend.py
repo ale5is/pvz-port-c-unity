@@ -130,6 +130,46 @@ native_block = source[native_start:native_end] if native_start >= 0 and native_e
 native_code = re.sub(r"//[^\n]*|/\*.*?\*/", "", native_block, flags=re.S)
 if not native_code or re.search(r"(?<![A-Za-z0-9_])(Send|Sync)(?![A-Za-z0-9_])", native_code):
     raise SystemExit("Native composite backend must remain free of Send/Sync bounds")
+for marker in (
+    "for<'frame> RenderBackend<Frames::Frame<'frame>>",
+    "+ NativeTerrainStreamBackend<Mesh>",
+    "+ NativeLodStreamBackend<Mesh>",
+):
+    if marker not in native_code:
+        raise SystemExit("Native composite backend lost a required supertrait: " + marker)
+blanket_start = source.find("impl<T, Frames, Mesh> NativeGameRenderBackend<")
+blanket_end = source.find("/// Object-safe native backend handle", blanket_start)
+blanket = source[blanket_start:blanket_end]
+blanket_code = re.sub(r"//[^\\n]*|/\\*.*?\\*/", "", blanket, flags=re.S)
+for marker in (
+    "T: for<'frame> RenderBackend<Frames::Frame<'frame>>",
+    "+ NativeTerrainStreamBackend<Mesh>",
+    "+ NativeLodStreamBackend<Mesh>",
+):
+    if marker not in blanket_code:
+        raise SystemExit("Native composite blanket implementation lost a required bound: " + marker)
+fixture_start = source.find("fn native_game_backend_dispatches_every_stream_operation(")
+fixture_end = source.find("\\n    }", fixture_start)
+fixture = source[fixture_start:fixture_end] if fixture_start >= 0 and fixture_end >= 0 else ""
+for marker in (
+    "RenderBackend::render_frame(backend, frame)",
+    "RenderBackend::resize(backend, 1, 1)",
+    "RenderBackend::suspend_surface(backend)",
+    "RenderBackend::recreate_surface(backend)",
+    "RenderBackend::release_surface(backend)",
+    "RenderBackend::backend_info(backend)",
+    "NativeTerrainStreamBackend::upload_native_section(",
+    "NativeTerrainStreamBackend::evict_native_columns(",
+    "NativeTerrainStreamBackend::set_native_world_layout(",
+    "NativeLodStreamBackend::upload_native_lod(",
+    "NativeLodStreamBackend::queue_native_lod(",
+    "NativeLodStreamBackend::queue_native_lod_removal(",
+    "NativeLodStreamBackend::upload_queued_native_lods(",
+    "NativeLodStreamBackend::remove_native_lod(",
+    "NativeLodStreamBackend::clear_native_lods(",
+):
+    if marker not in fixture:
+        raise SystemExit("Native backend dispatch fixture is incomplete: " + marker)
 if source.count("pub type NativeGameBackendHandle<'a, Frames, Mesh>") != 1:
     raise SystemExit("NativeGameBackendHandle alias missing or duplicated")
 
