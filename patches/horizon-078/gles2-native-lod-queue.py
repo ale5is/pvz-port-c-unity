@@ -216,8 +216,9 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             }
         }
         self.pending_lods = retained;
+        let detail_revision = self.detail_revision;
         self.pending_lods.push_back(PendingLodOperation::Upload {
-            generation, detail_revision: self.detail_revision, key, mesh, bytes,
+            generation, detail_revision, key, mesh, bytes,
         });
         self.pending_lod_bytes = next_bytes;
         Ok(())
