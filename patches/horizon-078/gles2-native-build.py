@@ -1198,11 +1198,16 @@ impl Runtime {
             return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned());
         }
         self.ensure_context_current()?;
+        let retained_section_bytes = self.cached_sections.values()
+            .try_fold(0usize, |total, section| {
+                total.checked_add(section_recovery_bytes(section)
+                    .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?)
+                    .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
+            })?;
         self.renderer.clear_lods()?;
         self.cached_lods.clear();
         self.retiring_lods.clear();
-        self.recovery_cache_bytes = self.cached_sections.values()
-            .filter_map(section_recovery_bytes).fold(0usize, usize::saturating_add);
+        self.recovery_cache_bytes = retained_section_bytes;
         Ok(())
     }
 
@@ -1211,16 +1216,18 @@ impl Runtime {
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
+        let removed_bytes = self.cached_sections.iter()
+            .filter(|(key, _)| key[0] == x && key[2] == z)
+            .try_fold(0usize, |total, (_, section)| {
+                total.checked_add(section_recovery_bytes(section)
+                    .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?)
+                    .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
+            })?;
+        let remaining_bytes = self.recovery_cache_bytes.checked_sub(removed_bytes)
+            .ok_or_else(|| "Horizon section recovery-cache accounting underflow".to_owned())?;
         self.renderer.remove_column(x, z)?;
-        let mut removed_bytes = 0usize;
-        self.cached_sections.retain(|key, section| {
-            let keep = key[0] != x || key[2] != z;
-            if !keep {
-                removed_bytes = removed_bytes.saturating_add(section_recovery_bytes(section).unwrap_or(usize::MAX));
-            }
-            keep
-        });
-        self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(removed_bytes);
+        self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);
+        self.recovery_cache_bytes = remaining_bytes;
         Ok(())
     }
 
@@ -1229,12 +1236,16 @@ impl Runtime {
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
+        let retained_lod_bytes = self.cached_lods.values()
+            .chain(self.retiring_lods.values().map(|(tile, _)| tile))
+            .try_fold(0usize, |total, tile| {
+                total.checked_add(lod_recovery_bytes(tile)
+                    .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?)
+                    .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
+            })?;
         self.renderer.clear_sections()?;
         self.cached_sections.clear();
-        self.recovery_cache_bytes = self.cached_lods.values()
-            .filter_map(lod_recovery_bytes)
-            .chain(self.retiring_lods.values().filter_map(|(tile, _)| lod_recovery_bytes(tile)))
-            .fold(0usize, usize::saturating_add);
+        self.recovery_cache_bytes = retained_lod_bytes;
         Ok(())
     }
 
@@ -1246,16 +1257,20 @@ impl Runtime {
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
+        let expired_bytes = self.retiring_lods.values()
+            .filter(|(_, retired_at)| retired_at.elapsed() >= Duration::from_millis(600))
+            .try_fold(0usize, |total, (tile, _)| {
+                total.checked_add(lod_recovery_bytes(tile)
+                    .ok_or_else(|| "Retiring Horizon LOD recovery-cache size overflow".to_owned())?)
+                    .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
+            })?;
+        let remaining_bytes = self.recovery_cache_bytes.checked_sub(expired_bytes)
+            .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
         self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance)?;
-        let mut expired_bytes = 0usize;
-        self.retiring_lods.retain(|_, (tile, retired_at)| {
-            let keep = retired_at.elapsed() < Duration::from_millis(600);
-            if !keep {
-                expired_bytes = expired_bytes.saturating_add(lod_recovery_bytes(tile).unwrap_or(usize::MAX));
-            }
-            keep
+        self.retiring_lods.retain(|_, (_, retired_at)| {
+            retired_at.elapsed() < Duration::from_millis(600)
         });
-        self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(expired_bytes);
+        self.recovery_cache_bytes = remaining_bytes;
         Ok(())
     }
 
