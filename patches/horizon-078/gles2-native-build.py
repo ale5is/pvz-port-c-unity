@@ -46,6 +46,18 @@ pub fn build(
     sky: &Sky, darkness: f32, gamma: f32, night_vision: f32,
     flicker: f32, boss_darken: f32, fullbright: bool,
 ) -> [u8; 16 * 16 * 4] {
+    // Android GLES drivers are less forgiving of invalid uniforms than the
+    // desktop WGPU path. Sanitize frame-derived scalars before any arithmetic
+    // so NaN/Inf cannot poison the entire 16x16 upload.
+    let finite_or = |value: f32, fallback: f32| {
+        if value.is_finite() { value } else { fallback }
+    };
+    let unit = |value: f32, fallback: f32| finite_or(value, fallback).clamp(0.0, 1.0);
+    let darkness = unit(darkness, 0.0);
+    let gamma = unit(gamma, 0.0);
+    let night_vision = unit(night_vision, 0.0);
+    let flicker = finite_or(flicker, 0.0).clamp(-1.0, 1.0);
+    let boss_darken = unit(boss_darken, 0.0);
     let brightness = |level: f32| level / (4.0 - 3.0 * level);
     let mut pixels = [0u8; 16 * 16 * 4];
     for s in 0..16 {
@@ -105,6 +117,22 @@ mod tests {
     fn normal_lightmap_has_rgba_alpha() {
         let pixels = build(&Sky::default(), 0.0, 0.0, 0.0, 0.0, 0.0, false);
         assert_eq!(pixels.len(), 16 * 16 * 4);
+        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn non_finite_frame_scalars_never_poison_lightmap_bytes() {
+        let pixels = build(
+            &Sky::default(),
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            f32::INFINITY,
+            false,
+        );
+        assert_eq!(pixels.len(), 16 * 16 * 4);
+        assert!(pixels.chunks_exact(4).all(|p| p.iter().all(|v| *v <= 255)));
         assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
     }
 }
