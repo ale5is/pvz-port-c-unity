@@ -111,6 +111,8 @@ else:
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
     if entity_stage < 0 or additive_stage < 0 or hud_stage < 0 or not entity_stage < additive_stage < hud_stage:
         blockers.append("GLES2 entity and additive geometry must be drawn after terrain and before the HUD")
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 2:
+        blockers.append("Camera-relative entity fog must use the relative origin for both entity batches")
     for marker in (
         "copy_entity_vertices(frame.entities)",
         "copy_entity_vertices(frame.additive)",
