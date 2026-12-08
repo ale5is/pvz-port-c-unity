@@ -49,7 +49,7 @@ new_config = '''        const EGLint candidates[][15] = {
              EGL_DEPTH_SIZE, 16, EGL_NONE},
             {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
              EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5, EGL_ALPHA_SIZE, 0,
-             EGL_DEPTH_SIZE, 0, EGL_NONE}
+             EGL_DEPTH_SIZE, 16, EGL_NONE}
         };
         EGLint count = 0;
         bool selected = false;
