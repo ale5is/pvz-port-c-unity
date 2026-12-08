@@ -94,6 +94,18 @@ queue_checks = {
         "PendingLodOperation::Upload { key: queued_key, .. }" in queue_source and
         "PendingLodOperation::Remove { key: queued_key, .. }" in queue_source and
         "self.pending_lods.push_back(PendingLodOperation::Remove { generation, key });" in queue_source,
+    "failed queued GPU operations are restored at the front without losing their mesh":
+        "if let Err(error) = result" in queue_source and
+        "self.pending_lods.push_front(operation);" in queue_source and
+        "return Err(error);" in queue_source,
+    "successful and stale queued uploads release their tracked CPU byte budget":
+        "if *detail_revision != self.detail_revision" in queue_source and
+        "Stale revision uploads are intentionally discarded" in queue_source and
+        "self.pending_lod_bytes.checked_sub(bytes)" in queue_source and
+        "self.pending_lod_bytes = next_bytes;" in queue_source,
+    "a zero-duration drain still makes bounded forward progress on one operation":
+        "while !self.pending_lods.is_empty()" in queue_source and
+        "(completed == 0 || started.elapsed() < budget)" in queue_source,
     "section coverage transitions and eviction flush queued far meshes":
         "A coverage transition makes all queued far meshes obsolete." in queue_source and
         '("    fn set_detail_section("' in queue_source and
