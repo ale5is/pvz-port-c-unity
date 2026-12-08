@@ -73,12 +73,10 @@ public:
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &current_array_buffer);
         for (GLuint index = kFirstAttribute; index < kFirstAttribute + kAttributeCount; ++index) {
             const Attribute& attribute = attributes_[index];
-            if (attribute.buffer != 0) {
-                glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(attribute.buffer));
-                glVertexAttribPointer(index, attribute.size, static_cast<GLenum>(attribute.type),
-                                      static_cast<GLboolean>(attribute.normalized),
-                                      attribute.stride, attribute.pointer);
-            }
+            glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(attribute.buffer));
+            glVertexAttribPointer(index, attribute.size, static_cast<GLenum>(attribute.type),
+                                  static_cast<GLboolean>(attribute.normalized),
+                                  attribute.stride, attribute.pointer);
             if (attribute.enabled) glEnableVertexAttribArray(index);
             else glDisableVertexAttribArray(index);
         }
