@@ -115,6 +115,28 @@ GLuint compile_shader(GLenum type, const char* source, std::string* error) {
 
 Gles2HudRenderer::~Gles2HudRenderer() { release(); }
 
+bool Gles2HudRenderer::bind_or_check_owner_thread(const char* operation) {
+    const std::thread::id current = std::this_thread::get_id();
+    if (!owner_thread_set_) {
+        owner_thread_ = current;
+        owner_thread_set_ = true;
+        return true;
+    }
+    if (owner_thread_ == current) return true;
+    error_ = std::string(operation ? operation : "GLES2 HUD operation") +
+        " must run on the EGL context owner thread";
+    return false;
+}
+
+bool Gles2HudRenderer::check_owner_thread(const char* operation) {
+    if (!owner_thread_set_) {
+        error_ = std::string(operation ? operation : "GLES2 HUD operation") +
+            " requires initialize() on the EGL context owner thread";
+        return false;
+    }
+    return bind_or_check_owner_thread(operation);
+}
+
 bool Gles2HudRenderer::create_program() {
     GLuint vs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
     if (!vs) return false;
@@ -198,6 +220,7 @@ bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixel
 
 bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
                                   const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
+    if (!bind_or_check_owner_thread("initialize")) return false;
     if (program_ || atlas_texture_ || glint_texture_) { error_ = "HUD renderer already initialized"; return false; }
     if (!create_program()) { release(); return false; }
     if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE) ||
@@ -211,6 +234,7 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
 }
 
 bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height) {
+    if (!check_owner_thread("draw")) return false;
     if (!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_) {
         error_ = "HUD renderer is not initialized"; return false;
     }
@@ -406,6 +430,8 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
 }
 
 void Gles2HudRenderer::release() {
+    if (!owner_thread_set_) return;
+    if (!check_owner_thread("release")) return;
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
     if (glint_texture_) glDeleteTextures(1, &glint_texture_);
@@ -414,9 +440,11 @@ void Gles2HudRenderer::release() {
     vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
 }
-void Gles2HudRenderer::abandon_context() {
+void Gles2HudRenderer::abandon_context() noexcept {
     vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
+    owner_thread_set_ = false;
+    error_.clear();
 }
 
 } // namespace pavo
