@@ -323,6 +323,15 @@ atlas_start = runtime_source.index("pub(crate) fn update_atlas_layer(", lightmap
 asset_update_source = runtime_source[lightmap_start:runtime_source.index("\n}", atlas_start)]
 require(
     asset_update_source,
+    "Lightmap updates must preserve initialized dimensions before cache replacement",
+    (
+        "if rgba.len() != (assets.lightmap_width as usize)",
+        ".checked_mul(assets.lightmap_height as usize)",
+        "Updated GLES2 lightmap must match the initialized width × height × 4 RGBA dimensions",
+    ),
+)
+require(
+    asset_update_source,
     "Animated atlas recovery validates layer bounds, exact RGBA dimensions and bounded memory",
     (
         "if layer as usize >= assets.layers",
