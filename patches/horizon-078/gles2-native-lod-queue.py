@@ -50,6 +50,7 @@ trait_new = """pub trait NativeLodStreamBackend<Mesh> {
     fn queue_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: Mesh,
     ) -> Result<(), (RenderBackendError, Mesh)>;
@@ -169,6 +170,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
     pub(crate) fn queue_lod_mesh(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: [i32; 3],
         mesh: crate::mesher::SectionMesh,
     ) -> Result<(), (String, crate::mesher::SectionMesh)> {
@@ -176,6 +178,12 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         // return ownership of the CPU mesh so Game can retain/retry it.
         let preflight = (|| -> Result<(usize, usize, usize), String> {
             self.ensure_window_generation(generation)?;
+            if expected_detail_revision != self.detail_revision {
+                return Err(format!(
+                    "Rejecting stale GLES2 far mesh from detail revision {}; active revision is {}",
+                    expected_detail_revision, self.detail_revision,
+                ));
+            }
             let queued_bytes = self.pending_lod_queue_accounting()?;
             let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
             if bytes > MAX_PENDING_LOD_BYTES {
@@ -216,9 +224,8 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             }
         }
         self.pending_lods = retained;
-        let detail_revision = self.detail_revision;
         self.pending_lods.push_back(PendingLodOperation::Upload {
-            generation, detail_revision, key, mesh, bytes,
+            generation, detail_revision: expected_detail_revision, key, mesh, bytes,
         });
         self.pending_lod_bytes = next_bytes;
         Ok(())
@@ -347,10 +354,11 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
     fn queue_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: crate::mesher::SectionMesh,
     ) -> Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)> {
-        self.queue_lod_mesh(generation, [key.0, key.1, key.2], mesh)
+        self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)
             .map_err(|(error, mesh)| (horizon_render_api::RenderBackendError::new(error), mesh))
     }
 
