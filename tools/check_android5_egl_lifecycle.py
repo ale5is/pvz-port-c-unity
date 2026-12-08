@@ -148,6 +148,21 @@ require(
         "++owner->context_generation;",
     ),
 )
+resize_start = native_text.find('extern "C" int pavo_egl_resize(')
+resize_end = native_text.find('extern "C" int pavo_egl_begin_frame(', resize_start)
+if resize_start < 0 or resize_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL resize implementation")
+resize_source = native_text[resize_start:resize_end]
+require_order(
+    resize_source,
+    "Successful EGL resize clears stale diagnostics after updating the viewport",
+    (
+        "*width = w; *height = h;",
+        "glViewport(0, 0, w, h);",
+        "owner->error.clear();",
+        "return 1;",
+    ),
+)
 make_current_start = native_text.find('extern "C" int pavo_egl_make_current(')
 make_current_end = native_text.find('extern "C" std::uint64_t pavo_egl_context_generation(', make_current_start)
 if make_current_start < 0 or make_current_end < 0:
