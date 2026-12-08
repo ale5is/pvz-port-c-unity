@@ -148,6 +148,15 @@ require(
         "++owner->context_generation;",
     ),
 )
+require(
+    native_text,
+    "EGL resize and resume report invalid caller inputs",
+    (
+        'owner->error = "EGL resize requires non-null width and height outputs";',
+        'owner->error = "EGL resume requires a non-null native window";',
+        'owner->error = "EGL resume requires an initialized display";',
+    ),
+)
 resize_start = native_text.find('extern "C" int pavo_egl_resize(')
 resize_end = native_text.find('extern "C" int pavo_egl_begin_frame(', resize_start)
 if resize_start < 0 or resize_end < 0:
