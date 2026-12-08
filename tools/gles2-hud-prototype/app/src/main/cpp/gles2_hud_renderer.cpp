@@ -370,7 +370,25 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             case 4: glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE); break;
             case 5: glDisable(GL_BLEND); break;
             case 0: glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
-            default: error_ = "Unknown Horizon HUD blend mode"; return false;
+            default:
+                // A malformed run must not leak HUD GL state into the next
+                // world frame. The normal epilogue is bypassed on this path.
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_DEPTH_TEST);
+                glDepthMask(GL_TRUE);
+                glDisable(GL_BLEND);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glUseProgram(0);
+                glDisableVertexAttribArray(static_cast<GLuint>(position_));
+                glDisableVertexAttribArray(static_cast<GLuint>(uv_));
+                glDisableVertexAttribArray(static_cast<GLuint>(color_));
+                glDisableVertexAttribArray(static_cast<GLuint>(depth_));
+                glDisableVertexAttribArray(static_cast<GLuint>(glint_uv_));
+                error_ = "Unknown Horizon HUD blend mode";
+                return false;
         }
         glDrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first_vertex), static_cast<GLsizei>(run.vertex_count));
     }
