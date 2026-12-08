@@ -131,5 +131,8 @@ if 'check_owner_thread("release")' not in hud_source[release_start:abandon_start
     raise SystemExit("BLOCKED: HUD release must enforce EGL owner-thread affinity")
 if "owner_thread_set_ = false;" not in hud_source[abandon_start:]:
     raise SystemExit("BLOCKED: HUD context abandonment must clear stale owner identity")
+release_body = hud_source[release_start:abandon_start]
+if "error_.clear();" not in release_body:
+    raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
