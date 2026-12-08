@@ -127,6 +127,16 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    # Reject NaN/Inf before bounds calculation or GLES2 vertex upload; a
+    # malformed streamed vertex must not poison culling or shader coordinates.
+    if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
+        blockers.append("GLES2 VBO uploads do not reject non-finite vertex attributes")
+    if "if (!terrain_vertices_are_finite(vertices, count))" not in terrain_renderer_cpp:
+        blockers.append("GLES2 VBO upload path bypasses finite vertex validation")
+    for field in ("vertex.position", "vertex.uv", "vertex.atlas_origin", "vertex.atlas_scale", "vertex.opaque_layer"):
+        if field not in terrain_renderer_cpp:
+            blockers.append("GLES2 finite vertex validation omits " + field)
+
     shader_create_start = terrain_renderer_cpp.find("GLuint compile_shader(")
     shader_create_end = terrain_renderer_cpp.find("GLuint link_program(", shader_create_start)
     if shader_create_start < 0 or shader_create_end < 0:
