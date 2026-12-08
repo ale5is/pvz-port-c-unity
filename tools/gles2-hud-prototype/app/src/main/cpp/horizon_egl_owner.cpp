@@ -211,6 +211,7 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
             } else {
                 owner->error = "No compatible GLES2 window config (RGBA8888, RGB888 or RGB565)";
             }
+            __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
             discard_failed_creation(owner);
             return nullptr;
         }
