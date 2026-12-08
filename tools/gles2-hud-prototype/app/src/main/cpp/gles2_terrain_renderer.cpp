@@ -300,9 +300,28 @@ GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t 
         return 0;
     }
     glShaderSource(shader, 1, &source, nullptr);
+    const GLenum source_error = glGetError();
+    if (source_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "glShaderSource failed: 0x%x", source_error);
+        glDeleteShader(shader);
+        return 0;
+    }
     glCompileShader(shader);
+    const GLenum compile_error = glGetError();
+    if (compile_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "glCompileShader failed: 0x%x", compile_error);
+        glDeleteShader(shader);
+        return 0;
+    }
     GLint ok = GL_FALSE;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    const GLenum status_error = glGetError();
+    if (status_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "glGetShaderiv(GL_COMPILE_STATUS) failed: 0x%x",
+                      status_error);
+        glDeleteShader(shader);
+        return 0;
+    }
     if (ok != GL_TRUE) {
         GLsizei written = 0;
         glGetShaderInfoLog(shader, static_cast<GLsizei>(error_size), &written, error);
