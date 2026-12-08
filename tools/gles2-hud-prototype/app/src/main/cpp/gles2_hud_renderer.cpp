@@ -321,9 +321,17 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             error_ = "HUD draw run exceeds vertex buffer"; return false;
         }
         glDisable(GL_SCISSOR_TEST);
+        // The HUD owns a 2D overlay pass. Clear inherited state from terrain,
+        // launcher transitions and system overlays before configuring runs.
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
         if (run.blend == 5) {
             glUseProgram(portal_program_);
             glUniform4f(portal_screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
