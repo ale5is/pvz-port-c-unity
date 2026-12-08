@@ -377,6 +377,7 @@ extern "C" int pavo_egl_begin_frame(PavoEglOwner* owner, float red, float green,
     glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
+    glClearDepthf(1.0f);
     glViewport(0, 0, width, height);
     glClearColor(std::clamp(red, 0.0f, 1.0f), std::clamp(green, 0.0f, 1.0f),
                  std::clamp(blue, 0.0f, 1.0f), std::clamp(alpha, 0.0f, 1.0f));
