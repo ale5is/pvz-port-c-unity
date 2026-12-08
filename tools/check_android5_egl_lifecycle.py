@@ -150,6 +150,21 @@ require(
 )
 require(
     native_text,
+    "All newly created EGL contexts use checked cleanup before their handles are cleared",
+    (
+        "bool destroy_owned_context(PavoEglOwner* owner, const char* operation)",
+        "eglDestroyContext after failed make-current",
+        "eglDestroyContext after context-generation overflow",
+        "eglDestroyContext after failed resume make-current",
+        "eglDestroyContext after failed context recreation during resume",
+        "eglDestroyContext after resume generation overflow",
+    ),
+)
+if "if (owner->context != EGL_NO_CONTEXT) eglDestroyContext" in native_text:
+    raise SystemExit("FAIL: an EGL cleanup path can still discard a context handle after unchecked destruction")
+print("PASS: newly created EGL contexts retain ownership when cleanup fails")
+require(
+    native_text,
     "Lost EGL context destruction preserves the handle and blocks replacement on cleanup failure",
     (
         "bool invalidate_lost_context(PavoEglOwner* owner)",
