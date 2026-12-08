@@ -619,6 +619,8 @@ else:
         blockers.append("Unloaded columns are not removed from both GLES2 and its recovery cache")
 if "renderer.render(&frame)" in game or "RenderBackend::render_frame(renderer, &frame)" in game:
     blockers.append("Game frame submission still dispatches to the wgpu-only renderer")
+if "render_terrain_and_hud(" in game:
+    blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
 # member-call syntax so a declaration or TODO cannot satisfy the live-path gate.
 game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
