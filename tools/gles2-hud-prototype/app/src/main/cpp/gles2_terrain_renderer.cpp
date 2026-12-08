@@ -836,6 +836,16 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
         std::snprintf(error_, sizeof(error_), "Section key and optional solid range data are required");
         return false;
     }
+    if (((solid_count != 0) && !solid) || ((translucent_count != 0) && !translucent) ||
+        solid_count % 3 != 0 || translucent_count % 3 != 0) {
+        std::snprintf(error_, sizeof(error_), "Section mesh data must contain complete triangles");
+        return false;
+    }
+    if (!terrain_vertices_are_finite(solid, solid_count) ||
+        !terrain_vertices_are_finite(translucent, translucent_count)) {
+        std::snprintf(error_, sizeof(error_), "Section mesh contains non-finite vertex attributes");
+        return false;
+    }
     std::vector<std::pair<GLint, GLsizei>> solid_ranges;
     if (use_solid_ranges) {
         if (range_count > std::numeric_limits<std::size_t>::max() / 2 ||
@@ -1018,6 +1028,11 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
     if ((solid_count && !solid) || (translucent_count && !translucent) ||
         solid_count % 3 != 0 || translucent_count % 3 != 0) {
         std::snprintf(error_, sizeof(error_), "LOD mesh data must contain complete triangles");
+        return false;
+    }
+    if (!terrain_vertices_are_finite(solid, solid_count) ||
+        !terrain_vertices_are_finite(translucent, translucent_count)) {
+        std::snprintf(error_, sizeof(error_), "LOD mesh contains non-finite vertex attributes");
         return false;
     }
     const std::array<std::int32_t, 3> lod_key{{key[0], key[1], key[2]}};
