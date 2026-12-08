@@ -342,6 +342,24 @@ require(
     ),
 )
 require(
+    initialize_source,
+    "Horizon GLES2 initialization enforces the same 16x16 lightmap size as runtime updates",
+    (
+        "lightmap_width != 16 || lightmap_height != 16",
+        "lightmap must be exactly 16×16 RGBA",
+    ),
+)
+bridge_path = Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp"
+bridge_text = bridge_path.read_text(encoding="utf-8")
+require(
+    bridge_text,
+    "Native GLES2 FFI rejects lightmaps that cannot be updated by the 16x16 update API",
+    (
+        "lightmap_width != 16 || lightmap_height != 16",
+        "exact 16x16 lightmap",
+    ),
+)
+require(
     generator_text,
     "Texture recovery cache remains bounded independently from terrain",
     (
