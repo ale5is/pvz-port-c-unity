@@ -616,8 +616,15 @@ bool Gles2TerrainRenderer::upload_buffer(GLuint* buffer, GLsizei* vertex_count,
     clear_gl_errors();
     GLuint replacement_buffer = 0;
     glGenBuffers(1, &replacement_buffer);
-    if (!replacement_buffer) {
-        std::snprintf(error_, sizeof(error_), "glGenBuffers returned buffer 0");
+    const GLenum generate_error = glGetError();
+    if (generate_error != GL_NO_ERROR || !replacement_buffer) {
+        std::snprintf(error_, sizeof(error_),
+                      "Terrain glGenBuffers failed: 0x%x (buffer %u)",
+                      generate_error, static_cast<unsigned>(replacement_buffer));
+        if (replacement_buffer) {
+            glDeleteBuffers(1, &replacement_buffer);
+            replacement_buffer = 0;
+        }
         return false;
     }
     {
