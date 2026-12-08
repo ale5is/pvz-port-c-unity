@@ -145,6 +145,11 @@ release_body = hud_source[release_start:abandon_start]
 if "error_.clear();" not in release_body:
     raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
+if "void clear_gl_errors()" not in hud_source or "i < 16" not in hud_source:
+    raise SystemExit("BLOCKED: HUD must bound stale shared-context GL error draining")
+if hud_source.count("clear_gl_errors();") < 2:
+    raise SystemExit("BLOCKED: HUD texture and glyph uploads must isolate prior GL errors")
+
 for marker in (
     'if (!program_)',
     'Could not allocate GLES2 HUD program',
