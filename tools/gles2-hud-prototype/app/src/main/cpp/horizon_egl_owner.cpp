@@ -375,6 +375,7 @@ extern "C" int pavo_egl_resize(PavoEglOwner* owner, int* width, int* height) {
     }
     *width = w; *height = h;
     glViewport(0, 0, w, h);
+    owner->error.clear();
     return 1;
 }
 
