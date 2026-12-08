@@ -136,7 +136,7 @@ require(
     native_text,
     "Runtime frame failures detect EGL_CONTEXT_LOST and recover or invalidate the context",
     (
-        "void invalidate_lost_context(PavoEglOwner* owner)",
+        "bool invalidate_lost_context(PavoEglOwner* owner)",
         "bool recreate_context(PavoEglOwner* owner)",
         "if (owner->context == EGL_NO_CONTEXT)",
         "if (error != EGL_CONTEXT_LOST)",
@@ -146,6 +146,26 @@ require(
         "bool advance_context_generation(PavoEglOwner* owner)",
         "owner->context_generation == UINT64_MAX",
         "++owner->context_generation;",
+    ),
+)
+require(
+    native_text,
+    "Lost EGL context destruction preserves the handle and blocks replacement on cleanup failure",
+    (
+        "bool invalidate_lost_context(PavoEglOwner* owner)",
+        "if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE)",
+        'set_error(owner, "eglDestroyContext while invalidating lost context", error);',
+        "return false;",
+        "owner->context = EGL_NO_CONTEXT;",
+    ),
+)
+require(
+    native_text,
+    "Every EGL_CONTEXT_LOST path checks context destruction before continuing lifecycle work",
+    (
+        "if (!invalidate_lost_context(owner)) return false;",
+        "if (!invalidate_lost_context(owner)) return 0;",
+        "if (!invalidate_lost_context(owner)) return 0;\n        const EGLint context_attributes[]",
     ),
 )
 require(
