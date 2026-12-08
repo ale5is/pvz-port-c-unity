@@ -385,12 +385,10 @@ varying mediump float v_distance;
 uniform float u_nether_lighting;
 
 float entity_directional_light(vec3 normal) {
-    vec3 l0 = u_nether_lighting > 0.5
-        ? normalize(vec3(1.0, 1.0, 0.0))
-        : normalize(vec3(0.2, 1.0, -0.7));
-    vec3 l1 = u_nether_lighting > 0.5
-        ? normalize(vec3(-1.0, 1.0, 0.0))
-        : normalize(vec3(-0.2, 1.0, 0.7));
+    // Match Horizon's shipped entity.wgsl / light.glsl exactly: Nether
+    // reverses only the vertical component of the second cardinal light.
+    vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
+    vec3 l1 = normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7));
     return min(1.0, (max(0.0, dot(l0, normal)) +
                      max(0.0, dot(l1, normal))) * 0.6 + 0.4);
 }
