@@ -138,6 +138,10 @@ else:
         "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
         "std::numeric_limits<GLsizeiptr>::max()) /",
         "sizeof(Gles2TerrainVertex)",
+        "const GLenum generate_error = glGetError();",
+        "if (generate_error != GL_NO_ERROR || !*texture)",
+        "glDeleteTextures(1, texture);",
+        "Texture upload/configuration failed: 0x%x",
 
     ):
         if marker not in terrain_renderer_cpp:
