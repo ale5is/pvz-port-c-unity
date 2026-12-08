@@ -579,6 +579,10 @@ if prepare_start < 0 or prepare_end < 0:
     blockers.append("Cannot isolate Loading::prepare_renderer")
 else:
     prepare_code = game_code[prepare_start:prepare_end]
+    if '#[cfg(target_os = "android")]\n        if self.gles2.is_some()' not in prepare_code:
+        blockers.append("Loading::prepare_renderer may start the WGPU replacement worker while GLES2 owns EGL")
+    if "Loading GLES2 prevents WGPU replacement preparation" not in prepare_code:
+        blockers.append("Loading::prepare_renderer lacks the event-thread GLES2 ownership guard")
     if "Android 5 native GLES2 renderer is not connected to Loading/Game yet" in prepare_code:
         blockers.append("Loading::prepare_renderer deliberately rejects native GLES2 world startup")
     if "Renderer::new_with_context(" in prepare_code:
