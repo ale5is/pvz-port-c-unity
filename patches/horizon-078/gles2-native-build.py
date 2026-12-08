@@ -279,7 +279,6 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 4
 /// triangle list. Entity UVs already address the shared atlas directly.
 pub(crate) fn copy_entity_vertices(
     source: &[horizon_client_render::mesher::Vertex],
-    camera: [f32; 3],
 ) -> Result<Vec<Gles2EntityVertex>, String> {
     if source.len() % 4 != 0 {
         return Err("Horizon entity batch must contain complete four-vertex quads".to_owned());
@@ -297,17 +296,16 @@ pub(crate) fn copy_entity_vertices(
                 return Err("Horizon entity vertex contains non-finite position or UV data".to_owned());
             }
             vertices[index] = Gles2EntityVertex {
-                position: [
-                    vertex.pos[0] + camera[0],
-                    vertex.pos[1] + camera[1],
-                    vertex.pos[2] + camera[2],
-                ],
+                // Horizon entity vertices are already camera-relative. Adding
+                // the camera here would translate them twice and break view projection.
+                position: vertex.pos,
                 uv: vertex.uv,
                 atlas_origin: [0.0, 0.0],
                 atlas_scale: [1.0, 1.0],
                 color: vertex.color.to_le_bytes(),
                 emission: 0,
-                material_flags: 0,
+                // Preserve the low overlay bits for native shader decisions.
+                material_flags: (vertex.layer & 0xff) as u8,
                 light: (vertex.light as u16).to_le_bytes(),
                 opaque_layer: 0.0,
             };
@@ -1693,11 +1691,11 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Convert each quad to a transient GLES2 triangle list after terrain.
-        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities, *camera)?;
+        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities)?;
         self.renderer.draw_entity_batch(
             &entity_vertices, mvp, camera, fog_color, fog_range, false,
         )?;
-        let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive, *camera)?;
+        let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive)?;
         self.renderer.draw_entity_batch(
             &additive_vertices, mvp, camera, fog_color, fog_range, true,
         )?;
