@@ -827,12 +827,12 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
         return false;
     }
     const std::size_t retained_bytes = resident_bytes_ - previous_bytes;
-    if (resident_bytes_ > kMaximumResidentBytes ||
-        replacement_bytes > kMaximumResidentBytes - resident_bytes_) {
+    if (retained_bytes > kMaximumResidentBytes ||
+        replacement_bytes > kMaximumResidentBytes - retained_bytes) {
         std::snprintf(error_, sizeof(error_),
                       "GLES2 temporary plus resident VBO budget exceeded: requested %zu bytes, available %zu",
-                      replacement_bytes, resident_bytes_ > kMaximumResidentBytes
-                          ? 0 : kMaximumResidentBytes - resident_bytes_);
+                      replacement_bytes, retained_bytes > kMaximumResidentBytes
+                          ? 0 : kMaximumResidentBytes - retained_bytes);
         return false;
     }
 
@@ -977,11 +977,13 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
         std::snprintf(error_, sizeof(error_), "GLES2 resident VBO accounting is inconsistent");
         return false;
     }
-    if (resident_bytes_ > kMaximumResidentBytes ||
-        replacement_bytes > kMaximumResidentBytes - resident_bytes_) {
+    const std::size_t retained_bytes = resident_bytes_ - previous_bytes;
+    if (retained_bytes > kMaximumResidentBytes ||
+        replacement_bytes > kMaximumResidentBytes - retained_bytes) {
         std::snprintf(error_, sizeof(error_),
-                      "GLES2 temporary plus resident VBO budget exceeded for LOD: requested %zu bytes",
-                      replacement_bytes);
+                      "GLES2 temporary plus resident VBO budget exceeded for LOD: requested %zu bytes, available %zu",
+                      replacement_bytes, retained_bytes > kMaximumResidentBytes
+                          ? 0 : kMaximumResidentBytes - retained_bytes);
         return false;
     }
     auto insertion = lods_.end();
