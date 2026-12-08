@@ -67,9 +67,9 @@ extern "C" int pavo_gles2_initialize(
     int lightmap_height,
     float uv_steps) {
     if (!valid_handle(handle) || !sprite_layers_rgba || !lightmap_rgba ||
-        lightmap_width <= 0 || lightmap_height <= 0 ||
+        lightmap_width != 16 || lightmap_height != 16 ||
         !std::isfinite(uv_steps) || uv_steps <= 0.0f) {
-        set_error(handle, "Invalid GLES2 initialization arguments");
+        set_error(handle, "GLES2 initialization requires valid pixels and an exact 16x16 lightmap");
         return 0;
     }
     if (handle->initialized) {
