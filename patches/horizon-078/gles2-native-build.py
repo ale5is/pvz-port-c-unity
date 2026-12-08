@@ -1459,6 +1459,32 @@ impl Runtime {
         self.egl.present()
     }
 
+    /// Draw the currently supported terrain and HUD subset as one event-thread
+    /// transaction. This is deliberately NOT a complete Horizon Frame renderer:
+    /// sky, entities, water, weather, hand, outlines and post effects remain absent.
+    /// Game must not use this method as a substitute for its full pass graph.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_terrain_and_hud(
+        &mut self,
+        generation: WindowGeneration,
+        clear: [f32; 4],
+        frame: &horizon_client_render::gfx::Frame<'_>,
+        gamma: f32,
+        fullbright: bool,
+        mvp: &[f32; 16],
+        camera: &[f32; 3],
+        fog_color: &[f32; 4],
+        fog_range: &[f32; 2],
+        max_distance: f32,
+        hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+    ) -> Result<(), String> {
+        let framebuffer_size = self.begin_frame(generation, clear)?;
+        self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
+        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
+        self.draw_hud(generation, hud, framebuffer_size)?;
+        self.present(generation)
+    }
+
     /// Rebuild the same lightmap used by the WGPU renderer from the live Horizon frame.
     /// The caller supplies the active gamma and fullbright settings; upload and CPU
     /// recovery-cache replacement stay on the EGL owner thread.
