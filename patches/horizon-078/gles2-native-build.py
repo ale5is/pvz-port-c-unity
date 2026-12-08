@@ -1670,7 +1670,8 @@ impl Runtime {
     }
 
     /// Draw the currently supported terrain, entity and HUD subset as one event-thread
-    /// transaction. Sky, water, weather, hand, outlines and post effects remain absent.
+    /// transaction. This is deliberately NOT a complete Horizon Frame renderer:
+    /// sky, water, weather, hand, outlines and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_terrain_and_hud(
