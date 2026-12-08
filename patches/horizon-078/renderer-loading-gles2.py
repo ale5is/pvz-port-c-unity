@@ -216,14 +216,21 @@ tail_new = """            if let Some(frame_ms) = frame_ms {
 source = once(source, tail, tail_new, "Loading GLES2 HUD submission")
 
 source = once(source,
-    "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
-    """        #[cfg(target_os = "android")]
+    "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();",
+    """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
+        // Do not consume options, GUI assets, or the prepared renderer until
+        // Game has a real GLES2 frame backend. This keeps Loading recoverable
+        // and prevents a failed handoff from falling through to WGPU.
+        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
-            return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
-        let renderer_at = Instant::now();
-        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {""",
-    "Fail-closed world handoff")
+        let handoff_at = Instant::now();""",
+    "Preflight native Game backend before consuming Loading state")
+source = once(source,
+    "        #[cfg(target_os = \"android\")]\n        if self.gles2.is_some() {\n            return Err(\"Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet\".into());\n        }\n        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
+    "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
+    "Remove late fail-closed guard after state mutation")
 
 source = once(source,
     """            App::Loading(loading) => {
