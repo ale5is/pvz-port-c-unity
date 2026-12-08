@@ -45,10 +45,17 @@ void fail(PavoEglOwner* owner, const char* operation) {
     }
 }
 
-void invalidate_lost_context(PavoEglOwner* owner) {
-    if (!owner || owner->context == EGL_NO_CONTEXT) return;
-    eglDestroyContext(owner->display, owner->context);
+bool invalidate_lost_context(PavoEglOwner* owner) {
+    if (!owner || owner->context == EGL_NO_CONTEXT) return true;
+    if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE) {
+        const EGLint error = eglGetError();
+        set_error(owner, "eglDestroyContext while invalidating lost context", error);
+        __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
+        // Keep the handle so a later lifecycle operation can retry destruction.
+        return false;
+    }
     owner->context = EGL_NO_CONTEXT;
+    return true;
 }
 
 bool advance_context_generation(PavoEglOwner* owner) {
@@ -78,7 +85,7 @@ bool release_window_surface(PavoEglOwner* owner) {
             }
             // A lost context is no longer current; invalidate its GL names before
             // releasing the window surface and native-window reference.
-            invalidate_lost_context(owner);
+            if (!invalidate_lost_context(owner)) return false;
         }
         if (owner->surface != EGL_NO_SURFACE) {
             if (eglDestroySurface(owner->display, owner->surface) != EGL_TRUE) {
@@ -102,7 +109,7 @@ bool teardown(PavoEglOwner* owner) {
             if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
                 const EGLint error = eglGetError();
                 if (error == EGL_CONTEXT_LOST) {
-                    invalidate_lost_context(owner);
+                    if (!invalidate_lost_context(owner)) return false;
                 } else {
                     set_error(owner, "eglMakeCurrent during teardown", error);
                     return false;
@@ -279,7 +286,7 @@ bool recreate_context(PavoEglOwner* owner) {
         if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
             const EGLint error = eglGetError();
             if (error == EGL_CONTEXT_LOST) {
-                invalidate_lost_context(owner);
+                if (!invalidate_lost_context(owner)) return false;
             } else {
                 set_error(owner, "eglMakeCurrent before retrying context recovery", error);
                 return false;
@@ -323,7 +330,7 @@ bool recreate_context(PavoEglOwner* owner) {
         } else {
             const EGLint error = eglGetError();
             if (error == EGL_CONTEXT_LOST) {
-                invalidate_lost_context(owner);
+                if (!invalidate_lost_context(owner)) return false;
             } else {
                 set_error(owner, "eglMakeCurrent after failed surface query", error);
             }
@@ -341,7 +348,7 @@ bool recreate_context(PavoEglOwner* owner) {
         } else {
             const EGLint error = eglGetError();
             if (error == EGL_CONTEXT_LOST) {
-                invalidate_lost_context(owner);
+                if (!invalidate_lost_context(owner)) return false;
             } else {
                 set_error(owner, "eglMakeCurrent after invalid surface size", error);
             }
@@ -374,7 +381,7 @@ extern "C" int pavo_egl_make_current(PavoEglOwner* owner) {
         set_error(owner, "eglMakeCurrent", error);
         return 0;
     }
-    invalidate_lost_context(owner);
+    if (!invalidate_lost_context(owner)) return 0;
     return recreate_context(owner) ? 1 : 0;
 }
 
@@ -393,7 +400,7 @@ extern "C" int pavo_egl_suspend(PavoEglOwner* owner) {
         if (error == EGL_CONTEXT_LOST) {
             // The old GL names are no longer usable. Invalidate the context now;
             // resume() will create a fresh ES2 context and advance its generation.
-            invalidate_lost_context(owner);
+            if (!invalidate_lost_context(owner)) return 0;
         } else {
             // Keep the surface and acquired ANativeWindow intact. The caller must
             // not mark the runtime detached when EGL failed to release ownership.
@@ -463,8 +470,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
             ANativeWindow_release(owner->window); owner->window = nullptr;
             return 0;
         }
-        eglDestroyContext(owner->display, owner->context);
-        owner->context = EGL_NO_CONTEXT;
+        if (!invalidate_lost_context(owner)) return 0;
         const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
         owner->context = eglCreateContext(owner->display, owner->config, EGL_NO_CONTEXT, context_attributes);
         if (owner->context == EGL_NO_CONTEXT ||
@@ -569,7 +575,7 @@ extern "C" int pavo_egl_swap(PavoEglOwner* owner) {
     if (eglSwapBuffers(owner->display, owner->surface) != EGL_TRUE) {
         const EGLint error = eglGetError();
         if (error == EGL_CONTEXT_LOST) {
-            invalidate_lost_context(owner);
+            if (!invalidate_lost_context(owner)) return 0;
             owner->error = "eglSwapBuffers failed (EGL_CONTEXT_LOST); context invalidated for resume recovery";
         } else {
             set_error(owner, "eglSwapBuffers", error);
