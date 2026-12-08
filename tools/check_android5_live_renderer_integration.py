@@ -136,6 +136,9 @@ else:
         "const GLenum allocation_error = glGetError();",
         "if (!transient || allocation_error != GL_NO_ERROR)",
         "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
+        "std::numeric_limits<GLsizeiptr>::max()) /",
+        "sizeof(Gles2TerrainVertex)",
+
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
