@@ -82,6 +82,11 @@ queue_checks = {
         "All queued LOD work was produced for the previous detail layout." in queue_source and
         "self.pending_lods.clear();" in queue_source and
         "self.pending_lod_bytes = 0;" in queue_source,
+    "section coverage transitions and eviction flush queued far meshes":
+        "A coverage transition makes all queued far meshes obsolete." in queue_source and
+        '("    fn set_detail_section("' in queue_source and
+        '("    pub(crate) fn remove_column("' in queue_source and
+        '("    pub(crate) fn clear_sections("' in queue_source,
 }
 checks.update(queue_checks)
 
