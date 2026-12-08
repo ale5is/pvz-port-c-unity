@@ -864,6 +864,11 @@ impl Runtime {
         self.window_generation.active()
     }
 
+    /// Revision captured by asynchronous far-mesh jobs; reject results from an older layout.
+    pub(crate) fn detail_revision(&self) -> u64 {
+        self.detail_revision
+    }
+
     /// Rebuild exact vertical section coverage when the active dimension changes.
     pub(crate) fn set_world_layout(
         &mut self, generation: WindowGeneration, min_y: i32, sections: u32,
@@ -1320,11 +1325,17 @@ impl Runtime {
 
     /// Convert a finished Horizon far-tile mesh and stage it on the EGL owner thread.
     pub(crate) fn upload_lod_mesh(
-        &mut self, generation: WindowGeneration, key: [i32; 3],
-        mesh: &horizon_client::mesher::SectionMesh,
+        &mut self, generation: WindowGeneration, expected_detail_revision: u64,
+        key: [i32; 3], mesh: &horizon_client::mesher::SectionMesh,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        if expected_detail_revision != self.detail_revision {
+            return Err(format!(
+                "Discarding stale GLES2 far mesh from detail revision {}; active revision is {}",
+                expected_detail_revision, self.detail_revision,
+            ));
+        }
         self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len())?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
