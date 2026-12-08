@@ -266,7 +266,11 @@ extern "C" std::uint64_t pavo_egl_context_generation(const PavoEglOwner* owner) 
 }
 
 extern "C" int pavo_egl_suspend(PavoEglOwner* owner) {
-    if (!on_owner_thread(owner) || owner->display == EGL_NO_DISPLAY) return 0;
+    if (!on_owner_thread(owner)) return 0;
+    if (owner->display == EGL_NO_DISPLAY) {
+        owner->error = "EGL suspend requires an initialized display";
+        return 0;
+    }
     if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
         const EGLint error = eglGetError();
         if (error == EGL_CONTEXT_LOST) {
