@@ -27,8 +27,13 @@ the native terrain and LOD contracts and deliberately has no `Send` or
 frame/lifecycle surface (`render_frame`, resize, suspend, recreate, release
 and backend identity) as well as borrowed frames, terrain upload/eviction,
 dimension layout, revision-aware LOD upload/queue, queued removal, budgeted
-drain and clear. The static checker requires each lifecycle call in that
-fixture and rejects cross-thread ownership bounds.
+drain and clear. The static checker requires each lifecycle and streaming call in that
+fixture, rejects cross-thread ownership bounds, and verifies that the diagnostic
+workflow installs the frame, terrain, stream and LOD prerequisites before the
+composite backend patcher and its checker. The LOD recovery checker also guards
+queue-removal coalescing, byte/count preflight, stale-revision disposal, failed
+upload restoration and bounded drain progress. These are source-contract guards;
+they have not been executed as tests in this implementation pass.
 
 These are API-boundary improvements only. They do **not** mean that
 `gles2_egl::Runtime` implements `RenderBackend<Frame<'_>>`, that Game stores
