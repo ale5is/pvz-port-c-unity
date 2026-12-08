@@ -882,6 +882,23 @@ impl Runtime {
         )
     }
 
+    fn validate_detail_section_upload(&self, key: [i32; 3]) -> Result<(), String> {
+        if self.detail_sections == 0 { return Ok(()); }
+        let offset = i64::from(key[1]) - i64::from(self.detail_min_y);
+        if !(0..i64::from(self.detail_sections)).contains(&offset) {
+            return Err("GLES2 section key is outside the active world layout".to_owned());
+        }
+        let column = (key[0], key[2]);
+        let old_len = self.detail_columns.get(&column).map_or(0, |ys| ys.len());
+        let had_section = self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]));
+        if !had_section && old_len.checked_add(1) == Some(self.detail_sections as usize)
+            && self.detail_revision == u64::MAX
+        {
+            return Err("GLES2 LOD detail revision exhausted".to_owned());
+        }
+        Ok(())
+    }
+
     fn set_detail_section(&mut self, key: [i32; 3], meshed: bool) -> Result<(), String> {
         if self.detail_sections == 0 { return Ok(()); }
         let offset = i64::from(key[1]) - i64::from(self.detail_min_y);
@@ -904,9 +921,12 @@ impl Runtime {
             self.detail_revision.checked_add(1)
                 .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
         } else { self.detail_revision };
-        let ys = self.detail_columns.entry(column).or_default();
-        if meshed { ys.insert(key[1]); } else { ys.remove(&key[1]); }
-        if ys.is_empty() { self.detail_columns.remove(&column); }
+        let empty = {
+            let ys = self.detail_columns.entry(column).or_default();
+            if meshed { ys.insert(key[1]); } else { ys.remove(&key[1]); }
+            ys.is_empty()
+        };
+        if empty { self.detail_columns.remove(&column); }
         self.detail_revision = next_revision;
         Ok(())
     }
@@ -1203,6 +1223,7 @@ impl Runtime {
                 MAX_TERRAIN_RECOVERY_CACHE_BYTES / (1024 * 1024),
             ));
         }
+        self.validate_detail_section_upload(key)?;
         self.ensure_context_current()?;
         self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;
         self.set_detail_section(key, true)?;
