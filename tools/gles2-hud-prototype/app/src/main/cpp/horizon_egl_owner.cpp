@@ -48,6 +48,15 @@ void invalidate_lost_context(PavoEglOwner* owner) {
     owner->context = EGL_NO_CONTEXT;
 }
 
+bool advance_context_generation(PavoEglOwner* owner) {
+    if (!owner || owner->context_generation == UINT64_MAX) {
+        if (owner) owner->error = "EGL context generation exhausted; refusing to reuse a stale generation";
+        return false;
+    }
+    ++owner->context_generation;
+    return true;
+}
+
 bool on_owner_thread(PavoEglOwner* owner) {
     if (!owner) return false;
     if (owner->owner_thread == std::this_thread::get_id()) return true;
@@ -212,7 +221,11 @@ bool recreate_context(PavoEglOwner* owner) {
         owner->context = EGL_NO_CONTEXT;
         return false;
     }
-    ++owner->context_generation;
+    if (!advance_context_generation(owner)) {
+        eglDestroyContext(owner->display, owner->context);
+        owner->context = EGL_NO_CONTEXT;
+        return false;
+    }
     EGLint width = 0, height = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) == EGL_TRUE &&
         eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) == EGL_TRUE &&
@@ -330,7 +343,13 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
         }
         context_recreated = true;
     }
-    if (context_recreated) ++owner->context_generation;
+    if (context_recreated && !advance_context_generation(owner)) {
+        (void)eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (owner->context != EGL_NO_CONTEXT) eglDestroyContext(owner->display, owner->context);
+        owner->context = EGL_NO_CONTEXT;
+        (void)release_window_surface(owner);
+        return 0;
+    }
     EGLint width = 0, height = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
         eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
