@@ -321,7 +321,7 @@ require(
     "Frame generation is captured after EGL recovery and before clearing the back buffer",
     (
         "frame_context_generation: u64",
-        "frame_context_generation: context_generation",
+        "frame_context_generation: 0",
         "self.frame_context_generation = self.context_generation;",
     ),
 )
@@ -348,6 +348,16 @@ require_order(
     ),
 )
 resume_source = runtime_source[runtime_source.index("pub(crate) fn resume("):]
+require_order(
+    suspend_source,
+    "Suspension invalidates the old back buffer even when EGL context survives",
+    (
+        "self.egl.suspend()?;",
+        "self.surface_attached = false;",
+        "self.frame_context_generation = 0;",
+        "self.hud_ready = false;",
+    ),
+)
 require_order(
     resume_source,
     "Resume rejects stale generations and advances only after EGL reattachment",
