@@ -230,6 +230,35 @@ require_order(
         "if (context_recreated && !advance_context_generation(owner))",
     ),
 )
+const recreate_start = native_text.indexOf("bool recreate_context(PavoEglOwner* owner)");
+const recreate_end = native_text.indexOf('\n}\n}', recreate_start);
+if (recreate_start < 0 || recreate_end < 0) {
+    raise SystemExit("FAIL: cannot isolate EGL context recreation implementation");
+}
+const recreate_source = native_text[recreate_start:recreate_end];
+require_order(
+    recreate_source,
+    "Automatic EGL context recovery validates the replacement surface before accepting it",
+    (
+        'eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE',
+        'eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE',
+        'eglQuerySurface after context recreation',
+        'EGL context recreation returned a non-positive surface size',
+        'glViewport(0, 0, width, height);',
+        'owner->error.clear();',
+        'return true;',
+    ),
+)
+require(
+    recreate_source,
+    "Failed replacement-surface validation does not leave an unusable recreated context current",
+    (
+        'eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)',
+        'eglDestroyContext(owner->display, owner->context)',
+        'owner->context = EGL_NO_CONTEXT;',
+    ),
+)
+
 require(
     native_text,
     "Both automatic context recreation and resume reject generation overflow",
