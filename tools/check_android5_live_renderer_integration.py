@@ -112,10 +112,13 @@ else:
     if entity_stage < 0 or additive_stage < 0 or hud_stage < 0 or not entity_stage < additive_stage < hud_stage:
         blockers.append("GLES2 entity and additive geometry must be drawn after terrain and before the HUD")
     for marker in (
-        "copy_entity_vertices(frame.entities, *camera)",
-        "copy_entity_vertices(frame.additive, *camera)",
+        "copy_entity_vertices(frame.entities)",
+        "copy_entity_vertices(frame.additive)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 48",
+        "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
+        "entity_converter_rejects_partial_quads_and_non_finite_vertices",
+        "position: vertex.pos",
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
