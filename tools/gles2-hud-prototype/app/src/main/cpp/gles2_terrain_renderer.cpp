@@ -1239,6 +1239,8 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     }
     if (count == 0) return true;
     if (count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
+        count > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
+                    sizeof(Gles2TerrainVertex) ||
         count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2TerrainVertex)) {
         std::snprintf(error_, sizeof(error_), "GLES2 entity batch exceeds the draw or allocation limit");
         return false;
