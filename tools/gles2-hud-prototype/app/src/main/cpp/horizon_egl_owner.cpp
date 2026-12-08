@@ -173,9 +173,15 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
             EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE
         };
-        // Several Android 5 / Mali-450 window surfaces expose RGB565 only.
-        // Prefer 8888 when available, but do not reject a valid ES2 display
-        // merely because it lacks an alpha-capable EGLConfig.
+        // Some Android 5 window systems expose RGB888 without alpha, or
+        // RGB565 only. Prefer the full 8888 path, then reduce alpha, then depth
+        // color precision only as far as the ES2 window can support.
+        const EGLint rgb888_attributes[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 0, EGL_DEPTH_SIZE, 16, EGL_NONE
+        };
         const EGLint rgb565_attributes[] = {
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
@@ -195,11 +201,12 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         };
         EGLint config_error = EGL_SUCCESS;
         if (!choose_config(rgba8888_attributes, &config_error) &&
+            !choose_config(rgb888_attributes, &config_error) &&
             !choose_config(rgb565_attributes, &config_error)) {
             if (config_error != EGL_SUCCESS) {
-                set_error(owner, "eglChooseConfig RGBA8888/RGB565", config_error);
+                set_error(owner, "eglChooseConfig RGBA8888/RGB888/RGB565", config_error);
             } else {
-                owner->error = "No compatible GLES2 window config (RGBA8888 or RGB565)";
+                owner->error = "No compatible GLES2 window config (RGBA8888, RGB888 or RGB565)";
             }
             discard_failed_creation(owner);
             return nullptr;
