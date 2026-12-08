@@ -620,7 +620,7 @@ else:
 
 if "renderer.resume(generation, window)" not in game_code or "renderer.suspend(generation)" not in game_code:
     blockers.append("Loading EGL surface is not detached and restored across Android lifecycle")
-if "if self.gles2.is_some()" not in game_code or "complete Horizon Game frame backend is not integrated yet" not in game_code:
+if "if self.gles2.is_some()" not in game_code or "Game still lacks the complete native Frame pass graph and event-thread backend handoff" not in game_code:
     blockers.append("Loading-to-Game handoff does not fail closed before WGPU fallback")
 
 prepare_start = game_code.find("fn prepare_renderer(&mut self)")
@@ -644,10 +644,11 @@ if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
     finish_code = game_code[finish_start:finish_end]
-    handoff_guard = finish_code.find("complete Horizon Game frame backend is not integrated yet")
+    handoff_guard = finish_code.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+    consume_options = finish_code.find("self.options.take()")
     renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
-    if handoff_guard < 0 or renderer_handoff < 0 or handoff_guard > renderer_handoff:
-        blockers.append("Loading::finish can fall through to WGPU before the native GLES2 Game backend exists")
+    if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
+        blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
 
 if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
