@@ -70,7 +70,16 @@ for marker in (
     "Pending GLES2 LOD queue byte accounting underflow after upload",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
-for marker in ("enum PendingLodOperation", "pending_lods: std::collections::VecDeque<PendingLodOperation>", "pending_lod_bytes: usize", "pub(crate) fn upload_queued_lods(", "fn supports_cutout_columns(&self) -> bool { false }"):
+for marker in (
+    "enum PendingLodOperation",
+    "pending_lods: std::collections::VecDeque<PendingLodOperation>",
+    "pending_lod_bytes: usize",
+    "pub(crate) fn upload_queued_lods(",
+    "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
+    "measured != self.pending_lod_bytes",
+    "self.pending_lod_queue_accounting()?",
+):
     if marker not in e: raise SystemExit("FAIL: generated Runtime queue state missing " + marker)
 queue_start = q.find("pub(crate) fn upload_queued_lods(")
 queue_end = q.find("pub(crate) fn window_generation(", queue_start)
