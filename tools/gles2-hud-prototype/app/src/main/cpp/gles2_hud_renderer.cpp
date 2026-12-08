@@ -45,6 +45,117 @@ private:
     GLint texture1_ = 0;
 };
 
+// HUD is a pass inside Horizon's shared EGL context. Preserve every piece
+// of fixed-function state it changes, including the descriptors for attributes
+// 0..4 and the viewport/scissor rectangle, on both success and failure exits.
+class HudDrawState {
+public:
+    static constexpr GLuint kAttributeCount = 5;
+
+    HudDrawState() {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program_);
+        glGetIntegerv(GL_VIEWPORT, viewport_);
+        glGetIntegerv(GL_SCISSOR_BOX, scissor_box_);
+        glGetBooleanv(GL_COLOR_WRITEMASK, color_mask_);
+        glGetFloatv(GL_DEPTH_RANGE, depth_range_);
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_func_);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb_);
+        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha_);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb_);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb_);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_alpha_);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_alpha_);
+        scissor_enabled_ = glIsEnabled(GL_SCISSOR_TEST);
+        stencil_enabled_ = glIsEnabled(GL_STENCIL_TEST);
+        cull_enabled_ = glIsEnabled(GL_CULL_FACE);
+        polygon_offset_enabled_ = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+        depth_enabled_ = glIsEnabled(GL_DEPTH_TEST);
+        blend_enabled_ = glIsEnabled(GL_BLEND);
+        for (GLuint index = 0; index < kAttributeCount; ++index) {
+            Attribute& a = attributes_[index];
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &a.enabled);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_SIZE, &a.size);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_TYPE, &a.type);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &a.normalized);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &a.stride);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &a.buffer);
+            glGetVertexAttribPointerv(index, GL_VERTEX_ATTRIB_ARRAY_POINTER, &a.pointer);
+        }
+    }
+
+    ~HudDrawState() {
+        glViewport(viewport_[0], viewport_[1], viewport_[2], viewport_[3]);
+        glScissor(scissor_box_[0], scissor_box_[1], scissor_box_[2], scissor_box_[3]);
+        glColorMask(color_mask_[0], color_mask_[1], color_mask_[2], color_mask_[3]);
+        glDepthRangef(depth_range_[0], depth_range_[1]);
+        glDepthFunc(static_cast<GLenum>(depth_func_));
+        glDepthMask(depth_mask_);
+        glBlendEquationSeparate(static_cast<GLenum>(blend_equation_rgb_),
+                                static_cast<GLenum>(blend_equation_alpha_));
+        glBlendFuncSeparate(static_cast<GLenum>(blend_src_rgb_),
+                            static_cast<GLenum>(blend_dst_rgb_),
+                            static_cast<GLenum>(blend_src_alpha_),
+                            static_cast<GLenum>(blend_dst_alpha_));
+        restore_capability(GL_SCISSOR_TEST, scissor_enabled_);
+        restore_capability(GL_STENCIL_TEST, stencil_enabled_);
+        restore_capability(GL_CULL_FACE, cull_enabled_);
+        restore_capability(GL_POLYGON_OFFSET_FILL, polygon_offset_enabled_);
+        restore_capability(GL_DEPTH_TEST, depth_enabled_);
+        restore_capability(GL_BLEND, blend_enabled_);
+        GLint array_buffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
+        for (GLuint index = 0; index < kAttributeCount; ++index) {
+            const Attribute& a = attributes_[index];
+            glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(a.buffer));
+            glVertexAttribPointer(index, a.size, static_cast<GLenum>(a.type),
+                                  static_cast<GLboolean>(a.normalized), a.stride, a.pointer);
+            if (a.enabled) glEnableVertexAttribArray(index);
+            else glDisableVertexAttribArray(index);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(array_buffer));
+        glUseProgram(static_cast<GLuint>(program_));
+    }
+
+    HudDrawState(const HudDrawState&) = delete;
+    HudDrawState& operator=(const HudDrawState&) = delete;
+
+private:
+    struct Attribute {
+        GLint enabled = GL_FALSE;
+        GLint size = 4;
+        GLint type = GL_FLOAT;
+        GLint normalized = GL_FALSE;
+        GLint stride = 0;
+        GLint buffer = 0;
+        void* pointer = nullptr;
+    };
+    static void restore_capability(GLenum capability, GLboolean enabled) {
+        if (enabled) glEnable(capability);
+        else glDisable(capability);
+    }
+    Attribute attributes_[kAttributeCount];
+    GLint program_ = 0;
+    GLint viewport_[4] = {0, 0, 0, 0};
+    GLint scissor_box_[4] = {0, 0, 0, 0};
+    GLint depth_func_ = GL_LEQUAL;
+    GLint blend_equation_rgb_ = GL_FUNC_ADD;
+    GLint blend_equation_alpha_ = GL_FUNC_ADD;
+    GLint blend_src_rgb_ = GL_ONE;
+    GLint blend_dst_rgb_ = GL_ZERO;
+    GLint blend_src_alpha_ = GL_ONE;
+    GLint blend_dst_alpha_ = GL_ZERO;
+    GLboolean color_mask_[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLboolean depth_mask_ = GL_TRUE;
+    GLfloat depth_range_[2] = {0.0f, 1.0f};
+    GLboolean scissor_enabled_ = GL_FALSE;
+    GLboolean stencil_enabled_ = GL_FALSE;
+    GLboolean cull_enabled_ = GL_FALSE;
+    GLboolean polygon_offset_enabled_ = GL_FALSE;
+    GLboolean depth_enabled_ = GL_FALSE;
+    GLboolean blend_enabled_ = GL_FALSE;
+};
+
 class HudArrayBufferState {
 public:
     HudArrayBufferState() { glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &binding_); }
@@ -352,6 +463,9 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     if (bytes > gl_sizeiptr_max) {
         error_ = "HUD vertex buffer exceeds the GLES2 addressable buffer size"; return false;
     }
+    // This state guard is intentionally created only after all CPU-side
+    // validation succeeds; its destructor restores caller state on every GL
+    // upload/draw error return as well as the successful epilogue.
     // Validate every patch before the first atlas write. A malformed final
     // patch must not leave earlier glyphs partially applied to the live atlas.
     for (std::size_t i = 0; i < frame.patch_count; ++i) {
@@ -365,6 +479,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         }
     }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
+    HudDrawState draw_state;
     HudArrayBufferState array_buffer_state;
     HudDrawTextureState draw_texture_state;
     clear_gl_errors();
