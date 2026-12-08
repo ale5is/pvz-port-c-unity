@@ -145,6 +145,15 @@ release_body = hud_source[release_start:abandon_start]
 if "error_.clear();" not in release_body:
     raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
+for marker in (
+    'if (!program_)',
+    'Could not allocate GLES2 HUD program',
+    'if (!portal_program_)',
+    'Could not allocate GLES2 end portal program',
+):
+    if marker not in hud_source:
+        raise SystemExit("BLOCKED: HUD shader program allocation failure is not handled: " + marker)
+
 # The portal program has its own link log. Keep its fill byte a single NUL
 # character (a doubled backslash becomes a multi-character C++ literal).
 if "std::string log(static_cast<std::size_t>(std::max(1, length)), '\\\\0');" in hud_source:
