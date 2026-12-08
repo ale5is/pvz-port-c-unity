@@ -212,6 +212,17 @@ else:
         hud_draw = hud_renderer_cpp[hud_draw_start:hud_draw_end]
         if "HudDrawState draw_state;" not in hud_draw:
             blockers.append("GLES2 HUD draw does not scope caller-state restoration")
+        else:
+            guard_position = hud_draw.find("HudDrawState draw_state;")
+            first_gl_mutation = min((position for position in (
+                hud_draw.find("glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_)"),
+                hud_draw.find("glUseProgram(program_)"),
+                hud_draw.find("glViewport(0, 0, framebuffer_width, framebuffer_height)"),
+                hud_draw.find("glVertexAttribPointer(position_"),
+            ) if position >= 0), default=-1)
+            validated_patches = hud_draw.find("if (frame.vertex_count == 0 && frame.patch_count == 0)")
+            if first_gl_mutation < 0 or guard_position > first_gl_mutation or validated_patches < 0 or validated_patches > guard_position:
+                blockers.append("GLES2 HUD must validate CPU inputs before creating its state guard and mutating GL")
     # Reject NaN/Inf before bounds calculation or GLES2 vertex upload; a
     # malformed streamed vertex must not poison culling or shader coordinates.
     if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
