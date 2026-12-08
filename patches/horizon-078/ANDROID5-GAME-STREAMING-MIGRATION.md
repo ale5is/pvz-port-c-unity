@@ -129,8 +129,10 @@ timestamps.
    nearest-first order, frame budget and `Streaming::free` behavior exactly.
 3. Add GLES2 implementations for column removal and section upload. Preserve
    source meshes on errors and use the existing bounded recovery cache.
-4. Introduce neutral LOD capability metadata and detail revision/column
-   queries. Do not infer these from GL object counts.
+4. Implemented the native Runtime's dimension-aware detail revision and
+   complete-column metadata with bounded section-layout tracking. Game still
+   needs to call the layout setter and consume those queries; never infer
+   coverage from GL object counts.
 5. Route LOD update/queue/upload through the adapter while retaining the
    existing 2 ms slice and all removal/cutout behavior.
 6. Transfer Runtime from Loading to Game on the event thread; initialize
