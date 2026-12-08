@@ -1208,10 +1208,13 @@ impl Runtime {
     pub(crate) fn begin_frame(&mut self, generation: WindowGeneration, clear: [f32; 4]) -> Result<[u32; 2], String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        // Retry a previously failed resume restoration before rejecting the
+        // frame as uninitialized. context_generation remains old until restore
+        // succeeds, so ensure_context_current() can safely retry here.
+        self.ensure_context_current()?;
         if !self.initialized {
             return Err("GLES2 assets must be initialized before presenting a frame".to_owned());
         }
-        self.ensure_context_current()?;
         self.frame_context_generation = self.context_generation;
         self.egl.begin_frame(clear)?;
         self.egl.resize()
