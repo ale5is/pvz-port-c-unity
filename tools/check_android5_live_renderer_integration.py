@@ -185,6 +185,15 @@ else:
         offsets = [create_programs.find(step) for step in extension_steps]
         if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
             blockers.append("GLES2 extension detection does not validate the GL capability query")
+    # Replacing a resident mesh must budget against memory retained after
+    # removing the old mesh, not against the old mesh plus its replacement.
+    for marker in (
+        "const std::size_t retained_bytes = resident_bytes_ - previous_bytes;",
+        "replacement_bytes > kMaximumResidentBytes - retained_bytes",
+        "GLES2 temporary plus resident VBO budget exceeded for LOD",
+    ):
+        if marker not in terrain_renderer_cpp:
+            blockers.append("GLES2 replacement VBO budget accounting is missing " + marker)
     # Driver diagnostic retrieval is itself a GLES2 operation and must not
     # silently replace the useful compile/link failure with an unchecked log call.
     for marker in (
