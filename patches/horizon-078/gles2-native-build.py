@@ -467,7 +467,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-        additive: i32,
+        additive: i32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -669,12 +669,14 @@ impl Backend {
         fog_color: &[f32; 4],
         fog_range: &[f32; 2],
         additive: bool,
+        nether_lighting: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe {
             pavo_gles2_draw_entity_batch(
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
-                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), i32::from(additive),
+                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
+                i32::from(additive), i32::from(nether_lighting),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -1783,10 +1785,12 @@ impl Runtime {
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
             &entity_vertices, mvp, &relative_origin, fog_color, fog_range, false,
+            frame.nether_lighting,
         )?;
         let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive)?;
         self.renderer.draw_entity_batch(
             &additive_vertices, mvp, &relative_origin, fog_color, fog_range, true,
+            frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)
