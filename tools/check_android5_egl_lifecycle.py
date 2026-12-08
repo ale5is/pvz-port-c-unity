@@ -148,6 +148,20 @@ require(
         "++owner->context_generation;",
     ),
 )
+make_current_start = native_text.find('extern "C" int pavo_egl_make_current(')
+make_current_end = native_text.find('extern "C" std::uint64_t pavo_egl_context_generation(', make_current_start)
+if make_current_start < 0 or make_current_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL make-current implementation")
+make_current_source = native_text[make_current_start:make_current_end]
+require_order(
+    make_current_source,
+    "Successful EGL make-current clears stale diagnostics after recovery",
+    (
+        "eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context)",
+        "owner->error.clear();",
+        "return 1;",
+    ),
+)
 swap_start = native_text.find('extern "C" int pavo_egl_swap(')
 swap_end = native_text.find('extern "C" void pavo_egl_destroy(', swap_start)
 if swap_start < 0 or swap_end < 0:
