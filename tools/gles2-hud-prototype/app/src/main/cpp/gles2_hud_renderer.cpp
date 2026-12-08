@@ -20,6 +20,31 @@ void clear_gl_errors() {
     }
 }
 
+class HudDrawTextureState {
+public:
+    HudDrawTextureState() {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0_);
+        glActiveTexture(GL_TEXTURE1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1_);
+        glActiveTexture(static_cast<GLenum>(active_texture_));
+    }
+    ~HudDrawTextureState() {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0_));
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture1_));
+        glActiveTexture(static_cast<GLenum>(active_texture_));
+    }
+    HudDrawTextureState(const HudDrawTextureState&) = delete;
+    HudDrawTextureState& operator=(const HudDrawTextureState&) = delete;
+private:
+    GLint active_texture_ = GL_TEXTURE0;
+    GLint texture0_ = 0;
+    GLint texture1_ = 0;
+};
+
 class HudArrayBufferState {
 public:
     HudArrayBufferState() { glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &binding_); }
@@ -341,6 +366,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
     HudArrayBufferState array_buffer_state;
+    HudDrawTextureState draw_texture_state;
     clear_gl_errors();
     if (frame.patch_count != 0) {
         HudTextureUploadState upload_state(GL_TEXTURE0);
