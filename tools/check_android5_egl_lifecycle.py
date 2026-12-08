@@ -410,6 +410,16 @@ require(
     ),
 )
 
+egl_native = Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp"
+if not egl_native.is_file():
+    raise SystemExit("FAIL: missing native EGL owner implementation")
+egl_native_text = egl_native.read_text(encoding="utf-8")
+if "while (glGetError() != GL_NO_ERROR)" in egl_native_text:
+    raise SystemExit("FAIL: EGL must not drain sticky GL errors with an unbounded loop")
+if "stale_error < 16" not in egl_native_text:
+    raise SystemExit("FAIL: EGL shared-context error draining must be bounded")
+print("PASS: EGL shared-context error draining is bounded")
+
 print(
     "Android EGL lifecycle audit passed. This checks source assumptions only; "
     "it does not claim an EGL backend has been implemented."
