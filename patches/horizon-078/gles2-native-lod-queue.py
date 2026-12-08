@@ -19,6 +19,7 @@ trait_old = """pub trait NativeLodStreamBackend<Mesh> {
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: &Mesh,
     ) -> Result<(), RenderBackendError>;
@@ -43,6 +44,7 @@ trait_new = """pub trait NativeLodStreamBackend<Mesh> {
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: &Mesh,
     ) -> Result<(), RenderBackendError>;
