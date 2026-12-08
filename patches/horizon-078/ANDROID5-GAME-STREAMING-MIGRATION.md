@@ -76,7 +76,7 @@ are contract labels, not an assertion that these methods already exist.
 | section upload | Upload one SectionMesh with the same key, face visibility ranges, vertex conversion and error propagation |
 | column removal | Remove all section GPU objects and matching recovery-cache entries for each unloaded x/z |
 | upload feedback | Supply frame wait/CPU timing inputs to the existing budget policy without fabricating GPU timing |
-| LOD detail revision | Increment only when the set of complete/detail-covered sections changes |
+| LOD detail revision | Increment when the vertical layout or complete/detail-covered section set changes; reject queued jobs captured against an older revision |
 | LOD detail columns | Enumerate only complete columns; retain the existing view-distance filter |
 | LOD upload | Preserve queue ordering, removed tiles, cutout tiles and the 2 ms per-frame upload slice |
 | render capabilities | Supply explicit far-distance limits and LOD capability values, not fake WGPU `RendererInfo` |
@@ -84,8 +84,10 @@ are contract labels, not an assertion that these methods already exist.
 
 The native Runtime now accepts the active dimension's `min_y` and section
 count, tracks the exact Y-section set for each x/z column, and exposes a
-sorted complete-column list plus a revision that changes only when that
-complete set changes. Layouts are bounded to 1,024 sections and invalid
+sorted complete-column list plus a revision that changes when either the
+vertical layout or complete-column coverage changes. Far-mesh jobs must capture
+that revision when scheduled; stale results are rejected before staging, and
+queued stale work is discarded on layout changes. Layouts are bounded to 1,024 sections and invalid
 section keys fail closed. Game must call the layout setter on dimension/world
 layout changes before using the native coverage data; this metadata alone
 does not connect the Game streaming loop.
