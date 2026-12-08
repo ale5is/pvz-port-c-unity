@@ -324,7 +324,16 @@ GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t 
     }
     if (ok != GL_TRUE) {
         GLsizei written = 0;
+        clear_gl_errors();
         glGetShaderInfoLog(shader, static_cast<GLsizei>(error_size), &written, error);
+        const GLenum log_error = glGetError();
+        if (log_error != GL_NO_ERROR) {
+            std::snprintf(error, error_size,
+                          "Shader compilation failed and glGetShaderInfoLog failed: 0x%x",
+                          log_error);
+        } else if (written <= 0) {
+            std::snprintf(error, error_size, "Shader compilation failed (no driver log)");
+        }
         glDeleteShader(shader);
         return 0;
     }
@@ -389,7 +398,17 @@ GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
         return 0;
     }
     if (linked != GL_TRUE) {
-        glGetProgramInfoLog(program, static_cast<GLsizei>(error_size), nullptr, error);
+        clear_gl_errors();
+        GLsizei written = 0;
+        glGetProgramInfoLog(program, static_cast<GLsizei>(error_size), &written, error);
+        const GLenum log_error = glGetError();
+        if (log_error != GL_NO_ERROR) {
+            std::snprintf(error, error_size,
+                          "Program link failed and glGetProgramInfoLog failed: 0x%x",
+                          log_error);
+        } else if (written <= 0) {
+            std::snprintf(error, error_size, "Program link failed (no driver log)");
+        }
         glDeleteProgram(program);
         program = 0;
     }
@@ -452,13 +471,17 @@ bool Gles2TerrainRenderer::create_programs() {
     if (!solid_program_) return false;
     translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
     if (!translucent_program_) return false;
-    cache_uniforms(solid_program_, &solid_uniforms_);
-    cache_uniforms(translucent_program_, &translucent_uniforms_);
+    if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
+    if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
     return true;
 }
 
-void Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* uniforms) {
-    if (!program || !uniforms) return;
+bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* uniforms) {
+    if (!program || !uniforms) {
+        std::snprintf(error_, sizeof(error_), "Cannot cache GLES2 uniforms for an invalid program");
+        return false;
+    }
+    clear_gl_errors();
     uniforms->mvp = glGetUniformLocation(program, "u_mvp");
     uniforms->section_origin = glGetUniformLocation(program, "u_section_origin");
     uniforms->camera_position = glGetUniformLocation(program, "u_camera_position");
@@ -471,6 +494,13 @@ void Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->lightmap = glGetUniformLocation(program, "u_lightmap");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
+    const GLenum query_error = glGetError();
+    if (query_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 uniform-location queries failed: 0x%x", query_error);
+        return false;
+    }
+    return true;
 }
 
 bool Gles2TerrainRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixels,
