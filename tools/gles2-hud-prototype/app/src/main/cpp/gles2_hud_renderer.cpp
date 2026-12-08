@@ -341,6 +341,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
     HudArrayBufferState array_buffer_state;
+    clear_gl_errors();
     if (frame.patch_count != 0) {
         HudTextureUploadState upload_state(GL_TEXTURE0);
         clear_gl_errors();
