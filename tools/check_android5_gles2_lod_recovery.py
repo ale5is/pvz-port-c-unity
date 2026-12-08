@@ -65,6 +65,18 @@ checks = {
         source.index("if expected_detail_revision != self.detail_revision") <
             source.index("self.check_lod_cache_budget(key, mesh.solid.len()", source.index("pub(crate) fn upload_lod_mesh(")),
 }
+queue_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-lod-queue.py"
+queue_source = queue_patcher.read_text(encoding="utf-8")
+queue_checks = {
+    "queued LOD uploads retain the detail revision captured when mesh generation completed":
+        "detail_revision: u64" in queue_source and
+        "detail_revision: self.detail_revision" in queue_source,
+    "queued LOD uploads discard stale detail revisions instead of blocking newer work":
+        "if *detail_revision != self.detail_revision" in queue_source and
+        "self.upload_lod_mesh(\n                                *queued_generation, *detail_revision, *key, mesh," in queue_source,
+}
+checks.update(queue_checks)
+
 for label, passed in checks.items():
     if not passed:
         raise SystemExit(f"FAIL: {label}")
