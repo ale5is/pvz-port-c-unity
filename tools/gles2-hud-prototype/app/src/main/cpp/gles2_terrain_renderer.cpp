@@ -25,14 +25,32 @@ void clear_gl_errors() {
 class TerrainDrawBindings {
 public:
     TerrainDrawBindings() {
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program_);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
         glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0_);
         glActiveTexture(GL_TEXTURE1);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1_);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_);
+        glGetBooleanv(GL_COLOR_WRITEMASK, color_mask_);
+        glGetFloatv(GL_DEPTH_RANGE, depth_range_);
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_func_);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb_);
+        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha_);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb_);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb_);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_alpha_);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_alpha_);
+        scissor_enabled_ = glIsEnabled(GL_SCISSOR_TEST);
+        stencil_enabled_ = glIsEnabled(GL_STENCIL_TEST);
+        cull_enabled_ = glIsEnabled(GL_CULL_FACE);
+        polygon_offset_enabled_ = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+        depth_enabled_ = glIsEnabled(GL_DEPTH_TEST);
+        blend_enabled_ = glIsEnabled(GL_BLEND);
         glActiveTexture(static_cast<GLenum>(active_texture_));
     }
+
     ~TerrainDrawBindings() {
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(array_buffer_));
         glActiveTexture(GL_TEXTURE0);
@@ -40,16 +58,55 @@ public:
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture1_));
         glActiveTexture(static_cast<GLenum>(active_texture_));
+        glColorMask(color_mask_[0], color_mask_[1], color_mask_[2], color_mask_[3]);
+        glDepthRangef(depth_range_[0], depth_range_[1]);
+        glDepthFunc(static_cast<GLenum>(depth_func_));
+        glDepthMask(depth_mask_);
+        glBlendEquationSeparate(static_cast<GLenum>(blend_equation_rgb_),
+                                static_cast<GLenum>(blend_equation_alpha_));
+        glBlendFuncSeparate(static_cast<GLenum>(blend_src_rgb_),
+                            static_cast<GLenum>(blend_dst_rgb_),
+                            static_cast<GLenum>(blend_src_alpha_),
+                            static_cast<GLenum>(blend_dst_alpha_));
+        restore_capability(GL_SCISSOR_TEST, scissor_enabled_);
+        restore_capability(GL_STENCIL_TEST, stencil_enabled_);
+        restore_capability(GL_CULL_FACE, cull_enabled_);
+        restore_capability(GL_POLYGON_OFFSET_FILL, polygon_offset_enabled_);
+        restore_capability(GL_DEPTH_TEST, depth_enabled_);
+        restore_capability(GL_BLEND, blend_enabled_);
+        glUseProgram(static_cast<GLuint>(program_));
     }
+
     TerrainDrawBindings(const TerrainDrawBindings&) = delete;
     TerrainDrawBindings& operator=(const TerrainDrawBindings&) = delete;
+
 private:
+    static void restore_capability(GLenum capability, GLboolean enabled) {
+        if (enabled) glEnable(capability);
+        else glDisable(capability);
+    }
+    GLint program_ = 0;
     GLint active_texture_ = GL_TEXTURE0;
     GLint texture0_ = 0;
     GLint texture1_ = 0;
     GLint array_buffer_ = 0;
+    GLint depth_func_ = GL_LEQUAL;
+    GLint blend_equation_rgb_ = GL_FUNC_ADD;
+    GLint blend_equation_alpha_ = GL_FUNC_ADD;
+    GLint blend_src_rgb_ = GL_ONE;
+    GLint blend_dst_rgb_ = GL_ZERO;
+    GLint blend_src_alpha_ = GL_ONE;
+    GLint blend_dst_alpha_ = GL_ZERO;
+    GLboolean color_mask_[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLboolean depth_mask_ = GL_TRUE;
+    GLfloat depth_range_[2] = {0.0f, 1.0f};
+    GLboolean scissor_enabled_ = GL_FALSE;
+    GLboolean stencil_enabled_ = GL_FALSE;
+    GLboolean cull_enabled_ = GL_FALSE;
+    GLboolean polygon_offset_enabled_ = GL_FALSE;
+    GLboolean depth_enabled_ = GL_FALSE;
+    GLboolean blend_enabled_ = GL_FALSE;
 };
-
 class VertexAttribState {
 public:
     static constexpr GLuint kFirstAttribute = 0;
