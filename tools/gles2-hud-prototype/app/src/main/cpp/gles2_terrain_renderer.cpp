@@ -426,7 +426,14 @@ bool Gles2TerrainRenderer::check_owner_thread(const char* operation) {
 }
 
 bool Gles2TerrainRenderer::create_programs() {
+    clear_gl_errors();
     const char* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    const GLenum extensions_error = glGetError();
+    if (extensions_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_), "glGetString(GL_EXTENSIONS) failed: 0x%x",
+                      extensions_error);
+        return false;
+    }
     const bool derivatives = extensions &&
         std::strstr(extensions, "GL_OES_standard_derivatives") != nullptr;
     const auto prepare_fragment = [derivatives](const char* source) {
