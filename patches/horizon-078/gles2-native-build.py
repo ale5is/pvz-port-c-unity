@@ -355,6 +355,18 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn entity_converter_preserves_vertex_alpha_byte() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0x8040_2010, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        let output = copy_entity_vertices(&source).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output[0].color, [0x10, 0x20, 0x40, 0x80]);
+        assert_eq!(output[5].color[3], 0x80);
+    }
+
+    #[test]
     fn entity_converter_rejects_partial_quads_and_non_finite_vertices() {
         let partial = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
