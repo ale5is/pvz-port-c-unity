@@ -1073,10 +1073,10 @@ impl Runtime {
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or_else(|| "GLES2 lightmap dimensions overflow".to_owned())?;
         if sprite_pixels.len() != expected_sprite_bytes
-            || lightmap_width <= 0 || lightmap_height <= 0
+            || lightmap_width != 16 || lightmap_height != 16
             || lightmap.len() != expected_lightmap_bytes
         {
-            return Err("GLES2 atlas or lightmap byte length does not match its dimensions".to_owned());
+            return Err("GLES2 atlas dimensions must match its pixels and the lightmap must be exactly 16×16 RGBA".to_owned());
         }
         let initial_asset_bytes = sprite_pixels.len().checked_add(lightmap.len())
             .ok_or_else(|| "GLES2 asset recovery-cache size overflow".to_owned())?;
