@@ -48,6 +48,10 @@ class Gles2HudRenderer {
 public:
     Gles2HudRenderer() = default;
     ~Gles2HudRenderer();
+    Gles2HudRenderer(const Gles2HudRenderer&) = delete;
+    Gles2HudRenderer& operator=(const Gles2HudRenderer&) = delete;
+    Gles2HudRenderer(Gles2HudRenderer&&) = delete;
+    Gles2HudRenderer& operator=(Gles2HudRenderer&&) = delete;
     bool initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
                     const std::uint8_t* glint_rgba, int glint_width, int glint_height);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
