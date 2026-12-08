@@ -382,6 +382,7 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
+uniform float u_nether_lighting;
 
 float entity_directional_light(vec3 normal) {
     vec3 l0 = u_nether_lighting > 0.5
