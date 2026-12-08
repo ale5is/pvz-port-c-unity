@@ -188,6 +188,30 @@ if native_text.count("if (!invalidate_lost_context(owner)) return false;") != 5:
 if native_text.count("if (!invalidate_lost_context(owner)) return 0;") != 4:
     raise SystemExit("FAIL: every int-returning EGL_CONTEXT_LOST path must stop when context destruction fails")
 print("PASS: all nine EGL context-loss call sites propagate cleanup failure")
+recreate_overflow_start = native_text.find("if (!advance_context_generation(owner))")
+recreate_overflow_end = native_text.find("EGLint width = 0, height = 0;", recreate_overflow_start)
+if recreate_overflow_start < 0 or recreate_overflow_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL recovery generation-overflow cleanup")
+require_order(
+    native_text[recreate_overflow_start:recreate_overflow_end],
+    "Automatic recovery unbinds its current context before generation-overflow destruction",
+    (
+        "eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)",
+        "destroy_owned_context(owner, \"eglDestroyContext after context-generation overflow\")",
+    ),
+)
+resume_overflow_start = native_text.find("if (context_recreated && !advance_context_generation(owner))")
+resume_overflow_end = native_text.find("EGLint width = 0, height = 0;", resume_overflow_start)
+if resume_overflow_start < 0 or resume_overflow_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL resume generation-overflow cleanup")
+require_order(
+    native_text[resume_overflow_start:resume_overflow_end],
+    "Resume unbinds its current context before generation-overflow destruction",
+    (
+        "eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)",
+        "destroy_owned_context(owner, \"eglDestroyContext after resume generation overflow\")",
+    ),
+)
 require(
     native_text,
     "EGL surface-size validation distinguishes query errors from invalid dimensions",
