@@ -252,6 +252,73 @@ pub(crate) struct HorizonTerrainVertex {
     pub color: u32,
 }
 const _: () = assert!(std::mem::size_of::<HorizonTerrainVertex>() == 24);
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Gles2EntityVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub atlas_origin: [f32; 2],
+    pub atlas_scale: [f32; 2],
+    pub color: [u8; 4],
+    pub emission: u8,
+    pub material_flags: u8,
+    pub light: [u8; 2],
+    pub opaque_layer: f32,
+}
+const _: () = assert!(std::mem::size_of::<Gles2EntityVertex>() == 48);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, uv) == 12);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, atlas_origin) == 20);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, atlas_scale) == 28);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, color) == 36);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, emission) == 40);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, light) == 42);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 44);
+
+/// Expand Horizon's camera-relative entity quads to the transient GLES2
+/// triangle list. Entity UVs already address the shared atlas directly.
+pub(crate) fn copy_entity_vertices(
+    source: &[horizon_client_render::mesher::Vertex],
+    camera: [f32; 3],
+) -> Result<Vec<Gles2EntityVertex>, String> {
+    if source.len() % 4 != 0 {
+        return Err("Horizon entity batch must contain complete four-vertex quads".to_owned());
+    }
+    let quads = source.len() / 4;
+    let capacity = quads.checked_mul(6)
+        .ok_or_else(|| "Horizon entity triangle count overflow".to_owned())?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(capacity)
+        .map_err(|_| "Not enough memory to stage Horizon entity vertices".to_owned())?;
+    for quad in source.chunks_exact(4) {
+        let mut vertices = [Gles2EntityVertex::default(); 4];
+        for (index, vertex) in quad.iter().enumerate() {
+            if !vertex.pos.iter().chain(vertex.uv.iter()).all(|value| value.is_finite()) {
+                return Err("Horizon entity vertex contains non-finite position or UV data".to_owned());
+            }
+            vertices[index] = Gles2EntityVertex {
+                position: [
+                    vertex.pos[0] + camera[0],
+                    vertex.pos[1] + camera[1],
+                    vertex.pos[2] + camera[2],
+                ],
+                uv: vertex.uv,
+                atlas_origin: [0.0, 0.0],
+                atlas_scale: [1.0, 1.0],
+                color: vertex.color.to_le_bytes(),
+                emission: 0,
+                material_flags: 0,
+                light: (vertex.light as u16).to_le_bytes(),
+                opaque_layer: 0.0,
+            };
+        }
+        output.extend_from_slice(&[
+            vertices[0], vertices[1], vertices[2],
+            vertices[2], vertices[3], vertices[0],
+        ]);
+    }
+    Ok(output)
+}
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, layer) == 16);
@@ -312,6 +379,10 @@ unsafe extern "C" {
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f32,
         fog_color: *const f32, fog_range: *const f32, max_distance: f32,
+    ) -> i32;
+    fn pavo_gles2_draw_entity_batch(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
     ) -> i32;
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const HorizonTerrainVertex, vertex_count: usize,
@@ -512,6 +583,24 @@ impl Backend {
     pub(crate) fn draw_entity_batch(
         &mut self,
         vertices: &[HorizonTerrainVertex],
+        mvp: &[f32; 16],
+        camera: &[f32; 3],
+        fog_color: &[f32; 4],
+        fog_range: &[f32; 2],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_entity_batch(
+                handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
+                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_entity_batch(
+        &mut self,
+        vertices: &[Gles2EntityVertex],
         mvp: &[f32; 16],
         camera: &[f32; 3],
         fog_color: &[f32; 4],
