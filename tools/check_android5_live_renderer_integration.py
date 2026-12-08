@@ -121,6 +121,7 @@ else:
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
         "position: vertex.pos",
+        "material_flags: (vertex.layer & 0xff) as u8",
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
@@ -129,7 +130,6 @@ else:
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
-        "material_flags: (vertex.layer & 0xff) as u8",
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
