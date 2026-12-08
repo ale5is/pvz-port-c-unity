@@ -227,6 +227,17 @@ link_end = terrain_source.find("\n}", link_start)
 link_body = terrain_source[link_start:link_end]
 if not (0 <= link_start < link_end):
     raise SystemExit("BLOCKED: cannot isolate terrain link_program()")
+terrain_draw_bindings = terrain_source.find("class TerrainDrawBindings")
+if terrain_draw_bindings < 0:
+    raise SystemExit("BLOCKED: terrain draw must preserve shared texture and array-buffer bindings")
+terrain_bindings_body = terrain_source[terrain_draw_bindings:terrain_source.find("class TextureUploadState", terrain_draw_bindings)]
+for marker in ("GL_ACTIVE_TEXTURE", "GL_TEXTURE0", "GL_TEXTURE1", "GL_ARRAY_BUFFER_BINDING",
+               "glBindBuffer(GL_ARRAY_BUFFER", "glBindTexture(GL_TEXTURE_2D"):
+    if marker not in terrain_bindings_body:
+        raise SystemExit("BLOCKED: terrain draw binding restoration is incomplete: " + marker)
+for marker in ("TerrainDrawBindings draw_bindings;",):
+    if terrain_source.count(marker) < 2:
+        raise SystemExit("BLOCKED: both terrain draw entry points must restore shared GL bindings")
 program_create = link_body.find("GLuint program = glCreateProgram();")
 clear_before_create = link_body.rfind("clear_gl_errors();", 0, program_create)
 if not (0 <= clear_before_create < program_create):
