@@ -120,6 +120,7 @@ else:
         "size_of::<Gles2EntityVertex>() == 48",
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
+        "entity_converter_preserves_vertex_alpha_byte",
         "position: vertex.pos",
         "material_flags: (vertex.layer & 0xff) as u8",
     ):
