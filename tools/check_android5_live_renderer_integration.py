@@ -116,14 +116,13 @@ else:
         "copy_entity_vertices(frame.additive, *camera)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 48",
-        "u_direct_uv",
-        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
     ):
-        if marker not in native_build and marker != "u_direct_uv":
+        if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
-    if "u_direct_uv" not in terrain_renderer_cpp:
-        blockers.append("GLES2 entity shader does not sample the shared atlas with direct entity UVs")
+    for marker in ("u_direct_uv", "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)"):
+        if marker not in terrain_renderer_cpp:
+            blockers.append("GLES2 entity shader/pass is missing " + marker)
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
 native_game_backend = read("patches/horizon-078/renderer-native-game-backend.py")
