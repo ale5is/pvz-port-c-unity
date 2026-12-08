@@ -296,7 +296,15 @@ extern "C" int pavo_egl_suspend(PavoEglOwner* owner) {
 }
 
 extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
-    if (!on_owner_thread(owner) || !native_window || owner->display == EGL_NO_DISPLAY) return 0;
+    if (!on_owner_thread(owner)) return 0;
+    if (!native_window) {
+        owner->error = "EGL resume requires a non-null native window";
+        return 0;
+    }
+    if (owner->display == EGL_NO_DISPLAY) {
+        owner->error = "EGL resume requires an initialized display";
+        return 0;
+    }
     if (owner->surface != EGL_NO_SURFACE || owner->window) {
         if (!pavo_egl_suspend(owner)) return 0;
     }
@@ -370,7 +378,12 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
 }
 
 extern "C" int pavo_egl_resize(PavoEglOwner* owner, int* width, int* height) {
-    if (!on_owner_thread(owner) || !width || !height || !pavo_egl_make_current(owner)) return 0;
+    if (!on_owner_thread(owner)) return 0;
+    if (!width || !height) {
+        owner->error = "EGL resize requires non-null width and height outputs";
+        return 0;
+    }
+    if (!pavo_egl_make_current(owner)) return 0;
     EGLint w = 0, h = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &w) != EGL_TRUE ||
         eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &h) != EGL_TRUE || w <= 0 || h <= 0) {
