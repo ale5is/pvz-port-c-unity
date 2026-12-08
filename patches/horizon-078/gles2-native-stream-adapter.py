@@ -57,6 +57,7 @@ pub trait NativeLodStreamBackend<Mesh> {
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: &Mesh,
     ) -> Result<(), RenderBackendError>;
@@ -141,11 +142,11 @@ impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for 
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
+        expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: &crate::mesher::SectionMesh,
     ) -> Result<(), horizon_render_api::RenderBackendError> {
-        let detail_revision = self.detail_revision;
-        self.upload_lod_mesh(generation, detail_revision, [key.0, key.1, key.2], mesh)
+        self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
