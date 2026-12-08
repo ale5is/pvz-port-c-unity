@@ -144,7 +144,7 @@ impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for 
         key: (i32, i32, i32),
         mesh: &crate::mesher::SectionMesh,
     ) -> Result<(), horizon_render_api::RenderBackendError> {
-        self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)
+        self.upload_lod_mesh(generation, self.detail_revision, [key.0, key.1, key.2], mesh)
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
