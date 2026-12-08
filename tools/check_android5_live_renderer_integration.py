@@ -181,7 +181,7 @@ for marker in (
     "measured > MAX_PENDING_LOD_BYTES",
     "self.pending_lod_queue_accounting()?",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "self.pending_lod_bytes.checked_sub(bytes)",
     "Pending GLES2 LOD queue byte accounting underflow after upload",
 ):
     if marker not in native_lod_queue:
