@@ -102,6 +102,16 @@ native = Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if not native.is_file():
     raise SystemExit("FAIL: missing native EGL owner implementation")
 native_text = native.read_text(encoding="utf-8")
+require(
+    native_text,
+    "EGL frame clear has the standard-library declarations for finite/clamped color handling",
+    (
+        "#include <algorithm>",
+        "#include <cmath>",
+        "std::clamp(red, 0.0f, 1.0f)",
+        "std::isfinite(alpha)",
+    ),
+)
 require_order(
     native_text,
     "EGL frame clear validates color, resets scissor/write masks, clears full surface and checks GL errors",
