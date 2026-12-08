@@ -186,7 +186,7 @@ bool Gles2HudRenderer::create_program() {
     GLint portal_linked = GL_FALSE; glGetProgramiv(portal_program_, GL_LINK_STATUS, &portal_linked);
     if (portal_linked != GL_TRUE) {
         GLint length = 0; glGetProgramiv(portal_program_, GL_INFO_LOG_LENGTH, &length);
-        std::string log(static_cast<std::size_t>(std::max(1, length)), '\\0');
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\0');
         glGetProgramInfoLog(portal_program_, length, nullptr, &log[0]);
         error_ = "End portal shader link failed: " + log; return false;
     }
