@@ -929,7 +929,9 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
                                          float max_distance) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
-    while (glGetError() != GL_NO_ERROR) {}
+    for (int stale_error = 0; stale_error < 16; ++stale_error) {
+        if (glGetError() == GL_NO_ERROR) break;
+    }
     if (!solid_program_ || !translucent_program_ || !mvp || !camera_position ||
         !fog_color || !fog_range) {
         std::snprintf(error_, sizeof(error_), "Terrain renderer or draw parameters are not initialized");
