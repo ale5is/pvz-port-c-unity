@@ -242,13 +242,21 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
                                   const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
     if (!bind_or_check_owner_thread("initialize")) return false;
     if (program_ || atlas_texture_ || glint_texture_) { error_ = "HUD renderer already initialized"; return false; }
-    if (!create_program()) { release(); return false; }
+    // release() clears stale diagnostics after a successful teardown. Preserve
+    // the initialization failure that caused this rollback for the caller.
+    const auto fail_after_cleanup = [this]() {
+        const std::string failure = error_;
+        release();
+        error_ = failure;
+        return false;
+    };
+    if (!create_program()) return fail_after_cleanup();
     if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE) ||
         !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT)) {
-        release(); return false;
+        return fail_after_cleanup();
     }
     glGenBuffers(1, &vertex_buffer_);
-    if (!vertex_buffer_) { error_ = "Could not allocate HUD vertex buffer"; release(); return false; }
+    if (!vertex_buffer_) { error_ = "Could not allocate HUD vertex buffer"; return fail_after_cleanup(); }
     atlas_width_ = atlas_width; atlas_height_ = atlas_height;
     error_.clear(); return true;
 }
