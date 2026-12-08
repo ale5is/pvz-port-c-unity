@@ -315,14 +315,9 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     for (std::size_t i = 0; i < frame.run_count; ++i) {
         const Gles2HudRun& run = frame.runs[i];
         if (run.vertex_count == 0) continue;
-        if (run.first_vertex > frame.vertex_count ||
-            run.vertex_count > frame.vertex_count - run.first_vertex ||
-            run.vertex_count > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())) {
-            error_ = "HUD draw run exceeds vertex buffer"; return false;
-        }
-        glDisable(GL_SCISSOR_TEST);
-        // The HUD owns a 2D overlay pass. Clear inherited state from terrain,
-        // launcher transitions and system overlays before configuring runs.
+        // The complete run list was validated before any GL mutation.
+        // Do not introduce a late return after binding the HUD program/buffers.
+        // The HUD owns a 2D overlay pass; clear inherited state before runs.
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_STENCIL_TEST);
         glDisable(GL_CULL_FACE);
