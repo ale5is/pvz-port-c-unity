@@ -44,6 +44,13 @@ preflight = draw.find("for (std::size_t i = 0; i < frame.run_count; ++i)")
 first_gl_mutation = draw.find("glBindTexture(GL_TEXTURE_2D, atlas_texture_)")
 if not (0 <= preflight < first_gl_mutation):
     raise SystemExit("BLOCKED: HUD draw runs must be validated before mutating GL state")
+if draw.count('"HUD draw run exceeds vertex buffer"') != 1:
+    raise SystemExit("BLOCKED: HUD draw runs must be validated once, before GL state mutation")
+late_draw = draw.find("glUseProgram(program_)")
+late_invalid_return = draw.find('"HUD draw run exceeds vertex buffer"', late_draw)
+if late_invalid_return >= 0:
+    raise SystemExit("BLOCKED: HUD draw has a late validation return after binding GL state")
+
 if "run.blend > 5" not in draw:
     raise SystemExit("BLOCKED: unsupported HUD blend modes are not rejected during preflight")
 if "run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0" not in draw:
