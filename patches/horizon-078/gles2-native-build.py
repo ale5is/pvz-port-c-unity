@@ -131,9 +131,9 @@ mod tests {
             f32::INFINITY,
             false,
         );
+        let baseline = build(&Sky::default(), 0.0, 0.0, 0.0, 0.0, 0.0, false);
         assert_eq!(pixels.len(), 16 * 16 * 4);
-        assert!(pixels.chunks_exact(4).all(|p| p.iter().all(|v| *v <= 255)));
-        assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+        assert_eq!(pixels, baseline, "non-finite scalars must use documented safe defaults");
     }
 }
 '''
