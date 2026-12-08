@@ -35,6 +35,21 @@ pub trait NativeTerrainStreamBackend<Mesh> {
         generation: WindowGeneration,
         columns: &[(i32, i32)],
     ) -> Result<(), RenderBackendError>;
+
+    /// Supply the active dimension's vertical section layout. LOD coverage is
+    /// valid only when every Y section in this layout has a resident mesh.
+    fn set_native_world_layout(
+        &mut self,
+        generation: WindowGeneration,
+        min_y: i32,
+        sections: u32,
+    ) -> Result<(), RenderBackendError>;
+
+    /// Changes only when the complete-column set changes.
+    fn native_lod_detail_revision(&self) -> u64;
+
+    /// Complete columns, in deterministic order, for the active layout.
+    fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>;
 }
 
 /// Native far-terrain operations preserve window ownership and surface errors.
@@ -93,6 +108,24 @@ impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> 
                 Ok(())
             })
             .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn set_native_world_layout(
+        &mut self,
+        generation: WindowGeneration,
+        min_y: i32,
+        sections: u32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.set_world_layout(generation, min_y, sections)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn native_lod_detail_revision(&self) -> u64 {
+        self.detail_revision
+    }
+
+    fn native_lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        self.complete_detail_columns()
     }
 }
 
