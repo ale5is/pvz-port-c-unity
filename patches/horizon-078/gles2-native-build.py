@@ -726,6 +726,15 @@ struct CachedLod {
 }
 
 const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
+/// Keep texture recovery copies bounded separately from terrain on 1 GiB devices.
+const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
+
+fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
+    assets.animated_layers.values().try_fold(
+        assets.sprite_pixels.len().checked_add(assets.lightmap.len())?,
+        |total, pixels| total.checked_add(pixels.len()),
+    )
+}
 
 fn section_recovery_size(solid: usize, translucent: usize, ranges: usize) -> Option<usize> {
     solid.checked_add(translucent)?
@@ -1049,6 +1058,35 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        if layers == 0 || sprite_size <= 0
+            || !uv_steps.is_finite() || uv_steps <= 0.0
+        {
+            return Err("GLES2 atlas requires positive dimensions and finite positive UV steps".to_owned());
+        }
+        let expected_sprite_bytes = layers
+            .checked_mul(sprite_size as usize)
+            .and_then(|edge| edge.checked_mul(sprite_size as usize))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "GLES2 sprite atlas dimensions overflow".to_owned())?;
+        let expected_lightmap_bytes = (lightmap_width as usize)
+            .checked_mul(lightmap_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "GLES2 lightmap dimensions overflow".to_owned())?;
+        if sprite_pixels.len() != expected_sprite_bytes
+            || lightmap_width <= 0 || lightmap_height <= 0
+            || lightmap.len() != expected_lightmap_bytes
+        {
+            return Err("GLES2 atlas or lightmap byte length does not match its dimensions".to_owned());
+        }
+        let initial_asset_bytes = sprite_pixels.len().checked_add(lightmap.len())
+            .ok_or_else(|| "GLES2 asset recovery-cache size overflow".to_owned())?;
+        if initial_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "GLES2 texture recovery cache requires {} MiB; limit is {} MiB",
+                initial_asset_bytes / (1024 * 1024),
+                MAX_ASSET_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
         let mut cached_sprites = Vec::new();
         cached_sprites.try_reserve_exact(sprite_pixels.len())
             .map_err(|_| "Not enough memory to retain GLES2 atlas for context recovery".to_owned())?;
@@ -1559,6 +1597,18 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
+        let assets = self.cached_assets.as_ref()
+            .ok_or_else(|| "GLES2 asset recovery data is unavailable".to_owned())?;
+        let next_asset_bytes = asset_recovery_bytes(assets)
+            .and_then(|used| used.checked_sub(assets.lightmap.len()))
+            .and_then(|used| used.checked_add(rgba.len()))
+            .ok_or_else(|| "GLES2 texture recovery-cache accounting overflow".to_owned())?;
+        if next_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Updated GLES2 lightmap would exceed the {} MiB texture recovery-cache limit",
+                MAX_ASSET_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
         let mut replacement = Vec::new();
         replacement.try_reserve_exact(rgba.len())
             .map_err(|_| "Not enough memory to retain updated GLES2 lightmap".to_owned())?;
@@ -1576,6 +1626,32 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
+        let assets = self.cached_assets.as_ref()
+            .ok_or_else(|| "GLES2 asset recovery data is unavailable".to_owned())?;
+        if layer as usize >= assets.layers {
+            return Err(format!(
+                "Animated GLES2 atlas layer {} is outside the {}-layer atlas",
+                layer, assets.layers,
+            ));
+        }
+        let expected_layer_bytes = (assets.sprite_size as usize)
+            .checked_mul(assets.sprite_size as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Animated GLES2 atlas layer size overflow".to_owned())?;
+        if rgba.len() != expected_layer_bytes {
+            return Err("Animated GLES2 atlas layer must contain exactly sprite_size × sprite_size × 4 RGBA bytes".to_owned());
+        }
+        let previous_layer_bytes = assets.animated_layers.get(&layer).map_or(0, |pixels| pixels.len());
+        let next_asset_bytes = asset_recovery_bytes(assets)
+            .and_then(|used| used.checked_sub(previous_layer_bytes))
+            .and_then(|used| used.checked_add(rgba.len()))
+            .ok_or_else(|| "GLES2 texture recovery-cache accounting overflow".to_owned())?;
+        if next_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES {
+            return Err(format!(
+                "Animated GLES2 atlas update would exceed the {} MiB texture recovery-cache limit",
+                MAX_ASSET_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
         let mut replacement = Vec::new();
         replacement.try_reserve_exact(rgba.len())
             .map_err(|_| "Not enough memory to retain animated GLES2 atlas layer".to_owned())?;
