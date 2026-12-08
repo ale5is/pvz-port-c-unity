@@ -302,13 +302,21 @@ for method in ("initialize", "suspend", "resume", "begin_frame", "upload_horizon
 present_start = runtime_source.index("pub(crate) fn present(")
 present_end = runtime_source.index("/// Draw the currently supported terrain", present_start)
 present_source = runtime_source[present_start:present_end]
+require(
+    runtime_source,
+    "Frame generation is captured after EGL recovery and before clearing the back buffer",
+    (
+        "frame_context_generation: u64",
+        "frame_context_generation: context_generation",
+        "self.frame_context_generation = self.context_generation;",
+    ),
+)
 require_order(
     present_source,
     "Presentation rejects a frame whose EGL context changed after drawing",
     (
-        "let frame_context_generation = self.context_generation;",
         "self.ensure_context_current()?;",
-        "if self.context_generation != frame_context_generation",
+        "if self.context_generation != self.frame_context_generation",
         "redraw the complete frame on the restored context",
         "self.egl.present()",
     ),
