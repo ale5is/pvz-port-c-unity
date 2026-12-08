@@ -1020,10 +1020,20 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (a.is_lod && a.fade_level != b.fade_level) return a.fade_level > b.fade_level;
         return a.key < b.key;
     });
+    // Establish a deterministic GLES2 baseline for this pass. The HUD,
+    // launcher and Android system overlays may have left unrelated state
+    // active on the same EGL context; terrain must not inherit it.
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthRangef(0.0f, 1.0f);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
     for (const auto& section : visible) {
         if (section.buffers->has_solid_ranges) {
             for (const auto& range : section.buffers->solid_ranges) {
