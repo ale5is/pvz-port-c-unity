@@ -136,11 +136,23 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         if self.pending_lods.len() > MAX_PENDING_LOD_OPERATIONS {
             return Err("Pending GLES2 LOD operation count exceeds its hard limit".to_owned());
         }
-        let measured = self.pending_lods.iter().filter_map(|operation| match operation {
-            PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
-            PendingLodOperation::Remove { .. } => None,
-        }).try_fold(0usize, |total, bytes| total.checked_add(bytes))
-            .ok_or_else(|| "Pending GLES2 LOD queue byte accounting overflow".to_owned())?;
+        let measured = self.pending_lods.iter().try_fold(0usize, |total, operation| {
+            let actual_bytes = match operation {
+                PendingLodOperation::Upload { mesh, bytes, .. } => {
+                    let actual = Self::pending_lod_mesh_bytes(mesh)?;
+                    if actual != *bytes {
+                        return Err(format!(
+                            "Pending GLES2 LOD mesh capacity changed while queued: recorded={} actual={}",
+                            bytes, actual
+                        ));
+                    }
+                    actual
+                }
+                PendingLodOperation::Remove { .. } => 0,
+            };
+            total.checked_add(actual_bytes)
+                .ok_or_else(|| "Pending GLES2 LOD queue byte accounting overflow".to_owned())
+        })?;
         if measured != self.pending_lod_bytes {
             return Err(format!(
                 "Pending GLES2 LOD queue accounting mismatch: tracked={} measured={}",
