@@ -279,10 +279,26 @@ else:
         "glDisable(GL_DEPTH_TEST)",
         "glDepthMask(GL_FALSE)",
         "glBlendEquation(GL_FUNC_ADD)",
+        "glActiveTexture(GL_TEXTURE1)",
+        "glBindTexture(GL_TEXTURE_2D, 0)",
+        "glActiveTexture(GL_TEXTURE0)",
+        "glUseProgram(0)",
         "glDisableVertexAttribArray",
     ):
         if marker not in hud_draw:
             blockers.append("GLES2 HUD pass does not establish/clean its GL state: " + marker)
+    cleanup_order = (
+        "glDisable(GL_SCISSOR_TEST)",
+        "glDisable(GL_DEPTH_TEST)",
+        "glDepthMask(GL_TRUE)",
+        "glDisable(GL_BLEND)",
+        "glActiveTexture(GL_TEXTURE1)",
+        "glActiveTexture(GL_TEXTURE0)",
+        "glUseProgram(0)",
+    )
+    cleanup_positions = [hud_draw.rfind(marker) for marker in cleanup_order]
+    if any(position < 0 for position in cleanup_positions) or cleanup_positions != sorted(cleanup_positions):
+        blockers.append("GLES2 HUD pass does not restore its texture/program/depth state in order")
 terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_adapter_bridge = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 terrain_draw_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections(")
