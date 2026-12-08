@@ -132,6 +132,8 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    if terrain_renderer_cpp.count("uniform float u_nether_lighting;") < 2:
+        blockers.append("Both GLES2 fragment programs must declare the Nether lighting uniform")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
     # reach the GLES2 entity shader instead of silently using overworld vectors.
     bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
