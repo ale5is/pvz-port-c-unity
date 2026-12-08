@@ -43,6 +43,26 @@ for marker in (
 ):
     if marker not in e: raise SystemExit("FAIL: Runtime native LOD adapter missing " + marker)
 print("PASS: event-thread GLES2 Runtime adapts generation-scoped LOD upload, removal and clear.")
+for marker in (
+    "fn set_native_world_layout(",
+    "fn native_lod_detail_revision(&self) -> u64",
+    "fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>",
+):
+    if marker not in a: raise SystemExit("FAIL: native terrain layout metadata API missing " + marker)
+for marker in (
+    "detail_min_y: i32",
+    "detail_sections: u32",
+    "detail_columns: std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>",
+    "detail_revision: u64",
+    "fn set_world_layout(",
+    "fn set_detail_section(",
+    "self.detail_revision.checked_add(1)",
+    "self.complete_detail_columns()",
+    "GLES2 LOD detail revision exhausted",
+    "GLES2 detail section count overflow",
+    "GLES2 detail section count underflow",
+):
+    if marker not in e: raise SystemExit("FAIL: GLES2 complete-column tracking missing " + marker)
 for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "Result<(), (RenderBackendError, Mesh)>", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD queue API missing " + marker)
 for marker in (
