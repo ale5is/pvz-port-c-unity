@@ -51,6 +51,16 @@ late_invalid_return = draw.find('"HUD draw run exceeds vertex buffer"', late_dra
 if late_invalid_return >= 0:
     raise SystemExit("BLOCKED: HUD draw has a late validation return after binding GL state")
 
+for marker in (
+    "HUD portal uniforms must contain only finite values",
+    "HUD vertex data must contain only finite values",
+    "std::isfinite(vertex.position[0])",
+    "std::isfinite(vertex.uv[0])",
+    "std::isfinite(vertex.glint_uv[1])",
+):
+    if marker not in draw:
+        raise SystemExit("BLOCKED: HUD finite-input validation is missing " + marker)
+
 if "run.blend > 5" not in draw:
     raise SystemExit("BLOCKED: unsupported HUD blend modes are not rejected during preflight")
 if "run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0" not in draw:
