@@ -127,6 +127,22 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    shader_create_start = terrain_renderer_cpp.find("GLuint compile_shader(")
+    shader_create_end = terrain_renderer_cpp.find("GLuint link_program(", shader_create_start)
+    if shader_create_start < 0 or shader_create_end < 0:
+        blockers.append("Cannot isolate GLES2 shader allocation")
+    else:
+        shader_create = terrain_renderer_cpp[shader_create_start:shader_create_end]
+        shader_create_steps = (
+            "clear_gl_errors();",
+            "GLuint shader = glCreateShader(type);",
+            "const GLenum create_error = glGetError();",
+            "if (create_error != GL_NO_ERROR || !shader)",
+            "if (shader) glDeleteShader(shader);",
+        )
+        offsets = [shader_create.find(step) for step in shader_create_steps]
+        if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
+            blockers.append("GLES2 shader allocation does not clear stale errors, capture creation immediately, and clean up partial objects")
     terrain_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_buffer(")
     terrain_upload_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_solid(", terrain_upload_start)
     if terrain_upload_start < 0 or terrain_upload_end < 0:
