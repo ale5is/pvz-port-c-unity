@@ -187,7 +187,7 @@ extern "C" int pavo_gles2_draw_sections(
 
 extern "C" int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
-    const PavoHorizonTerrainVertex* vertices, std::size_t vertex_count,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[2]) {
     if (!handle || !handle->initialized || (vertex_count && !vertices) ||
@@ -195,14 +195,8 @@ extern "C" int pavo_gles2_draw_entity_batch(
         set_error(handle, "Invalid or uninitialized GLES2 entity batch");
         return 0;
     }
-    std::vector<pavo::Gles2TerrainVertex> converted;
-    if (!pavo::convert_horizon_terrain_vertices(
-            vertices, vertex_count, handle->atlas, handle->uv_steps,
-            &converted, &handle->error)) {
-        return 0;
-    }
     if (!handle->renderer.draw_entity_batch(
-            converted.data(), converted.size(), mvp, camera_position, fog_color, fog_range)) {
+            vertices, vertex_count, mvp, camera_position, fog_color, fog_range)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }
