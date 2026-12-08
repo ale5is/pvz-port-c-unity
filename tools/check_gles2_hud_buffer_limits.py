@@ -145,6 +145,13 @@ release_body = hud_source[release_start:abandon_start]
 if "error_.clear();" not in release_body:
     raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
+initialize_body_start = hud_source.find("bool Gles2HudRenderer::initialize(")
+initialize_body_end = hud_source.find("\\nbool Gles2HudRenderer::draw(", initialize_body_start)
+initialize_body = hud_source[initialize_body_start:initialize_body_end]
+for marker in ("fail_after_cleanup", "const std::string failure = error_;", "error_ = failure;"):
+    if marker not in initialize_body:
+        raise SystemExit("BLOCKED: HUD initialization rollback loses its original diagnostic: " + marker)
+
 if "void clear_gl_errors()" not in hud_source or "i < 16" not in hud_source:
     raise SystemExit("BLOCKED: HUD must bound stale shared-context GL error draining")
 if hud_source.count("clear_gl_errors();") < 2:
