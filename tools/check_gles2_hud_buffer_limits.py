@@ -57,6 +57,23 @@ if not (0 <= patch_preflight < patch_loop_end < patch_upload):
 if "frame.patch_count == 0" not in draw:
     raise SystemExit("BLOCKED: empty HUD frames must not perform unnecessary atlas writes")
 
+invalid_blend = draw.find("default:")
+if invalid_blend < 0:
+    raise SystemExit("BLOCKED: HUD blend switch has no defensive invalid-mode branch")
+invalid_blend_cleanup = draw[invalid_blend:]
+for marker in (
+    "glDisable(GL_SCISSOR_TEST)",
+    "glDisable(GL_DEPTH_TEST)",
+    "glDepthMask(GL_TRUE)",
+    "glDisable(GL_BLEND)",
+    "glBindTexture(GL_TEXTURE_2D, 0)",
+    "glUseProgram(0)",
+    "glDisableVertexAttribArray",
+    'error_ = "Unknown Horizon HUD blend mode";',
+):
+    if marker not in invalid_blend_cleanup:
+        raise SystemExit("BLOCKED: invalid HUD blend path leaks GL state; missing " + marker)
+
 hud_source = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 upload_texture_start = hud_source.find("bool Gles2HudRenderer::upload_texture(")
 upload_texture_end = hud_source.find("\nbool Gles2HudRenderer::initialize", upload_texture_start)
