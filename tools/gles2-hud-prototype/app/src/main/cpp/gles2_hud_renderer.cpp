@@ -58,6 +58,7 @@ public:
         glGetIntegerv(GL_SCISSOR_BOX, scissor_box_);
         glGetBooleanv(GL_COLOR_WRITEMASK, color_mask_);
         glGetFloatv(GL_DEPTH_RANGE, depth_range_);
+        glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear_value_);
         glGetIntegerv(GL_DEPTH_FUNC, &depth_func_);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_);
         glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb_);
@@ -89,6 +90,7 @@ public:
         glScissor(scissor_box_[0], scissor_box_[1], scissor_box_[2], scissor_box_[3]);
         glColorMask(color_mask_[0], color_mask_[1], color_mask_[2], color_mask_[3]);
         glDepthRangef(depth_range_[0], depth_range_[1]);
+        glClearDepthf(depth_clear_value_);
         glDepthFunc(static_cast<GLenum>(depth_func_));
         glDepthMask(depth_mask_);
         glBlendEquationSeparate(static_cast<GLenum>(blend_equation_rgb_),
@@ -148,6 +150,7 @@ private:
     GLboolean color_mask_[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     GLboolean depth_mask_ = GL_TRUE;
     GLfloat depth_range_[2] = {0.0f, 1.0f};
+    GLfloat depth_clear_value_ = 1.0f;
     GLboolean scissor_enabled_ = GL_FALSE;
     GLboolean stencil_enabled_ = GL_FALSE;
     GLboolean cull_enabled_ = GL_FALSE;
