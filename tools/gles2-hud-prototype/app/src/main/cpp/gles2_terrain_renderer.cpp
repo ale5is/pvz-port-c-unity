@@ -276,7 +276,9 @@ void main() {
     }
     float emission = clamp(v_material.x * 119.0, 0.0, 1.0);
     light = mix(light, vec3(1.0), emission);
-    vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a);
+    // Entity tint alpha is part of Horizon's vertex color; dropping it makes
+    // partially transparent entity materials render fully opaque.
+    vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * v_color.a);
     if (color.a < 0.01) discard;
     float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
