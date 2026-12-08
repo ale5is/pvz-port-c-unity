@@ -442,6 +442,8 @@ for marker in ('elif "rgba8888_attributes" in source and "rgb565_attributes" in 
         raise SystemExit("FAIL: EGL diagnostics helper must preserve the live RGB565 fallback: " + marker)
 print("PASS: EGL diagnostics helper is compatible with the live fallback implementation")
 
+if 'ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str()' not in egl_native_text:
+    raise SystemExit("FAIL: native EGL failures must be visible in Android logcat")
 for marker in ("eglQueryString(owner->display, EGL_VERSION)",
                "glGetString(GL_VENDOR)", "glGetString(GL_RENDERER)",
                "glGetString(GL_VERSION)", "EGL ready: version=%s GLES vendor=%s renderer=%s"):
