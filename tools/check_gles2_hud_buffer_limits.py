@@ -173,4 +173,19 @@ if "std::string log(static_cast<std::size_t>(std::max(1, length)), '\\\\0');" in
 if "std::string log(static_cast<std::size_t>(std::max(1, length)), '\\0');" not in hud_source:
     raise SystemExit("BLOCKED: portal shader log buffer must be NUL initialized")
 
+terrain_source = (Path(sys.argv[1]).resolve() / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+if "while (glGetError() != GL_NO_ERROR)" in terrain_source:
+    raise SystemExit("BLOCKED: terrain renderer contains an unbounded GL error drain")
+if "stale" not in terrain_source or "i < 16" not in terrain_source:
+    raise SystemExit("BLOCKED: terrain GL error draining must be bounded")
+link_start = terrain_source.find("GLuint link_program(")
+link_end = terrain_source.find("\\n}", link_start)
+link_body = terrain_source[link_start:link_end]
+if not (0 <= link_start < link_end):
+    raise SystemExit("BLOCKED: cannot isolate terrain link_program()")
+for marker in ('if (!program)', 'glDeleteShader(vertex_shader);', 'glDeleteShader(fragment_shader);', 'return 0;'):
+    if marker not in link_body:
+        raise SystemExit("BLOCKED: terrain program allocation failure cleanup missing: " + marker)
+print("PASS: terrain renderer bounds shared-context GL error draining and handles program allocation failure")
+
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
