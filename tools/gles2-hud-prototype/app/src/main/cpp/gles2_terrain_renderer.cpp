@@ -267,6 +267,12 @@ GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
         return 0;
     }
     GLuint program = glCreateProgram();
+    if (!program) {
+        std::snprintf(error, error_size, "glCreateProgram failed: 0x%x", glGetError());
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+        return 0;
+    }
     glAttachShader(program, vertex_shader);
     glAttachShader(program, fragment_shader);
     glBindAttribLocation(program, 0, "a_position");
