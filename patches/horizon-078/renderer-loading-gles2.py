@@ -206,7 +206,10 @@ tail_new = """            if let Some(frame_ms) = frame_ms {
             if let Err(error) = renderer.draw_pages(generation, &batch, atlas, size)
                 .and_then(|()| renderer.present(generation))
             {
-                log::warn!("Horizon: GLES2 loading HUD frame failed: {error}");
+                self.error = Some(Box::new(std::io::Error::other(
+                    format!("Horizon GLES2 loading HUD frame failed: {error}"),
+                )));
+                return;
             }
         }
         let _ = horizon_client::spans::take();"""
@@ -244,6 +247,8 @@ for marker in (
     "renderer.suspend(generation)",
     "renderer.draw_pages(generation, &batch, atlas, size)",
     "renderer.present(generation)",
+    "Horizon GLES2 loading HUD frame failed",
+    "self.error = Some(Box::new(std::io::Error::other(",
     "Loading GLES2 prevents WGPU replacement preparation",
     "self.gles2.is_some()",
     "complete Horizon Game frame backend is not integrated yet",
