@@ -83,6 +83,11 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
         mesh: &Vec<u8>,
     ) {
         let _ = super::RenderBackend::render_frame(backend, frame);
+        super::RenderBackend::resize(backend, 1, 1);
+        super::RenderBackend::suspend_surface(backend);
+        let _ = super::RenderBackend::recreate_surface(backend);
+        super::RenderBackend::release_surface(backend);
+        let _ = super::RenderBackend::backend_info(backend);
         let generation = super::WindowGeneration::INITIAL;
         let _ = super::NativeTerrainStreamBackend::upload_native_section(
             backend, generation, (0, 0, 0), mesh, [0.0; 3],
