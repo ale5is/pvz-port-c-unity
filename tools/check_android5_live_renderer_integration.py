@@ -132,6 +132,10 @@ else:
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
         "texel.a * v_color.a",
+        "clear_gl_errors();\\n    GLuint transient = 0;\\n    glGenBuffers(1, &transient);",
+        "const GLenum allocation_error = glGetError();",
+        "if (!transient || allocation_error != GL_NO_ERROR)",
+        "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
