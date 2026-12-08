@@ -150,6 +150,17 @@ require(
 )
 require(
     native_text,
+    "EGL surface-size validation distinguishes query errors from invalid dimensions",
+    (
+        'EGL created a window surface with a non-positive size',
+        'EGL resize returned a non-positive surface size',
+        'EGL resume returned a non-positive surface size',
+        'eglQuerySurface during creation',
+        'eglQuerySurface during resize',
+    ),
+)
+require(
+    native_text,
     "EGL resize and resume report invalid caller inputs",
     (
         'owner->error = "EGL resize requires non-null width and height outputs";',
