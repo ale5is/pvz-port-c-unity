@@ -152,6 +152,14 @@ for marker in ("fail_after_cleanup", "const std::string failure = error_;", "err
     if marker not in initialize_body:
         raise SystemExit("BLOCKED: HUD initialization rollback loses its original diagnostic: " + marker)
 
+hud_header = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.h").read_text(encoding="utf-8")
+for marker in ("Gles2HudRenderer(const Gles2HudRenderer&) = delete;",
+               "Gles2HudRenderer& operator=(const Gles2HudRenderer&) = delete;",
+               "Gles2HudRenderer(Gles2HudRenderer&&) = delete;",
+               "Gles2HudRenderer& operator=(Gles2HudRenderer&&) = delete;"):
+    if marker not in hud_header:
+        raise SystemExit("BLOCKED: GL-owning HUD renderer must not be copied or moved: " + marker)
+
 if "void clear_gl_errors()" not in hud_source or "i < 16" not in hud_source:
     raise SystemExit("BLOCKED: HUD must bound stale shared-context GL error draining")
 if hud_source.count("clear_gl_errors();") < 2:
