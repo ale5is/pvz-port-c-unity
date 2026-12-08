@@ -460,8 +460,14 @@ for marker in (
     "recovery_cache_bytes: usize",
     "self.recovery_cache_bytes = self.cached_sections.values()",
     "self.recovery_cache_bytes = self.cached_lods.values()",
-    "self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(removed_bytes);",
-    "self.recovery_cache_bytes = self.recovery_cache_bytes.saturating_sub(expired_bytes);",
+    "let retained_section_bytes = self.cached_sections.values()",
+    "let retained_lod_bytes = self.cached_lods.values()",
+    "let removed_bytes = self.cached_sections.iter()",
+    "let remaining_bytes = self.recovery_cache_bytes.checked_sub(removed_bytes)",
+    "Horizon section recovery-cache accounting underflow",
+    "let expired_bytes = self.retiring_lods.values()",
+    "self.recovery_cache_bytes.checked_sub(expired_bytes)",
+    "Horizon LOD recovery-cache accounting underflow",
 ):
     if marker not in egl:
         blockers.append("GLES2 recovery-cache accounting is missing " + marker)
