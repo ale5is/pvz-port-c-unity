@@ -382,6 +382,13 @@ varying mediump vec2 v_material;
 varying mediump float v_opaque;
 varying mediump float v_distance;
 
+float entity_directional_light(vec3 normal) {
+    vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
+    vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
+    return min(1.0, (max(0.0, dot(l0, normal)) +
+                     max(0.0, dot(l1, normal))) * 0.6 + 0.4);
+}
+
 void main() {
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
@@ -403,6 +410,18 @@ void main() {
     }
     float emission = clamp(v_material.x * 119.0, 0.0, 1.0);
     light = mix(light, vec3(1.0), emission);
+    // For direct-UV entity batches atlas bounds are unused and carry the
+    // source Vertex::normal (RGBA8_SNORM normalized to [-1, 1]).
+    if (u_direct_uv > 0.5) {
+        vec3 normal = normalize(vec3(v_atlas_origin, v_atlas_scale.x));
+        float normal_mode = v_atlas_scale.y;
+        // Positive low values mean baked colour with back-face culling.
+        if (normal_mode > 0.0 && normal_mode < 0.5 && !gl_FrontFacing) discard;
+        if (abs(normal_mode) >= 0.5) {
+            if (normal_mode < 0.0 && !gl_FrontFacing) normal = -normal;
+            light *= entity_directional_light(normal);
+        }
+    }
     // Entity tint alpha is part of Horizon's vertex color; dropping it makes
     // partially transparent entity materials render fully opaque.
     vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * v_color.a);
