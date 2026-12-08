@@ -300,8 +300,17 @@ pub(crate) fn copy_entity_vertices(
                 // the camera here would translate them twice and break view projection.
                 position: vertex.pos,
                 uv: vertex.uv,
-                atlas_origin: [0.0, 0.0],
-                atlas_scale: [1.0, 1.0],
+                // Direct-UV entity draws do not consume terrain atlas bounds.
+                // Reuse those four floats to preserve Horizon's packed face normal
+                // without requiring attributes beyond GLES2's guaranteed 8 slots.
+                atlas_origin: [
+                    vertex.normal[0] as f32 / 127.0,
+                    vertex.normal[1] as f32 / 127.0,
+                ],
+                atlas_scale: [
+                    vertex.normal[2] as f32 / 127.0,
+                    vertex.normal[3] as f32 / 127.0,
+                ],
                 color: vertex.color.to_le_bytes(),
                 emission: 0,
                 // Preserve the low overlay bits for native shader decisions.
@@ -364,6 +373,20 @@ mod entity_vertex_tests {
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].color, [0x10, 0x20, 0x40, 0x80]);
         assert_eq!(output[5].color[3], 0x80);
+    }
+
+    #[test]
+    fn entity_converter_preserves_packed_normal_for_directional_lighting() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [64, -32, 127, -127],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let output = copy_entity_vertices(&source).unwrap();
+        assert_eq!(output[0].atlas_origin, [64.0 / 127.0, -32.0 / 127.0]);
+        assert_eq!(output[0].atlas_scale, [1.0, -1.0]);
+        assert_eq!(output[5].atlas_origin, output[0].atlas_origin);
+        assert_eq!(output[5].atlas_scale, output[0].atlas_scale);
     }
 
     #[test]
