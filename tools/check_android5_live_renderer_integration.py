@@ -101,8 +101,9 @@ else:
         "self.present(generation)",
     )
     positions = [supported_frame.find(marker) for marker in ordered_calls]
-    if any(position < 0 for position in positions) or positions != sorted(positions):
-        blockers.append("Native GLES2 terrain/HUD frame transaction is not ordered or does not present exactly once")
+    counts = [supported_frame.count(marker) for marker in ordered_calls]
+    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1]:
+        blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
