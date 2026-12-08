@@ -1252,10 +1252,17 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         std::snprintf(error_, sizeof(error_), "GLES2 entity frame contains non-finite camera or fog values");
         return false;
     }
+    // Do not let an unrelated error left by an earlier renderer pass be
+    // attributed to this transient allocation or its upload.
+    clear_gl_errors();
     GLuint transient = 0;
     glGenBuffers(1, &transient);
-    if (!transient) {
-        std::snprintf(error_, sizeof(error_), "Could not allocate transient GLES2 entity buffer");
+    const GLenum allocation_error = glGetError();
+    if (!transient || allocation_error != GL_NO_ERROR) {
+        if (transient) glDeleteBuffers(1, &transient);
+        std::snprintf(error_, sizeof(error_),
+                      "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
+                      allocation_error);
         return false;
     }
     {
