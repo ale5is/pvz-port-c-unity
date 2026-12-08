@@ -1556,10 +1556,9 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
                           fog_color, fog_range, 0u, 0u, true);
     }
+    // The scoped draw-state guard restores depth, blend and program state.
+    // Delete the transient VBO only after attribute pointers have been restored.
     glDeleteBuffers(1, &transient);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glUseProgram(0);
     const GLenum draw_error = glGetError();
     if (draw_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_), "GLES2 entity draw failed: 0x%x", draw_error);
