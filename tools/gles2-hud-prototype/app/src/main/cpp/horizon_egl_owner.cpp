@@ -174,8 +174,8 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
             EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE
         };
         // Some Android 5 window systems expose RGB888 without alpha, or
-        // RGB565 only. Prefer the full 8888 path, then reduce alpha, then depth
-        // color precision only as far as the ES2 window can support.
+        // RGB565 only. Prefer RGBA8888, then RGB888, then RGB565; retain a
+        // 16-bit depth buffer in every fallback.
         const EGLint rgb888_attributes[] = {
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
