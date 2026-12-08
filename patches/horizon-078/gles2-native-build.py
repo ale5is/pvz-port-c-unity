@@ -1743,12 +1743,15 @@ impl Runtime {
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Convert each quad to a transient GLES2 triangle list after terrain.
         let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities)?;
+        // Entity positions are already camera-relative, so fog distance must
+        // be measured from the relative origin rather than the world camera.
+        let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
-            &entity_vertices, mvp, camera, fog_color, fog_range, false,
+            &entity_vertices, mvp, &relative_origin, fog_color, fog_range, false,
         )?;
         let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive)?;
         self.renderer.draw_entity_batch(
-            &additive_vertices, mvp, camera, fog_color, fog_range, true,
+            &additive_vertices, mvp, &relative_origin, fog_color, fog_range, true,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)
