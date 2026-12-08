@@ -238,8 +238,11 @@ bool recreate_context(PavoEglOwner* owner) {
 }
 
 extern "C" int pavo_egl_make_current(PavoEglOwner* owner) {
-    if (!on_owner_thread(owner) || owner->display == EGL_NO_DISPLAY ||
-        owner->surface == EGL_NO_SURFACE) return 0;
+    if (!on_owner_thread(owner)) return 0;
+    if (owner->display == EGL_NO_DISPLAY || owner->surface == EGL_NO_SURFACE) {
+        owner->error = "EGL display or window surface is detached";
+        return 0;
+    }
     if (owner->context == EGL_NO_CONTEXT) {
         return recreate_context(owner) ? 1 : 0;
     }
