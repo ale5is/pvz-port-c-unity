@@ -82,6 +82,14 @@ are contract labels, not an assertion that these methods already exist.
 | render capabilities | Supply explicit far-distance limits and LOD capability values, not fake WGPU `RendererInfo` |
 | frame submission | Render the same Frame-derived camera, fog, sky, terrain and HUD inputs before presenting |
 
+The native Runtime now accepts the active dimension's `min_y` and section
+count, tracks the exact Y-section set for each x/z column, and exposes a
+sorted complete-column list plus a revision that changes only when that
+complete set changes. Layouts are bounded to 1,024 sections and invalid
+section keys fail closed. Game must call the layout setter on dimension/world
+layout changes before using the native coverage data; this metadata alone
+does not connect the Game streaming loop.
+
 For GLES2, `last_wait` has no WGPU queue-wait meaning. The adapter must expose
 an explicitly named CPU/GLES presentation timing value or a neutral
 `Duration::ZERO` policy input, and document that this changes only pacing,
