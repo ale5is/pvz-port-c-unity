@@ -323,7 +323,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
     } else if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
         const EGLint error = eglGetError();
         if (error != EGL_CONTEXT_LOST) {
-            owner->error = "eglMakeCurrent during resume failed";
+            set_error(owner, "eglMakeCurrent during resume", error);
             eglDestroySurface(owner->display, owner->surface); owner->surface = EGL_NO_SURFACE;
             ANativeWindow_release(owner->window); owner->window = nullptr;
             return 0;
