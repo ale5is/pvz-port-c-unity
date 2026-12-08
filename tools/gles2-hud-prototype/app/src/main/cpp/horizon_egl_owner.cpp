@@ -45,17 +45,21 @@ void fail(PavoEglOwner* owner, const char* operation) {
     }
 }
 
-bool invalidate_lost_context(PavoEglOwner* owner) {
+bool destroy_owned_context(PavoEglOwner* owner, const char* operation) {
     if (!owner || owner->context == EGL_NO_CONTEXT) return true;
     if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE) {
         const EGLint error = eglGetError();
-        set_error(owner, "eglDestroyContext while invalidating lost context", error);
+        set_error(owner, operation, error);
         __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
         // Keep the handle so a later lifecycle operation can retry destruction.
         return false;
     }
     owner->context = EGL_NO_CONTEXT;
     return true;
+}
+
+bool invalidate_lost_context(PavoEglOwner* owner) {
+    return destroy_owned_context(owner, "eglDestroyContext while invalidating lost context");
 }
 
 bool advance_context_generation(PavoEglOwner* owner) {
@@ -308,13 +312,11 @@ bool recreate_context(PavoEglOwner* owner) {
     }
     if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
         fail(owner, "eglMakeCurrent after context loss");
-        eglDestroyContext(owner->display, owner->context);
-        owner->context = EGL_NO_CONTEXT;
+        (void)destroy_owned_context(owner, "eglDestroyContext after failed make-current");
         return false;
     }
     if (!advance_context_generation(owner)) {
-        eglDestroyContext(owner->display, owner->context);
-        owner->context = EGL_NO_CONTEXT;
+        (void)destroy_owned_context(owner, "eglDestroyContext after context-generation overflow");
         return false;
     }
     EGLint width = 0, height = 0;
@@ -456,8 +458,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
         if (owner->context == EGL_NO_CONTEXT ||
             eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
             fail(owner, "create GLES2 context during resume");
-            if (owner->context != EGL_NO_CONTEXT) eglDestroyContext(owner->display, owner->context);
-            owner->context = EGL_NO_CONTEXT;
+            if (!destroy_owned_context(owner, "eglDestroyContext after failed resume make-current")) return 0;
             eglDestroySurface(owner->display, owner->surface); owner->surface = EGL_NO_SURFACE;
             ANativeWindow_release(owner->window); owner->window = nullptr;
             return 0;
@@ -476,8 +477,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
         if (owner->context == EGL_NO_CONTEXT ||
             eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
             fail(owner, "recreate GLES2 context");
-            if (owner->context != EGL_NO_CONTEXT) eglDestroyContext(owner->display, owner->context);
-            owner->context = EGL_NO_CONTEXT;
+            if (!destroy_owned_context(owner, "eglDestroyContext after failed context recreation during resume")) return 0;
             eglDestroySurface(owner->display, owner->surface); owner->surface = EGL_NO_SURFACE;
             ANativeWindow_release(owner->window); owner->window = nullptr;
             return 0;
@@ -486,8 +486,7 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
     }
     if (context_recreated && !advance_context_generation(owner)) {
         (void)eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (owner->context != EGL_NO_CONTEXT) eglDestroyContext(owner->display, owner->context);
-        owner->context = EGL_NO_CONTEXT;
+        if (!destroy_owned_context(owner, "eglDestroyContext after resume generation overflow")) return 0;
         (void)release_window_surface(owner);
         return 0;
     }
