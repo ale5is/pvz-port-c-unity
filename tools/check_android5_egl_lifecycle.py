@@ -199,7 +199,15 @@ require_order(
         "extern \"C\" int pavo_egl_make_current",
         "extern \"C\" int pavo_egl_resume",
         "if (context_recreated && !advance_context_generation(owner))",
+    ),
+)
+require(
+    native_text,
+    "Both automatic context recreation and resume reject generation overflow",
+    (
+        "bool advance_context_generation(PavoEglOwner* owner)",
         "if (!advance_context_generation(owner))",
+        "if (context_recreated && !advance_context_generation(owner))",
     ),
 )
 
