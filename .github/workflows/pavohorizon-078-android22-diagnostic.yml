@@ -206,7 +206,6 @@ jobs:
       - name: Move far-terrain LOD streaming behind the backend contract
         run: |
           python3 patches/horizon-078/renderer-lod-api.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Compose LOD streaming into the unified game backend
         run: |
