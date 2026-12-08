@@ -193,9 +193,12 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
         eglSwapInterval(owner->display, 1);
         EGLint width = 0, height = 0;
         if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
-            eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
-            width <= 0 || height <= 0) {
-            fail(owner, "eglQuerySurface"); discard_failed_creation(owner); return nullptr;
+            eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE) {
+            fail(owner, "eglQuerySurface during creation"); discard_failed_creation(owner); return nullptr;
+        }
+        if (width <= 0 || height <= 0) {
+            owner->error = "EGL created a window surface with a non-positive size";
+            discard_failed_creation(owner); return nullptr;
         }
         glViewport(0, 0, width, height);
         owner->error.clear();
@@ -370,9 +373,13 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
     }
     EGLint width = 0, height = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
-        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
-        width <= 0 || height <= 0) {
+        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE) {
         fail(owner, "eglQuerySurface after resume");
+        (void)release_window_surface(owner);
+        return 0;
+    }
+    if (width <= 0 || height <= 0) {
+        owner->error = "EGL resume returned a non-positive surface size";
         (void)release_window_surface(owner);
         return 0;
     }
@@ -390,8 +397,12 @@ extern "C" int pavo_egl_resize(PavoEglOwner* owner, int* width, int* height) {
     if (!pavo_egl_make_current(owner)) return 0;
     EGLint w = 0, h = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &w) != EGL_TRUE ||
-        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &h) != EGL_TRUE || w <= 0 || h <= 0) {
-        fail(owner, "eglQuerySurface"); return 0;
+        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &h) != EGL_TRUE) {
+        fail(owner, "eglQuerySurface during resize"); return 0;
+    }
+    if (w <= 0 || h <= 0) {
+        owner->error = "EGL resize returned a non-positive surface size";
+        return 0;
     }
     *width = w; *height = h;
     glViewport(0, 0, w, h);
