@@ -170,6 +170,21 @@ else:
             offsets = [link_code.find(step) for step in link_steps]
             if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
                 blockers.append("GLES2 program creation, setup, and link status are not checked in order")
+    create_programs_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::create_programs()")
+    create_programs_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::cache_uniforms(", create_programs_start)
+    if create_programs_start < 0 or create_programs_end < 0:
+        blockers.append("Cannot isolate GLES2 extension capability detection")
+    else:
+        create_programs = terrain_renderer_cpp[create_programs_start:create_programs_end]
+        extension_steps = (
+            "clear_gl_errors();",
+            "glGetString(GL_EXTENSIONS)",
+            "const GLenum extensions_error = glGetError();",
+            "if (extensions_error != GL_NO_ERROR)",
+        )
+        offsets = [create_programs.find(step) for step in extension_steps]
+        if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
+            blockers.append("GLES2 extension detection does not validate the GL capability query")
     terrain_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_buffer(")
     terrain_upload_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_solid(", terrain_upload_start)
     if terrain_upload_start < 0 or terrain_upload_end < 0:
