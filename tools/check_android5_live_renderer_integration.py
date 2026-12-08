@@ -221,7 +221,7 @@ else:
         if marker not in queue_upload_impl:
             blockers.append("Native queued LOD adapter does not forward revision: " + marker)
 queued_upload_start = native_lod_queue.find("fn upload_queued_native_lods(")
-queued_upload_end = native_lod_queue.find("\\n    }", queued_upload_start)
+queued_upload_end = native_lod_queue.find("    }", queued_upload_start)
 queued_upload_impl = native_lod_queue[queued_upload_start:queued_upload_end]
 if queued_upload_start < 0 or "self.upload_queued_lods(generation, budget)" not in queued_upload_impl:
     blockers.append("Native queued LOD adapter does not forward the frame upload budget")
