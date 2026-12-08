@@ -113,4 +113,23 @@ for shader_name in ("kFragmentShader", "kPortalShader"):
 if r'\n    "uniform' in hud_source:
     raise SystemExit("BLOCKED: malformed escaped newline between adjacent C++ HUD shader literals")
 
+header = (Path(sys.argv[1]).resolve() / "gles2_hud_renderer.h").read_text(encoding="utf-8")
+for marker in ("std::thread::id owner_thread_", "bool owner_thread_set_", "bind_or_check_owner_thread", "check_owner_thread"):
+    if marker not in header:
+        raise SystemExit("BLOCKED: HUD renderer is missing owner-thread state: " + marker)
+initialize_start = hud_source.find("bool Gles2HudRenderer::initialize(")
+draw_start = hud_source.find("bool Gles2HudRenderer::draw(")
+release_start = hud_source.find("void Gles2HudRenderer::release()")
+abandon_start = hud_source.find("void Gles2HudRenderer::abandon_context() noexcept")
+if min(initialize_start, draw_start, release_start, abandon_start) < 0:
+    raise SystemExit("BLOCKED: HUD renderer owner-thread lifecycle methods are incomplete")
+if "bind_or_check_owner_thread(\"initialize\")" not in hud_source[initialize_start:draw_start]:
+    raise SystemExit("BLOCKED: HUD initialize must bind the EGL owner thread")
+if 'check_owner_thread("draw")' not in hud_source[draw_start:release_start]:
+    raise SystemExit("BLOCKED: HUD draw must enforce EGL owner-thread affinity")
+if 'check_owner_thread("release")' not in hud_source[release_start:abandon_start]:
+    raise SystemExit("BLOCKED: HUD release must enforce EGL owner-thread affinity")
+if "owner_thread_set_ = false;" not in hud_source[abandon_start:]:
+    raise SystemExit("BLOCKED: HUD context abandonment must clear stale owner identity")
+
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
