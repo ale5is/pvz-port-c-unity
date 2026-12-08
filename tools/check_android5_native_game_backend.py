@@ -14,6 +14,21 @@ for path in (api, patcher):
         raise SystemExit("Missing native Game backend source: " + str(path))
 a = api.read_text(encoding="utf-8")
 p = patcher.read_text(encoding="utf-8")
+workflow = root / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+if not workflow.is_file():
+    raise SystemExit("Missing Android 5 diagnostic workflow")
+w = workflow.read_text(encoding="utf-8")
+workflow_stages = (
+    "python3 patches/horizon-078/renderer-backend-api.py",
+    "python3 patches/horizon-078/renderer-terrain-api.py",
+    "python3 patches/horizon-078/gles2-native-stream-adapter.py",
+    "python3 patches/horizon-078/gles2-native-lod-queue.py",
+    "python3 patches/horizon-078/renderer-native-game-backend.py",
+    "python3 tools/check_android5_native_game_backend.py",
+)
+stage_offsets = [w.find(stage) for stage in workflow_stages]
+if any(offset < 0 for offset in stage_offsets) or stage_offsets != sorted(stage_offsets):
+    raise SystemExit("Android 5 workflow must install native frame/terrain/LOD contracts before checking the composite backend")
 required = (
     "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>",
     "for<'frame> RenderBackend<Frames::Frame<'frame>>",
@@ -75,3 +90,4 @@ for marker in (
     if marker not in p:
         raise SystemExit("Native Game backend patcher omits: " + marker)
 print("PASS: native composite API preserves borrowed frames, generation-aware streaming and !Send event-thread ownership.")
+print("PASS: diagnostic workflow installs every native backend prerequisite before the composite contract checker.")
