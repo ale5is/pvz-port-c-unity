@@ -316,6 +316,15 @@ bool recreate_context(PavoEglOwner* owner) {
         return false;
     }
     if (!advance_context_generation(owner)) {
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            const EGLint error = eglGetError();
+            if (error == EGL_CONTEXT_LOST) {
+                if (!invalidate_lost_context(owner)) return false;
+            } else {
+                set_error(owner, "eglMakeCurrent after context-generation overflow", error);
+            }
+            return false;
+        }
         (void)destroy_owned_context(owner, "eglDestroyContext after context-generation overflow");
         return false;
     }
@@ -485,7 +494,15 @@ extern "C" int pavo_egl_resume(PavoEglOwner* owner, void* native_window) {
         context_recreated = true;
     }
     if (context_recreated && !advance_context_generation(owner)) {
-        (void)eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            const EGLint error = eglGetError();
+            if (error == EGL_CONTEXT_LOST) {
+                if (!invalidate_lost_context(owner)) return 0;
+            } else {
+                set_error(owner, "eglMakeCurrent after resume generation overflow", error);
+            }
+            return 0;
+        }
         if (!destroy_owned_context(owner, "eglDestroyContext after resume generation overflow")) return 0;
         (void)release_window_surface(owner);
         return 0;
