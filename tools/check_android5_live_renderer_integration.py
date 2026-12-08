@@ -178,6 +178,16 @@ else:
         if function_start < 0 or function_end < 0 or "VertexAttribState vertex_attrib_state;" not in terrain_renderer_cpp[function_start:function_end]:
             blockers.append("GLES2 " + function_name + " pass does not scope vertex attribute state preservation")
 
+    entity_draw_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+    entity_draw_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_draw_start)
+    if entity_draw_start < 0 or entity_draw_end < 0:
+        blockers.append("Cannot isolate GLES2 entity draw cleanup")
+    else:
+        entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
+        cleanup = entity_draw.find("glDeleteBuffers(1, &transient);", entity_draw.find("VertexAttribState vertex_attrib_state;"))
+        if cleanup < 0 or "glDepthMask(GL_TRUE);" in entity_draw[cleanup:cleanup + 250] or "glDisable(GL_BLEND);" in entity_draw[cleanup:cleanup + 250] or "glUseProgram(0);" in entity_draw[cleanup:cleanup + 250]:
+            blockers.append("GLES2 entity cleanup overrides the scoped caller-state restoration")
+
     # Reject NaN/Inf before bounds calculation or GLES2 vertex upload; a
     # malformed streamed vertex must not poison culling or shader coordinates.
     if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
