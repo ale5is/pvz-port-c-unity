@@ -176,6 +176,17 @@ draw_texture_state_at = hud_source.find("HudDrawTextureState draw_texture_state;
 if not (0 <= draw_texture_state_at < draw_patch_at):
     raise SystemExit("BLOCKED: HUD texture-state guard must cover all HUD texture binds")
 
+texture_state_start = hud_source.find("class HudDrawTextureState")
+texture_state_end = hud_source.find("class HudArrayBufferState", texture_state_start)
+texture_state_body = hud_source[texture_state_start:texture_state_end]
+if not all(marker in texture_state_body for marker in ("~HudDrawTextureState()", "glBindTexture(GL_TEXTURE_2D", "glActiveTexture(static_cast<GLenum>(active_texture_))")):
+    raise SystemExit("BLOCKED: HUD texture-state guard must restore both bindings and the active unit")
+array_state_start = hud_source.find("class HudArrayBufferState")
+array_state_end = hud_source.find("class HudTextureUploadState", array_state_start)
+array_state_body = hud_source[array_state_start:array_state_end]
+if "~HudArrayBufferState()" not in array_state_body or "glBindBuffer(GL_ARRAY_BUFFER" not in array_state_body:
+    raise SystemExit("BLOCKED: HUD must restore the previous array-buffer binding")
+
 if hud_source.find("clear_gl_errors();", draw_state_at) < draw_state_at:
     raise SystemExit("BLOCKED: HUD must isolate its buffer state query from prior GL errors")
 
