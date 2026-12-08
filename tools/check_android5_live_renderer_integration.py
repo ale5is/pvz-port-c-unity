@@ -127,6 +127,21 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    terrain_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_buffer(")
+    terrain_upload_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_solid(", terrain_upload_start)
+    if terrain_upload_start < 0 or terrain_upload_end < 0:
+        blockers.append("Cannot isolate GLES2 terrain VBO allocation/upload")
+    else:
+        terrain_upload = terrain_renderer_cpp[terrain_upload_start:terrain_upload_end]
+        for marker in (
+            "const GLenum generate_error = glGetError();",
+            "if (generate_error != GL_NO_ERROR || !replacement_buffer)",
+            "glDeleteBuffers(1, &replacement_buffer);",
+            "Terrain glGenBuffers failed: 0x%x (buffer %u)",
+            "glBufferData(GL_ARRAY_BUFFER",
+        ):
+            if marker not in terrain_upload:
+                blockers.append("GLES2 terrain VBO allocation guard is missing " + marker)
     for marker in (
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
