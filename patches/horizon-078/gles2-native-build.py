@@ -888,15 +888,14 @@ impl Runtime {
         }
         let column = (key[0], key[2]);
         let old_len = self.detail_columns.get(&column).map_or(0, |ys| ys.len());
+        let had_section = self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]));
         let was_complete = old_len == self.detail_sections as usize;
-        let next_len = if meshed {
-            old_len.saturating_add(usize::from(
-                !self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]))
-            ))
-        } else {
-            old_len.saturating_sub(usize::from(
-                self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]))
-            ))
+        let next_len = match (meshed, had_section) {
+            (true, false) => old_len.checked_add(1)
+                .ok_or_else(|| "GLES2 detail section count overflow".to_owned())?,
+            (false, true) => old_len.checked_sub(1)
+                .ok_or_else(|| "GLES2 detail section count underflow".to_owned())?,
+            _ => old_len,
         };
         let is_complete = next_len == self.detail_sections as usize;
         let next_revision = if was_complete != is_complete {
