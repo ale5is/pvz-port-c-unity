@@ -87,7 +87,8 @@ count, tracks the exact Y-section set for each x/z column, and exposes a
 sorted complete-column list plus a revision that changes when either the
 vertical layout or complete-column coverage changes. Far-mesh jobs must capture
 that revision when scheduled; stale results are rejected before staging, and
-queued stale work is discarded on layout changes. Layouts are bounded to 1,024 sections and invalid
+queued stale work is discarded on layout or section-coverage changes, column
+eviction and section-cache clearing. Layouts are bounded to 1,024 sections and invalid
 section keys fail closed. Game must call the layout setter on dimension/world
 layout changes before using the native coverage data; this metadata alone
 does not connect the Game streaming loop.
