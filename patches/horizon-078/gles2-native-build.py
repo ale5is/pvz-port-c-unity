@@ -882,9 +882,12 @@ impl Runtime {
                 next.entry((key[0], key[2])).or_default().insert(key[1]);
             }
         }
+        let layout_changed = self.detail_min_y != min_y || self.detail_sections != sections;
         let old_complete = self.complete_detail_columns();
         let next_complete = Self::complete_detail_columns_for(&next, min_y, sections);
-        let next_revision = if old_complete != next_complete {
+        // A dimension/layout transition invalidates far-tile coverage even if
+        // the same x/z columns happen to be complete in both vertical ranges.
+        let next_revision = if layout_changed || old_complete != next_complete {
             self.detail_revision.checked_add(1)
                 .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
         } else {
