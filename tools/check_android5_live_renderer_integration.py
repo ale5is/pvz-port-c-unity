@@ -114,8 +114,8 @@ else:
     if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 2:
         blockers.append("Camera-relative entity fog must use the relative origin for both entity batches")
     for marker in (
-        "copy_entity_vertices(frame.entities)",
-        "copy_entity_vertices(frame.additive)",
+        "copy_entity_vertices(frame.entities, frame.dynamic_lights)",
+        "copy_entity_vertices(frame.additive, frame.dynamic_lights)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 48",
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
@@ -126,6 +126,10 @@ else:
         "vertex.normal[1] as f32 / 127.0",
         "vertex.normal[2] as f32 / 127.0",
         "vertex.normal[3] as f32 / 127.0",
+        "dynamic_lights: &[[f32; 4]]",
+        "light[3] - distance",
+        "dynamic_block_light * 16.0",
+        "entity_converter_applies_horizon_dynamic_block_lighting",
         "entity_converter_preserves_packed_normal_for_directional_lighting",
         "material_flags: (vertex.layer & 0xff) as u8",
     ):
