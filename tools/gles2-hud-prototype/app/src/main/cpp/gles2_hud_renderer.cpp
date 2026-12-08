@@ -11,6 +11,15 @@ namespace {
 // Keep HUD texture uploads isolated from the terrain renderer and other
 // passes sharing this GLES2 context. Restore the previously active unit,
 // that unit's 2D binding, and unpack alignment on every exit path.
+// GL errors are sticky across every renderer sharing this context. Drain a
+// bounded number at subsystem boundaries so an unrelated prior pass cannot
+// make a successful HUD allocation/upload look like a HUD failure.
+void clear_gl_errors() {
+    for (int i = 0; i < 16; ++i) {
+        if (glGetError() == GL_NO_ERROR) break;
+    }
+}
+
 class HudTextureUploadState {
 public:
     explicit HudTextureUploadState(GLenum unit) {
@@ -215,6 +224,7 @@ bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixel
     GLint maximum = 0; glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) { error_ = "HUD texture exceeds GL_MAX_TEXTURE_SIZE"; return false; }
     HudTextureUploadState upload_state(GL_TEXTURE0);
+    clear_gl_errors();
     glGenTextures(1, texture);
     if (!*texture) { error_ = "Could not allocate HUD texture"; return false; }
     glBindTexture(GL_TEXTURE_2D, *texture);
@@ -312,6 +322,7 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
     if (frame.patch_count != 0) {
         HudTextureUploadState upload_state(GL_TEXTURE0);
+        clear_gl_errors();
         glBindTexture(GL_TEXTURE_2D, atlas_texture_);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         for (std::size_t i = 0; i < frame.patch_count; ++i) {
