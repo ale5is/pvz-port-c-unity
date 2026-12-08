@@ -471,6 +471,24 @@ for marker in (
 ):
     if marker not in egl:
         blockers.append("GLES2 recovery-cache accounting is missing " + marker)
+cache_accounting_start = egl.find("pub(crate) fn clear_lods(&mut self, generation: WindowGeneration)")
+cache_accounting_end = egl.find("pub(crate) fn draw_hud(", cache_accounting_start)
+if cache_accounting_start < 0 or cache_accounting_end < 0:
+    blockers.append("Cannot isolate GLES2 terrain recovery-cache eviction accounting")
+else:
+    cache_accounting = egl[cache_accounting_start:cache_accounting_end]
+    if "saturating_sub" in cache_accounting or "unwrap_or(usize::MAX)" in cache_accounting:
+        blockers.append("GLES2 recovery-cache eviction still masks accounting underflow or overflow")
+    for marker in (
+        "try_fold(0usize",
+        "checked_add(section_recovery_bytes(section)",
+        "checked_add(lod_recovery_bytes(tile)",
+        "self.recovery_cache_bytes.checked_sub(removed_bytes)",
+        "self.recovery_cache_bytes.checked_sub(expired_bytes)",
+    ):
+        if marker not in cache_accounting:
+            blockers.append("GLES2 checked recovery-cache eviction is missing " + marker)
+
 lod_budget_start = egl.find("pub(crate) fn upload_lod(", lod_upload_end)
 lod_budget_end = egl.find("pub(crate) fn remove_lod(", lod_budget_start)
 if lod_budget_start < 0 or lod_budget_end < 0:
