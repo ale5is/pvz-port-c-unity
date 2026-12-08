@@ -139,6 +139,12 @@ else:
             "const GLenum create_error = glGetError();",
             "if (create_error != GL_NO_ERROR || !shader)",
             "if (shader) glDeleteShader(shader);",
+            "glShaderSource(shader, 1, &source, nullptr);",
+            "const GLenum source_error = glGetError();",
+            "glCompileShader(shader);",
+            "const GLenum compile_error = glGetError();",
+            "glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);",
+            "const GLenum status_error = glGetError();",
         )
         offsets = [shader_create.find(step) for step in shader_create_steps]
         if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
