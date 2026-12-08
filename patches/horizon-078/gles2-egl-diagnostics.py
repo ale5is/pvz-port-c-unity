@@ -38,7 +38,7 @@ old_config = '''        const EGLint attributes[] = {
         };
         EGLint count = 0;
         if (eglChooseConfig(owner->display, attributes, &owner->config, 1, &count) != EGL_TRUE || count != 1) {
-            fail(owner, "eglChooseConfig"); teardown(owner); delete owner; return nullptr;
+            fail(owner, "eglChooseConfig"); discard_failed_creation(owner); return nullptr;
         }'''
 new_config = '''        const EGLint candidates[][15] = {
             {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
@@ -64,7 +64,7 @@ new_config = '''        const EGLint candidates[][15] = {
         if (!selected) {
             owner->error = "No compatible ES2 EGL window config (RGBA8, RGB8 or RGB565)";
             __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
-            teardown(owner); delete owner; return nullptr;
+            discard_failed_creation(owner); return nullptr;
         }
         EGLint red = 0, green = 0, blue = 0, alpha = 0, depth = 0;
         eglGetConfigAttrib(owner->display, owner->config, EGL_RED_SIZE, &red);
