@@ -279,7 +279,14 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 4
 /// triangle list. Entity UVs already address the shared atlas directly.
 pub(crate) fn copy_entity_vertices(
     source: &[horizon_client_render::mesher::Vertex],
+    dynamic_lights: &[[f32; 4]],
 ) -> Result<Vec<Gles2EntityVertex>, String> {
+    // Match entity.wgsl: each dynamic source loses one block-light level
+    // per block of distance; the result is stored in the vertex's 16x light units.
+    let dynamic_lights = &dynamic_lights[..dynamic_lights.len().min(16)];
+    if dynamic_lights.iter().flatten().any(|value| !value.is_finite()) {
+        return Err("Horizon dynamic entity lights contain non-finite values".to_owned());
+    }
     if source.len() % 4 != 0 {
         return Err("Horizon entity batch must contain complete four-vertex quads".to_owned());
     }
@@ -295,6 +302,15 @@ pub(crate) fn copy_entity_vertices(
             if !vertex.pos.iter().chain(vertex.uv.iter()).all(|value| value.is_finite()) {
                 return Err("Horizon entity vertex contains non-finite position or UV data".to_owned());
             }
+            let dynamic_block_light = dynamic_lights.iter().fold(0.0f32, |level, light| {
+                let distance = (0..3).map(|axis| {
+                    (vertex.pos[axis] - light[axis]).powi(2)
+                }).sum::<f32>().sqrt();
+                level.max(light[3] - distance)
+            }).clamp(0.0, 15.0) * 16.0;
+            let packed_light = vertex.light as u16;
+            let sky = (packed_light & 0xff) as u8;
+            let block = ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8;
             vertices[index] = Gles2EntityVertex {
                 // Horizon entity vertices are already camera-relative. Adding
                 // the camera here would translate them twice and break view projection.
@@ -315,7 +331,7 @@ pub(crate) fn copy_entity_vertices(
                 emission: 0,
                 // Preserve the low overlay bits for native shader decisions.
                 material_flags: (vertex.layer & 0xff) as u8,
-                light: (vertex.light as u16).to_le_bytes(),
+                light: [sky, block],
                 opaque_layer: 0.0,
             };
         }
@@ -351,7 +367,7 @@ mod entity_vertex_tests {
                 color: 0xffff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
             },
         ];
-        let output = copy_entity_vertices(&source).unwrap();
+        let output = copy_entity_vertices(&source, &[]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position, [1.0, 2.0, 3.0]);
         assert_eq!(output[1].position, [4.0, 2.0, 3.0]);
@@ -376,6 +392,22 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn entity_converter_applies_horizon_dynamic_block_lighting() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [3.0, 4.0, 0.0], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0x0201, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let lights = [[0.0, 0.0, 0.0, 14.0]];
+        let output = copy_entity_vertices(&source, &lights).unwrap();
+        // Distance 5 reduces level 14 to 9; Horizon stores 16 units per level.
+        assert_eq!(output[0].light, [1, 144]);
+        assert_eq!(output[5].light, [1, 144]);
+        let unchanged = copy_entity_vertices(&source, &[]).unwrap();
+        assert_eq!(unchanged[0].light, [1, 2]);
+    }
+
+    #[test]
     fn entity_converter_preserves_packed_normal_for_directional_lighting() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
@@ -395,12 +427,12 @@ mod entity_vertex_tests {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
             color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
         }; 3];
-        assert!(copy_entity_vertices(&partial).is_err());
+        assert!(copy_entity_vertices(&partial, &[]).is_err());
         let invalid = [horizon_client_render::mesher::Vertex {
             pos: [f32::NAN, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
         }; 4];
-        assert!(copy_entity_vertices(&invalid).is_err());
+        assert!(copy_entity_vertices(&invalid, &[]).is_err());
     }
 }
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
@@ -1779,7 +1811,7 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Convert each quad to a transient GLES2 triangle list after terrain.
-        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities)?;
+        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities, frame.dynamic_lights)?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
         let relative_origin = [0.0f32; 3];
@@ -1787,7 +1819,7 @@ impl Runtime {
             &entity_vertices, mvp, &relative_origin, fog_color, fog_range, false,
             frame.nether_lighting,
         )?;
-        let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive)?;
+        let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive, frame.dynamic_lights)?;
         self.renderer.draw_entity_batch(
             &additive_vertices, mvp, &relative_origin, fog_color, fog_range, true,
             frame.nether_lighting,
