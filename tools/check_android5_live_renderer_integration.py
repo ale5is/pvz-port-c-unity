@@ -185,6 +185,21 @@ else:
         offsets = [create_programs.find(step) for step in extension_steps]
         if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
             blockers.append("GLES2 extension detection does not validate the GL capability query")
+    # Driver diagnostic retrieval is itself a GLES2 operation and must not
+    # silently replace the useful compile/link failure with an unchecked log call.
+    for marker in (
+        "glGetShaderInfoLog(shader",
+        "const GLenum log_error = glGetError();",
+        "Shader compilation failed and glGetShaderInfoLog failed",
+        "glGetProgramInfoLog(program",
+        "Program link failed and glGetProgramInfoLog failed",
+        "bool Gles2TerrainRenderer::cache_uniforms(",
+        "GLES2 uniform-location queries failed",
+        "if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;",
+        "if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;",
+    ):
+        if marker not in terrain_renderer_cpp:
+            blockers.append("GLES2 shader diagnostics/uniform validation is missing " + marker)
     terrain_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_buffer(")
     terrain_upload_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_solid(", terrain_upload_start)
     if terrain_upload_start < 0 or terrain_upload_end < 0:
