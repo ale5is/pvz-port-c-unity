@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace pavo {
@@ -51,7 +52,7 @@ public:
                     const std::uint8_t* glint_rgba, int glint_width, int glint_height);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
     void release();
-    void abandon_context();
+    void abandon_context() noexcept;
     const char* last_error() const { return error_.c_str(); }
 
 private:
@@ -67,7 +68,11 @@ private:
     std::size_t vertex_capacity_ = 0;
     int atlas_width_ = 0, atlas_height_ = 0;
     std::string error_;
+    std::thread::id owner_thread_{};
+    bool owner_thread_set_ = false;
 
+    bool bind_or_check_owner_thread(const char* operation);
+    bool check_owner_thread(const char* operation);
     bool create_program();
     bool upload_texture(GLuint* texture, const std::uint8_t* pixels, int width, int height,
                         GLint wrap);
