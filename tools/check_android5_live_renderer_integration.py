@@ -103,9 +103,6 @@ else:
     positions = [supported_frame.find(marker) for marker in ordered_calls]
     if any(position < 0 for position in positions) or positions != sorted(positions):
         blockers.append("Native GLES2 terrain/HUD frame transaction is not ordered or does not present exactly once")
-    for missing_pass in ("sky", "entities", "water", "weather", "hand", "outline", "post effects"):
-        if missing_pass not in supported_frame[:supported_frame.find("pub(crate) fn render_terrain_and_hud(")]:
-            pass
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
