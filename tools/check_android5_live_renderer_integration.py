@@ -245,7 +245,27 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_adapter_bridge = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+terrain_draw_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections(")
+terrain_draw_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::update_lightmap(", terrain_draw_start)
+if terrain_draw_start < 0 or terrain_draw_end < 0:
+    blockers.append("Cannot isolate native GLES2 terrain frame pass")
+else:
+    terrain_draw = terrain_renderer_cpp[terrain_draw_start:terrain_draw_end]
+    for marker in (
+        "glDisable(GL_SCISSOR_TEST)",
+        "glDisable(GL_STENCIL_TEST)",
+        "glDisable(GL_CULL_FACE)",
+        "glDisable(GL_POLYGON_OFFSET_FILL)",
+        "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)",
+        "glDepthRangef(0.0f, 1.0f)",
+        "glEnable(GL_DEPTH_TEST)",
+        "glDepthMask(GL_TRUE)",
+        "glBlendEquation(GL_FUNC_ADD)",
+    ):
+        if marker not in terrain_draw:
+            blockers.append("GLES2 terrain pass does not reset inherited GL state: " + marker)
 mesher = read("crates/horizon-client-render/src/mesher.rs")
 
 # Rust's 24-byte source ABI is intentionally not the 48-byte GL vertex.
