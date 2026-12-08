@@ -374,8 +374,15 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         }
         glDrawArrays(GL_TRIANGLES, static_cast<GLint>(run.first_vertex), static_cast<GLsizei>(run.vertex_count));
     }
-    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
     glDisableVertexAttribArray(static_cast<GLuint>(position_));
     glDisableVertexAttribArray(static_cast<GLuint>(uv_));
     glDisableVertexAttribArray(static_cast<GLuint>(color_));
