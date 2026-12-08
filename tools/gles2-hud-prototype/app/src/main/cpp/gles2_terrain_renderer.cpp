@@ -15,7 +15,11 @@ namespace pavo {
 namespace {
 
 void clear_gl_errors() {
-    while (glGetError() != GL_NO_ERROR) {}
+    // GL errors are sticky across renderers sharing this context. Bound the
+    // drain so a broken driver cannot trap the render thread indefinitely.
+    for (int i = 0; i < 16; ++i) {
+        if (glGetError() == GL_NO_ERROR) break;
+    }
 }
 
 class TextureUploadState {
