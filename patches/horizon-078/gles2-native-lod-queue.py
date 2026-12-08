@@ -189,7 +189,9 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 PendingLodOperation::Upload { key: queued_key, .. }
                 | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
             }).count();
-            let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
+            let next_count = self.pending_lods.len().checked_sub(replaced_count)
+                .and_then(|remaining| remaining.checked_add(1))
+                .ok_or_else(|| "Pending GLES2 LOD operation count overflow/underflow".to_owned())?;
             let next_bytes = queued_bytes.checked_sub(replaced_bytes)
                 .and_then(|used| used.checked_add(bytes))
                 .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
@@ -234,7 +236,9 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             PendingLodOperation::Upload { key: queued_key, .. }
             | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
         }).count();
-        let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
+        let next_count = self.pending_lods.len().checked_sub(replaced_count)
+                .and_then(|remaining| remaining.checked_add(1))
+                .ok_or_else(|| "Pending GLES2 LOD operation count overflow/underflow".to_owned())?;
         let next_bytes = queued_bytes.checked_sub(replaced_bytes)
             .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
         if next_count > MAX_PENDING_LOD_OPERATIONS {
@@ -392,7 +396,7 @@ for marker in (
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
-    "let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);",
+    "let next_count = self.pending_lods.len().checked_sub(replaced_count)",,
     "VecDeque::with_capacity(next_count)",
     "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
     "Queued operations belong to the previous window generation.",
