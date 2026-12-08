@@ -102,6 +102,11 @@ timestamps.
 - Retiring LOD tiles remain accounted until expiry or explicit clear.
 - Arithmetic must use checked operations; overflow is an error, never a
   wrapped budget value.
+- Removing columns and expiring retired LODs must precompute byte totals with
+  checked addition, validate the cache counter with `checked_sub`, and only
+  then mutate CPU/GPU residency. Saturating arithmetic and `unwrap_or(usize::MAX)`
+  are forbidden in recovery-cache accounting because they conceal invariant
+  violations.
 - Context recovery replays cached sections and LODs on the owner thread and
   must stop with a visible error if the cache cap prevented retaining required
   data. Never silently resume with holes.
