@@ -252,6 +252,7 @@ require(
         "const EGLint candidates[][15]",
         "EGL_ALPHA_SIZE, 0",
         "EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5",
+        "EGL_DEPTH_SIZE, 16, EGL_NONE}",
         "Selected ES2 config:",
         "eglQueryString(owner->display, EGL_VERSION)",
         "glGetString(GL_RENDERER)",
