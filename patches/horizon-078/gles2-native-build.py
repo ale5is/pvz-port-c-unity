@@ -384,10 +384,6 @@ unsafe extern "C" {
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
     ) -> i32;
-    fn pavo_gles2_draw_entity_batch(
-        handle: *mut c_void, vertices: *const HorizonTerrainVertex, vertex_count: usize,
-        mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-    ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
         glint_rgba: *const u8, glint_width: i32, glint_height: i32,
@@ -575,24 +571,6 @@ impl Backend {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
                 fog_range.as_ptr(), max_distance,
-            )
-        };
-        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
-    }
-
-    pub(crate) fn draw_entity_batch(
-        &mut self,
-        vertices: &[HorizonTerrainVertex],
-        mvp: &[f32; 16],
-        camera: &[f32; 3],
-        fog_color: &[f32; 4],
-        fog_range: &[f32; 2],
-    ) -> Result<(), String> {
-        let handle = self.check_owner()?;
-        let ok = unsafe {
-            pavo_gles2_draw_entity_batch(
-                handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
-                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -1689,9 +1667,8 @@ impl Runtime {
         self.egl.present()
     }
 
-    /// Draw the currently supported terrain and HUD subset as one event-thread
-    /// transaction. This is deliberately NOT a complete Horizon Frame renderer:
-    /// sky, entities, water, weather, hand, outlines and post effects remain absent.
+    /// Draw the currently supported terrain, entity and HUD subset as one event-thread
+    /// transaction. Sky, water, weather, hand, outlines and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_terrain_and_hud(
