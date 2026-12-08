@@ -28,6 +28,18 @@ required = (
     "RenderBackend::recreate_surface(backend)",
     "RenderBackend::release_surface(backend)",
     "RenderBackend::backend_info(backend)",
+    "NativeTerrainStreamBackend::upload_native_section(",
+    "NativeTerrainStreamBackend::evict_native_columns(",
+    "NativeTerrainStreamBackend::set_native_world_layout(",
+    "NativeTerrainStreamBackend::native_lod_detail_revision(backend)",
+    "NativeTerrainStreamBackend::native_lod_detail_columns(backend)",
+    "NativeLodStreamBackend::supports_cutout_columns(backend)",
+    "NativeLodStreamBackend::upload_native_lod(",
+    "NativeLodStreamBackend::queue_native_lod(",
+    "NativeLodStreamBackend::queue_native_lod_removal(",
+    "NativeLodStreamBackend::upload_queued_native_lods(",
+    "NativeLodStreamBackend::remove_native_lod(",
+    "NativeLodStreamBackend::clear_native_lods(",
 )
 for marker in required:
     if marker not in a:
@@ -47,6 +59,18 @@ for marker in (
     "native_lod_detail_columns(",
     "queue_native_lod(",
     "upload_queued_native_lods(",
+    "RenderBackend::resize(backend, 1, 1)",
+    "RenderBackend::suspend_surface(backend)",
+    "RenderBackend::recreate_surface(backend)",
+    "RenderBackend::release_surface(backend)",
+    "RenderBackend::backend_info(backend)",
+    "NativeTerrainStreamBackend::upload_native_section(",
+    "NativeTerrainStreamBackend::evict_native_columns(",
+    "NativeTerrainStreamBackend::set_native_world_layout(",
+    "NativeLodStreamBackend::upload_native_lod(",
+    "NativeLodStreamBackend::queue_native_lod_removal(",
+    "NativeLodStreamBackend::remove_native_lod(",
+    "NativeLodStreamBackend::clear_native_lods(",
 ):
     if marker not in p:
         raise SystemExit("Native Game backend patcher omits: " + marker)
