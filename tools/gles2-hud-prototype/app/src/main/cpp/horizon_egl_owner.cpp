@@ -406,6 +406,7 @@ extern "C" int pavo_egl_swap(PavoEglOwner* owner) {
         }
         return 0;
     }
+    owner->error.clear();
     return 1;
 }
 
