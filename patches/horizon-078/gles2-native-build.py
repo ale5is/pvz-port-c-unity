@@ -813,6 +813,8 @@ pub(crate) struct Runtime {
     renderer: super::gles2_native::Backend,
     egl: EglOwner,
     context_generation: u64,
+    /// EGL generation in which the current back buffer was cleared and drawn.
+    frame_context_generation: u64,
     window_generation: WindowGenerationClock,
     surface_attached: bool,
     initialized: bool,
@@ -837,7 +839,8 @@ impl Runtime {
         let renderer = super::gles2_native::Backend::new()?;
         let context_generation = egl.generation()?;
         Ok(Self {
-            renderer, egl, context_generation, window_generation: WindowGenerationClock::default(),
+            renderer, egl, context_generation, frame_context_generation: context_generation,
+            window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             cached_assets: None, recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
@@ -1209,6 +1212,7 @@ impl Runtime {
             return Err("GLES2 assets must be initialized before presenting a frame".to_owned());
         }
         self.ensure_context_current()?;
+        self.frame_context_generation = self.context_generation;
         self.egl.begin_frame(clear)?;
         self.egl.resize()
     }
@@ -1470,6 +1474,7 @@ impl Runtime {
         self.hud_ready = false;
         // EGL back buffers are undefined after a swap. Start every launcher
         // page with a deterministic opaque clear before drawing its full HUD.
+        self.frame_context_generation = self.context_generation;
         self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])?;
         let framebuffer_size = self.egl.resize()?;
         let frame = horizon_client_render::gles2_hud::prepare(batch, atlas);
@@ -1484,12 +1489,11 @@ impl Runtime {
         if !self.initialized && !self.hud_ready {
             return Err("GLES2 HUD or terrain assets must be initialized before presenting a frame".to_owned());
         }
-        let frame_context_generation = self.context_generation;
         self.ensure_context_current()?;
-        // Recovery invalidates every draw submitted earlier in this frame,
-        // including terrain when assets were restored successfully. Never swap
-        // a cleared or partially restored back buffer from the replacement context.
-        if self.context_generation != frame_context_generation {
+        // Compare with the generation recorded when this frame's back buffer
+        // was cleared, not merely the generation at entry to present(). Recovery
+        // may already have happened during an upload or draw earlier this frame.
+        if self.context_generation != self.frame_context_generation {
             self.hud_ready = false;
             return Err("GLES2 context changed before presentation; redraw the complete frame on the restored context".to_owned());
         }
