@@ -40,6 +40,9 @@ void set_error(PavoEglOwner* owner, const char* operation, EGLint value) {
 
 void fail(PavoEglOwner* owner, const char* operation) {
     set_error(owner, operation, eglGetError());
+    if (owner) {
+        __android_log_print(ANDROID_LOG_ERROR, "PavoEGL", "%s", owner->error.c_str());
+    }
 }
 
 void invalidate_lost_context(PavoEglOwner* owner) {
