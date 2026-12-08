@@ -132,6 +132,27 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
 
+    fn pending_lod_queue_accounting(&self) -> Result<usize, String> {
+        if self.pending_lods.len() > MAX_PENDING_LOD_OPERATIONS {
+            return Err("Pending GLES2 LOD operation count exceeds its hard limit".to_owned());
+        }
+        let measured = self.pending_lods.iter().filter_map(|operation| match operation {
+            PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
+            PendingLodOperation::Remove { .. } => None,
+        }).try_fold(0usize, |total, bytes| total.checked_add(bytes))
+            .ok_or_else(|| "Pending GLES2 LOD queue byte accounting overflow".to_owned())?;
+        if measured != self.pending_lod_bytes {
+            return Err(format!(
+                "Pending GLES2 LOD queue accounting mismatch: tracked={} measured={}",
+                self.pending_lod_bytes, measured
+            ));
+        }
+        if measured > MAX_PENDING_LOD_BYTES {
+            return Err("Pending GLES2 LOD queue exceeds its hard byte limit".to_owned());
+        }
+        Ok(measured)
+    }
+
     pub(crate) fn queue_lod_mesh(
         &mut self,
         generation: WindowGeneration,
@@ -142,6 +163,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         // return ownership of the CPU mesh so Game can retain/retry it.
         let preflight = (|| -> Result<(usize, usize, usize), String> {
             self.ensure_window_generation(generation)?;
+            let queued_bytes = self.pending_lod_queue_accounting()?;
             let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
             if bytes > MAX_PENDING_LOD_BYTES {
                 return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
@@ -156,7 +178,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
             }).count();
             let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
-            let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+            let next_bytes = queued_bytes.checked_sub(replaced_bytes)
                 .and_then(|used| used.checked_add(bytes))
                 .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
             if next_count > MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
@@ -190,6 +212,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         key: [i32; 3],
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
+        let queued_bytes = self.pending_lod_queue_accounting()?;
         let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
             PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
             _ => None,
@@ -200,7 +223,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             | PendingLodOperation::Remove { key: queued_key, .. } => *queued_key == key,
         }).count();
         let next_count = self.pending_lods.len().saturating_sub(replaced_count).saturating_add(1);
-        let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)
+        let next_bytes = queued_bytes.checked_sub(replaced_bytes)
             .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
         if next_count > MAX_PENDING_LOD_OPERATIONS {
             return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
@@ -228,6 +251,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
     ) -> Result<usize, String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        self.pending_lod_queue_accounting()?;
         let started = Instant::now();
         let mut completed = 0usize;
         while !self.pending_lods.is_empty()
@@ -248,8 +272,12 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 self.pending_lods.push_front(operation);
                 return Err(error);
             }
-            if let PendingLodOperation::Upload { bytes, .. } = operation {
-                self.pending_lod_bytes = self.pending_lod_bytes.saturating_sub(bytes);
+            if let PendingLodOperation::Upload { bytes, .. } = &operation {
+                let Some(next_bytes) = self.pending_lod_bytes.checked_sub(*bytes) else {
+                    self.pending_lods.push_front(operation);
+                    return Err("Pending GLES2 LOD queue byte accounting underflow after upload".to_owned());
+                };
+                self.pending_lod_bytes = next_bytes;
             }
             completed += 1;
         }
