@@ -244,6 +244,22 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
         (frame.run_count && !frame.runs) || (frame.patch_count && !frame.patches)) {
         error_ = "Invalid HUD frame"; return false;
     }
+    for (float value : frame.end_portal) {
+        if (!std::isfinite(value)) {
+            error_ = "HUD portal uniforms must contain only finite values";
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < frame.vertex_count; ++i) {
+        const Gles2HudVertex& vertex = frame.vertices[i];
+        if (!std::isfinite(vertex.position[0]) || !std::isfinite(vertex.position[1]) ||
+            !std::isfinite(vertex.uv[0]) || !std::isfinite(vertex.uv[1]) ||
+            !std::isfinite(vertex.depth) || !std::isfinite(vertex.glint_uv[0]) ||
+            !std::isfinite(vertex.glint_uv[1]) || !std::isfinite(vertex.text)) {
+            error_ = "HUD vertex data must contain only finite values";
+            return false;
+        }
+    }
     // Validate the complete draw list before touching GL state. A malformed
     // late run must not leave vertex attributes, depth or blending enabled.
     for (std::size_t i = 0; i < frame.run_count; ++i) {
