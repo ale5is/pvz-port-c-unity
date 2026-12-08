@@ -1484,11 +1484,14 @@ impl Runtime {
         if !self.initialized && !self.hud_ready {
             return Err("GLES2 HUD or terrain assets must be initialized before presenting a frame".to_owned());
         }
+        let frame_context_generation = self.context_generation;
         self.ensure_context_current()?;
-        // Context recovery may replace the backend and invalidate the HUD that
-        // was drawn immediately before this call. Never swap that empty frame.
-        if !self.initialized && !self.hud_ready {
-            return Err("GLES2 context changed before presentation; redraw the HUD on the restored context".to_owned());
+        // Recovery invalidates every draw submitted earlier in this frame,
+        // including terrain when assets were restored successfully. Never swap
+        // a cleared or partially restored back buffer from the replacement context.
+        if self.context_generation != frame_context_generation {
+            self.hud_ready = false;
+            return Err("GLES2 context changed before presentation; redraw the complete frame on the restored context".to_owned());
         }
         self.egl.present()
     }
