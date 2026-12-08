@@ -64,7 +64,7 @@ for marker in (
     "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
     "PendingLodOperation::Upload { mesh, bytes, .. }",
     "Self::pending_lod_mesh_bytes(mesh)?",
-    "Pending GLES2 LOD mesh capacity changed while queued",,
+    "Pending GLES2 LOD mesh capacity changed while queued",
     "measured != self.pending_lod_bytes",
     "measured > MAX_PENDING_LOD_BYTES",
     "self.pending_lod_queue_accounting()?",
