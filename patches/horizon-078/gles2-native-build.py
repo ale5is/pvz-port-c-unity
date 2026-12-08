@@ -830,8 +830,10 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        if sections == 0 || i64::from(min_y) + i64::from(sections) > i64::from(i32::MAX) + 1 {
-            return Err("Invalid GLES2 world section layout".to_owned());
+        if sections == 0 || sections > 1024
+            || i64::from(min_y) + i64::from(sections) > i64::from(i32::MAX) + 1
+        {
+            return Err("Invalid GLES2 world section layout (expected 1..=1024 sections)".to_owned());
         }
         let mut next = std::collections::HashMap::<(i32, i32), std::collections::HashSet<i32>>::new();
         for key in self.cached_sections.keys() {
