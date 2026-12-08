@@ -165,6 +165,12 @@ if "void clear_gl_errors()" not in hud_source or "i < 16" not in hud_source:
 if hud_source.count("clear_gl_errors();") < 2:
     raise SystemExit("BLOCKED: HUD texture and glyph uploads must isolate prior GL errors")
 
+for create_marker in ("program_ = glCreateProgram();", "portal_program_ = glCreateProgram();"):
+    create_at = hud_source.find(create_marker)
+    clear_at = hud_source.rfind("clear_gl_errors();", 0, create_at)
+    if create_at < 0 or clear_at < 0:
+        raise SystemExit("BLOCKED: HUD program allocation must isolate stale GL errors: " + create_marker)
+
 for marker in (
     'if (!program_)',
     'Could not allocate GLES2 HUD program',
