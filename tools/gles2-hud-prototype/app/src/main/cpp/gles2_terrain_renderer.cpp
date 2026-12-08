@@ -277,6 +277,7 @@ uniform sampler2D u_lightmap;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
+uniform float u_nether_lighting;
 uniform vec4 u_fog_color;
 uniform vec2 u_fog_range;
 varying mediump vec2 v_uv;
@@ -383,8 +384,12 @@ varying mediump float v_opaque;
 varying mediump float v_distance;
 
 float entity_directional_light(vec3 normal) {
-    vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
-    vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
+    vec3 l0 = u_nether_lighting > 0.5
+        ? normalize(vec3(1.0, 1.0, 0.0))
+        : normalize(vec3(0.2, 1.0, -0.7));
+    vec3 l1 = u_nether_lighting > 0.5
+        ? normalize(vec3(-1.0, 1.0, 0.0))
+        : normalize(vec3(-0.2, 1.0, 0.7));
     return min(1.0, (max(0.0, dot(l0, normal)) +
                      max(0.0, dot(l1, normal))) * 0.6 + 0.4);
 }
@@ -636,6 +641,7 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->atlas_size = glGetUniformLocation(program, "u_atlas_size");
     uniforms->sprite_size = glGetUniformLocation(program, "u_sprite_size");
     uniforms->direct_uv = glGetUniformLocation(program, "u_direct_uv");
+    uniforms->nether_lighting = glGetUniformLocation(program, "u_nether_lighting");
     uniforms->terrain_atlas = glGetUniformLocation(program, "u_terrain_atlas");
     uniforms->lightmap = glGetUniformLocation(program, "u_lightmap");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
@@ -1448,7 +1454,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                        const float section_origin[3], const float camera_position[3],
                                        const float fog_color[4], const float fog_range[2],
                                              std::uint32_t lod_fade_code, std::uint32_t lod_level,
-                                             bool direct_uv) {
+                                             bool direct_uv, bool nether_lighting) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1462,6 +1468,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                 static_cast<float>(atlas_width_), static_cast<float>(atlas_height_));
     if (uniforms.sprite_size >= 0) glUniform1f(uniforms.sprite_size, static_cast<float>(sprite_size_));
     if (uniforms.direct_uv >= 0) glUniform1f(uniforms.direct_uv, direct_uv ? 1.0f : 0.0f);
+    if (uniforms.nether_lighting >= 0) glUniform1f(uniforms.nether_lighting, nether_lighting ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_texture_);
     if (uniforms.terrain_atlas >= 0) glUniform1i(uniforms.terrain_atlas, 0);
@@ -1503,7 +1510,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
     const float camera_position[3], const float fog_color[4], const float fog_range[2],
-    bool additive) {
+    bool additive, bool nether_lighting) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
@@ -1573,7 +1580,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         draw_buffer_range(translucent_program_, translucent_uniforms_, transient, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
-                          fog_color, fog_range, 0u, 0u, true);
+                          fog_color, fog_range, 0u, 0u, true, nether_lighting);
     }
     // The scoped draw-state guard restores depth, blend and program state.
     // Delete the transient VBO only after attribute pointers have been restored.
