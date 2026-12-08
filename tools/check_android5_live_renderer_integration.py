@@ -106,6 +106,24 @@ else:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
+    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", entity_stage + 1)
+    hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
+    if entity_stage < 0 or additive_stage < 0 or hud_stage < 0 or not entity_stage < additive_stage < hud_stage:
+        blockers.append("GLES2 entity and additive geometry must be drawn after terrain and before the HUD")
+    for marker in (
+        "copy_entity_vertices(frame.entities, *camera)",
+        "copy_entity_vertices(frame.additive, *camera)",
+        "pub(crate) struct Gles2EntityVertex",
+        "size_of::<Gles2EntityVertex>() == 48",
+        "u_direct_uv",
+        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+    ):
+        if marker not in native_build and marker != "u_direct_uv":
+            blockers.append("GLES2 entity frame adapter is missing " + marker)
+    terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    if "u_direct_uv" not in terrain_renderer_cpp:
+        blockers.append("GLES2 entity shader does not sample the shared atlas with direct entity UVs")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
 native_game_backend = read("patches/horizon-078/renderer-native-game-backend.py")
