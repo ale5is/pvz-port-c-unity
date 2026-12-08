@@ -50,6 +50,57 @@ private:
     GLint array_buffer_ = 0;
 };
 
+class VertexAttribState {
+public:
+    static constexpr GLuint kFirstAttribute = 0;
+    static constexpr GLuint kAttributeCount = 8;
+
+    VertexAttribState() {
+        for (GLuint index = kFirstAttribute; index < kFirstAttribute + kAttributeCount; ++index) {
+            Attribute& attribute = attributes_[index];
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &attribute.enabled);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_SIZE, &attribute.size);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_TYPE, &attribute.type);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &attribute.normalized);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &attribute.stride);
+            glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &attribute.buffer);
+            glGetVertexAttribPointerv(index, GL_VERTEX_ATTRIB_ARRAY_POINTER, &attribute.pointer);
+        }
+    }
+
+    ~VertexAttribState() {
+        GLint current_array_buffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &current_array_buffer);
+        for (GLuint index = kFirstAttribute; index < kFirstAttribute + kAttributeCount; ++index) {
+            const Attribute& attribute = attributes_[index];
+            if (attribute.buffer != 0) {
+                glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(attribute.buffer));
+                glVertexAttribPointer(index, attribute.size, static_cast<GLenum>(attribute.type),
+                                      static_cast<GLboolean>(attribute.normalized),
+                                      attribute.stride, attribute.pointer);
+            }
+            if (attribute.enabled) glEnableVertexAttribArray(index);
+            else glDisableVertexAttribArray(index);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(current_array_buffer));
+    }
+
+    VertexAttribState(const VertexAttribState&) = delete;
+    VertexAttribState& operator=(const VertexAttribState&) = delete;
+
+private:
+    struct Attribute {
+        GLint enabled = GL_FALSE;
+        GLint size = 4;
+        GLint type = GL_FLOAT;
+        GLint normalized = GL_FALSE;
+        GLint stride = 0;
+        GLint buffer = 0;
+        void* pointer = nullptr;
+    };
+    Attribute attributes_[kAttributeCount];
+};
+
 class TextureUploadState {
 public:
     explicit TextureUploadState(GLenum texture_unit) : texture_unit_(texture_unit) {
@@ -1309,6 +1360,9 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              std::uint32_t lod_fade_code, std::uint32_t lod_level,
                                              bool direct_uv) {
     if (!program || !buffer || count <= 0) return;
+    // Vertex attribute enable flags, formats, pointers and backing buffers are
+    // shared context state. Restore the caller's descriptors after this pass.
+    VertexAttribState vertex_attrib_state;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);
