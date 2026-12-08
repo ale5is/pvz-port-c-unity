@@ -272,6 +272,27 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
 namespace {
 bool recreate_context(PavoEglOwner* owner) {
     if (!owner || owner->display == EGL_NO_DISPLAY || owner->surface == EGL_NO_SURFACE) return false;
+    // A previous recovery attempt may have failed while unbinding or destroying
+    // its replacement context. Never overwrite that handle with a new one:
+    // first retry detaching it and release it, or preserve it for a later retry.
+    if (owner->context != EGL_NO_CONTEXT) {
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
+            const EGLint error = eglGetError();
+            if (error == EGL_CONTEXT_LOST) {
+                invalidate_lost_context(owner);
+            } else {
+                set_error(owner, "eglMakeCurrent before retrying context recovery", error);
+                return false;
+            }
+        }
+        if (owner->context != EGL_NO_CONTEXT) {
+            if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE) {
+                fail(owner, "eglDestroyContext before retrying context recovery");
+                return false;
+            }
+            owner->context = EGL_NO_CONTEXT;
+        }
+    }
     const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
     owner->context = eglCreateContext(owner->display, owner->config, EGL_NO_CONTEXT, attributes);
     if (owner->context == EGL_NO_CONTEXT) {
