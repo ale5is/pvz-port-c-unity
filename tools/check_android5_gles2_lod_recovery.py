@@ -92,6 +92,8 @@ stream_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles
 stream_source = stream_patcher.read_text(encoding="utf-8")
 native_backend_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-native-game-backend.py"
 native_backend_source = native_backend_patcher.read_text(encoding="utf-8")
+workflow_path = Path(__file__).resolve().parents[1] / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+workflow_source = workflow_path.read_text(encoding="utf-8")
 adapter_checks = {
     "native stream adapter validates the revision-aware LOD upload signature":
         '"self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)"' in stream_source and
@@ -100,6 +102,12 @@ adapter_checks = {
         "let revision = super::NativeTerrainStreamBackend::native_lod_detail_revision(backend);" in native_backend_source and
         "backend, generation, revision, (0, 0, 0), mesh," in native_backend_source and
         "backend, generation, revision, (0, 0, 0), mesh.clone()," in native_backend_source,
+    "workflow installs native streaming adapters before running the combined LOD backend checker":
+        workflow_source.count("python3 tools/check_android5_lod_backend.py") == 1 and
+        workflow_source.index("python3 patches/horizon-078/gles2-native-stream-adapter.py") <
+            workflow_source.index("python3 patches/horizon-078/gles2-native-lod-queue.py") <
+            workflow_source.index("python3 patches/horizon-078/renderer-native-game-backend.py") <
+            workflow_source.index("python3 tools/check_android5_lod_backend.py"),
 }
 checks.update(queue_checks)
 checks.update(adapter_checks)
