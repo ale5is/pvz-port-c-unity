@@ -441,6 +441,15 @@ for marker in ('elif "rgba8888_attributes" in source and "rgb565_attributes" in 
         raise SystemExit("FAIL: EGL diagnostics helper must preserve the live RGB565 fallback: " + marker)
 print("PASS: EGL diagnostics helper is compatible with the live fallback implementation")
 
+for marker in ("eglQueryString(owner->display, EGL_VERSION)",
+               "glGetString(GL_VENDOR)", "glGetString(GL_RENDERER)",
+               "glGetString(GL_VERSION)", "EGL ready: version=%s GLES vendor=%s renderer=%s"):
+    if marker not in egl_native_text:
+        raise SystemExit("FAIL: EGL startup must log actual display/driver identity: " + marker)
+print("PASS: EGL startup logs EGL and GLES driver identity")
+
+
+
 
 
 
