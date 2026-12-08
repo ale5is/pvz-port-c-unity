@@ -793,6 +793,11 @@ pub(crate) struct Runtime {
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
     recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
+    /// Active dimension layout and exact section coverage used by far-terrain LOD.
+    detail_min_y: i32,
+    detail_sections: u32,
+    detail_columns: std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>,
+    detail_revision: u64,
     cached_lods: std::collections::HashMap<[i32; 3], CachedLod>,
     retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>,
 }
@@ -808,6 +813,8 @@ impl Runtime {
             surface_attached: true, initialized: false, hud_ready: false,
             cached_assets: None, recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
+            detail_min_y: 0, detail_sections: 0,
+            detail_columns: std::collections::HashMap::new(), detail_revision: 0,
             cached_lods: std::collections::HashMap::new(),
             retiring_lods: std::collections::HashMap::new(),
         })
@@ -815,6 +822,92 @@ impl Runtime {
 
     pub(crate) fn window_generation(&self) -> WindowGeneration {
         self.window_generation.active()
+    }
+
+    /// Rebuild exact vertical section coverage when the active dimension changes.
+    pub(crate) fn set_world_layout(
+        &mut self, generation: WindowGeneration, min_y: i32, sections: u32,
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        if sections == 0 || i64::from(min_y) + i64::from(sections) > i64::from(i32::MAX) + 1 {
+            return Err("Invalid GLES2 world section layout".to_owned());
+        }
+        let mut next = std::collections::HashMap::<(i32, i32), std::collections::HashSet<i32>>::new();
+        for key in self.cached_sections.keys() {
+            let y = i64::from(key[1]) - i64::from(min_y);
+            if (0..i64::from(sections)).contains(&y) {
+                next.entry((key[0], key[2])).or_default().insert(key[1]);
+            }
+        }
+        let old_complete = self.complete_detail_columns();
+        let next_complete = Self::complete_detail_columns_for(&next, min_y, sections);
+        let next_revision = if old_complete != next_complete {
+            self.detail_revision.checked_add(1)
+                .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
+        } else {
+            self.detail_revision
+        };
+        self.detail_min_y = min_y;
+        self.detail_sections = sections;
+        self.detail_columns = next;
+        self.detail_revision = next_revision;
+        Ok(())
+    }
+
+    fn complete_detail_columns_for(
+        columns: &std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>,
+        min_y: i32, sections: u32,
+    ) -> Vec<(i32, i32)> {
+        let end = i64::from(min_y) + i64::from(sections);
+        let mut complete: Vec<_> = columns.iter()
+            .filter_map(|(&(x, z), ys)| {
+                (ys.len() == sections as usize
+                    && (0..sections).all(|offset| {
+                        let y = i64::from(min_y) + i64::from(offset);
+                        y < end && ys.contains(&(y as i32))
+                    }))
+                    .then_some((x, z))
+            })
+            .collect();
+        complete.sort_unstable();
+        complete
+    }
+
+    pub(crate) fn complete_detail_columns(&self) -> Vec<(i32, i32)> {
+        Self::complete_detail_columns_for(
+            &self.detail_columns, self.detail_min_y, self.detail_sections,
+        )
+    }
+
+    fn set_detail_section(&mut self, key: [i32; 3], meshed: bool) -> Result<(), String> {
+        if self.detail_sections == 0 { return Ok(()); }
+        let offset = i64::from(key[1]) - i64::from(self.detail_min_y);
+        if !(0..i64::from(self.detail_sections)).contains(&offset) {
+            return Err("GLES2 section key is outside the active world layout".to_owned());
+        }
+        let column = (key[0], key[2]);
+        let old_len = self.detail_columns.get(&column).map_or(0, |ys| ys.len());
+        let was_complete = old_len == self.detail_sections as usize;
+        let next_len = if meshed {
+            old_len.saturating_add(usize::from(
+                !self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]))
+            ))
+        } else {
+            old_len.saturating_sub(usize::from(
+                self.detail_columns.get(&column).is_some_and(|ys| ys.contains(&key[1]))
+            ))
+        };
+        let is_complete = next_len == self.detail_sections as usize;
+        let next_revision = if was_complete != is_complete {
+            self.detail_revision.checked_add(1)
+                .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
+        } else { self.detail_revision };
+        let ys = self.detail_columns.entry(column).or_default();
+        if meshed { ys.insert(key[1]); } else { ys.remove(&key[1]); }
+        if ys.is_empty() { self.detail_columns.remove(&column); }
+        self.detail_revision = next_revision;
+        Ok(())
     }
 
     fn ensure_window_generation(&self, expected: WindowGeneration) -> Result<(), String> {
@@ -1111,6 +1204,7 @@ impl Runtime {
         }
         self.ensure_context_current()?;
         self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;
+        self.set_detail_section(key, true)?;
         self.cached_sections.insert(key, replacement);
         self.recovery_cache_bytes = next_bytes;
         Ok(())
@@ -1225,8 +1319,15 @@ impl Runtime {
             })?;
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(removed_bytes)
             .ok_or_else(|| "Horizon section recovery-cache accounting underflow".to_owned())?;
+        let was_complete = self.complete_detail_columns().binary_search(&(x, z)).is_ok();
+        let next_revision = if was_complete {
+            self.detail_revision.checked_add(1)
+                .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
+        } else { self.detail_revision };
         self.renderer.remove_column(x, z)?;
         self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);
+        self.detail_columns.remove(&(x, z));
+        self.detail_revision = next_revision;
         self.recovery_cache_bytes = remaining_bytes;
         Ok(())
     }
@@ -1243,8 +1344,15 @@ impl Runtime {
                     .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?)
                     .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
             })?;
+        let had_complete_columns = !self.complete_detail_columns().is_empty();
+        let next_revision = if had_complete_columns {
+            self.detail_revision.checked_add(1)
+                .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
+        } else { self.detail_revision };
         self.renderer.clear_sections()?;
         self.cached_sections.clear();
+        self.detail_columns.clear();
+        self.detail_revision = next_revision;
         self.recovery_cache_bytes = retained_lod_bytes;
         Ok(())
     }
