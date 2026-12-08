@@ -37,7 +37,7 @@ for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod("
     if marker not in a: raise SystemExit("FAIL: native LOD API missing " + marker)
 for marker in (
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
-    "self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)",
+    "self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
     "self.remove_lod(generation, [key.0, key.1, key.2])",
     "self.clear_lods(generation)",
 ):
