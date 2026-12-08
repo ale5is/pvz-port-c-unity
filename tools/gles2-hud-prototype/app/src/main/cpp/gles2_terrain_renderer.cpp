@@ -149,6 +149,7 @@ uniform sampler2D u_terrain_atlas;
 uniform sampler2D u_lightmap;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
+uniform float u_direct_uv;
 uniform vec4 u_fog_color;
 uniform vec2 u_fog_range;
 varying mediump vec2 v_uv;
@@ -206,9 +207,10 @@ void main() {
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
     vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
-    vec2 atlas_uv = clamp(v_atlas_origin + tile_uv,
-                          v_atlas_origin + half_texel,
-                          v_atlas_origin + v_atlas_scale - half_texel);
+    vec2 terrain_uv = clamp(v_atlas_origin + tile_uv,
+                            v_atlas_origin + half_texel,
+                            v_atlas_origin + v_atlas_scale - half_texel);
+    vec2 atlas_uv = mix(terrain_uv, v_uv, step(0.5, u_direct_uv));
     vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
     if (texel.a < 0.5 && v_opaque < 0.5) discard;
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
@@ -234,6 +236,7 @@ uniform sampler2D u_terrain_atlas;
 uniform sampler2D u_lightmap;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
+uniform float u_direct_uv;
 uniform vec4 u_fog_color;
 uniform vec2 u_fog_range;
 varying mediump vec2 v_uv;
@@ -249,9 +252,10 @@ void main() {
     vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
     vec2 half_texel = 0.5 / u_atlas_size;
     vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
-    vec2 atlas_uv = clamp(v_atlas_origin + tile_uv,
-                          v_atlas_origin + half_texel,
-                          v_atlas_origin + v_atlas_scale - half_texel);
+    vec2 terrain_uv = clamp(v_atlas_origin + tile_uv,
+                            v_atlas_origin + half_texel,
+                            v_atlas_origin + v_atlas_scale - half_texel);
+    vec2 atlas_uv = mix(terrain_uv, v_uv, step(0.5, u_direct_uv));
     vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
@@ -386,6 +390,7 @@ void Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->fog_range = glGetUniformLocation(program, "u_fog_range");
     uniforms->atlas_size = glGetUniformLocation(program, "u_atlas_size");
     uniforms->sprite_size = glGetUniformLocation(program, "u_sprite_size");
+    uniforms->direct_uv = glGetUniformLocation(program, "u_direct_uv");
     uniforms->terrain_atlas = glGetUniformLocation(program, "u_terrain_atlas");
     uniforms->lightmap = glGetUniformLocation(program, "u_lightmap");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
@@ -1152,7 +1157,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              GLuint buffer, GLint first, GLsizei count, const float* mvp,
                                        const float section_origin[3], const float camera_position[3],
                                        const float fog_color[4], const float fog_range[2],
-                                             std::uint32_t lod_fade_code, std::uint32_t lod_level) {
+                                             std::uint32_t lod_fade_code, std::uint32_t lod_level,
+                                             bool direct_uv) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1165,6 +1171,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.atlas_size >= 0) glUniform2f(uniforms.atlas_size,
                 static_cast<float>(atlas_width_), static_cast<float>(atlas_height_));
     if (uniforms.sprite_size >= 0) glUniform1f(uniforms.sprite_size, static_cast<float>(sprite_size_));
+    if (uniforms.direct_uv >= 0) glUniform1f(uniforms.direct_uv, direct_uv ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_texture_);
     if (uniforms.terrain_atlas >= 0) glUniform1i(uniforms.terrain_atlas, 0);
@@ -1260,7 +1267,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         draw_buffer_range(translucent_program_, translucent_uniforms_, transient, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
-                          fog_color, fog_range);
+                          fog_color, fog_range, 0u, 0u, true);
     }
     glDeleteBuffers(1, &transient);
     glDepthMask(GL_TRUE);
