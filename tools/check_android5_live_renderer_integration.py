@@ -132,6 +132,19 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
+    # reach the GLES2 entity shader instead of silently using overworld vectors.
+    bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+    bridge_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+    for source, markers, label in (
+        (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
+        (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
+        (bridge_cpp, ("nether_lighting != 0",), "GLES2 bridge dispatch"),
+        (terrain_renderer_cpp, ("u_nether_lighting", "normalize(vec3(1.0, 1.0, 0.0))", "normalize(vec3(-1.0, 1.0, 0.0))"), "GLES2 entity shader"),
+    ):
+        for marker in markers:
+            if marker not in source:
+                blockers.append(label + " does not propagate Nether cardinal lighting: " + marker)
     # This renderer shares one EGL context with the HUD and other passes.
     # Restore every vertex attribute descriptor touched by draw_buffer_range.
     vertex_state_start = terrain_renderer_cpp.find("class VertexAttribState")
