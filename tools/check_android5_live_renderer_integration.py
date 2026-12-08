@@ -193,6 +193,9 @@ for marker in (
     "pub(crate) fn queue_lod_mesh(",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
+    "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
+    "measured != self.pending_lod_bytes",
+    "self.pending_lod_queue_accounting()?",
 ):
     if marker not in egl:
         blockers.append("Generated GLES2 Runtime lacks bounded LOD queue state/operation " + marker)
