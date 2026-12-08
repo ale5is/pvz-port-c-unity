@@ -78,6 +78,10 @@ queue_checks = {
     "queued LOD uploads discard stale detail revisions instead of blocking newer work":
         "if *detail_revision != self.detail_revision" in queue_source and
         "self.upload_lod_mesh(\n                                *queued_generation, *detail_revision, *key, mesh," in queue_source,
+    "detail-layout changes clear queued LOD operations before they can consume the new queue budget":
+        "All queued LOD work was produced for the previous detail layout." in queue_source and
+        "self.pending_lods.clear();" in queue_source and
+        "self.pending_lod_bytes = 0;" in queue_source,
 }
 checks.update(queue_checks)
 
