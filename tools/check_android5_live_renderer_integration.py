@@ -130,6 +130,7 @@ else:
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
+        "texel.a * v_color.a",
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
