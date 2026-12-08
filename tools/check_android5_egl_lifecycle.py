@@ -146,11 +146,15 @@ require(
         "++owner->context_generation;",
     ),
 )
+swap_start = native_text.find('extern "C" int pavo_egl_swap(')
+swap_end = native_text.find('extern "C" void pavo_egl_destroy(', swap_start)
+if swap_start < 0 or swap_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL swap implementation")
+swap_source = native_text[swap_start:swap_end]
 require_order(
-    native_text,
+    swap_source,
     "Successful EGL presentation clears a stale diagnostic after the swap",
     (
-        "extern \"C\" int pavo_egl_swap(",
         "eglSwapBuffers(owner->display, owner->surface)",
         "owner->error.clear();",
         "return 1;",
