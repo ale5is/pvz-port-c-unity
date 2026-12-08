@@ -198,7 +198,7 @@ else:
     else:
         hud_state = hud_renderer_cpp[hud_state_start:hud_state_end]
         for marker in ("GL_CURRENT_PROGRAM", "GL_VIEWPORT", "GL_SCISSOR_BOX",
-                       "GL_COLOR_WRITEMASK", "GL_DEPTH_RANGE", "GL_DEPTH_FUNC",
+                       "GL_COLOR_WRITEMASK", "GL_DEPTH_RANGE", "GL_DEPTH_CLEAR_VALUE", "GL_DEPTH_FUNC",
                        "GL_DEPTH_WRITEMASK", "GL_BLEND_EQUATION_RGB",
                        "GL_BLEND_EQUATION_ALPHA", "GL_BLEND_SRC_RGB", "GL_BLEND_DST_RGB",
                        "GL_BLEND_SRC_ALPHA", "GL_BLEND_DST_ALPHA",
@@ -206,7 +206,7 @@ else:
                        "GL_VERTEX_ATTRIB_ARRAY_TYPE", "GL_VERTEX_ATTRIB_ARRAY_NORMALIZED",
                        "GL_VERTEX_ATTRIB_ARRAY_STRIDE", "GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING",
                        "glGetVertexAttribPointerv", "glVertexAttribPointer",
-                       "glBlendEquationSeparate", "glBlendFuncSeparate", "glUseProgram"):
+                       "glBlendEquationSeparate", "glBlendFuncSeparate", "glClearDepthf", "glUseProgram"):
             if marker not in hud_state:
                 blockers.append("GLES2 HUD state restoration is missing " + marker)
         hud_draw = hud_renderer_cpp[hud_draw_start:hud_draw_end]
