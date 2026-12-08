@@ -1495,6 +1495,35 @@ impl Runtime {
     }
 }
 
+#[cfg(test)]
+mod detail_coverage_tests {
+    use super::Runtime;
+    use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn only_columns_with_every_dimension_section_are_complete() {
+        let mut columns = HashMap::<(i32, i32), HashSet<i32>>::new();
+        columns.insert((4, 8), [-4, -3, -2].into_iter().collect());
+        columns.insert((5, 8), [-4, -3].into_iter().collect());
+        columns.insert((6, 8), [-4, -3, -2, -1].into_iter().collect());
+        assert_eq!(
+            Runtime::complete_detail_columns_for(&columns, -4, 3),
+            vec![(4, 8)],
+        );
+    }
+
+    #[test]
+    fn complete_column_order_is_deterministic() {
+        let mut columns = HashMap::<(i32, i32), HashSet<i32>>::new();
+        columns.insert((9, -2), [0, 1].into_iter().collect());
+        columns.insert((-3, 7), [0, 1].into_iter().collect());
+        assert_eq!(
+            Runtime::complete_detail_columns_for(&columns, 0, 2),
+            vec![(-3, 7), (9, -2)],
+        );
+    }
+}
+
 impl Drop for Runtime {
     fn drop(&mut self) {
         // Backend::drop issues GL deletes. They are valid only while this EGL
