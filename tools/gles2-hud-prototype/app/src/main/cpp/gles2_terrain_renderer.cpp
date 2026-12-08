@@ -1203,6 +1203,78 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
+bool Gles2TerrainRenderer::draw_entity_batch(
+    const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
+    const float camera_position[3], const float fog_color[4], const float fog_range[2]) {
+    if (!check_owner_thread("draw_entity_batch")) return false;
+    error_[0] = '\0';
+    if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
+        !fog_color || !fog_range || !solid_program_ || !translucent_program_) {
+        std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
+        return false;
+    }
+    if (count == 0) return true;
+    if (count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
+        count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2TerrainVertex)) {
+        std::snprintf(error_, sizeof(error_), "GLES2 entity batch exceeds the draw or allocation limit");
+        return false;
+    }
+    const auto finite = [](const float* values, std::size_t n) {
+        return std::all_of(values, values + n,
+                           [](float value) { return std::isfinite(value); });
+    };
+    if (!finite(mvp, 16) || !finite(camera_position, 3) ||
+        !finite(fog_color, 4) || !finite(fog_range, 2)) {
+        std::snprintf(error_, sizeof(error_), "GLES2 entity frame contains non-finite camera or fog values");
+        return false;
+    }
+    GLuint transient = 0;
+    glGenBuffers(1, &transient);
+    if (!transient) {
+        std::snprintf(error_, sizeof(error_), "Could not allocate transient GLES2 entity buffer");
+        return false;
+    }
+    {
+        ArrayBufferUploadState upload_state;
+        glBindBuffer(GL_ARRAY_BUFFER, transient);
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(count * sizeof(Gles2TerrainVertex)),
+                     vertices, GL_STREAM_DRAW);
+    }
+    const GLenum upload_error = glGetError();
+    if (upload_error != GL_NO_ERROR) {
+        glDeleteBuffers(1, &transient);
+        std::snprintf(error_, sizeof(error_), "GLES2 entity buffer upload failed: 0x%x", upload_error);
+        return false;
+    }
+    const float origin[3] = {0.0f, 0.0f, 0.0f};
+    {
+        TerrainDrawBindings draw_bindings;
+        clear_gl_errors();
+        glDisable(GL_CULL_FACE);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        draw_buffer_range(translucent_program_, translucent_uniforms_, transient, 0,
+                          static_cast<GLsizei>(count), mvp, origin, camera_position,
+                          fog_color, fog_range);
+    }
+    glDeleteBuffers(1, &transient);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glUseProgram(0);
+    const GLenum draw_error = glGetError();
+    if (draw_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_), "GLES2 entity draw failed: 0x%x", draw_error);
+        return false;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
                                 const float camera_position[3], const float fog_color[4],
                                 const float fog_range[2]) {
