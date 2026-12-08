@@ -179,7 +179,7 @@ if "while (glGetError() != GL_NO_ERROR)" in terrain_source:
 if "stale" not in terrain_source or "i < 16" not in terrain_source:
     raise SystemExit("BLOCKED: terrain GL error draining must be bounded")
 link_start = terrain_source.find("GLuint link_program(")
-link_end = terrain_source.find("\\n}", link_start)
+link_end = terrain_source.find("\n}", link_start)
 link_body = terrain_source[link_start:link_end]
 if not (0 <= link_start < link_end):
     raise SystemExit("BLOCKED: cannot isolate terrain link_program()")
