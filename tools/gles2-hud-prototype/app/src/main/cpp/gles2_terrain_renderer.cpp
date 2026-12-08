@@ -1387,6 +1387,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         std::snprintf(error_, sizeof(error_), "GLES2 entity frame contains non-finite camera or fog values");
         return false;
     }
+    if (!terrain_vertices_are_finite(vertices, count)) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
+        return false;
+    }
     // Do not let an unrelated error left by an earlier renderer pass be
     // attributed to this transient allocation or its upload.
     clear_gl_errors();
