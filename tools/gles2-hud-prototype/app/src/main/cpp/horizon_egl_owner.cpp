@@ -375,6 +375,9 @@ extern "C" int pavo_egl_begin_frame(PavoEglOwner* owner, float red, float green,
     while (glGetError() != GL_NO_ERROR) {}
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_BLEND);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glClearDepthf(1.0f);
