@@ -62,6 +62,7 @@ The native owner exposes a context-generation counter through `pavo_egl_context_
 
 - Treat `EGL_BAD_NATIVE_WINDOW`, `EGL_CONTEXT_LOST`, failed `eglMakeCurrent`, and failed `eglSwapBuffers` as lifecycle transitions, not as ignorable frame errors.
 - On `EGL_CONTEXT_LOST`, invalidate all GPU handles and rebuild from CPU-side atlas, lightmap, mesh and shader data.
+- Destroying a lost `EGLContext` is still a checked lifecycle operation. If `eglDestroyContext` fails, preserve its handle, report the EGL error, and stop before creating a replacement or releasing ownership that depends on successful cleanup. A later owner-thread lifecycle call may retry destruction.
 - On a failed attach/recreate, do not continue drawing against the previous generation. Keep the app paused or surface-less and report the failure to the existing Android diagnostics path.
 - Do not busy-loop while detached or suspended. Frame scheduling must stop until a valid surface is attached.
 - Shutdown must be idempotent: repeated pause/exit callbacks must not double-release the native window or destroy an EGL handle twice.
