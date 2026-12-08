@@ -46,6 +46,17 @@ source = once(source,
     "Loading constructor")
 
 source = once(source,
+    "    fn prepare_renderer(&mut self) -> Result<()> {",
+    """    fn prepare_renderer(&mut self) -> Result<()> {
+        // The native Runtime owns EGL on this event thread. Never start the
+        // legacy WGPU replacement worker while that context is active.
+        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Ok(());
+        }""",
+    "Loading GLES2 prevents WGPU replacement preparation")
+
+source = once(source,
     "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
     """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.surface_lost = false;
@@ -233,6 +244,8 @@ for marker in (
     "renderer.suspend(generation)",
     "renderer.draw_pages(generation, &batch, atlas, size)",
     "renderer.present(generation)",
+    "Loading GLES2 prevents WGPU replacement preparation",
+    "self.gles2.is_some()",
     "complete Horizon Game frame backend is not integrated yet",
 ):
     if marker not in source:
