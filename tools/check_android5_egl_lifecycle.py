@@ -155,6 +155,7 @@ require(
         'owner->error = "EGL resize requires non-null width and height outputs";',
         'owner->error = "EGL resume requires a non-null native window";',
         'owner->error = "EGL resume requires an initialized display";',
+        'owner->error = "EGL suspend requires an initialized display";',
     ),
 )
 resize_start = native_text.find('extern "C" int pavo_egl_resize(')
