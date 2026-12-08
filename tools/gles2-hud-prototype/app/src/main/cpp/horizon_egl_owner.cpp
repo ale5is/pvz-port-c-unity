@@ -204,6 +204,15 @@ extern "C" PavoEglOwner* pavo_egl_create(void* native_window) {
             discard_failed_creation(owner);
             return nullptr;
         }
+        EGLint red = 0, green = 0, blue = 0, alpha = 0, depth = 0;
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_RED_SIZE, &red);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_GREEN_SIZE, &green);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_BLUE_SIZE, &blue);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_ALPHA_SIZE, &alpha);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_DEPTH_SIZE, &depth);
+        __android_log_print(ANDROID_LOG_INFO, "PavoEGL",
+            "Selected ES2 config: red=%d green=%d blue=%d alpha=%d depth=%d",
+            red, green, blue, alpha, depth);
         EGLint format = 0;
         if (eglGetConfigAttrib(owner->display, owner->config, EGL_NATIVE_VISUAL_ID, &format) != EGL_TRUE ||
             ANativeWindow_setBuffersGeometry(owner->window, 0, 0, format) != 0) {
