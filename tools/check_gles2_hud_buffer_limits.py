@@ -146,7 +146,7 @@ if "error_.clear();" not in release_body:
     raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
 initialize_body_start = hud_source.find("bool Gles2HudRenderer::initialize(")
-initialize_body_end = hud_source.find("\\nbool Gles2HudRenderer::draw(", initialize_body_start)
+initialize_body_end = hud_source.find("\nbool Gles2HudRenderer::draw(", initialize_body_start)
 initialize_body = hud_source[initialize_body_start:initialize_body_end]
 for marker in ("fail_after_cleanup", "const std::string failure = error_;", "error_ = failure;"):
     if marker not in initialize_body:
