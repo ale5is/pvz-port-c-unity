@@ -131,7 +131,15 @@ else:
     # malformed streamed vertex must not poison culling or shader coordinates.
     if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
         blockers.append("GLES2 VBO uploads do not reject non-finite vertex attributes")
-    if "if (!terrain_vertices_are_finite(vertices, count))" not in terrain_renderer_cpp:
+        entity_batch_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+    entity_batch_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_batch_start)
+    if entity_batch_start < 0 or entity_batch_end < 0:
+        blockers.append("Cannot isolate transient GLES2 entity batch validation")
+    else:
+        entity_batch = terrain_renderer_cpp[entity_batch_start:entity_batch_end]
+        if "if (!terrain_vertices_are_finite(vertices, count))" not in entity_batch:
+            blockers.append("Transient GLES2 entity uploads do not reject non-finite vertex attributes")
+if "if (!terrain_vertices_are_finite(vertices, count))" not in terrain_renderer_cpp:
         blockers.append("GLES2 VBO upload path bypasses finite vertex validation")
     for field in ("vertex.position", "vertex.uv", "vertex.atlas_origin", "vertex.atlas_scale", "vertex.opaque_layer"):
         if field not in terrain_renderer_cpp:
