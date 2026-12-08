@@ -302,6 +302,45 @@ for method in ("initialize", "suspend", "resume", "begin_frame", "upload_horizon
 begin_frame_start = runtime_source.index("pub(crate) fn begin_frame(")
 begin_frame_end = runtime_source.index("pub(crate) fn upload_horizon_section(", begin_frame_start)
 begin_frame_source = runtime_source[begin_frame_start:begin_frame_end]
+initialize_start = runtime_source.index("pub(crate) fn initialize(")
+initialize_end = runtime_source.index("/// Release only the native window surface", initialize_start)
+initialize_source = runtime_source[initialize_start:initialize_end]
+require_order(
+    initialize_source,
+    "Texture recovery dimensions and total cache budget are checked before allocating CPU copies",
+    (
+        "if layers == 0 || sprite_size <= 0",
+        "let expected_sprite_bytes = layers",
+        "let expected_lightmap_bytes =",
+        "if sprite_pixels.len() != expected_sprite_bytes",
+        "let initial_asset_bytes =",
+        "if initial_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES",
+        "let mut cached_sprites = Vec::new();",
+    ),
+)
+lightmap_start = runtime_source.index("pub(crate) fn update_lightmap(")
+atlas_start = runtime_source.index("pub(crate) fn update_atlas_layer(", lightmap_start)
+asset_update_source = runtime_source[lightmap_start:runtime_source.index("\n}", atlas_start)]
+require(
+    asset_update_source,
+    "Animated atlas recovery validates layer bounds, exact RGBA dimensions and bounded memory",
+    (
+        "if layer as usize >= assets.layers",
+        "let expected_layer_bytes =",
+        "if rgba.len() != expected_layer_bytes",
+        "asset_recovery_bytes(assets)",
+        "MAX_ASSET_RECOVERY_CACHE_BYTES",
+    ),
+)
+require(
+    generator_text,
+    "Texture recovery cache remains bounded independently from terrain",
+    (
+        "const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;",
+        "fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize>",
+    ),
+)
+
 require_order(
     begin_frame_source,
     "A failed resume restoration is retried before the frame is rejected as uninitialized",
