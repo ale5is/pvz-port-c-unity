@@ -108,6 +108,9 @@ else:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
+native_game_backend = read("patches/horizon-078/renderer-native-game-backend.py")
+lod_backend_checker = read("tools/check_android5_lod_backend.py")
+workflow = read(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
@@ -205,6 +208,37 @@ for marker in (
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue patcher is missing " + marker)
+queue_upload_start = native_lod_queue.find("fn queue_native_lod(")
+queue_upload_end = native_lod_queue.find("fn queue_native_lod_removal(", queue_upload_start)
+queue_upload_impl = native_lod_queue[queue_upload_start:queue_upload_end]
+if queue_upload_start < 0 or queue_upload_end < 0:
+    blockers.append("Cannot isolate native queued LOD upload adapter")
+else:
+    for marker in (
+        "expected_detail_revision: u64",
+        "self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
+    ):
+        if marker not in queue_upload_impl:
+            blockers.append("Native queued LOD adapter does not forward revision: " + marker)
+queued_upload_start = native_lod_queue.find("fn upload_queued_native_lods(")
+queued_upload_end = native_lod_queue.find("\\n    }", queued_upload_start)
+queued_upload_impl = native_lod_queue[queued_upload_start:queued_upload_end]
+if queued_upload_start < 0 or "self.upload_queued_lods(generation, budget)" not in queued_upload_impl:
+    blockers.append("Native queued LOD adapter does not forward the frame upload budget")
+for marker in (
+    "self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
+    "self.upload_queued_lods(generation, budget)",
+):
+    if marker not in lod_backend_checker:
+        blockers.append("LOD backend checker does not guard adapter forwarding: " + marker)
+for marker in (
+    "python3 patches/horizon-078/gles2-native-stream-adapter.py",
+    "python3 patches/horizon-078/gles2-native-lod-queue.py",
+    "python3 patches/horizon-078/renderer-native-game-backend.py",
+    "python3 tools/check_android5_lod_backend.py",
+):
+    if marker not in workflow:
+        blockers.append("Android diagnostic workflow omits native adapter stage: " + marker)
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
