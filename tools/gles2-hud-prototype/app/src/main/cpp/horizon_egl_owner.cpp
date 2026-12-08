@@ -5,6 +5,9 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include <new>
 #include <string>
 #include <thread>
@@ -355,15 +358,35 @@ extern "C" int pavo_egl_resize(PavoEglOwner* owner, int* width, int* height) {
 
 extern "C" int pavo_egl_begin_frame(PavoEglOwner* owner, float red, float green, float blue, float alpha) {
     if (!on_owner_thread(owner) || !pavo_egl_make_current(owner)) return 0;
+    if (!std::isfinite(red) || !std::isfinite(green) ||
+        !std::isfinite(blue) || !std::isfinite(alpha)) {
+        owner->error = "Frame clear color must contain only finite values";
+        return 0;
+    }
     EGLint width = 0, height = 0;
     if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
         eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE ||
         width <= 0 || height <= 0) {
         fail(owner, "eglQuerySurface"); return 0;
     }
+    // glClear obeys the scissor rectangle and color/depth write masks.
+    // Reset these first so a previous HUD or portal pass cannot leave stale
+    // state that only clears part of the next world frame.
+    while (glGetError() != GL_NO_ERROR) {}
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
     glViewport(0, 0, width, height);
-    glClearColor(red, green, blue, alpha);
+    glClearColor(std::clamp(red, 0.0f, 1.0f), std::clamp(green, 0.0f, 1.0f),
+                 std::clamp(blue, 0.0f, 1.0f), std::clamp(alpha, 0.0f, 1.0f));
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        owner->error = "GLES2 frame clear failed (GL error)";
+        return 0;
+    }
+    owner->error.clear();
     return 1;
 }
 
