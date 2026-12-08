@@ -49,6 +49,12 @@ checks = {
     "dimension layout changes invalidate the far-terrain detail revision even when complete columns are unchanged":
         "let layout_changed = self.detail_min_y != min_y || self.detail_sections != sections;" in source and
         "if layout_changed || old_complete != next_complete" in source,
+    "asynchronous far meshes expose and validate the captured detail revision before staging":
+        "pub(crate) fn detail_revision(&self) -> u64" in source and
+        "expected_detail_revision: u64" in source and
+        "if expected_detail_revision != self.detail_revision" in source and
+        source.index("if expected_detail_revision != self.detail_revision") <
+            source.index("self.check_lod_cache_budget(key, mesh.solid.len()", source.index("pub(crate) fn upload_lod_mesh(")),
 }
 for label, passed in checks.items():
     if not passed:
