@@ -1212,7 +1212,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
-    const float camera_position[3], const float fog_color[4], const float fog_range[2]) {
+    const float camera_position[3], const float fog_color[4], const float fog_range[2],
+    bool additive) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
@@ -1264,7 +1265,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         glDepthMask(GL_FALSE);
         glEnable(GL_BLEND);
         glBlendEquation(GL_FUNC_ADD);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         draw_buffer_range(translucent_program_, translucent_uniforms_, transient, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
                           fog_color, fog_range, 0u, 0u, true);
