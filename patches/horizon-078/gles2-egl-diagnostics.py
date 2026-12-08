@@ -77,6 +77,24 @@ new_config = '''        const EGLint candidates[][15] = {
             red, green, blue, alpha, depth);'''
 if old_config in source:
     source = source.replace(old_config, new_config)
+elif "rgba8888_attributes" in source and "rgb565_attributes" in source:
+    # The live owner already has the more conservative 8888 -> RGB565 fallback.
+    # Do not replace it with the older diagnostic candidate list.
+    if "Selected ES2 config:" not in source:
+        marker = "        EGLint format = 0;\n"
+        if source.count(marker) != 1:
+            raise SystemExit("Could not locate selected EGL config for diagnostics")
+        config_log = '''        EGLint red = 0, green = 0, blue = 0, alpha = 0, depth = 0;
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_RED_SIZE, &red);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_GREEN_SIZE, &green);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_BLUE_SIZE, &blue);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_ALPHA_SIZE, &alpha);
+        (void)eglGetConfigAttrib(owner->display, owner->config, EGL_DEPTH_SIZE, &depth);
+        __android_log_print(ANDROID_LOG_INFO, "PavoEGL",
+            "Selected ES2 config: red=%d green=%d blue=%d alpha=%d depth=%d",
+            red, green, blue, alpha, depth);
+'''
+        source = source.replace(marker, config_log + marker)
 elif new_config not in source:
     raise SystemExit("Could not uniquely locate EGL config selection")
 
