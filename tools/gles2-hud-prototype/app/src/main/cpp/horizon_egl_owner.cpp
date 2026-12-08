@@ -290,11 +290,44 @@ bool recreate_context(PavoEglOwner* owner) {
         return false;
     }
     EGLint width = 0, height = 0;
-    if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) == EGL_TRUE &&
-        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) == EGL_TRUE &&
-        width > 0 && height > 0) {
-        glViewport(0, 0, width, height);
+    if (eglQuerySurface(owner->display, owner->surface, EGL_WIDTH, &width) != EGL_TRUE ||
+        eglQuerySurface(owner->display, owner->surface, EGL_HEIGHT, &height) != EGL_TRUE) {
+        fail(owner, "eglQuerySurface after context recreation");
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE) {
+            if (eglDestroyContext(owner->display, owner->context) == EGL_TRUE) {
+                owner->context = EGL_NO_CONTEXT;
+            } else {
+                fail(owner, "eglDestroyContext after failed surface query");
+            }
+        } else {
+            const EGLint error = eglGetError();
+            if (error == EGL_CONTEXT_LOST) {
+                invalidate_lost_context(owner);
+            } else {
+                set_error(owner, "eglMakeCurrent after failed surface query", error);
+            }
+        }
+        return false;
     }
+    if (width <= 0 || height <= 0) {
+        owner->error = "EGL context recreation returned a non-positive surface size";
+        if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE) {
+            if (eglDestroyContext(owner->display, owner->context) == EGL_TRUE) {
+                owner->context = EGL_NO_CONTEXT;
+            } else {
+                fail(owner, "eglDestroyContext after invalid surface size");
+            }
+        } else {
+            const EGLint error = eglGetError();
+            if (error == EGL_CONTEXT_LOST) {
+                invalidate_lost_context(owner);
+            } else {
+                set_error(owner, "eglMakeCurrent after invalid surface size", error);
+            }
+        }
+        return false;
+    }
+    glViewport(0, 0, width, height);
     owner->error.clear();
     return true;
 }
