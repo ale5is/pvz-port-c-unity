@@ -143,6 +143,11 @@ bool Gles2HudRenderer::create_program() {
     GLuint fs = compile_shader(GL_FRAGMENT_SHADER, kFragmentShader, &error_);
     if (!fs) { glDeleteShader(vs); return false; }
     program_ = glCreateProgram();
+    if (!program_) {
+        glDeleteShader(vs); glDeleteShader(fs);
+        error_ = "Could not allocate GLES2 HUD program";
+        return false;
+    }
     glAttachShader(program_, vs); glAttachShader(program_, fs);
     glBindAttribLocation(program_, 0, "a_position");
     glBindAttribLocation(program_, 1, "a_uv");
@@ -175,6 +180,11 @@ bool Gles2HudRenderer::create_program() {
     GLuint pfs = compile_shader(GL_FRAGMENT_SHADER, kPortalShader, &error_);
     if (!pvs || !pfs) { if (pvs) glDeleteShader(pvs); if (pfs) glDeleteShader(pfs); return false; }
     portal_program_ = glCreateProgram();
+    if (!portal_program_) {
+        glDeleteShader(pvs); glDeleteShader(pfs);
+        error_ = "Could not allocate GLES2 end portal program";
+        return false;
+    }
     glAttachShader(portal_program_, pvs); glAttachShader(portal_program_, pfs);
     glBindAttribLocation(portal_program_, 0, "a_position");
     glBindAttribLocation(portal_program_, 1, "a_uv");
