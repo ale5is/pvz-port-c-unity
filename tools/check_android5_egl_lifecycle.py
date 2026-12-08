@@ -143,6 +143,8 @@ require(
         "invalidate_lost_context(owner);",
         "eglSwapBuffers failed (EGL_CONTEXT_LOST); context invalidated for resume recovery",
         "owner->context = EGL_NO_CONTEXT;",
+        "bool advance_context_generation(PavoEglOwner* owner)",
+        "owner->context_generation == UINT64_MAX",
         "++owner->context_generation;",
     ),
 )
@@ -167,10 +169,28 @@ require_order(
         "void invalidate_lost_context(PavoEglOwner* owner)",
         "extern \"C\" int pavo_egl_make_current",
         "extern \"C\" int pavo_egl_resume",
-        "if (context_recreated) ++owner->context_generation;",
+        "if (context_recreated && !advance_context_generation(owner))",
+        "if (!advance_context_generation(owner))",
     ),
 )
 
+diagnostics_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-egl-diagnostics.py"
+if not diagnostics_patcher.is_file():
+    raise SystemExit("FAIL: missing EGL diagnostics patcher")
+diagnostics_text = diagnostics_patcher.read_text(encoding="utf-8")
+require(
+    diagnostics_text,
+    "EGL diagnostics patcher supports the current owner cleanup API and constrained-device configs",
+    (
+        "discard_failed_creation(owner); return nullptr;",
+        "const EGLint candidates[][15]",
+        "EGL_ALPHA_SIZE, 0",
+        "EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5",
+        "Selected ES2 config:",
+        "eglQueryString(owner->display, EGL_VERSION)",
+        "glGetString(GL_RENDERER)",
+    ),
+)
 generator = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-build.py"
 if not generator.is_file():
     raise SystemExit("FAIL: missing GLES2 Android source generator")
