@@ -79,7 +79,7 @@ public:
     bool draw_entity_batch(const Gles2TerrainVertex* vertices, std::size_t count,
                            const float* mvp, const float camera_position[3],
                            const float fog_color[4], const float fog_range[2],
-                           bool additive = false);
+                           bool additive = false, bool nether_lighting = false);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[2]);
@@ -113,6 +113,7 @@ private:
         GLint atlas_size = -1;
         GLint sprite_size = -1;
         GLint direct_uv = -1;
+        GLint nether_lighting = -1;
         GLint terrain_atlas = -1;
         GLint lightmap = -1;
         GLint lod_fade_code = -1;
@@ -132,7 +133,8 @@ private:
                      const float section_origin[3],
                      const float camera_position[3], const float fog_color[4],
                      const float fog_range[2], std::uint32_t lod_fade_code = 0u,
-                     std::uint32_t lod_level = 0u, bool direct_uv = false);
+                     std::uint32_t lod_level = 0u, bool direct_uv = false,
+                     bool nether_lighting = false);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
