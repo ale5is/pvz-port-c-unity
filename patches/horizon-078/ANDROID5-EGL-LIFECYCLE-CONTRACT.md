@@ -21,6 +21,8 @@ One Android render owner controls the complete EGL tuple:
 
 - `EGLDisplay`
 - `EGLConfig` selected with an ES 2 renderable bit
+
+The native EGL owner prefers an RGBA8888 ES2 window config and falls back to RGB565 with a 16-bit depth buffer when the display does not expose an 8888 config. Apply the selected config's `EGL_NATIVE_VISUAL_ID` to the acquired `ANativeWindow` before creating the surface; do not assume every Android 5/Mali display supports alpha-capable windows.
 - `EGLContext` created with client version 2
 - `EGLSurface` created from the current `ANativeWindow`
 - GLES objects created in that context (programs, textures, buffers, framebuffers)
