@@ -6,6 +6,7 @@
 #include "gles2_hud_renderer.h"
 
 using PavoHorizonTerrainVertex = pavo::HorizonTerrainVertex;
+using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
 using PavoGles2HudVertex = pavo::Gles2HudVertex;
 using PavoGles2HudRun = pavo::Gles2HudRun;
 using PavoGles2HudPatch = pavo::Gles2HudPatch;
@@ -61,7 +62,7 @@ int pavo_gles2_draw_sections(
     float max_distance);
 int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
-    const PavoHorizonTerrainVertex* vertices, std::size_t vertex_count,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[2]);
 int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
