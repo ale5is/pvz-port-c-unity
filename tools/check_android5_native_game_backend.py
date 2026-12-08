@@ -36,6 +36,9 @@ for marker in (
     "NativeTerrainStreamBackend<Mesh>",
     "NativeLodStreamBackend<Mesh>",
     "WindowGeneration::INITIAL",
+    "set_native_world_layout(",
+    "native_lod_detail_revision(",
+    "native_lod_detail_columns(",
     "queue_native_lod(",
     "upload_queued_native_lods(",
 ):
