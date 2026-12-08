@@ -288,9 +288,15 @@ void main() {
 )GLSL";
 
 GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t error_size) {
+    // A stale error from an earlier GLES2 operation must not be attributed to
+    // this allocation. Capture the result immediately, before any other GL call.
+    clear_gl_errors();
     GLuint shader = glCreateShader(type);
-    if (!shader) {
-        std::snprintf(error, error_size, "glCreateShader failed: 0x%x", glGetError());
+    const GLenum create_error = glGetError();
+    if (create_error != GL_NO_ERROR || !shader) {
+        std::snprintf(error, error_size, "glCreateShader failed: 0x%x (shader %u)",
+                      create_error, static_cast<unsigned>(shader));
+        if (shader) glDeleteShader(shader);
         return 0;
     }
     glShaderSource(shader, 1, &source, nullptr);
