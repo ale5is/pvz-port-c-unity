@@ -24,6 +24,23 @@ checks = {
         "retired_at.elapsed() < Duration::from_millis(600)" in source,
     "clear_lods releases active and retiring CPU caches":
         "self.retiring_lods.clear();" in source,
+    "section removal uses precomputed checked recovery-cache accounting":
+        "let removed_bytes = self.cached_sections.iter()" in source and
+        "self.recovery_cache_bytes.checked_sub(removed_bytes)" in source and
+        "Horizon section recovery-cache accounting underflow" in source,
+    "retiring LOD expiry uses checked recovery-cache accounting":
+        "let expired_bytes = self.retiring_lods.values()" in source and
+        "self.recovery_cache_bytes.checked_sub(expired_bytes)" in source and
+        "Horizon LOD recovery-cache accounting underflow" in source,
+    "cache clearing recomputes retained allocations with checked addition":
+        "let retained_section_bytes = self.cached_sections.values()" in source and
+        "let retained_lod_bytes = self.cached_lods.values()" in source and
+        "total.checked_add(section_recovery_bytes(section)" in source and
+        "total.checked_add(lod_recovery_bytes(tile)" in source,
+    "recovery-cache eviction does not mask accounting failures":
+        "saturating_sub(removed_bytes)" not in source and
+        "saturating_sub(expired_bytes)" not in source and
+        "unwrap_or(usize::MAX)" not in source,
     "draw_sections closes its Runtime method before the next Runtime operation":
         "    pub(crate) fn draw_sections(" in source and
         "    pub(crate) fn draw_hud(" in source and
