@@ -145,4 +145,11 @@ release_body = hud_source[release_start:abandon_start]
 if "error_.clear();" not in release_body:
     raise SystemExit("BLOCKED: successful HUD release must clear stale diagnostics")
 
+# The portal program has its own link log. Keep its fill byte a single NUL
+# character (a doubled backslash becomes a multi-character C++ literal).
+if "std::string log(static_cast<std::size_t>(std::max(1, length)), '\\\\0');" in hud_source:
+    raise SystemExit("BLOCKED: portal shader log uses a malformed multi-character fill literal")
+if "std::string log(static_cast<std::size_t>(std::max(1, length)), '\\0');" not in hud_source:
+    raise SystemExit("BLOCKED: portal shader log buffer must be NUL initialized")
+
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
