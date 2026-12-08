@@ -90,6 +90,11 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
         let _ = super::NativeTerrainStreamBackend::evict_native_columns(
             backend, generation, &[],
         );
+        let _ = super::NativeTerrainStreamBackend::set_native_world_layout(
+            backend, generation, -4, 24,
+        );
+        let _ = super::NativeTerrainStreamBackend::native_lod_detail_revision(backend);
+        let _ = super::NativeTerrainStreamBackend::native_lod_detail_columns(backend);
         let _ = super::NativeLodStreamBackend::supports_cutout_columns(backend);
         let _ = super::NativeLodStreamBackend::queue_native_lod(
             backend, generation, (0, 0, 0), mesh.clone(),
