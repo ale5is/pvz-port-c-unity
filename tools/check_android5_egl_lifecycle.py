@@ -148,6 +148,16 @@ require(
 )
 require_order(
     native_text,
+    "Successful EGL presentation clears a stale diagnostic after the swap",
+    (
+        "extern \"C\" int pavo_egl_swap(",
+        "eglSwapBuffers(owner->display, owner->surface)",
+        "owner->error.clear();",
+        "return 1;",
+    ),
+)
+require_order(
+    native_text,
     "Context-loss invalidation is followed by EGL context recreation on resume",
     (
         "void invalidate_lost_context(PavoEglOwner* owner)",
