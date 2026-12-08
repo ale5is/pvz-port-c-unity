@@ -266,6 +266,7 @@ GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
         glDeleteShader(vertex_shader);
         return 0;
     }
+    clear_gl_errors();
     GLuint program = glCreateProgram();
     if (!program) {
         std::snprintf(error, error_size, "glCreateProgram failed: 0x%x", glGetError());
