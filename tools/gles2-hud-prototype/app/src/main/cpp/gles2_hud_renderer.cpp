@@ -151,6 +151,7 @@ bool Gles2HudRenderer::create_program() {
     if (!vs) return false;
     GLuint fs = compile_shader(GL_FRAGMENT_SHADER, kFragmentShader, &error_);
     if (!fs) { glDeleteShader(vs); return false; }
+    clear_gl_errors();
     program_ = glCreateProgram();
     if (!program_) {
         glDeleteShader(vs); glDeleteShader(fs);
@@ -188,6 +189,7 @@ bool Gles2HudRenderer::create_program() {
     GLuint pvs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
     GLuint pfs = compile_shader(GL_FRAGMENT_SHADER, kPortalShader, &error_);
     if (!pvs || !pfs) { if (pvs) glDeleteShader(pvs); if (pfs) glDeleteShader(pfs); return false; }
+    clear_gl_errors();
     portal_program_ = glCreateProgram();
     if (!portal_program_) {
         glDeleteShader(pvs); glDeleteShader(pfs);
