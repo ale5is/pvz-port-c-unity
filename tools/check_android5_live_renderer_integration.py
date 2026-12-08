@@ -149,6 +149,27 @@ else:
         offsets = [shader_create.find(step) for step in shader_create_steps]
         if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
             blockers.append("GLES2 shader allocation does not clear stale errors, capture creation immediately, and clean up partial objects")
+        link_start = terrain_renderer_cpp.find("GLuint link_program(")
+        link_end = terrain_renderer_cpp.find("}  // namespace", link_start)
+        if link_start < 0 or link_end < 0:
+            blockers.append("Cannot isolate GLES2 program creation and link")
+        else:
+            link_code = terrain_renderer_cpp[link_start:link_end]
+            link_steps = (
+                "const GLenum create_error = glGetError();",
+                "if (create_error != GL_NO_ERROR || !program)",
+                "const GLenum setup_error = glGetError();",
+                "if (setup_error != GL_NO_ERROR)",
+                "glLinkProgram(program);",
+                "const GLenum link_error = glGetError();",
+                "if (link_error != GL_NO_ERROR)",
+                "glGetProgramiv(program, GL_LINK_STATUS, &linked);",
+                "const GLenum status_error = glGetError();",
+                "if (status_error != GL_NO_ERROR)",
+            )
+            offsets = [link_code.find(step) for step in link_steps]
+            if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
+                blockers.append("GLES2 program creation, setup, and link status are not checked in order")
     terrain_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_buffer(")
     terrain_upload_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::upload_solid(", terrain_upload_start)
     if terrain_upload_start < 0 or terrain_upload_end < 0:
