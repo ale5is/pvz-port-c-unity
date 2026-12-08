@@ -82,6 +82,18 @@ queue_checks = {
         "All queued LOD work was produced for the previous detail layout." in queue_source and
         "self.pending_lods.clear();" in queue_source and
         "self.pending_lod_bytes = 0;" in queue_source,
+    "queued removals preflight operation count and byte accounting before mutating residency work":
+        "let queued_bytes = self.pending_lod_queue_accounting()?;" in queue_source and
+        "let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation" in queue_source and
+        "let next_count = self.pending_lods.len().checked_sub(replaced_count)" in queue_source and
+        "let next_bytes = queued_bytes.checked_sub(replaced_bytes)" in queue_source and
+        "if next_count > MAX_PENDING_LOD_OPERATIONS" in queue_source and
+        queue_source.index("if next_count > MAX_PENDING_LOD_OPERATIONS") <
+            queue_source.index("while let Some(operation) = self.pending_lods.pop_front()", queue_source.index("pub(crate) fn queue_lod_removal(")),
+    "queued removal coalesces older upload and removal operations for the same tile":
+        "PendingLodOperation::Upload { key: queued_key, .. }" in queue_source and
+        "PendingLodOperation::Remove { key: queued_key, .. }" in queue_source and
+        "self.pending_lods.push_back(PendingLodOperation::Remove { generation, key });" in queue_source,
     "section coverage transitions and eviction flush queued far meshes":
         "A coverage transition makes all queued far meshes obsolete." in queue_source and
         '("    fn set_detail_section("' in queue_source and
