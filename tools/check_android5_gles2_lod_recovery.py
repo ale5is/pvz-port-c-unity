@@ -88,7 +88,21 @@ queue_checks = {
         '("    pub(crate) fn remove_column("' in queue_source and
         '("    pub(crate) fn clear_sections("' in queue_source,
 }
+stream_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-stream-adapter.py"
+stream_source = stream_patcher.read_text(encoding="utf-8")
+native_backend_patcher = Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-native-game-backend.py"
+native_backend_source = native_backend_patcher.read_text(encoding="utf-8")
+adapter_checks = {
+    "native stream adapter validates the revision-aware LOD upload signature":
+        '"self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)"' in stream_source and
+        '"self.upload_lod_mesh(generation, [key.0, key.1, key.2], mesh)"' not in stream_source,
+    "native game backend compile-time dispatch passes the captured revision to LOD upload and queue":
+        "let revision = super::NativeTerrainStreamBackend::native_lod_detail_revision(backend);" in native_backend_source and
+        "backend, generation, revision, (0, 0, 0), mesh," in native_backend_source and
+        "backend, generation, revision, (0, 0, 0), mesh.clone()," in native_backend_source,
+}
 checks.update(queue_checks)
+checks.update(adapter_checks)
 
 for label, passed in checks.items():
     if not passed:
