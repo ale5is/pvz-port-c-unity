@@ -563,6 +563,8 @@ else:
     loading_draw = game_code[loading_draw_start:loading_draw_end]
     if "renderer.draw_pages(generation, &batch, atlas, size)" not in loading_draw or "renderer.present(generation)" not in loading_draw:
         blockers.append("Loading HUD does not draw and present through native GLES2")
+    if "Horizon GLES2 loading HUD frame failed" not in loading_draw or "self.error = Some(Box::new(std::io::Error::other(" not in loading_draw:
+        blockers.append("Loading GLES2 HUD failures are only logged instead of stopping startup")
     if '#[cfg(target_os = "android")]\n        if let Some(renderer) = &mut self.gles2' not in loading_draw:
         blockers.append("Loading GLES2 draw path is not isolated to Android builds")
     if "self.window.as_ref().map(|window|" not in loading_draw:
