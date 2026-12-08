@@ -1265,6 +1265,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         return a.key < b.key;
     });
     TerrainDrawBindings draw_bindings;
+    VertexAttribState vertex_attrib_state;
     clear_gl_errors();
     // Establish a deterministic GLES2 baseline for this pass. The HUD,
     // launcher and Android system overlays may have left unrelated state
@@ -1358,9 +1359,6 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              std::uint32_t lod_fade_code, std::uint32_t lod_level,
                                              bool direct_uv) {
     if (!program || !buffer || count <= 0) return;
-    // Vertex attribute enable flags, formats, pointers and backing buffers are
-    // shared context state. Restore the caller's descriptors after this pass.
-    VertexAttribState vertex_attrib_state;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);
@@ -1473,6 +1471,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     const float origin[3] = {0.0f, 0.0f, 0.0f};
     {
         TerrainDrawBindings draw_bindings;
+        VertexAttribState vertex_attrib_state;
         clear_gl_errors();
         glDisable(GL_CULL_FACE);
         glEnable(GL_DEPTH_TEST);
@@ -1505,6 +1504,7 @@ void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
     if (!solid_program_ || !translucent_program_ || !mvp || !section_origin ||
         !camera_position || !fog_color || !fog_range) return;
     TerrainDrawBindings draw_bindings;
+    VertexAttribState vertex_attrib_state;
     clear_gl_errors();
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
