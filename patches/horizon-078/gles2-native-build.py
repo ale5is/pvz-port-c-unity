@@ -1092,7 +1092,9 @@ impl Runtime {
         if context_changed {
             self.renderer.abandon();
             self.renderer = super::gles2_native::Backend::new()?;
-            self.context_generation = generation;
+            // Do not commit context_generation yet. If cached GPU restoration
+            // fails, the next frame must still detect the generation mismatch
+            // and retry recovery instead of remaining permanently uninitialized.
             self.initialized = false;
             self.hud_ready = false;
         }
@@ -1130,6 +1132,10 @@ impl Runtime {
             self.initialized = true;
         }
         if context_changed {
+            // Commit only after all cached assets, sections and LODs have
+            // restored successfully. With no cached assets, the empty context
+            // is still a valid committed state.
+            self.context_generation = generation;
             let restored_at = Instant::now();
             for (_, retired_at) in self.retiring_lods.values_mut() {
                 *retired_at = restored_at;
