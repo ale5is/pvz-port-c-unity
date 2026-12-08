@@ -46,6 +46,9 @@ checks = {
         "    pub(crate) fn draw_hud(" in source and
         source.index("    pub(crate) fn draw_sections(") < source.index("    pub(crate) fn draw_hud(") and
         source.index("    pub(crate) fn draw_hud(") < source.index("    pub(crate) fn present("),
+    "dimension layout changes invalidate the far-terrain detail revision even when complete columns are unchanged":
+        "let layout_changed = self.detail_min_y != min_y || self.detail_sections != sections;" in source and
+        "if layout_changed || old_complete != next_complete" in source,
 }
 for label, passed in checks.items():
     if not passed:
