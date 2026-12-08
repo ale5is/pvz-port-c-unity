@@ -140,7 +140,7 @@ require(
         "bool recreate_context(PavoEglOwner* owner)",
         "if (owner->context == EGL_NO_CONTEXT)",
         "if (error != EGL_CONTEXT_LOST)",
-        "invalidate_lost_context(owner);",
+        "if (!invalidate_lost_context(owner)) return 0;",
         "eglSwapBuffers failed (EGL_CONTEXT_LOST); context invalidated for resume recovery",
         "owner->context = EGL_NO_CONTEXT;",
         "bool advance_context_generation(PavoEglOwner* owner)",
@@ -168,6 +168,11 @@ require(
         "if (!invalidate_lost_context(owner)) return 0;\n        const EGLint context_attributes[]",
     ),
 )
+if native_text.count("if (!invalidate_lost_context(owner)) return false;") != 5:
+    raise SystemExit("FAIL: every bool-returning EGL_CONTEXT_LOST path must stop when context destruction fails")
+if native_text.count("if (!invalidate_lost_context(owner)) return 0;") != 4:
+    raise SystemExit("FAIL: every int-returning EGL_CONTEXT_LOST path must stop when context destruction fails")
+print("PASS: all nine EGL context-loss call sites propagate cleanup failure")
 require(
     native_text,
     "EGL surface-size validation distinguishes query errors from invalid dimensions",
