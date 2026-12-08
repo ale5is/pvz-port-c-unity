@@ -23,9 +23,12 @@ frame family without importing WGPU implementation modules.
 A native-only `NativeGameRenderBackend` composition has also been added to
 `horizon-render-api`. It combines the generic frame/lifecycle contract with
 the native terrain and LOD contracts and deliberately has no `Send` or
-`Sync` supertrait. Compile-time dispatch fixtures cover borrowed frames,
-terrain eviction, rejected-mesh-preserving LOD queueing, queued uploads and
-removal.
+`Sync` supertrait. Its compile-time dispatch fixture now exercises the full
+frame/lifecycle surface (`render_frame`, resize, suspend, recreate, release
+and backend identity) as well as borrowed frames, terrain upload/eviction,
+dimension layout, revision-aware LOD upload/queue, queued removal, budgeted
+drain and clear. The static checker requires each lifecycle call in that
+fixture and rejects cross-thread ownership bounds.
 
 These are API-boundary improvements only. They do **not** mean that
 `gles2_egl::Runtime` implements `RenderBackend<Frame<'_>>`, that Game stores
