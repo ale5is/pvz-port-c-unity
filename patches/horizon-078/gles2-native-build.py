@@ -317,6 +317,57 @@ pub(crate) fn copy_entity_vertices(
     }
     Ok(output)
 }
+
+#[cfg(test)]
+mod entity_vertex_tests {
+    use super::*;
+
+    #[test]
+    fn entity_quads_keep_camera_relative_positions_and_expand_to_triangles() {
+        let source = [
+            horizon_client_render::mesher::Vertex {
+                pos: [1.0, 2.0, 3.0], uv: [0.0, 0.0], layer: 0,
+                color: 0xffff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+            },
+            horizon_client_render::mesher::Vertex {
+                pos: [4.0, 2.0, 3.0], uv: [1.0, 0.0], layer: 0,
+                color: 0xffff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+            },
+            horizon_client_render::mesher::Vertex {
+                pos: [4.0, 5.0, 3.0], uv: [1.0, 1.0], layer: 0,
+                color: 0xffff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+            },
+            horizon_client_render::mesher::Vertex {
+                pos: [1.0, 5.0, 3.0], uv: [0.0, 1.0], layer: 0,
+                color: 0xffff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+            },
+        ];
+        let output = copy_entity_vertices(&source).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output[0].position, [1.0, 2.0, 3.0]);
+        assert_eq!(output[1].position, [4.0, 2.0, 3.0]);
+        assert_eq!(output[2].position, [4.0, 5.0, 3.0]);
+        assert_eq!(output[3].position, output[2].position);
+        assert_eq!(output[4].position, [1.0, 5.0, 3.0]);
+        assert_eq!(output[5].position, output[0].position);
+        assert_eq!(output[0].uv, [0.0, 0.0]);
+        assert_eq!(output[2].uv, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn entity_converter_rejects_partial_quads_and_non_finite_vertices() {
+        let partial = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 3];
+        assert!(copy_entity_vertices(&partial).is_err());
+        let invalid = [horizon_client_render::mesher::Vertex {
+            pos: [f32::NAN, 0.0, 0.0], uv: [0.0; 2], layer: 0,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(copy_entity_vertices(&invalid).is_err());
+    }
+}
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, layer) == 16);
