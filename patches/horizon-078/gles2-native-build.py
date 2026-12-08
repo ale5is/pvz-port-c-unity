@@ -1599,6 +1599,13 @@ impl Runtime {
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         let assets = self.cached_assets.as_ref()
             .ok_or_else(|| "GLES2 asset recovery data is unavailable".to_owned())?;
+        if rgba.len() != assets.lightmap_width as usize
+            .checked_mul(assets.lightmap_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Updated GLES2 lightmap dimensions overflow".to_owned())?
+        {
+            return Err("Updated GLES2 lightmap must match the initialized width × height × 4 RGBA dimensions".to_owned());
+        }
         let next_asset_bytes = asset_recovery_bytes(assets)
             .and_then(|used| used.checked_sub(assets.lightmap.len()))
             .and_then(|used| used.checked_add(rgba.len()))
