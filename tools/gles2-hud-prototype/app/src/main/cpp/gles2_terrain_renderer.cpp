@@ -92,6 +92,27 @@ private:
     GLint previous_array_buffer_binding_ = 0;
 };
 
+bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count) {
+    if (count != 0 && !vertices) return false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Gles2TerrainVertex& vertex = vertices[i];
+        for (float value : vertex.position) {
+            if (!std::isfinite(value)) return false;
+        }
+        for (float value : vertex.uv) {
+            if (!std::isfinite(value)) return false;
+        }
+        for (float value : vertex.atlas_origin) {
+            if (!std::isfinite(value)) return false;
+        }
+        for (float value : vertex.atlas_scale) {
+            if (!std::isfinite(value)) return false;
+        }
+        if (!std::isfinite(vertex.opaque_layer)) return false;
+    }
+    return true;
+}
+
 bool rgba_byte_size(int width, int height, std::size_t* bytes) {
     if (!bytes || width <= 0 || height <= 0) return false;
     const std::size_t w = static_cast<std::size_t>(width);
@@ -693,6 +714,11 @@ bool Gles2TerrainRenderer::upload_buffer(GLuint* buffer, GLsizei* vertex_count,
         count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2TerrainVertex) ||
         count > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(Gles2TerrainVertex)) {
         std::snprintf(error_, sizeof(error_), "Terrain vertex count must be a triangle list with a valid buffer size");
+        return false;
+    }
+    if (!terrain_vertices_are_finite(vertices, count)) {
+        std::snprintf(error_, sizeof(error_),
+                      "Terrain vertex data contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
     }
     if (count == 0) {
