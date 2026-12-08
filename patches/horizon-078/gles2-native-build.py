@@ -385,7 +385,7 @@ mod entity_vertex_tests {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
             color: 0x8040_2010, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
         }; 4];
-        let output = copy_entity_vertices(&source).unwrap();
+        let output = copy_entity_vertices(&source, &[]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].color, [0x10, 0x20, 0x40, 0x80]);
         assert_eq!(output[5].color[3], 0x80);
@@ -414,7 +414,7 @@ mod entity_vertex_tests {
             color: 0xffff_ffff, light: 0, normal: [64, -32, 127, -127],
             glint_uv: [0.0; 2],
         }; 4];
-        let output = copy_entity_vertices(&source).unwrap();
+        let output = copy_entity_vertices(&source, &[]).unwrap();
         assert_eq!(output[0].atlas_origin, [64.0 / 127.0, -32.0 / 127.0]);
         assert_eq!(output[0].atlas_scale, [1.0, -1.0]);
         assert_eq!(output[5].atlas_origin, output[0].atlas_origin);
