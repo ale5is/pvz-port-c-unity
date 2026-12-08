@@ -163,6 +163,14 @@ require_order(
         "return 1;",
     ),
 )
+require(
+    native_text,
+    "EGL make-current reports a detached display or surface instead of leaving a stale error",
+    (
+        'owner->error = "EGL display or window surface is detached";',
+        "if (owner->display == EGL_NO_DISPLAY || owner->surface == EGL_NO_SURFACE)",
+    ),
+)
 make_current_start = native_text.find('extern "C" int pavo_egl_make_current(')
 make_current_end = native_text.find('extern "C" std::uint64_t pavo_egl_context_generation(', make_current_start)
 if make_current_start < 0 or make_current_end < 0:
