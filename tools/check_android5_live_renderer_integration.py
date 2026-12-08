@@ -146,6 +146,24 @@ else:
                 blockers.append("GLES2 vertex attribute state restore is missing " + marker)
     if draw_range_start < 0 or draw_range_end < 0:
         blockers.append("Cannot isolate GLES2 draw range")
+    # Terrain and entity draws share the EGL context with HUD/launcher code.
+    # Their baseline setup must restore the program and fixed-function state.
+    draw_bindings_start = terrain_renderer_cpp.find("class TerrainDrawBindings")
+    draw_bindings_end = terrain_renderer_cpp.find("class VertexAttribState", draw_bindings_start)
+    if draw_bindings_start < 0 or draw_bindings_end < 0:
+        blockers.append("GLES2 renderer does not preserve shared draw bindings")
+    else:
+        draw_bindings = terrain_renderer_cpp[draw_bindings_start:draw_bindings_end]
+        for marker in ("GL_CURRENT_PROGRAM", "GL_COLOR_WRITEMASK", "GL_DEPTH_RANGE",
+                       "GL_DEPTH_FUNC", "GL_DEPTH_WRITEMASK", "GL_BLEND_EQUATION_RGB",
+                       "GL_BLEND_EQUATION_ALPHA", "GL_BLEND_SRC_RGB", "GL_BLEND_DST_RGB",
+                       "GL_BLEND_SRC_ALPHA", "GL_BLEND_DST_ALPHA", "GL_SCISSOR_TEST",
+                       "GL_STENCIL_TEST", "GL_CULL_FACE", "GL_POLYGON_OFFSET_FILL",
+                       "GL_DEPTH_TEST", "GL_BLEND", "glUseProgram",
+                       "glBlendEquationSeparate", "glBlendFuncSeparate"):
+            if marker not in draw_bindings:
+                blockers.append("GLES2 shared draw-state restoration is missing " + marker)
+
     for function_start, function_end, function_name in (
         (terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections("),
          terrain_renderer_cpp.find("bool Gles2TerrainRenderer::update_lightmap("),
