@@ -164,7 +164,13 @@ else:
     # malformed streamed vertex must not poison culling or shader coordinates.
     if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
         blockers.append("GLES2 VBO uploads do not reject non-finite vertex attributes")
-        entity_batch_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+    if "if (!terrain_vertices_are_finite(vertices, count))" not in terrain_renderer_cpp:
+        blockers.append("GLES2 VBO upload path bypasses finite vertex validation")
+    for field in ("vertex.position", "vertex.uv", "vertex.atlas_origin", "vertex.atlas_scale", "vertex.opaque_layer"):
+        if field not in terrain_renderer_cpp:
+            blockers.append("GLES2 finite vertex validation omits " + field)
+
+    entity_batch_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
     entity_batch_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_batch_start)
     if entity_batch_start < 0 or entity_batch_end < 0:
         blockers.append("Cannot isolate transient GLES2 entity batch validation")
@@ -172,11 +178,21 @@ else:
         entity_batch = terrain_renderer_cpp[entity_batch_start:entity_batch_end]
         if "if (!terrain_vertices_are_finite(vertices, count))" not in entity_batch:
             blockers.append("Transient GLES2 entity uploads do not reject non-finite vertex attributes")
-if "if (!terrain_vertices_are_finite(vertices, count))" not in terrain_renderer_cpp:
-        blockers.append("GLES2 VBO upload path bypasses finite vertex validation")
-    for field in ("vertex.position", "vertex.uv", "vertex.atlas_origin", "vertex.atlas_scale", "vertex.opaque_layer"):
-        if field not in terrain_renderer_cpp:
-            blockers.append("GLES2 finite vertex validation omits " + field)
+
+    for function_name, end_marker, description in (
+        ("bool Gles2TerrainRenderer::upload_section(", "bool Gles2TerrainRenderer::set_section_solid_ranges(", "section"),
+        ("Gles2TerrainRenderer::upload_lod(", "void Gles2TerrainRenderer::remove_lod(", "LOD"),
+    ):
+        function_start = terrain_renderer_cpp.find(function_name)
+        function_end = terrain_renderer_cpp.find(end_marker, function_start)
+        if function_start < 0 or function_end < 0:
+            blockers.append("Cannot isolate GLES2 " + description + " upload validation")
+        else:
+            upload_function = terrain_renderer_cpp[function_start:function_end]
+            finite_check = upload_function.find("terrain_vertices_are_finite(solid, solid_count)")
+            bounds_calculation = upload_function.find("gles2_terrain_mesh_bounds(")
+            if finite_check < 0 or bounds_calculation < 0 or finite_check > bounds_calculation:
+                blockers.append("GLES2 " + description + " upload computes mesh bounds before rejecting non-finite vertices")
 
     shader_create_start = terrain_renderer_cpp.find("GLuint compile_shader(")
     shader_create_end = terrain_renderer_cpp.find("GLuint link_program(", shader_create_start)
