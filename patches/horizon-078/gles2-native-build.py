@@ -892,12 +892,31 @@ impl Runtime {
         let next_complete = Self::complete_detail_columns_for(&next, min_y, sections);
         // A dimension/layout transition invalidates far-tile coverage even if
         // the same x/z columns happen to be complete in both vertical ranges.
-        let next_revision = if layout_changed || old_complete != next_complete {
+        let coverage_changed = layout_changed || old_complete != next_complete;
+        let next_revision = if coverage_changed {
             self.detail_revision.checked_add(1)
                 .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
         } else {
             self.detail_revision
         };
+        if coverage_changed {
+            let retained_section_bytes = self.cached_sections.values()
+                .try_fold(0usize, |total, section| {
+                    total.checked_add(section_recovery_bytes(section)
+                        .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?)
+                        .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
+                })?;
+            if self.initialized {
+                // Ensure the current context before clearing the old GPU LODs.
+                // Context recovery replays the CPU caches; clearing them below
+                // then leaves only near-section geometry for the new layout.
+                self.ensure_context_current()?;
+                self.renderer.clear_lods()?;
+            }
+            self.cached_lods.clear();
+            self.retiring_lods.clear();
+            self.recovery_cache_bytes = retained_section_bytes;
+        }
         self.detail_min_y = min_y;
         self.detail_sections = sections;
         self.detail_columns = next;
