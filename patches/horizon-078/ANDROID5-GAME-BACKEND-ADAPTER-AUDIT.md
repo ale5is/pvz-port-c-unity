@@ -74,7 +74,7 @@ The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-own
 - Pending operations are discarded when the EGL window generation advances on resume; Game must resubmit current streaming work.
 - The 8 MiB limit accounts for the reserved capacity of both vertex vectors, not only their initialized lengths.
 - Upload scheduling uses a real elapsed-time budget and processes at least one operation when work exists.
-- Queue accounting is recomputed from queued upload records before enqueue, removal and upload; tracked bytes must equal measured bytes and remain below the hard cap.
+- Queue accounting is recomputed from each queued mesh's actual reserved vertex capacities before enqueue, removal and upload; the measured capacity must also match the per-operation recorded byte count, and the total must match the tracked counter and remain below the hard cap.
 - Successful dequeue uses checked subtraction rather than saturating arithmetic; an accounting underflow is surfaced instead of being hidden.
 - Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
 - Clearing native LOD residency also clears pending operations and accounting.
