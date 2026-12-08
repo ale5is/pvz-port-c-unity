@@ -78,7 +78,7 @@ new_config = '''        const EGLint candidates[][15] = {
 if old_config in source:
     source = source.replace(old_config, new_config)
 elif "rgba8888_attributes" in source and "rgb565_attributes" in source:
-    # The live owner already has the more conservative 8888 -> RGB565 fallback.
+    # The live owner already has the ordered 8888 -> RGB888 -> RGB565 fallback.
     # Do not replace it with the older diagnostic candidate list.
     if "Selected ES2 config:" not in source:
         marker = "        EGLint format = 0;\n"
