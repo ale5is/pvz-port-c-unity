@@ -160,6 +160,13 @@ for marker in ("Gles2HudRenderer(const Gles2HudRenderer&) = delete;",
     if marker not in hud_header:
         raise SystemExit("BLOCKED: GL-owning HUD renderer must not be copied or moved: " + marker)
 
+if "class HudArrayBufferState" not in hud_source:
+    raise SystemExit("BLOCKED: HUD draw must restore the shared GL_ARRAY_BUFFER binding")
+draw_state_at = hud_source.find("HudArrayBufferState array_buffer_state;")
+draw_patch_at = hud_source.find("if (frame.patch_count != 0)", draw_state_at)
+if not (0 <= draw_state_at < draw_patch_at):
+    raise SystemExit("BLOCKED: HUD array-buffer state guard must cover all buffer writes and draw exits")
+
 if "class HudDrawTextureState" not in hud_source:
     raise SystemExit("BLOCKED: HUD draw must preserve texture-unit bindings shared with terrain")
 for marker in ("GL_TEXTURE0", "GL_TEXTURE1", "GL_ACTIVE_TEXTURE", "texture0_", "texture1_"):
@@ -169,12 +176,6 @@ draw_texture_state_at = hud_source.find("HudDrawTextureState draw_texture_state;
 if not (0 <= draw_texture_state_at < draw_patch_at):
     raise SystemExit("BLOCKED: HUD texture-state guard must cover all HUD texture binds")
 
-if "class HudArrayBufferState" not in hud_source:
-    raise SystemExit("BLOCKED: HUD draw must restore the shared GL_ARRAY_BUFFER binding")
-draw_state_at = hud_source.find("HudArrayBufferState array_buffer_state;")
-draw_patch_at = hud_source.find("if (frame.patch_count != 0)", draw_state_at)
-if not (0 <= draw_state_at < draw_patch_at):
-    raise SystemExit("BLOCKED: HUD array-buffer state guard must cover all buffer writes and draw exits")
 if hud_source.find("clear_gl_errors();", draw_state_at) < draw_state_at:
     raise SystemExit("BLOCKED: HUD must isolate its buffer state query from prior GL errors")
 
