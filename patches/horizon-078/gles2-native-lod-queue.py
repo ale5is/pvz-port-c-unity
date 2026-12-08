@@ -15,6 +15,22 @@ for path in (api, egl):
 api_text = api.read_text(encoding="utf-8")
 egl_text = egl.read_text(encoding="utf-8")
 
+
+def replace_runtime_method(source, start_marker, end_marker, old, new, label):
+    start = source.find(start_marker)
+    end = source.find(end_marker, start)
+    if start < 0 or end < 0:
+        raise SystemExit("Could not isolate Runtime method for " + label)
+    method = source[start:end]
+    if old in method:
+        if method.count(old) != 1:
+            raise SystemExit("Expected one revision commit point for " + label)
+        method = method.replace(old, new, 1)
+    elif new not in method:
+        raise SystemExit("Could not find detail revision commit point for " + label)
+    return source[:start] + method + source[end:]
+
+
 trait_old = """pub trait NativeLodStreamBackend<Mesh> {
     fn upload_native_lod(
         &mut self,
@@ -401,6 +417,25 @@ if coverage_anchor in egl_text:
     egl_text = egl_text.replace(coverage_anchor, coverage_replacement, 1)
 elif "All queued LOD work was produced for the previous detail layout." not in egl_text:
     raise SystemExit("Could not invalidate queued LOD work on detail-layout changes")
+
+for start_marker, end_marker, label in (
+    ("    fn set_detail_section(", "    fn ensure_window_generation(", "section coverage changes"),
+    ("    pub(crate) fn remove_column(", "    pub(crate) fn clear_sections(", "column eviction"),
+    ("    pub(crate) fn clear_sections(", "    pub(crate) fn draw_sections(", "section cache clearing"),
+):
+    egl_text = replace_runtime_method(
+        egl_text,
+        start_marker,
+        end_marker,
+        "        self.detail_revision = next_revision;",
+        """        if next_revision != self.detail_revision {
+            // A coverage transition makes all queued far meshes obsolete.
+            self.pending_lods.clear();
+            self.pending_lod_bytes = 0;
+        }
+        self.detail_revision = next_revision;""",
+        label,
+    )
 
 clear_old = """        self.ensure_window_generation(generation)
             .and_then(|_| self.ensure_surface_attached())
