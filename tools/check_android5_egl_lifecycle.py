@@ -299,6 +299,20 @@ for method in ("initialize", "suspend", "resume", "begin_frame", "upload_horizon
     if "self.ensure_window_generation(generation)?;" not in first_statement:
         raise SystemExit(f"FAIL: Runtime::{method} must reject stale window work before touching EGL/GL")
     print(f"PASS: Runtime::{method} rejects stale window generations")
+begin_frame_start = runtime_source.index("pub(crate) fn begin_frame(")
+begin_frame_end = runtime_source.index("pub(crate) fn upload_horizon_section(", begin_frame_start)
+begin_frame_source = runtime_source[begin_frame_start:begin_frame_end]
+require_order(
+    begin_frame_source,
+    "A failed resume restoration is retried before the frame is rejected as uninitialized",
+    (
+        "self.ensure_surface_attached()?;",
+        "self.ensure_context_current()?;",
+        "if !self.initialized",
+        "self.frame_context_generation = self.context_generation;",
+    ),
+)
+
 present_start = runtime_source.index("pub(crate) fn present(")
 present_end = runtime_source.index("/// Draw the currently supported terrain", present_start)
 present_source = runtime_source[present_start:present_end]
