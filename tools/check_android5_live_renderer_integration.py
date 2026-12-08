@@ -127,6 +127,26 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    # This renderer shares one EGL context with the HUD and other passes.
+    # Restore every vertex attribute descriptor touched by draw_buffer_range.
+    vertex_state_start = terrain_renderer_cpp.find("class VertexAttribState")
+    vertex_state_end = terrain_renderer_cpp.find("class TextureUploadState", vertex_state_start)
+    draw_range_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_buffer_range(")
+    draw_range_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(", draw_range_start)
+    if vertex_state_start < 0 or vertex_state_end < 0:
+        blockers.append("GLES2 renderer does not preserve shared vertex attribute state")
+    else:
+        vertex_state = terrain_renderer_cpp[vertex_state_start:vertex_state_end]
+        for marker in ("GL_VERTEX_ATTRIB_ARRAY_ENABLED", "GL_VERTEX_ATTRIB_ARRAY_SIZE",
+                       "GL_VERTEX_ATTRIB_ARRAY_TYPE", "GL_VERTEX_ATTRIB_ARRAY_NORMALIZED",
+                       "GL_VERTEX_ATTRIB_ARRAY_STRIDE", "GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING",
+                       "glGetVertexAttribPointerv", "glVertexAttribPointer",
+                       "glEnableVertexAttribArray", "glDisableVertexAttribArray"):
+            if marker not in vertex_state:
+                blockers.append("GLES2 vertex attribute state restore is missing " + marker)
+    if draw_range_start < 0 or draw_range_end < 0 or "VertexAttribState vertex_attrib_state;" not in terrain_renderer_cpp[draw_range_start:draw_range_end]:
+        blockers.append("GLES2 draw pass does not scope vertex attribute state preservation")
+
     # Reject NaN/Inf before bounds calculation or GLES2 vertex upload; a
     # malformed streamed vertex must not poison culling or shader coordinates.
     if "bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t count)" not in terrain_renderer_cpp:
