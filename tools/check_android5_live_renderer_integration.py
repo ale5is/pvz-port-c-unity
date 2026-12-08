@@ -87,6 +87,27 @@ egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
 native_build = read("patches/horizon-078/gles2-native-build.py")
+supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
+supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
+if supported_frame_start < 0 or supported_frame_end < 0:
+    blockers.append("Native GLES2 ordered terrain/HUD frame transaction is missing")
+else:
+    supported_frame = native_build[supported_frame_start:supported_frame_end]
+    ordered_calls = (
+        "self.begin_frame(generation, clear)?",
+        "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
+        "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?",
+        "self.draw_hud(generation, hud, framebuffer_size)?",
+        "self.present(generation)",
+    )
+    positions = [supported_frame.find(marker) for marker in ordered_calls]
+    if any(position < 0 for position in positions) or positions != sorted(positions):
+        blockers.append("Native GLES2 terrain/HUD frame transaction is not ordered or does not present exactly once")
+    for missing_pass in ("sky", "entities", "water", "weather", "hand", "outline", "post effects"):
+        if missing_pass not in supported_frame[:supported_frame.find("pub(crate) fn render_terrain_and_hud(")]:
+            pass
+    if "NOT a complete Horizon Frame renderer" not in supported_frame:
+        blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
 native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
 for marker in (
