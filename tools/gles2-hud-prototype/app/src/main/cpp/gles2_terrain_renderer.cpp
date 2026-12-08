@@ -341,8 +341,11 @@ GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
     }
     clear_gl_errors();
     GLuint program = glCreateProgram();
-    if (!program) {
-        std::snprintf(error, error_size, "glCreateProgram failed: 0x%x", glGetError());
+    const GLenum create_error = glGetError();
+    if (create_error != GL_NO_ERROR || !program) {
+        std::snprintf(error, error_size, "glCreateProgram failed: 0x%x (program %u)",
+                      create_error, static_cast<unsigned>(program));
+        if (program) glDeleteProgram(program);
         glDeleteShader(vertex_shader);
         glDeleteShader(fragment_shader);
         return 0;
@@ -357,9 +360,34 @@ GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
     glBindAttribLocation(program, 5, "a_light");
     glBindAttribLocation(program, 6, "a_opaque");
     glBindAttribLocation(program, 7, "a_material");
+    const GLenum setup_error = glGetError();
+    if (setup_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "GLES2 program setup failed: 0x%x", setup_error);
+        glDeleteProgram(program);
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+        return 0;
+    }
     glLinkProgram(program);
+    const GLenum link_error = glGetError();
+    if (link_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "glLinkProgram failed: 0x%x", link_error);
+        glDeleteProgram(program);
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+        return 0;
+    }
     GLint linked = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    const GLenum status_error = glGetError();
+    if (status_error != GL_NO_ERROR) {
+        std::snprintf(error, error_size, "glGetProgramiv(GL_LINK_STATUS) failed: 0x%x",
+                      status_error);
+        glDeleteProgram(program);
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+        return 0;
+    }
     if (linked != GL_TRUE) {
         glGetProgramInfoLog(program, static_cast<GLsizei>(error_size), nullptr, error);
         glDeleteProgram(program);
