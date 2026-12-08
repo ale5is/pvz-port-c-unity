@@ -45,7 +45,7 @@ pub trait NativeTerrainStreamBackend<Mesh> {
         sections: u32,
     ) -> Result<(), RenderBackendError>;
 
-    /// Changes only when the complete-column set changes.
+    /// Changes when the active vertical layout or complete-column coverage changes.
     fn native_lod_detail_revision(&self) -> u64;
 
     /// Complete columns, in deterministic order, for the active layout.
