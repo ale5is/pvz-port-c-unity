@@ -140,7 +140,7 @@ for marker in (
 blanket_start = source.find("impl<T, Frames, Mesh> NativeGameRenderBackend<")
 blanket_end = source.find("/// Object-safe native backend handle", blanket_start)
 blanket = source[blanket_start:blanket_end]
-blanket_code = re.sub(r"//[^\\n]*|/\\*.*?\\*/", "", blanket, flags=re.S)
+blanket_code = re.sub(r"//[^\n]*|/\*.*?\*/", "", blanket, flags=re.S)
 for marker in (
     "T: for<'frame> RenderBackend<Frames::Frame<'frame>>",
     "+ NativeTerrainStreamBackend<Mesh>",
@@ -149,7 +149,7 @@ for marker in (
     if marker not in blanket_code:
         raise SystemExit("Native composite blanket implementation lost a required bound: " + marker)
 fixture_start = source.find("fn native_game_backend_dispatches_every_stream_operation(")
-fixture_end = source.find("\\n    }", fixture_start)
+fixture_end = source.find("\n    }", fixture_start)
 fixture = source[fixture_start:fixture_end] if fixture_start >= 0 and fixture_end >= 0 else ""
 for marker in (
     "RenderBackend::render_frame(backend, frame)",
