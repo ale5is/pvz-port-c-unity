@@ -249,6 +249,27 @@ require_order(
         'return true;',
     ),
 )
+require_order(
+    recreate_source,
+    "A failed EGL recovery attempt is detached and destroyed before a replacement context is created",
+    (
+        "if (owner->context != EGL_NO_CONTEXT)",
+        "eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)",
+        "eglDestroyContext(owner->display, owner->context)",
+        "owner->context = EGL_NO_CONTEXT;",
+        "owner->context = eglCreateContext",
+    ),
+)
+require(
+    recreate_source,
+    "EGL recovery preserves an existing context handle when cleanup cannot complete",
+    (
+        'set_error(owner, "eglMakeCurrent before retrying context recovery", error);',
+        'fail(owner, "eglDestroyContext before retrying context recovery");',
+        "return false;",
+    ),
+)
+
 require(
     recreate_source,
     "Failed replacement-surface validation does not leave an unusable recreated context current",
