@@ -322,6 +322,17 @@ require_order(
         "self.surface_attached = true;",
     ),
 )
+require_order(
+    resume_source,
+    "Resume commits a replacement EGL generation only after cached GPU restoration succeeds",
+    (
+        "if context_changed {",
+        "self.renderer.abandon();",
+        "if let Some(assets) = self.cached_assets.as_ref()",
+        "if let Err(error) = restore",
+        "self.context_generation = generation;",
+    ),
+)
 require(
     generator_text,
     "Generated terrain adapter forwards the same window generation after CPU staging",
