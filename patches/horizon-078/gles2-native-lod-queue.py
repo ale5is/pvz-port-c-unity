@@ -272,8 +272,12 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 self.pending_lods.push_front(operation);
                 return Err(error);
             }
-            if let PendingLodOperation::Upload { bytes, .. } = &operation {
-                let Some(next_bytes) = self.pending_lod_bytes.checked_sub(*bytes) else {
+            let uploaded_bytes = match &operation {
+                PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
+                PendingLodOperation::Remove { .. } => None,
+            };
+            if let Some(bytes) = uploaded_bytes {
+                let Some(next_bytes) = self.pending_lod_bytes.checked_sub(bytes) else {
                     self.pending_lods.push_front(operation);
                     return Err("Pending GLES2 LOD queue byte accounting underflow after upload".to_owned());
                 };
