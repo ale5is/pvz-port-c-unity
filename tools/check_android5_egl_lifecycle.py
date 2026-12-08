@@ -299,6 +299,21 @@ for method in ("initialize", "suspend", "resume", "begin_frame", "upload_horizon
     if "self.ensure_window_generation(generation)?;" not in first_statement:
         raise SystemExit(f"FAIL: Runtime::{method} must reject stale window work before touching EGL/GL")
     print(f"PASS: Runtime::{method} rejects stale window generations")
+present_start = runtime_source.index("pub(crate) fn present(")
+present_end = runtime_source.index("/// Draw the currently supported terrain", present_start)
+present_source = runtime_source[present_start:present_end]
+require_order(
+    present_source,
+    "Presentation rejects a frame whose EGL context changed after drawing",
+    (
+        "let frame_context_generation = self.context_generation;",
+        "self.ensure_context_current()?;",
+        "if self.context_generation != frame_context_generation",
+        "redraw the complete frame on the restored context",
+        "self.egl.present()",
+    ),
+)
+
 suspend_source = runtime_source[runtime_source.index("pub(crate) fn suspend("):]
 require_order(
     suspend_source,
