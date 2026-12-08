@@ -144,8 +144,21 @@ else:
                        "glEnableVertexAttribArray", "glDisableVertexAttribArray"):
             if marker not in vertex_state:
                 blockers.append("GLES2 vertex attribute state restore is missing " + marker)
-    if draw_range_start < 0 or draw_range_end < 0 or "VertexAttribState vertex_attrib_state;" not in terrain_renderer_cpp[draw_range_start:draw_range_end]:
-        blockers.append("GLES2 draw pass does not scope vertex attribute state preservation")
+    if draw_range_start < 0 or draw_range_end < 0:
+        blockers.append("Cannot isolate GLES2 draw range")
+    for function_start, function_end, function_name in (
+        (terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections("),
+         terrain_renderer_cpp.find("bool Gles2TerrainRenderer::update_lightmap("),
+         "terrain sections"),
+        (terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch("),
+         terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")),
+         "transient entities"),
+        (terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw("),
+         terrain_renderer_cpp.find("void Gles2TerrainRenderer::abandon_context("),
+         "single-section draw"),
+    ):
+        if function_start < 0 or function_end < 0 or "VertexAttribState vertex_attrib_state;" not in terrain_renderer_cpp[function_start:function_end]:
+            blockers.append("GLES2 " + function_name + " pass does not scope vertex attribute state preservation")
 
     # Reject NaN/Inf before bounds calculation or GLES2 vertex upload; a
     # malformed streamed vertex must not poison culling or shader coordinates.
