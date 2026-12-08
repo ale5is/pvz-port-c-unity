@@ -160,6 +160,13 @@ for marker in ("Gles2HudRenderer(const Gles2HudRenderer&) = delete;",
     if marker not in hud_header:
         raise SystemExit("BLOCKED: GL-owning HUD renderer must not be copied or moved: " + marker)
 
+if "class HudArrayBufferState" not in hud_source:
+    raise SystemExit("BLOCKED: HUD draw must restore the shared GL_ARRAY_BUFFER binding")
+draw_state_at = hud_source.find("HudArrayBufferState array_buffer_state;")
+draw_patch_at = hud_source.find("if (frame.patch_count != 0)", draw_state_at)
+if not (0 <= draw_state_at < draw_patch_at):
+    raise SystemExit("BLOCKED: HUD array-buffer state guard must cover all buffer writes and draw exits")
+
 if "void clear_gl_errors()" not in hud_source or "i < 16" not in hud_source:
     raise SystemExit("BLOCKED: HUD must bound stale shared-context GL error draining")
 if hud_source.count("clear_gl_errors();") < 2:
