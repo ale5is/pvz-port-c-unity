@@ -122,7 +122,7 @@ private:
     bool bind_or_check_owner_thread(const char* operation);
     bool check_owner_thread(const char* operation);
     bool create_programs();
-    void cache_uniforms(GLuint program, UniformLocations* uniforms);
+    bool cache_uniforms(GLuint program, UniformLocations* uniforms);
     bool upload_texture(GLuint* texture, const std::uint8_t* pixels,
                         int width, int height, GLint filter);
     bool upload_buffer(GLuint* buffer, GLsizei* vertex_count,
