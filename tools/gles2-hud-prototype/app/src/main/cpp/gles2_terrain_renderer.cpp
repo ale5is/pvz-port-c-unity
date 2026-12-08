@@ -22,6 +22,34 @@ void clear_gl_errors() {
     }
 }
 
+class TerrainDrawBindings {
+public:
+    TerrainDrawBindings() {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0_);
+        glActiveTexture(GL_TEXTURE1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1_);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_);
+        glActiveTexture(static_cast<GLenum>(active_texture_));
+    }
+    ~TerrainDrawBindings() {
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(array_buffer_));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0_));
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture1_));
+        glActiveTexture(static_cast<GLenum>(active_texture_));
+    }
+    TerrainDrawBindings(const TerrainDrawBindings&) = delete;
+    TerrainDrawBindings& operator=(const TerrainDrawBindings&) = delete;
+private:
+    GLint active_texture_ = GL_TEXTURE0;
+    GLint texture0_ = 0;
+    GLint texture1_ = 0;
+    GLint array_buffer_ = 0;
+};
+
 class TextureUploadState {
 public:
     explicit TextureUploadState(GLenum texture_unit) : texture_unit_(texture_unit) {
@@ -1033,6 +1061,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         if (a.is_lod && a.fade_level != b.fade_level) return a.fade_level > b.fade_level;
         return a.key < b.key;
     });
+    TerrainDrawBindings draw_bindings;
+    clear_gl_errors();
     // Establish a deterministic GLES2 baseline for this pass. The HUD,
     // launcher and Android system overlays may have left unrelated state
     // active on the same EGL context; terrain must not inherit it.
@@ -1179,6 +1209,8 @@ void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
     if (!check_owner_thread("draw")) return;
     if (!solid_program_ || !translucent_program_ || !mvp || !section_origin ||
         !camera_position || !fog_color || !fog_range) return;
+    TerrainDrawBindings draw_bindings;
+    clear_gl_errors();
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
