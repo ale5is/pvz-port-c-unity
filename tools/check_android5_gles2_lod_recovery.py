@@ -48,7 +48,16 @@ checks = {
         source.index("    pub(crate) fn draw_hud(") < source.index("    pub(crate) fn present("),
     "dimension layout changes invalidate the far-terrain detail revision even when complete columns are unchanged":
         "let layout_changed = self.detail_min_y != min_y || self.detail_sections != sections;" in source and
-        "if layout_changed || old_complete != next_complete" in source,
+        "let coverage_changed = layout_changed || old_complete != next_complete;" in source and
+        "let next_revision = if coverage_changed" in source,
+    "coverage changes clear old GPU and CPU LODs while retaining checked section-cache accounting":
+        "if coverage_changed {" in source and
+        "let retained_section_bytes = self.cached_sections.values()" in source and
+        "self.ensure_context_current()?;" in source and
+        "self.renderer.clear_lods()?;" in source and
+        "self.cached_lods.clear();" in source and
+        "self.retiring_lods.clear();" in source and
+        "self.recovery_cache_bytes = retained_section_bytes;" in source,
     "asynchronous far meshes expose and validate the captured detail revision before staging":
         "pub(crate) fn detail_revision(&self) -> u64" in source and
         "expected_detail_revision: u64" in source and
