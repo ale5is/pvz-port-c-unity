@@ -122,6 +122,11 @@ else:
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
         "entity_converter_preserves_vertex_alpha_byte",
         "position: vertex.pos",
+        "vertex.normal[0] as f32 / 127.0",
+        "vertex.normal[1] as f32 / 127.0",
+        "vertex.normal[2] as f32 / 127.0",
+        "vertex.normal[3] as f32 / 127.0",
+        "entity_converter_preserves_packed_normal_for_directional_lighting",
         "material_flags: (vertex.layer & 0xff) as u8",
     ):
         if marker not in native_build:
