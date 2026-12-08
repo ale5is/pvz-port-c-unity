@@ -176,6 +176,13 @@ for marker in (
     "VecDeque::with_capacity(next_count)",
     "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
     "self.pending_lod_bytes = 0;",
+    "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
+    "measured != self.pending_lod_bytes",
+    "measured > MAX_PENDING_LOD_BYTES",
+    "self.pending_lod_queue_accounting()?",
+    "queued_bytes.checked_sub(replaced_bytes)",
+    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "Pending GLES2 LOD queue byte accounting underflow after upload",
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue is missing " + marker)
