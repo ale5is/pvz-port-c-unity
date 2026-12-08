@@ -33,20 +33,21 @@ launcher_open = section(launcher, "fn open(&mut self", "fn fail(", "Launcher::op
 blockers = []
 spawn = prepare.find(".spawn(move ||")
 guard = re.search(
-    r'if gl\s*\{(?:(?!\n\s*\}).)*?return Err\("Android 5 native GLES2 renderer is not connected to Loading/Game yet"\.into\(\)\);',
+    r'#\[cfg\(target_os = "android"\)\]\s*if self\.gles2\.is_some\(\)\s*\{\s*return Ok\(\);',
     prepare,
     re.S,
 )
+renderer_constructor = prepare.find("Renderer::new_with_context(")
 if spawn < 0:
     blockers.append("Renderer preparation worker boundary disappeared; review thread ownership manually")
-elif not guard or guard.start() > spawn:
-    blockers.append("OpenGL path does not fail closed before the background wgpu renderer worker")
-elif "build_renderer(" in finish and "Native GLES2 renderer is not connected" not in prepare:
-    blockers.append("Unconnected wgpu GL path could silently fall through to build_renderer()")
-if "Renderer::new_with_context(" not in prepare:
-    blockers.append("Expected wgpu worker construction was not found; re-audit the replacement path")
+elif not guard or guard.start() > spawn or guard.start() > renderer_constructor:
+    blockers.append("Native GLES2 ownership guard does not return before the WGPU replacement worker")
+elif "if gl" in prepare and "Android 5 native GLES2 renderer is not connected to Loading/Game yet" in prepare:
+    blockers.append("Legacy GL rejection guard remains alongside the native GLES2 Runtime path")
+if renderer_constructor < 0:
+    blockers.append("Expected non-GLES WGPU replacement worker construction was not found")
 if "Some(context)" not in prepare:
-    blockers.append("Expected wgpu-only background context handoff changed; re-audit before enabling GLES2")
+    blockers.append("Expected WGPU-only background context handoff changed; re-audit before enabling GLES2")
 
 if "pub(crate) struct Backend" not in native or "owner: ThreadId" not in native:
     blockers.append("Native GLES2 backend no longer records its owner thread")
