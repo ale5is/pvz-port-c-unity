@@ -436,9 +436,17 @@ bool Gles2TerrainRenderer::upload_texture(GLuint* texture, const std::uint8_t* p
     // Texture creation is part of the shared renderer: preserve the active
     // unit, its previous binding, and unpack alignment for later HUD/world passes.
     TextureUploadState upload_state(GL_TEXTURE0);
+    clear_gl_errors();
     glGenTextures(1, texture);
-    if (!*texture) {
-        std::snprintf(error_, sizeof(error_), "glGenTextures returned texture 0");
+    const GLenum generate_error = glGetError();
+    if (generate_error != GL_NO_ERROR || !*texture) {
+        std::snprintf(error_, sizeof(error_),
+                      "glGenTextures failed: 0x%x (texture %u)",
+                      generate_error, static_cast<unsigned>(*texture));
+        if (*texture) {
+            glDeleteTextures(1, texture);
+            *texture = 0;
+        }
         return false;
     }
     glBindTexture(GL_TEXTURE_2D, *texture);
@@ -450,7 +458,7 @@ bool Gles2TerrainRenderer::upload_texture(GLuint* texture, const std::uint8_t* p
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
-        std::snprintf(error_, sizeof(error_), "glTexImage2D failed: 0x%x", error);
+        std::snprintf(error_, sizeof(error_), "Texture upload/configuration failed: 0x%x", error);
         glDeleteTextures(1, texture);
         *texture = 0;
         return false;
