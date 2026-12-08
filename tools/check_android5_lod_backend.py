@@ -38,6 +38,9 @@ for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod("
 for marker in (
     "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
     "self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
+    "self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
+    "self.upload_queued_lods(generation, budget)",
+    "self.queue_lod_removal(generation, [key.0, key.1, key.2])",
     "self.remove_lod(generation, [key.0, key.1, key.2])",
     "self.clear_lods(generation)",
 ):
