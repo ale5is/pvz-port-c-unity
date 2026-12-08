@@ -420,14 +420,15 @@ if "stale_error < 16" not in egl_native_text:
     raise SystemExit("FAIL: EGL shared-context error draining must be bounded")
 print("PASS: EGL shared-context error draining is bounded")
 
-for marker in ("rgba8888_attributes", "rgb565_attributes",
+for marker in ("rgba8888_attributes", "rgb888_attributes", "rgb565_attributes",
+               "EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,\n            EGL_ALPHA_SIZE, 0",
                "EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5",
-               "No compatible GLES2 window config (RGBA8888 or RGB565)",
+               "No compatible GLES2 window config (RGBA8888, RGB888 or RGB565)",
                "ANativeWindow_setBuffersGeometry"):
     if marker not in egl_native_text:
         raise SystemExit("FAIL: EGL must support Android 5 RGB565 fallback: missing " + marker)
-if egl_native_text.find("rgba8888_attributes") > egl_native_text.find("rgb565_attributes"):
-    raise SystemExit("FAIL: EGL must prefer RGBA8888 before RGB565")
+if not (egl_native_text.find("rgba8888_attributes") < egl_native_text.find("rgb888_attributes") < egl_native_text.find("rgb565_attributes")):
+    raise SystemExit("FAIL: EGL config fallback order must be RGBA8888, RGB888, then RGB565")
 print("PASS: EGL prefers RGBA8888 and falls back to RGB565 window configs")
 
 diagnostics_helper = Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-egl-diagnostics.py"
