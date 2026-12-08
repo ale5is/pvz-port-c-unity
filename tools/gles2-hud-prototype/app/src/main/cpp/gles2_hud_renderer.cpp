@@ -439,6 +439,7 @@ void Gles2HudRenderer::release() {
     if (portal_program_) glDeleteProgram(portal_program_);
     vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
+    error_.clear();
 }
 void Gles2HudRenderer::abandon_context() noexcept {
     vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
