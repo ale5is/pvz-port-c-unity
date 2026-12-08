@@ -183,9 +183,13 @@ link_end = terrain_source.find("\n}", link_start)
 link_body = terrain_source[link_start:link_end]
 if not (0 <= link_start < link_end):
     raise SystemExit("BLOCKED: cannot isolate terrain link_program()")
-for marker in ('if (!program)', 'glDeleteShader(vertex_shader);', 'glDeleteShader(fragment_shader);', 'return 0;'):
-    if marker not in link_body:
-        raise SystemExit("BLOCKED: terrain program allocation failure cleanup missing: " + marker)
+allocation_guard = link_body.find("if (!program)")
+first_attach = link_body.find("glAttachShader(program, vertex_shader)")
+cleanup_vertex = link_body.find("glDeleteShader(vertex_shader);", allocation_guard)
+cleanup_fragment = link_body.find("glDeleteShader(fragment_shader);", allocation_guard)
+allocation_return = link_body.find("return 0;", allocation_guard)
+if not (0 <= allocation_guard < cleanup_vertex < cleanup_fragment < allocation_return < first_attach):
+    raise SystemExit("BLOCKED: terrain program allocation must fail before attach and delete both shaders")
 print("PASS: terrain renderer bounds shared-context GL error draining and handles program allocation failure")
 
 print("PASS: HUD buffer bounds, draw-list preflight and optional fragment-highp fallback are checked.")
