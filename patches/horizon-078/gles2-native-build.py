@@ -839,7 +839,7 @@ impl Runtime {
         let renderer = super::gles2_native::Backend::new()?;
         let context_generation = egl.generation()?;
         Ok(Self {
-            renderer, egl, context_generation, frame_context_generation: context_generation,
+            renderer, egl, context_generation, frame_context_generation: 0,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             cached_assets: None, recovery_cache_bytes: 0,
@@ -1078,6 +1078,10 @@ impl Runtime {
         }
         self.egl.suspend()?;
         self.surface_attached = false;
+        // A recreated Android window has an undefined back buffer even when
+        // the EGL context itself survives suspension.
+        self.frame_context_generation = 0;
+        self.hud_ready = false;
         Ok(())
     }
 
