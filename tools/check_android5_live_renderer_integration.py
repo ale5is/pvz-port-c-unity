@@ -237,10 +237,9 @@ else:
         "Some(\"title panorama frames\")",
         "Some(\"the End skybox\")",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
-        "frame.entities.iter().chain(frame.additive.iter())",
+        "frame.entities.iter().chain(frame.additive.iter()).chain(frame.see_through.iter())",
         "(vertex.layer & 0x01ff_ffff) != 0",
         "Some(\"non-default entity overlays, HDR tiers, or OIT materials\")",
-        "Some(\"see-through text and name tags\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
@@ -255,11 +254,15 @@ else:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
     additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", entity_stage + 1)
+    see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
+    see_through_draw = supported_frame.find("false, true,\n            frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
-    if entity_stage < 0 or additive_stage < 0 or hud_stage < 0 or not entity_stage < additive_stage < hud_stage:
-        blockers.append("GLES2 entity and additive geometry must be drawn after terrain and before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 2:
-        blockers.append("Camera-relative entity fog must use the relative origin for both entity batches")
+    if (entity_stage < 0 or additive_stage < 0 or see_through_stage < 0 or
+        see_through_draw < 0 or hud_stage < 0 or
+        not entity_stage < additive_stage < see_through_stage < see_through_draw < hud_stage):
+        blockers.append("GLES2 must draw see-through text after normal/additive entities and before the HUD")
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 3:
+        blockers.append("Camera-relative entity fog must use the relative origin for all three entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "output.clear();",
@@ -269,6 +272,9 @@ else:
         "entity_scratch: Vec::new()",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch",
         "frame.additive, frame.dynamic_lights, &mut self.entity_scratch",
+        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
+        "see_through: bool,",
+        "i32::from(see_through)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
