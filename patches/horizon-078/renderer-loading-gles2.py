@@ -260,7 +260,7 @@ for marker in (
     "self.error = Some(Box::new(std::io::Error::other(",
     "legacy WGPU replacement worker while that context is active",
     "self.gles2.is_some()",
-    "complete Horizon Game frame backend is not integrated yet",
+    "Game still lacks the complete native Frame pass graph and event-thread backend handoff",
 ):
     if marker not in source:
         raise SystemExit(f"Postcondition missing: {marker}")
