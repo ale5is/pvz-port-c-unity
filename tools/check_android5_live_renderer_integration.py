@@ -239,12 +239,12 @@ else:
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 35) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 13 && overlay != 35) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter().chain(frame.see_through.iter())",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
         "(vertex.layer & 0x01ff_ffff) != 0",
-        "Some(\"entity overlays other than polygon-offset text, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than water-mask/polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
@@ -259,15 +259,19 @@ else:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
     text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35)")
-    text_draw = supported_frame.find("false, false, true,\n            frame.nether_lighting")
-    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", text_draw + 1)
+    text_draw = supported_frame.find("false, false, true, false,\n            frame.nether_lighting")
+    water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(13)")
+    water_draw = supported_frame.find("false, false, false, true,\n            frame.nether_lighting")
+    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", water_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("false, true, false,\n            frame.nether_lighting")
+    see_through_draw = supported_frame.find("false, true, false, false,\n            frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
-    if (entity_stage < 0 or text_stage < 0 or text_draw < 0 or additive_stage < 0 or
-        see_through_stage < 0 or see_through_draw < 0 or hud_stage < 0 or
-        not entity_stage < text_stage < text_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
-        blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, additive geometry, then see-through text before the HUD")
+    if (entity_stage < 0 or text_stage < 0 or text_draw < 0 or water_stage < 0 or
+        water_draw < 0 or additive_stage < 0 or see_through_stage < 0 or
+        see_through_draw < 0 or hud_stage < 0 or
+        not entity_stage < text_stage < text_draw < water_stage < water_draw <
+        additive_stage < see_through_stage < see_through_draw < hud_stage):
+        blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, water mask, additive geometry, then see-through text before the HUD")
     if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 4:
         blockers.append("Camera-relative entity fog must use the relative origin for all four entity passes")
     for marker in (
@@ -286,8 +290,10 @@ else:
         "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
         "see_through: bool,",
         "polygon_offset: bool,",
+        "water_mask: bool,",
         "i32::from(see_through)",
         "i32::from(polygon_offset)",
+        "i32::from(water_mask)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
@@ -595,9 +601,11 @@ else:
             "glDepthMask(!additive && !see_through);",
             "draw_buffer_range(translucent_program_, translucent_uniforms_",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
-            "(additive && (see_through || polygon_offset))",
-            "(see_through && polygon_offset)",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting",
+            "(water_mask && !water_mask_program_)",
+            "(additive && (see_through || polygon_offset || water_mask))",
+            "(see_through && (polygon_offset || water_mask))",
+            "(polygon_offset && water_mask)",
             "if (see_through || polygon_offset)",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
@@ -861,9 +869,9 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false," not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false," not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the dedicated see-through pass")
-if "int see_through, int polygon_offset, int nether_lighting);" not in terrain_bridge_h:
+if "int see_through, int polygon_offset, int water_mask, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose the see-through pass flag")
 for marker in (
     "GLuint entity_vbo_ = 0;",
