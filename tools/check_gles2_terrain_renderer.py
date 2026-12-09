@@ -48,7 +48,7 @@ for label, candidate, markers in [
         "self.renderer.abandon();",
         "self.renderer = super::gles2_native::Backend::new()?;",
     )),
-    ("Rust entity polygon-offset ABI and filtered material conversion", android_build_patch, (
+    ("Rust entity material-pass ABI and filtered conversion", android_build_patch, (
         "additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, nether_lighting: i32,",
         "polygon_offset: bool,",
         "water_mask: bool,",
