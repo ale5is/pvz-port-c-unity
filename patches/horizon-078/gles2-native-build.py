@@ -337,7 +337,10 @@ pub(crate) fn copy_entity_vertices(
                     vertex.normal[3] as f32 / 127.0,
                 ],
                 color: vertex.color.to_le_bytes(),
-                // The alpha byte stores Horizon's HDR tier in its low nibble.\n                // GLES2 shader multiplies this normalized byte by 119, matching\n                // native_material's tier * 7 / 15 emission curve.\n                emission: entity_emission_tier(vertex.color),
+                // The alpha byte stores Horizon's HDR tier in its low nibble.
+                // GLES2 shader multiplies this normalized byte by 119, matching
+                // native_material's tier * 7 / 15 emission curve.
+                emission: entity_emission_tier(vertex.color),
                 // Preserve the low overlay bits for native shader decisions.
                 material_flags: (vertex.layer & 0xff) as u8,
                 light: [sky, block],
