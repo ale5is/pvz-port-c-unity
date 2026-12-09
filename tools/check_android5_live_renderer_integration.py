@@ -153,21 +153,18 @@ else:
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
     if terrain_renderer_cpp.count("uniform float u_nether_lighting;") < 2:
         blockers.append("Both GLES2 fragment programs must declare the Nether lighting uniform")
-    if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0);") < 2:
-        blockers.append("Both GLES2 fragment programs must apply Horizon's HDR entity emission curve")
+    if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *") < 2:
+        blockers.append("Both GLES2 fragment programs must keep terrain emission separate from entity flags")
     if "glVertexAttribPointer(7, 2, GL_UNSIGNED_BYTE, GL_TRUE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, emission)" not in terrain_renderer_cpp:
-        blockers.append("GLES2 normalized material attribute no longer reads the converted entity emission byte")
+        blockers.append("GLES2 normalized material attribute no longer reads the terrain emission byte")
     if "glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, glint_uv)" not in terrain_renderer_cpp:
         blockers.append("Direct-UV GLES2 entity draws do not bind Horizon glint UVs")
-    if "for (float value : vertex.glint_uv)",
-        "std::isfinite(vertex.entity_tier)" not in terrain_renderer_cpp:
-        blockers.append("GLES2 vertex validation does not reject non-finite glint coordinates")
+    if "for (float value : vertex.glint_uv)" not in terrain_renderer_cpp or "std::isfinite(vertex.entity_tier)" not in terrain_renderer_cpp:
+        blockers.append("GLES2 vertex validation does not reject non-finite glint coordinates or HDR tiers")
     if terrain_renderer_cpp.count("varying mediump vec2 v_opaque;") < 3:
-        blockers.append("Vertex and fragment shaders must agree on the packed overlay/HDR-tier vec2 varying")
+        blockers.append("Vertex and both fragment shaders must agree on the packed overlay/HDR-tier vec2 varying")
     if terrain_renderer_cpp.count("varying mediump vec4 v_color;") < 3:
         blockers.append("Entity vertex colour flags must retain sufficient varying precision")
-    if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *") < 2:
-        blockers.append("Entity draws must not decode emission from vertex-colour alpha flags")
     if "float flags = floor(v_color.a * 255.0 + 0.5);" in terrain_renderer_cpp:
         blockers.append("Entity material pass incorrectly treats vertex-colour alpha flags as emission")
     if "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));" not in terrain_renderer_cpp:
@@ -180,8 +177,6 @@ else:
         blockers.append("GLES2 shaders do not consistently consume the packed overlay/HDR-tier varying")
     if "glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp:
         blockers.append("GLES2 attribute 6 must transport both overlay id and HDR tier")
-    if terrain_renderer_cpp.count("float flags = floor(v_color.a * 255.0 + 0.5);") < 2:
-        blockers.append("GLES2 shaders do not decode entity HDR tier from source colour alpha")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
     # reach the GLES2 entity shader instead of silently using overworld vectors.
     bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
