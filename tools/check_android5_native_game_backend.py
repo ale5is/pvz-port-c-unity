@@ -46,6 +46,7 @@ required = (
     "RenderBackend::backend_info(backend)",
     "NativeTerrainStreamBackend::upload_native_section(",
     "NativeTerrainStreamBackend::evict_native_columns(",
+    "NativeTerrainStreamBackend::update_native_occlusion(",
     "NativeTerrainStreamBackend::set_native_world_layout(",
     "NativeTerrainStreamBackend::native_lod_detail_revision(backend)",
     "NativeTerrainStreamBackend::native_lod_detail_columns(backend)",
