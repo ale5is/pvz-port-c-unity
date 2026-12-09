@@ -1256,7 +1256,7 @@ if "pub mod gles2_lightmap;" not in read("crates/horizon-client-render/src/lib.r
 if "fullbright_is_opaque_white" not in lightmap or "normal_lightmap_has_rgba_alpha" not in lightmap:
     blockers.append("GLES2 lightmap invariants have no regression tests")
 game_struct_start = game.find("struct Game<'a> {")
-game_struct_end = game.find("\\n}\\n", game_struct_start)
+game_struct_end = game.find("\n}\n", game_struct_start)
 if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
