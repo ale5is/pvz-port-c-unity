@@ -2,14 +2,14 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
   push:
-    branches: [fix/atlas-android-back-map]
+    branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps-journeymap]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: horizon-078-svc-jade-android
+  group: horizon-078-svc-jade-android-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -105,6 +105,9 @@ jobs:
 
       - name: Test repeated Android ABI source patching
         run: python scripts/test_android_build_patch_idempotence.py
+
+      - name: Test Android low-memory profile patch
+        run: python scripts/patch_android_low_memory.py --self-test
 
       - name: Route Android system Back to close only the Atlas map
         run: |
