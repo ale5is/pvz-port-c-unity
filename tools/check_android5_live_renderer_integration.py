@@ -553,12 +553,21 @@ else:
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
         "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));",
         "texel.a * tint_alpha",
-        "clear_gl_errors();\n    GLuint transient = 0;\n    glGenBuffers(1, &transient);",
+        "clear_gl_errors();\n    const GLsizeiptr required_bytes =",
         "const GLenum allocation_error = glGetError();",
-        "if (!transient || allocation_error != GL_NO_ERROR)",
-        "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
+        "if (!replacement_buffer || allocation_error != GL_NO_ERROR)",
+        "Could not allocate reusable GLES2 entity buffer (GL 0x%x)",
         "std::numeric_limits<GLsizeiptr>::max()) /",
         "sizeof(Gles2TerrainVertex)",
+        "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
+        "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW)",
+        "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+        "entity_vbo_capacity_bytes_ = static_cast<std::size_t>(required_bytes)",
+        "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_)",
+        "entity_vbo_ = replacement_buffer",
+        "draw_buffer_range(translucent_program_, translucent_uniforms_, entity_vbo_, 0",
+        "GLES2 entity buffer sub-update failed: 0x%x",
+        "GLES2 entity buffer growth upload failed: 0x%x",
         "const GLenum generate_error = glGetError();",
         "if (generate_error != GL_NO_ERROR || !*texture)",
         "glDeleteTextures(1, texture);",
@@ -762,6 +771,12 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+for marker in (
+    "GLuint entity_vbo_ = 0;",
+    "std::size_t entity_vbo_capacity_bytes_ = 0;",
+):
+    if marker not in terrain_renderer_h:
+        blockers.append("Reusable GLES2 entity VBO state is missing " + marker)
 hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
 hud_draw_end = hud_renderer_cpp.find("\\nvoid Gles2HudRenderer::release", hud_draw_start)
@@ -897,7 +912,7 @@ for marker in (
     "offsetof(Gles2TerrainVertex, material_flags) == 41",
     "offsetof(Gles2TerrainVertex, light) == 42",
     "offsetof(Gles2TerrainVertex, opaque_layer) == 44",
-    "sizeof(Gles2TerrainVertex) == 48",
+    "sizeof(Gles2TerrainVertex) == 60",
 ):
     if marker not in terrain_renderer_h:
         blockers.append("GL terrain vertex ABI is missing " + marker)
