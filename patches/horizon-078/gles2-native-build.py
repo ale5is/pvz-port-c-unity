@@ -526,9 +526,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 40];
+        }; 44];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 15, 7, 8, 32, 33, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 7, 8, 32, 33, 36, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -536,12 +536,14 @@ mod entity_vertex_tests {
             }
         }
         let mut output = Vec::new();
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8]).unwrap();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36]).unwrap();
         assert_eq!(output.len(), 24);
         assert_eq!(output[0].position[0], 0.0);
         assert_eq!(output[6].position[0], 5.0);
         assert_eq!(output[12].position[0], 6.0);
-        assert_eq!(output[18].position[0], 8.0);
+        assert_eq!(output[18].position[0], 9.0);
+        assert_eq!(output[24].position[0], 10.0);
+        assert_eq!(output[24].opaque_layer, 36.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[35]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
@@ -2016,7 +2018,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
