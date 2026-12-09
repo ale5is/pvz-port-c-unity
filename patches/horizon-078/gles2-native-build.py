@@ -425,7 +425,7 @@ mod entity_vertex_tests {
     }
 
     #[test]
-    fn entity_converter_preserves_glint_uv_and_full_overlay_id() {
+    fn entity_converter_preserves_glint_uv_overlay_and_hdr_tier() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0x00ab_1234,
             color: 0xfaff_ffff, light: 0, normal: [0; 4],
