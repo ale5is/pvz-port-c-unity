@@ -526,9 +526,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 36];
+        }; 40];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 15, 7, 8, 33, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 7, 8, 32, 33, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -558,6 +558,10 @@ mod entity_vertex_tests {
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 4.0);
         assert_eq!(output[0].opaque_layer, 15.0);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[32, 33]).unwrap();
+        assert_eq!(output.len(), 12);
+        assert_eq!(output[0].position[0], 7.0);
+        assert_eq!(output[6].position[0], 8.0);
     }
 
     #[test]
@@ -2015,7 +2019,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
