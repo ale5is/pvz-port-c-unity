@@ -39,7 +39,7 @@ if normal in game_text or loading in game_text:
 # Game owns a swappable, event-thread backend handle. Keep Loading's WGPU
 # renderer concrete: it is only the non-Android fallback and is transferred
 # into this trait object after the resource handoff.
-game_struct = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game_text)
+game_struct = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game_text)
 if not game_struct:
     raise SystemExit("Could not isolate the lifetime-parameterized Game owner")
 game_fields = game_struct.group(2)
@@ -68,7 +68,7 @@ elif game_text.count(boxed_handoff) != 1:
 # The Loading owner must remain concrete and separate from Game's swappable
 # backend slot; otherwise its asynchronous replacement worker could own EGL.
 loading_start = game_text.find("struct Loading {")
-loading_end = game_text.find("\\n}", loading_start)
+loading_end = game_text.find("\n}", loading_start)
 if loading_start < 0 or loading_end < 0 or "renderer: Option<Renderer>" not in game_text[loading_start:loading_end]:
     raise SystemExit("Loading must retain its concrete WGPU fallback renderer")
 
