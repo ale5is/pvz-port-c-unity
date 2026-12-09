@@ -22,7 +22,7 @@ replacement = """        if gl && (!self.menu.needs_world_renderer() || !self.me
             // which would create another wgpu renderer and reproduce the
             // unsupported Android 5 path. Fail closed until Loading::finish
             // transfers an event-thread-owned native GLES2 Runtime into Game.
-            return Err("Android 5 native GLES2 renderer is not connected to Loading/Game yet".into());
+            return Err("Android wgpu GL renderer replacement is disabled; native GLES2 owns the event-thread EGL context".into());
         }
         let _ = previous.wait_idle();"""
 if source.count(anchor) == 0:
