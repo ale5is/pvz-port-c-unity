@@ -7,14 +7,15 @@ from pathlib import Path
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
+workspace = Path(__file__).resolve().parents[1]
 api = root / "crates/horizon-render-api/src/lib.rs"
-patcher = root / "patches/horizon-078/renderer-native-game-backend.py"
+patcher = workspace / "patches/horizon-078/renderer-native-game-backend.py"
 for path in (api, patcher):
     if not path.is_file():
         raise SystemExit("Missing native Game backend source: " + str(path))
 a = api.read_text(encoding="utf-8")
 p = patcher.read_text(encoding="utf-8")
-workflow = root / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+workflow = workspace / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 if not workflow.is_file():
     raise SystemExit("Missing Android 5 diagnostic workflow")
 w = workflow.read_text(encoding="utf-8")
