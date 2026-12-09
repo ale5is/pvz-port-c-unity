@@ -2051,8 +2051,8 @@ impl Runtime {
         if let Some(pass) = unsupported {
             return Err(format!("GLES2 partial frame cannot render {pass} yet"));
         }
-        // The entity renderer borrows the HUD-owned repeating item-glint texture.
-        // Initialize it before any world batch can sample texture unit 2.
+        // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
+        // Initialize them before any world batch can sample texture units 2 and 3.
         self.renderer.ensure_hud_initialized(hud)?;
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
@@ -2072,10 +2072,11 @@ impl Runtime {
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Reuse one CPU triangle-list allocation across the material passes.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8],
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
         )?;
-        // Entity positions are already camera-relative, so fog distance must
-        // be measured from the relative origin rather than the world camera.
+        // Keep the vanilla armour-glint overlay 36 in the default material batch;
+        // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
+        // Entity positions are camera-relative, so fog distance uses the origin.
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
             false, frame.nether_lighting,
