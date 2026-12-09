@@ -793,8 +793,8 @@ for marker in (
 if "Send" in render_api[render_api.find("pub trait NativeTerrainStreamBackend<Mesh>"):render_api.find("pub trait NativeLodStreamBackend<Mesh>")]:
     blockers.append("Native terrain API must not require Send or move EGL state to workers")
 for marker in (
-    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
     "fn supports_cutout_columns(&self) -> bool { false }",
     "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
     "expected_detail_revision: u64",
@@ -834,8 +834,8 @@ for marker in (
     "pub trait NativeLodStreamBackend<Mesh>",
     "expected_detail_revision: u64",
     "eye_in_section: [f32; 3]",
-    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
     "fn set_native_world_layout(",
     "fn native_lod_detail_revision(&self) -> u64",
     "fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>",
@@ -916,9 +916,9 @@ for marker in (
     "Queued operations belong to the previous window generation.",
     "std::mem::size_of::<crate::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
-    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "Result<(), (String, horizon_client::mesher::SectionMesh)>",
     "Err(error) => return Err((error, mesh)),",
-    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
