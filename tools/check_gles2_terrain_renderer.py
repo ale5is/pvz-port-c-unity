@@ -29,8 +29,8 @@ for label, candidate, markers in [
         "handle->renderer.abandon_context();",
         "handle->initialized = false;",
     )),
-    ("native bridge see-through entity ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting);",)),
-    ("native bridge see-through entity ABI implementation", bridge_source, (
+    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting);",)),
+    ("native bridge entity-pass ABI implementation", bridge_source, (
         "int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting)",
         "additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0, entity_shadow != 0, nether_lighting != 0",
     )),
@@ -136,7 +136,8 @@ required_source = [
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
     "glDepthMask(!additive && !see_through && !entity_shadow);",
     "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
-    "const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;",
+    "const GLuint entity_program = water_mask ? water_mask_program_ :",
+    "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
     "if (polygon_offset)",
     "glPolygonOffset(-1.0f, -10.0f);",
     "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
