@@ -190,7 +190,7 @@ print("PASS: Horizon LOD meshes convert and enter the separate GLES2 residency t
 for marker in ("pavo_gles2_upload_lod", "pavo_gles2_remove_lod", "pavo_gles2_clear_lods", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust native LOD owner is missing {marker}")
-for marker in ("struct CachedLod", "cached_lods: std::collections::HashMap<[i32; 3], CachedLod>", "self.cached_lods.insert(key, CachedLod { solid, translucent })", "for (key, tile) in &self.cached_lods", "self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
+for marker in ("struct CachedLod", "cached_lods: std::collections::HashMap<[i32; 3], CachedLod>", "let replacement = CachedLod { solid, translucent }", "self.renderer.upload_lod(key, &replacement.solid, &replacement.translucent)?;", "self.cached_lods.insert(key, replacement)", "for (key, tile) in &self.cached_lods", "self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: EGL LOD staging/recovery is missing {marker}")
 print("PASS: Rust FFI exposes independent LOD upload, removal and clear operations")
