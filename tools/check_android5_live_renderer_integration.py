@@ -943,7 +943,7 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false," not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\\n                           bool nether_lighting = false);" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
