@@ -648,7 +648,7 @@ void Gles2HudRenderer::release() {
     error_.clear();
 }
 void Gles2HudRenderer::abandon_context() noexcept {
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     owner_thread_set_ = false;
     error_.clear();
