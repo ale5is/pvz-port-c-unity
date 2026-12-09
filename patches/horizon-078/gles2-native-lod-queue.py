@@ -365,7 +365,7 @@ if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     if egl_text.count(method_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime method insertion point")
     egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
-elif "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)" not in egl_text:
+elif "let next_bytes = queued_bytes.checked_sub(replaced_bytes)" not in egl_text:
     # An older queue helper may already exist in the pinned Runtime. Replace
     # that whole pre-generation block rather than treating its presence as a
     # completed migration or appending duplicate methods.
@@ -482,7 +482,7 @@ for marker in (
     "self.pending_lods.push_front(operation);",
     "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "VecDeque::with_capacity(next_count)",
-    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
+    "let next_bytes = queued_bytes.checked_sub(replaced_bytes)",
     "Queued operations belong to the previous window generation.",
 ):
     if marker not in egl_text:
