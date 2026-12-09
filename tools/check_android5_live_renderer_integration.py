@@ -80,6 +80,10 @@ for marker in (
     "Runtime ownership and failure behavior",
     "Required integration gate",
     "Current blockers",
+    "Entity adapter gaps that must not be mistaken for parity",
+    "writes `emission: 0`",
+    "`Vertex::glint_uv`",
+    "distinct opaque, cutout, translucent, additive",
 ):
     if marker not in frame_contract:
         blockers.append("Android 5 Game frame migration contract is missing " + marker)
