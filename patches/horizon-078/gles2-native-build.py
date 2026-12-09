@@ -1923,6 +1923,16 @@ impl Runtime {
         max_distance: f32,
         hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
     ) -> Result<(), String> {
+        // EntitySpan is a shader-pack routing contract, not a vanilla material
+        // bucket. Until GLES2 can execute the pack's entity and shadow passes,
+        // reject these frames instead of drawing pack-owned geometry twice or
+        // silently dropping the pack-only shadow geometry.
+        if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
+            return Err(
+                "GLES2 entity submission cannot render shader-pack spans or shadow-only geometry yet"
+                    .to_owned(),
+            );
+        }
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
