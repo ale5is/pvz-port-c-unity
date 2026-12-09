@@ -128,7 +128,8 @@ private:
         GLint item_glint = -1;
         GLint armor_glint = -1;
         GLint glint_alpha = -1;
-        GLint glint_ticks = -1;
+        GLint glint_offset_u = -1;
+        GLint glint_offset_v = -1;
         GLint lod_fade_code = -1;
         GLint lod_level = -1;
     };

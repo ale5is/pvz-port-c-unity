@@ -34,7 +34,8 @@ for label, candidate, markers in [
         "GLuint item_glint_texture, GLuint armor_glint_texture,\n                           float glint_alpha, float glint_ticks,",
         "GLint item_glint = -1;",
         "GLint armor_glint = -1;",
-        "GLint glint_ticks = -1;",
+        "GLint glint_offset_u = -1;",
+        "GLint glint_offset_v = -1;",
         "GLint glint_alpha = -1;",
     )),
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
@@ -195,17 +196,18 @@ required_source = [
     "varying mediump vec2 v_glint_uv;",
     "texture2D(u_glint_item, v_glint_uv)",
     "uniform sampler2D u_glint_armor;",
-    "uniform float u_glint_ticks;",
+    "uniform float u_glint_offset_u;",
+    "uniform float u_glint_offset_v;",
     "overlay == 36.0",
-    "float offset0 = mod(u_glint_ticks, 110000.0) / 110000.0;",
-    "float offset1 = mod(u_glint_ticks, 30000.0) / 30000.0;",
+    "scaled.x * c - scaled.y * sn - u_glint_offset_u",
+    "scaled.x * sn + scaled.y * c + u_glint_offset_v",
     "float angle = 0.17453292;",
     "vec2 scaled = v_glint_uv * 0.16;",
     "glActiveTexture(GL_TEXTURE3)",
     "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
     "texture2D(u_glint_armor, armor_uv)",
-    "mod(u_glint_ticks, 110000.0)",
-    "mod(u_glint_ticks, 30000.0)",
+    "std::fmod(glint_ticks, 110000.0f)",
+    "std::fmod(glint_ticks, 30000.0f)",
     "uniform sampler2D u_glint_armor;",
     "uniform float u_glint_ticks;",
     "glActiveTexture(GL_TEXTURE3)",
@@ -219,7 +221,8 @@ required_source = [
     "uniforms->glint_alpha = glGetUniformLocation(program, \"u_glint_alpha\");",
     "uniforms->armor_glint = glGetUniformLocation(program, \"u_glint_armor\");",
     "uniforms->glint_ticks = glGetUniformLocation(program, \"u_glint_ticks\");",
-    "glUniform1f(uniforms.glint_ticks, glint_ticks)",
+    "glUniform1f(uniforms.glint_offset_u, glint_offset_u)",
+    "glUniform1f(uniforms.glint_offset_v, glint_offset_v)",
     "if (!item_glint_texture || !armor_glint_texture",
     "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
     "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
@@ -378,8 +381,8 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 11:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 11 solid/translucent shader uniforms")
+if source.count("glGetUniformLocation(") != 18:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 18 solid/translucent shader uniforms")
 for uniform in ("u_lod_fade_code", "u_lod_level"):
     if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")

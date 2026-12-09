@@ -44,10 +44,11 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                     "texture2D(u_glint_item, v_glint_uv)",
                     "color.rgb += glint.rgb * glint.rgb;",
                     "uniform sampler2D u_glint_armor;",
-                    "uniform float u_glint_ticks;",
+                    "uniform float u_glint_offset_u;",
+                    "uniform float u_glint_offset_v;",
                     "overlay == 36.0",
-                    "mod(u_glint_ticks, 110000.0)",
-                    "mod(u_glint_ticks, 30000.0)",
+                    "u_glint_offset_u",
+                    "u_glint_offset_v",
                     "texture2D(u_glint_armor, armor_uv)",
                 ):
                     if marker not in shader_source:

@@ -458,7 +458,8 @@ uniform sampler2D u_lightmap;
 uniform sampler2D u_glint_item;
 uniform sampler2D u_glint_armor;
 uniform float u_glint_alpha;
-uniform float u_glint_ticks;
+uniform float u_glint_offset_u;
+uniform float u_glint_offset_v;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
@@ -536,14 +537,12 @@ void main() {
         color.a = max(color.a, u_glint_alpha);
     }
     else if (overlay == 36.0 && u_glint_alpha > 0.0) {
-        float offset0 = mod(u_glint_ticks, 110000.0) / 110000.0;
-        float offset1 = mod(u_glint_ticks, 30000.0) / 30000.0;
         float angle = 0.17453292;
         float c = cos(angle);
         float sn = sin(angle);
         vec2 scaled = v_glint_uv * 0.16;
-        vec2 armor_uv = vec2(scaled.x * c - scaled.y * sn - offset0,
-                             scaled.x * sn + scaled.y * c + offset1);
+        vec2 armor_uv = vec2(scaled.x * c - scaled.y * sn - u_glint_offset_u,
+                             scaled.x * sn + scaled.y * c + u_glint_offset_v);
         vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);
         color.rgb += glint.rgb * glint.rgb;
         color.a = max(color.a, u_glint_alpha);
@@ -772,7 +771,8 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->item_glint = glGetUniformLocation(program, "u_glint_item");
     uniforms->armor_glint = glGetUniformLocation(program, "u_glint_armor");
     uniforms->glint_alpha = glGetUniformLocation(program, "u_glint_alpha");
-    uniforms->glint_ticks = glGetUniformLocation(program, "u_glint_ticks");
+    uniforms->glint_offset_u = glGetUniformLocation(program, "u_glint_offset_u");
+    uniforms->glint_offset_v = glGetUniformLocation(program, "u_glint_offset_v");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
     const GLenum query_error = glGetError();
@@ -1621,7 +1621,18 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
         glBindTexture(GL_TEXTURE_2D, armor_glint_texture);
         glUniform1i(uniforms.armor_glint, 3);
     }
-    if (uniforms.glint_ticks >= 0) glUniform1f(uniforms.glint_ticks, glint_ticks);
+    // Keep scroll uniforms in [0, 1]: GLES2 only guarantees mediump
+    // fragment precision, whose range cannot represent the 110000/30000 ms
+    // source clock. Compute the exact repeating phases on the CPU instead.
+    const auto normalized_glint_phase = [](float ticks, float period) {
+        float phase = std::fmod(ticks, period);
+        if (phase < 0.0f) phase += period;
+        return phase / period;
+    };
+    const float glint_offset_u = normalized_glint_phase(glint_ticks, 110000.0f);
+    const float glint_offset_v = normalized_glint_phase(glint_ticks, 30000.0f);
+    if (uniforms.glint_offset_u >= 0) glUniform1f(uniforms.glint_offset_u, glint_offset_u);
+    if (uniforms.glint_offset_v >= 0) glUniform1f(uniforms.glint_offset_v, glint_offset_v);
 
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     const GLsizei stride = sizeof(Gles2TerrainVertex);
