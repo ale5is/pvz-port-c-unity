@@ -1568,31 +1568,50 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
     }
-    // Do not let an unrelated error left by an earlier renderer pass be
-    // attributed to this transient allocation or its upload.
+    // Reuse one event-thread-owned VBO across the entity and additive batches.
+    // Allocate a replacement only when this frame exceeds the retained capacity;
+    // keep the old buffer intact until the replacement upload has succeeded.
+    const GLsizeiptr required_bytes =
+        static_cast<GLsizeiptr>(count * sizeof(Gles2TerrainVertex));
     clear_gl_errors();
-    GLuint transient = 0;
-    glGenBuffers(1, &transient);
-    const GLenum allocation_error = glGetError();
-    if (!transient || allocation_error != GL_NO_ERROR) {
-        if (transient) glDeleteBuffers(1, &transient);
-        std::snprintf(error_, sizeof(error_),
-                      "Could not allocate transient GLES2 entity buffer (GL 0x%x)",
-                      allocation_error);
-        return false;
-    }
-    {
-        ArrayBufferUploadState upload_state;
-        glBindBuffer(GL_ARRAY_BUFFER, transient);
-        glBufferData(GL_ARRAY_BUFFER,
-                     static_cast<GLsizeiptr>(count * sizeof(Gles2TerrainVertex)),
-                     vertices, GL_STREAM_DRAW);
-    }
-    const GLenum upload_error = glGetError();
-    if (upload_error != GL_NO_ERROR) {
-        glDeleteBuffers(1, &transient);
-        std::snprintf(error_, sizeof(error_), "GLES2 entity buffer upload failed: 0x%x", upload_error);
-        return false;
+    if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_) {
+        GLuint replacement_buffer = 0;
+        glGenBuffers(1, &replacement_buffer);
+        const GLenum allocation_error = glGetError();
+        if (!replacement_buffer || allocation_error != GL_NO_ERROR) {
+            if (replacement_buffer) glDeleteBuffers(1, &replacement_buffer);
+            std::snprintf(error_, sizeof(error_),
+                          "Could not allocate reusable GLES2 entity buffer (GL 0x%x)",
+                          allocation_error);
+            return false;
+        }
+        {
+            ArrayBufferUploadState upload_state;
+            glBindBuffer(GL_ARRAY_BUFFER, replacement_buffer);
+            glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);
+        }
+        const GLenum upload_error = glGetError();
+        if (upload_error != GL_NO_ERROR) {
+            glDeleteBuffers(1, &replacement_buffer);
+            std::snprintf(error_, sizeof(error_),
+                          "GLES2 entity buffer growth upload failed: 0x%x", upload_error);
+            return false;
+        }
+        if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);
+        entity_vbo_ = replacement_buffer;
+        entity_vbo_capacity_bytes_ = static_cast<std::size_t>(required_bytes);
+    } else {
+        {
+            ArrayBufferUploadState upload_state;
+            glBindBuffer(GL_ARRAY_BUFFER, entity_vbo_);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);
+        }
+        const GLenum upload_error = glGetError();
+        if (upload_error != GL_NO_ERROR) {
+            std::snprintf(error_, sizeof(error_),
+                          "GLES2 entity buffer sub-update failed: 0x%x", upload_error);
+            return false;
+        }
     }
     const float origin[3] = {0.0f, 0.0f, 0.0f};
     {
@@ -1606,13 +1625,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         glEnable(GL_BLEND);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-        draw_buffer_range(translucent_program_, translucent_uniforms_, transient, 0,
+        draw_buffer_range(translucent_program_, translucent_uniforms_, entity_vbo_, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
                           fog_color, fog_range, 0u, 0u, true, nether_lighting);
     }
     // The scoped draw-state guard restores depth, blend and program state.
-    // Delete the transient VBO only after attribute pointers have been restored.
-    glDeleteBuffers(1, &transient);
     const GLenum draw_error = glGetError();
     if (draw_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_), "GLES2 entity draw failed: 0x%x", draw_error);
@@ -1654,6 +1671,8 @@ void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
 void Gles2TerrainRenderer::abandon_context() noexcept {
     solid_vbo_ = 0;
     translucent_vbo_ = 0;
+    entity_vbo_ = 0;
+    entity_vbo_capacity_bytes_ = 0;
     atlas_texture_ = 0;
     lightmap_texture_ = 0;
     solid_program_ = 0;
@@ -1680,6 +1699,7 @@ void Gles2TerrainRenderer::release() {
     glActiveTexture(GL_TEXTURE0);
     if (solid_vbo_) glDeleteBuffers(1, &solid_vbo_);
     if (translucent_vbo_) glDeleteBuffers(1, &translucent_vbo_);
+    if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);
     if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
     if (lightmap_texture_) glDeleteTextures(1, &lightmap_texture_);
     if (solid_program_) glDeleteProgram(solid_program_);
@@ -1691,6 +1711,8 @@ void Gles2TerrainRenderer::release() {
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
     solid_vbo_ = translucent_vbo_ = atlas_texture_ = lightmap_texture_ = 0;
+    entity_vbo_ = 0;
+    entity_vbo_capacity_bytes_ = 0;
     solid_program_ = translucent_program_ = 0;
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
