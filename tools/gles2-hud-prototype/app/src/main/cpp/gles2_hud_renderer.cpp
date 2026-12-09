@@ -390,9 +390,10 @@ bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixel
 }
 
 bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
-                                  const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
+                                  const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+                                   const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height) {
     if (!bind_or_check_owner_thread("initialize")) return false;
-    if (program_ || atlas_texture_ || glint_texture_) { error_ = "HUD renderer already initialized"; return false; }
+    if (program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_) { error_ = "HUD renderer already initialized"; return false; }
     // release() clears stale diagnostics after a successful teardown. Preserve
     // the initialization failure that caused this rollback for the caller.
     const auto fail_after_cleanup = [this]() {
@@ -403,7 +404,8 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
     };
     if (!create_program()) return fail_after_cleanup();
     if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE) ||
-        !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT)) {
+        !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT) ||
+        !upload_texture(&glint_armor_texture_, glint_armor_rgba, glint_armor_width, glint_armor_height, GL_REPEAT)) {
         return fail_after_cleanup();
     }
     glGenBuffers(1, &vertex_buffer_);
@@ -414,7 +416,7 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
 
 bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height) {
     if (!check_owner_thread("draw")) return false;
-    if (!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_) {
+    if (!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_ || !glint_armor_texture_) {
         error_ = "HUD renderer is not initialized"; return false;
     }
     if (framebuffer_width <= 0 || framebuffer_height <= 0 || !std::isfinite(frame.scale) ||
@@ -638,9 +640,10 @@ void Gles2HudRenderer::release() {
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
     if (glint_texture_) glDeleteTextures(1, &glint_texture_);
+    if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);
     if (program_) glDeleteProgram(program_);
     if (portal_program_) glDeleteProgram(portal_program_);
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = program_ = portal_program_ = 0;
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     error_.clear();
 }
