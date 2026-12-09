@@ -1635,7 +1635,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);
-        glDepthMask(GL_FALSE);
+        glDepthMask(!additive && !see_through);
         glEnable(GL_BLEND);
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
