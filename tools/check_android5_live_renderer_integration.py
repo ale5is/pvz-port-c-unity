@@ -1498,7 +1498,7 @@ if prepare_start < 0 or prepare_end < 0:
 else:
     prepare_code = game_code[prepare_start:prepare_end]
     loading_patcher = read_repo("patches/horizon-078/renderer-loading-gles2.py")
-    if "if self.gles2.is_some():" not in loading_patcher or "return Ok(())" not in loading_patcher or "Loading GLES2 prevents WGPU replacement preparation" not in loading_patcher:
+    if "if self.gles2.is_some() {" not in loading_patcher or "return Ok(())" not in loading_patcher or "Loading GLES2 prevents WGPU replacement preparation" not in loading_patcher:
         blockers.append("Loading::prepare_renderer patcher lacks the event-thread GLES2 ownership guard")
     guard_at = prepare_code.find("if self.gles2.is_some()")
     wgpu_create_at = prepare_code.find("Renderer::new_with_context(")
