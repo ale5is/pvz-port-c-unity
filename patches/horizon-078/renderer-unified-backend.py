@@ -87,6 +87,9 @@ object_test = """
         mesh: &Vec<u8>,
     ) {
         let _ = super::RenderBackend::render_frame(backend, frame);
+        let _ = super::RenderBackend::request_screenshot(
+            backend, std::path::PathBuf::new(), None, false,
+        );
         super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh);
         super::TerrainStreamBackend::evict_columns(backend, &[]);
         let _ = super::TerrainStreamBackend::section_lod_revision(backend);
