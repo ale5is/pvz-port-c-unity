@@ -2,7 +2,7 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
   push:
-    branches: [fix/atlas-android-back-map]
+    branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: horizon-078-svc-jade-android
+  group: horizon-078-svc-jade-android-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
