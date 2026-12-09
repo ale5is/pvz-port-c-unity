@@ -294,12 +294,11 @@ require_order(
         "if (context_recreated && !advance_context_generation(owner))",
     ),
 )
-const recreate_start = native_text.indexOf("bool recreate_context(PavoEglOwner* owner)");
-const recreate_end = native_text.indexOf('\n}\n}', recreate_start);
-if (recreate_start < 0 || recreate_end < 0) {
-    raise SystemExit("FAIL: cannot isolate EGL context recreation implementation");
-}
-const recreate_source = native_text[recreate_start:recreate_end];
+recreate_start = native_text.find("bool recreate_context(PavoEglOwner* owner)")
+recreate_end = native_text.find("\n}\n}", recreate_start)
+if recreate_start < 0 or recreate_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL context recreation implementation")
+recreate_source = native_text[recreate_start:recreate_end]
 require_order(
     recreate_source,
     "Automatic EGL context recovery validates the replacement surface before accepting it",
