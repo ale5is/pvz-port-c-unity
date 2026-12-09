@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             if name == "kEntityShadowFragmentShader":
                 if "discard;" in shader_source:
                     raise SystemExit("Entity-shadow fragment shader must not alpha-discard its shadow silhouette")
-                for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range"):
+                for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range", "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));"):
                     if marker not in shader_source:
                         raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
             version_end = shader_source.find("\n")
