@@ -948,6 +948,7 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_bridge_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 hud_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
 hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
