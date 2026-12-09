@@ -112,6 +112,24 @@ for marker in (
 ):
     if marker not in frame_contract:
         blockers.append("Android 5 Game frame migration contract is missing " + marker)
+entity_batch = read("crates/horizon-client-render/src/gfx/entity_batch.rs")
+for marker in (
+    "const MATERIALS: usize = 10;",
+    "pub const OIT_ENTITY: u32 = 1 << 24;",
+    "TEXT_POLYGON_OFFSET_OVERLAY => 1,",
+    "11 => 2,",
+    "12 => 3,",
+    "WATER_MASK_OVERLAY => 4,",
+    "ENERGY_SWIRL_OVERLAY => 5,",
+    "SHADOW_OVERLAY => 6,",
+    "TRANSLUCENT_PARTICLE_OVERLAY => 7,",
+    "TRANSLUCENT_ITEM_OVERLAY | TRANSLUCENT_GLINT_ITEM_OVERLAY => 8,",
+    "if oit && layer & OIT_ENTITY != 0",
+    "layer: v.layer & !0xffff,",
+    "normal: [0; 4],",
+):
+    if marker not in entity_batch:
+        blockers.append("Pinned Horizon entity material/OIT grouping changed; re-audit GLES2 dispatch: " + marker)
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
