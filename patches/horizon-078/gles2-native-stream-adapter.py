@@ -36,6 +36,17 @@ pub trait NativeTerrainStreamBackend<Mesh> {
         columns: &[(i32, i32)],
     ) -> Result<(), RenderBackendError>;
 
+    /// Update optional camera-driven occlusion; GLES2 defaults to no-op until
+    /// its full occlusion worker is migrated.
+    fn update_native_occlusion(
+        &mut self,
+        _generation: WindowGeneration,
+        _camera: [f64; 3],
+        _distance: f32,
+    ) -> Result<(), RenderBackendError> {
+        Ok(())
+    }
+
     /// Supply the active dimension's vertical section layout. LOD coverage is
     /// valid only when every Y section in this layout has a resident mesh.
     fn set_native_world_layout(
