@@ -526,9 +526,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 20];
+        }; 24];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -552,6 +552,10 @@ mod entity_vertex_tests {
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 3.0);
         assert_eq!(output[0].opaque_layer, 13.0);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(15)).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output[0].position[0], 4.0);
+        assert_eq!(output[0].opaque_layer, 15.0);
     }
 
     #[test]
@@ -1984,7 +1988,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 13 && overlay != 14 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 35) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
@@ -2056,6 +2060,15 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, true, false,
+            frame.nether_lighting,
+        )?;
+        // Translucent-layer particles share the entity shader but are submitted
+        // after the translucent terrain and retain ordinary entity depth writes.
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(15),
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, false,
             frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
