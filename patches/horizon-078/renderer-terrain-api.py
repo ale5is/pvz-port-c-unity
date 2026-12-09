@@ -165,8 +165,12 @@ if spent_old in game_text:
 elif spent_new not in game_text:
     raise SystemExit("Could not adapt Game terrain eviction/error handling")
 
-occlusion_old = "renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)"
-occlusion_new = "renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)?"
+occlusion_old = """horizon_client::spans::time("occlusion", || {
+                renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)
+            });"""
+occlusion_new = """horizon_client::spans::time("occlusion", || {
+                renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)
+            })?;"""
 if occlusion_old in game_text:
     game_text = game_text.replace(occlusion_old, occlusion_new, 1)
 elif occlusion_new not in game_text:
