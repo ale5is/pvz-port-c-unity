@@ -365,7 +365,7 @@ else:
         "vertex.normal[3] as f32 / 127.0",
         "dynamic_lights: &[[f32; 4]]",
         "light[3] - distance",
-        "dynamic_block_light * 16.0",
+        "}).clamp(0.0, 15.0) * 16.0;",
         "entity_converter_applies_horizon_dynamic_block_lighting",
         "entity_converter_rejects_non_finite_dynamic_light_sources",
         "entity_converter_uses_only_the_sixteen_selected_dynamic_sources",
@@ -1046,7 +1046,7 @@ else:
         blockers.append("GLES2 renderer release does not delete the reusable entity VBO")
 hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
-hud_draw_end = hud_renderer_cpp.find("\\nvoid Gles2HudRenderer::release", hud_draw_start)
+hud_draw_end = hud_renderer_cpp.find("\nvoid Gles2HudRenderer::release", hud_draw_start)
 if hud_draw_start < 0 or hud_draw_end < 0:
     blockers.append("Cannot isolate native GLES2 HUD frame pass")
 else:
@@ -1192,7 +1192,7 @@ if "self.hud_ready = false;\n        // EGL back buffers are undefined" not in n
     blockers.append("Native GLES2 HUD draw does not invalidate the previous frame before rendering")
 if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
-if "GLES2 context changed before presentation; redraw the HUD on the restored context" not in native_build:
+if "GLES2 context changed before presentation; redraw the complete frame on the restored context" not in native_build:
     blockers.append("HUD-only EGL presentation can swap a frame invalidated by context recovery")
 if "update_lightmap_from_frame" not in native_build or "gles2_lightmap::build(" not in native_build:
     blockers.append("GLES2 runtime cannot derive its lightmap from the active Horizon frame")
@@ -1421,13 +1421,15 @@ if "let (Some(r), Some(gui)) = (&self.renderer, &self.gui)" in launcher_pages_co
     blockers.append("Launcher activation still requires a WGPU renderer and blocks GLES2 input")
 if "let [rw, rh] = self.launcher_framebuffer_size();" not in launcher_pages_code or "let [width, height] = self.launcher_framebuffer_size();" not in launcher_pages_code:
     blockers.append("Launcher touch editor or activation still reads WGPU-only framebuffer dimensions")
-required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud", "water", "portal", "shaders")
+required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "clouds", "lightning", "hand", "outline", "post_effects", "hud", "water", "portal", "pack")
 missing = [name for name in required_passes if name not in frame]
 if missing:
     blockers.append("Pinned Frame contract lacks expected pass inputs: " + ", ".join(missing))
-for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn ensure_hud_initialized(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
+for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)
+if "pub(crate) fn ensure_hud_initialized(" not in native_build:
+    blockers.append("Native GLES2 backend generator is missing HUD atlas initialization")
 
 # Game is not the only owner in the loading-to-world transition. The
 # Android Loading state still creates and draws a concrete wgpu renderer, then
