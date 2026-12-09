@@ -1,0 +1,81 @@
+name: PavoHorizon GLES2 native renderer checks
+
+on:
+  push:
+    branches:
+      - port/android-5-low-end
+    paths:
+      - ".github/workflows/pavohorizon-gles2-native-checks.yml"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/**"
+      - "tools/gles2-hud-prototype/app/src/test/cpp/**"
+      - "tools/check_gles2_*.py"
+      - "patches/horizon-078/gles2-native-build.py"
+      - "patches/horizon-078/gles2-hud-adapter.py"
+      - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavo-horizon-gles2-native-checks
+  cancel-in-progress: true
+
+jobs:
+  armv7-native:
+    name: Compile and verify GLES2 native renderer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shader compiler and Android NDK
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+          fi
+          test -x "$sdkmanager"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ANDROID_NDK_VERSION"
+
+      - name: Configure native GLES2 library for Android 5 ARMv7
+        run: |
+          set -euo pipefail
+          cmake -S tools/gles2-hud-prototype/app/src/main/cpp \
+            -B "$RUNNER_TEMP/pavo-gles2-native-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile native EGL/GLES2 renderer
+        run: cmake --build "$RUNNER_TEMP/pavo-gles2-native-build" --parallel 2
+
+      - name: Compile exact embedded GLSL ES 1.00 shaders
+        run: |
+          python3 tools/check_gles2_embedded_shaders.py \
+            tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
+            "$(command -v glslangValidator)"
+
+      - name: Check native renderer ABI, overlay routing and texture lifecycle
+        run: python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
+
+      - name: Check GLES2 HUD 32-bit allocation limits
+        run: python3 tools/check_gles2_hud_buffer_limits.py tools/gles2-hud-prototype/app/src/main/cpp
+
+      - name: Check standalone terrain shader contract
+        run: python3 tools/check_gles2_terrain_shaders.py
+
+      - name: Test native LOD fade timing
+        run: |
+          set -euo pipefail
+          g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_lod_fade_test.cpp \
+            -o "$RUNNER_TEMP/gles2_lod_fade_test"
+          "$RUNNER_TEMP/gles2_lod_fade_test"
