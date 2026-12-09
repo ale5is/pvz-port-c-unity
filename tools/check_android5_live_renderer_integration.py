@@ -330,6 +330,7 @@ else:
         "glint_alpha: f32,",
         "frame.glint_alpha",
         "frame.glint_ticks",
+        "frame.glint_armor_rgba",
         "glint_ticks: f32",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
@@ -687,6 +688,13 @@ else:
         "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
         "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
         "glActiveTexture(GL_TEXTURE2)",
+        "glActiveTexture(GL_TEXTURE3)",
+        "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+        "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture3_))",
+        "uniform sampler2D u_glint_armor;",
+        "uniform float u_glint_ticks;",
+        "mod(u_glint_ticks, 110000.0)",
+        "mod(u_glint_ticks, 30000.0)",
         "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
         "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_))",
         "uniform sampler2D u_glint_item;",
@@ -933,6 +941,8 @@ terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_ter
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
 terrain_bridge_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 hud_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
+hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
+hud_adapter = read("patches/horizon-078/gles2-hud-adapter.py")
 entity_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
 entity_upload_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_upload_start)
 if entity_upload_start < 0 or entity_upload_end < 0:
@@ -962,6 +972,12 @@ if "GLuint item_glint_texture, GLuint armor_glint_texture,\n                    
     blockers.append("GLES2 renderer API does not accept the shared HUD item-glint texture")
 if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h or "GLuint glint_armor_texture() const { return glint_armor_texture_; }" not in hud_renderer_h:
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
+if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height" not in hud_renderer_h:
+    blockers.append("HUD renderer initialization does not accept the separate armor-glint texture")
+if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp:
+    blockers.append("HUD renderer does not own/release the armor-glint texture")
+if "glint_armor_rgba: &'a [u8]" not in hud_adapter or "atlas.glint_armor.0" not in hud_adapter:
+    blockers.append("Rust HUD adapter does not export the armor-glint atlas image")
 if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 if "float glint_alpha, float glint_ticks, int additive," not in terrain_bridge_h:
