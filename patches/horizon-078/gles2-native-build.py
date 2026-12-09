@@ -2106,7 +2106,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
