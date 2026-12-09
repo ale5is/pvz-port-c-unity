@@ -135,7 +135,7 @@ if min(preflight, pop, upload, commit) < 0 or not preflight < pop < upload < com
     raise SystemExit("FAIL: queued LOD accounting must preflight before pop/upload and commit only after success")
 if "self.pending_lod_bytes.saturating_sub(" in queue_body:
     raise SystemExit("FAIL: LOD queue hides byte-accounting underflow with saturating subtraction")
-if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(bytes)" not in queue_body:
+if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(*bytes)" not in queue_body:
     raise SystemExit("FAIL: failed LOD uploads must preserve the operation and checked byte accounting")
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")
