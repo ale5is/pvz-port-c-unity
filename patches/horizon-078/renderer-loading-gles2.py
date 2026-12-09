@@ -258,7 +258,7 @@ for marker in (
     "renderer.present(generation)",
     "Horizon GLES2 loading HUD frame failed",
     "self.error = Some(Box::new(std::io::Error::other(",
-    "Loading GLES2 prevents WGPU replacement preparation",
+    "legacy WGPU replacement worker while that context is active",
     "self.gles2.is_some()",
     "complete Horizon Game frame backend is not integrated yet",
 ):
