@@ -676,6 +676,7 @@ unsafe extern "C" {
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
         glint_rgba: *const u8, glint_width: i32, glint_height: i32,
+        glint_armor_rgba: *const u8, glint_armor_width: i32, glint_armor_height: i32,
     ) -> i32;
     fn pavo_gles2_draw_hud(
         handle: *mut c_void, gui_width: f32, gui_height: f32, scale: f32, glint_alpha: f32,
@@ -909,6 +910,9 @@ impl Backend {
                     frame.glint_rgba.as_ptr(),
                     frame.glint_width as i32,
                     frame.glint_height as i32,
+                    frame.glint_armor_rgba.as_ptr(),
+                    frame.glint_armor_width as i32,
+                    frame.glint_armor_height as i32,
                 )
             };
             if ok != 1 {
