@@ -46,7 +46,7 @@ game_fields = game_struct.group(2)
 concrete_field = "    renderer: Option<Renderer>,"
 backend_field = (
     "    renderer: Option<Box<horizon_render_api::GameBackendHandle<"
-    "'static, horizon_client_render::gfx::HorizonFrameFamily, crate::mesher::SectionMesh>>>,"
+    "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
 )
 if concrete_field in game_fields:
     if game_fields.count(concrete_field) != 1:
