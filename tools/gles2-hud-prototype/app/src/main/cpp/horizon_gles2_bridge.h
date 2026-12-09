@@ -59,7 +59,7 @@ int pavo_gles2_draw_sections(
     const float camera_position[3],
     const float fog_color[4],
     const float fog_range[2],
-    float max_distance);
+    float max_distance, int draw_solid, int draw_translucent);
 int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
