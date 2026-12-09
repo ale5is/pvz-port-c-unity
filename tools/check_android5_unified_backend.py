@@ -23,6 +23,13 @@ required_api = (
     "super::RenderBackend::take_latest_gpu_time(backend)",
     "super::RenderBackend::take_gpu_times(backend)",
     "super::RenderBackend::lod_distance_capped(backend, 64)",
+    "super::RenderBackend::adapter_name(backend)",
+    "super::RenderBackend::backend_name(backend)",
+    "super::RenderBackend::is_gl_backend(backend)",
+    "super::RenderBackend::is_vulkan_backend(backend)",
+    "super::RenderBackend::is_suspended(backend)",
+    "super::RenderBackend::wait_idle(backend)",
+    "super::RenderBackend::restore_after_renderer_handoff(backend)",
     "game_backend_handle_can_be_owned_by_game",
     "super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh)",
 )
