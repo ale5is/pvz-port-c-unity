@@ -53,6 +53,7 @@ required = (
     "NativeTerrainStreamBackend::native_lod_detail_revision(backend)",
     "NativeTerrainStreamBackend::native_lod_detail_columns(backend)",
     "NativeLodStreamBackend::supports_cutout_columns(backend)",
+    "NativeLodStreamBackend::set_native_cutout_columns(",
     "NativeLodStreamBackend::upload_native_lod(",
     "NativeLodStreamBackend::queue_native_lod(",
     "NativeLodStreamBackend::queue_native_lod_removal(",
