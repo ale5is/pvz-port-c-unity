@@ -239,12 +239,12 @@ else:
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 13 && overlay != 14 && overlay != 35) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 35) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter().chain(frame.see_through.iter())",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
         "(vertex.layer & 0x01ff_ffff) != 0",
-        "Some(\"entity overlays other than water mask, entity shadows, and polygon-offset text, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than water mask, entity shadows, translucent-layer particles, and polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
@@ -264,18 +264,22 @@ else:
     shadow_draw = supported_frame.find("false, false, false, false, true,\n            frame.nether_lighting")
     water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(13)")
     water_draw = supported_frame.find("false, false, false, true, false,\n            frame.nether_lighting")
-    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", water_draw + 1)
+    particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(15)")
+    particle_draw = supported_frame.find("false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
+    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", particle_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
     see_through_draw = supported_frame.find("false, true, false, false, false,\n            frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
     if (entity_stage < 0 or text_stage < 0 or text_draw < 0 or shadow_stage < 0 or
-        shadow_draw < 0 or water_stage < 0 or water_draw < 0 or additive_stage < 0 or
-        see_through_stage < 0 or see_through_draw < 0 or hud_stage < 0 or
+        shadow_draw < 0 or water_stage < 0 or water_draw < 0 or particle_stage < 0 or
+        particle_draw < 0 or additive_stage < 0 or see_through_stage < 0 or
+        see_through_draw < 0 or hud_stage < 0 or
         not entity_stage < text_stage < text_draw < shadow_stage < shadow_draw <
-        water_stage < water_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
-        blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, entity shadows, water mask, additive geometry, then see-through text before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 6:
-        blockers.append("Camera-relative entity fog must use the relative origin for all six entity passes")
+        water_stage < water_draw < particle_stage < particle_draw < additive_stage <
+        see_through_stage < see_through_draw < hud_stage):
+        blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, entity shadows, water mask, translucent-layer particles, additive geometry, then see-through text before the HUD")
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 7:
+        blockers.append("Camera-relative entity fog must use the relative origin for all seven entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
@@ -283,6 +287,7 @@ else:
         "overlay_filter: Option<u16>",
         "Some(13)",
         "Some(14)",
+        "Some(15)",
         "overlay_filter.is_some_and(|expected| (quad[0].layer & 0xffff) as u16 != expected)",
         "output.clear();",
         "output.try_reserve_exact(capacity)",
