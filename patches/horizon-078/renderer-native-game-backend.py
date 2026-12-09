@@ -104,6 +104,9 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
         let revision = super::NativeTerrainStreamBackend::native_lod_detail_revision(backend);
         let _ = super::NativeTerrainStreamBackend::native_lod_detail_columns(backend);
         let _ = super::NativeLodStreamBackend::supports_cutout_columns(backend);
+        let _ = super::NativeLodStreamBackend::set_native_cutout_columns(
+            backend, generation, None,
+        );
         let _ = super::NativeLodStreamBackend::upload_native_lod(
             backend, generation, revision, (0, 0, 0), mesh,
         );
