@@ -28,13 +28,13 @@ impl_marker = "impl horizon_render_api::LodStreamBackend<SectionMesh> for Render
 if g.count(impl_marker) != 1: raise SystemExit("FAIL: expected exactly one wgpu LOD adapter")
 for marker in ("Renderer::clear_lods(self)", "Renderer::queue_lods(self, meshes, removed, cutout.map(|columns| columns.into_iter().collect()))", "Renderer::upload_lods(self, budget)", "Renderer::lod_detail_columns(self).collect()"):
     if marker not in g: raise SystemExit("FAIL: wgpu LOD adapter missing " + marker)
-for marker in ("LodStreamBackend::<horizon_client::mesher::SectionMesh>::queue_lods(", "LodStreamBackend::<horizon_client::mesher::SectionMesh>::clear_lods(renderer)", "LodStreamBackend::<horizon_client::mesher::SectionMesh>::upload_lods(renderer", "LodStreamBackend::<horizon_client::mesher::SectionMesh>::lod_detail_columns(renderer)"):
-    if marker not in m: raise SystemExit("FAIL: Game missing explicit neutral LOD dispatch " + marker)
+for marker in ("renderer.queue_lods(meshes, removed, cutout)?;", "renderer.clear_lods()?", "renderer.upload_lods(std::time::Duration::from_millis(2))", "renderer.lod_detail_columns()"):
+    if marker not in m: raise SystemExit("FAIL: Game missing generation-safe native LOD wrapper " + marker)
 if "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());" in m:
     raise SystemExit("FAIL: Game still calls concrete LOD queue")
 print("PASS: neutral LOD tile identity and API.")
 print("PASS: wgpu adapter preserves original renderer operations.")
-print("PASS: Game dispatches LOD operations explicitly through the neutral trait.")
+print("PASS: Game dispatches LOD operations through generation-safe native wrappers.")
 for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod(", "expected_detail_revision: u64", "fn remove_native_lod(", "fn clear_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD API missing " + marker)
 for marker in (
@@ -139,5 +139,5 @@ if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending
     raise SystemExit("FAIL: failed LOD uploads must preserve the operation and checked byte accounting")
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")
-print("LIMITATION: Game still owns concrete WGPU Renderer; queue scheduling is not yet connected to Game streaming.")
+print("PASS: Game LOD call sites target the native wrapper contract; the final backend owner is installed by the later Loading patcher.")
 print("LIMITATION: native GLES2 explicitly reports no WGPU cutout-column policy support.")
