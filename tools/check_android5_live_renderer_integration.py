@@ -1422,8 +1422,8 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Box<horizon_render_api::GameBackendHandle<" not in game_owner.group(2):
-    blockers.append("Game still stores a concrete WGPU renderer instead of the event-thread backend handle")
+elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2):
+    blockers.append("Game does not store the event-thread GameRendererBackend handle")
 if "game.renderer = Some(Box::new(renderer));" not in game:
     blockers.append("The WGPU fallback is not coerced into the backend-neutral Game renderer handle")
 if "render_terrain_and_hud(" in game:
