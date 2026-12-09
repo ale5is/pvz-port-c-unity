@@ -148,6 +148,25 @@ pub trait RenderBackend<Frame> {
     fn lod_distance_capped(&self, distance: u32) -> u32 {
         distance
     }
+    /// Human-readable adapter identity; native implementations may return an empty string.
+    fn adapter_name(&self) -> &str {
+        ""
+    }
+    /// Stable backend label for diagnostics.
+    fn backend_name(&self) -> String {
+        String::new()
+    }
+    fn is_gl_backend(&self) -> bool {
+        false
+    }
+    fn is_vulkan_backend(&self) -> bool {
+        false
+    }
+    fn is_suspended(&self) -> bool {
+        false
+    }
+    fn wait_idle(&self) {}
+    fn restore_after_renderer_handoff(&mut self) {}
     fn backend_info(&self) -> BackendInfo;
 }
 
@@ -302,6 +321,34 @@ impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {
 
     fn lod_distance_capped(&self, distance: u32) -> u32 {
         Renderer::lod_distance_capped(self, distance)
+    }
+
+    fn adapter_name(&self) -> &str {
+        Renderer::adapter_name(self)
+    }
+
+    fn backend_name(&self) -> String {
+        Renderer::backend_name(self)
+    }
+
+    fn is_gl_backend(&self) -> bool {
+        Renderer::is_gl_backend(self)
+    }
+
+    fn is_vulkan_backend(&self) -> bool {
+        Renderer::is_vulkan_backend(self)
+    }
+
+    fn is_suspended(&self) -> bool {
+        Renderer::is_suspended(self)
+    }
+
+    fn wait_idle(&self) {
+        Renderer::wait_idle(self);
+    }
+
+    fn restore_after_renderer_handoff(&mut self) {
+        Renderer::restore_after_renderer_handoff(self);
     }
 
     fn backend_info(&self) -> horizon_render_api::BackendInfo {
