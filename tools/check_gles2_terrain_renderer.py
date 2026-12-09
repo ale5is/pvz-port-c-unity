@@ -572,7 +572,7 @@ for item in [
 old_buffer_delete = upload_buffer_body.rindex("if (*buffer) glDeleteBuffers(1, buffer);")
 error_check = upload_buffer_body.index("const GLenum error = glGetError();")
 error_branch = upload_buffer_body.index("if (error != GL_NO_ERROR)")
-temporary_delete = upload_buffer_body.index("glDeleteBuffers(1, &replacement_buffer);")
+temporary_delete = upload_buffer_body.index("glDeleteBuffers(1, &replacement_buffer);", error_branch)
 if "glBindBuffer(GL_ARRAY_BUFFER, 0);" in upload_buffer_body:
     raise SystemExit("FAIL: renderer VBO upload must restore the caller's array-buffer binding")
 if not (upload_buffer_body.index("ArrayBufferUploadState upload_state;") <
