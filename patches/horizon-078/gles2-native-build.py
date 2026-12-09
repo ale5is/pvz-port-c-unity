@@ -264,13 +264,14 @@ pub(crate) struct Gles2EntityVertex {
     pub emission: u8,
     pub material_flags: u8,
     pub light: [u8; 2],
-    /// For entity draws this carries the full overlay id as an exactly
-    /// representable float; terrain draws retain their opaque-layer value.
+    /// Low 16-bit overlay id; paired with entity_tier in GLES2 attribute 6.
     pub opaque_layer: f32,
+    /// HDR tier packed in Vertex::layer bits 16..23; exact as an f32 integer.
+    pub entity_tier: f32,
     /// Horizon Vertex::glint_uv. Bound as attribute 7 only for direct-UV entities.
     pub glint_uv: [f32; 2],
 }
-const _: () = assert!(std::mem::size_of::<Gles2EntityVertex>() == 56);
+const _: () = assert!(std::mem::size_of::<Gles2EntityVertex>() == 60);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, atlas_origin) == 20);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, atlas_scale) == 28);
@@ -278,7 +279,8 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, color) == 36);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, emission) == 40);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, light) == 42);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 44);
-const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, glint_uv) == 48);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, entity_tier) == 48);
+const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, glint_uv) == 52);
 
 /// Decode the HDR tier packed into Horizon's vertex-colour alpha byte.
 /// This is the same encoding consumed by gfx/native_material.rs:
@@ -349,9 +351,11 @@ pub(crate) fn copy_entity_vertices(
                 // Preserve the low overlay bits for native shader decisions.
                 material_flags: (vertex.layer & 0xff) as u8,
                 light: [sky, block],
-                // Entity overlay ids occupy the complete low 16 bits of layer.
-                // f32 represents every integer in this range exactly.
+                // Keep both fields of entity.wgsl's packed layer: the low 16-bit
+                // overlay id and the HDR tier in bits 16..23. Attribute 6 reads
+                // these adjacent floats as vec2, avoiding a ninth GLES attribute.
                 opaque_layer: (vertex.layer & 0xffff) as f32,
+                entity_tier: ((vertex.layer >> 16) & 0xff) as f32,
                 glint_uv: vertex.glint_uv,
             };
         }
@@ -423,7 +427,7 @@ mod entity_vertex_tests {
     #[test]
     fn entity_converter_preserves_glint_uv_and_full_overlay_id() {
         let source = [horizon_client_render::mesher::Vertex {
-            pos: [0.0; 3], uv: [0.0; 2], layer: 0x1234,
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0x00ab_1234,
             color: 0xfaff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.25, 0.75],
         }; 4];
@@ -431,6 +435,7 @@ mod entity_vertex_tests {
         assert_eq!(output[0].glint_uv, [0.25, 0.75]);
         assert_eq!(output[5].glint_uv, [0.25, 0.75]);
         assert_eq!(output[0].opaque_layer, 0x1234 as f32);
+        assert_eq!(output[0].entity_tier, 0xab as f32);
         assert_eq!(output[0].emission, 5);
     }
 
