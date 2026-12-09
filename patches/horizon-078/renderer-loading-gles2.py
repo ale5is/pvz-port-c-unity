@@ -186,7 +186,7 @@ source = source[:draw_start] + draw_section + source[draw_end:]
 tail = """            if let Some(frame_ms) = frame_ms {
                 let cpu = now
                     .elapsed()
-                    .saturating_sub(renderer.last_wait)
+                    .saturating_sub(std::time::Duration::from_nanos(renderer.metrics().last_wait_ns))
                     .as_secs_f32()
                     * 1000.0;
                 self.menu
@@ -199,7 +199,7 @@ tail = """            if let Some(frame_ms) = frame_ms {
 tail_new = """            if let Some(frame_ms) = frame_ms {
                 let cpu = now
                     .elapsed()
-                    .saturating_sub(renderer.last_wait)
+                    .saturating_sub(std::time::Duration::from_nanos(renderer.metrics().last_wait_ns))
                     .as_secs_f32()
                     * 1000.0;
                 self.menu
@@ -256,7 +256,7 @@ source = once(source,
 
 for marker in (
     "gles2: Option<super::gles2_egl::Runtime>",
-    "super::android::gles2_egl::Runtime::new(&window)",
+    "super::gles2_egl::Runtime::new(&window)",
     "renderer.resume(generation, window)",
     "renderer.suspend(generation)",
     "renderer.draw_pages(generation, &batch, atlas, size)",
