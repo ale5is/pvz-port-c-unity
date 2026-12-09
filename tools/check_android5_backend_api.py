@@ -27,6 +27,7 @@ required_api = (
     "pub struct RenderBackendError",
     "pub trait RenderBackend<Frame>",
     "fn render_frame(",
+    "fn window_generation(&self) -> WindowGeneration",
     "fn request_screenshot(",
     "fn take_screenshot_result(",
     "fn take_latest_gpu_time(",
