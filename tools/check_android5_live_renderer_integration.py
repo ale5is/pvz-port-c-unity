@@ -1255,8 +1255,20 @@ if "pub mod gles2_lightmap;" not in read("crates/horizon-client-render/src/lib.r
     blockers.append("GLES2 lightmap module is not exposed by horizon-client-render")
 if "fullbright_is_opaque_white" not in lightmap or "normal_lightmap_has_rgba_alpha" not in lightmap:
     blockers.append("GLES2 lightmap invariants have no regression tests")
-if "renderer: Option<Renderer>" in game:
-    blockers.append("Game still owns a concrete wgpu Renderer")
+game_struct_start = game.find("struct Game<'a> {")
+game_struct_end = game.find("\\n}\\n", game_struct_start)
+if game_struct_start < 0 or game_struct_end < 0:
+    blockers.append("Cannot isolate Game's renderer ownership boundary")
+else:
+    game_struct = game[game_struct_start:game_struct_end]
+    if "renderer: Option<Renderer>" in game_struct:
+        blockers.append("Game still owns a concrete wgpu Renderer")
+    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_struct:
+        blockers.append("Game renderer is not stored behind the backend-neutral event-loop interface")
+if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
+    blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
+if "self.renderer = Some(Box::new(r));" not in game or "game.renderer = Some(Box::new(renderer));" not in game:
+    blockers.append("Game renderer construction/handoff does not box the backend implementation")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
