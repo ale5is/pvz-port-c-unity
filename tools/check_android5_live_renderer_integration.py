@@ -133,6 +133,25 @@ for marker in (
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
+for marker in (
+    "// RenderPipelines.WATER_MASK: the boat's water patch writes depth only.",
+    "wgpu::ColorWrites::empty(),",
+    "// RenderPipelines.ENTITY_SHADOW: translucent, back-face culled, depth",
+    "// RenderPipelines.ITEM_TRANSLUCENT: blended, depth tested.",
+    "// RenderPipelines.TEXT_SEE_THROUGH: translucent, no depth test or",
+    "// RenderPipelines.TEXT_POLYGON_OFFSET: a text display's text and",
+    "// RenderPipelines.ENERGY_SWIRL: BlendFunction.ADDITIVE (one, one)",
+    "let entity_pipeline = entity_pipeline(",
+    "pass.set_pipeline(&self.water_mask_pipeline);",
+    "pass.set_pipeline(&self.shadow_blob_pipeline);",
+    "pass.set_pipeline(&self.translucent_item_pipeline);",
+    "pass.set_pipeline(&self.text_polygon_offset_pipeline);",
+    "pass.set_pipeline(&self.energy_swirl_pipeline);",
+    "if translucent_particle_quads > 0 && !oit_on",
+    "pass.set_pipeline(&self.entity_pipeline);",
+):
+    if marker not in gfx:
+        blockers.append("Pinned Horizon entity draw pipeline/order changed; re-audit GLES2 pass mapping: " + marker)
 native_build = read("patches/horizon-078/gles2-native-build.py")
 supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
 supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
