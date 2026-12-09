@@ -4576,7 +4576,10 @@ impl State {
         // Do not retain the previous world's GPU-upload source while the
         // next world's first chunks are still being discovered.
         self.mini_key = None;
+        self.mini_grid = None;
         self.mini_image.clear();
+        self.shade_cache.clear();
+        self.shade_cut = None;
         // Keep the configured texture side: the next world must be able to
         // compose a fresh frame immediately after its first player tick.
         self.mini_ready = false;
@@ -4619,6 +4622,17 @@ impl State {
         self.map_dimension = dimension;
         self.map_shown = None;
         self.other_maps.open(None);
+        // A dimension owns a separate map and minimap grid. Never leave the
+        // previous dimension's pixels or player-centred grid visible while
+        // the first chunks of the new dimension are being discovered.
+        self.mini_key = None;
+        self.mini_grid = None;
+        self.mini_image.clear();
+        self.mini_ready = false;
+        self.mini_uploaded = None;
+        self.mini_composed = None;
+        self.shade_cache.clear();
+        self.shade_cut = None;
         self.scans.clear();
         self.portal_scans.clear();
         self.scan_progress.clear();
@@ -8891,6 +8905,7 @@ mod tests {
         let mut state = State::default();
         state.world = Some("world-first-save".into());
         state.mini_image = vec![255; 16];
+        state.mini_grid = Some(mini_grid(8.0, 12.0, 0.0, false, 1.0, 2));
         state.mini_n = 2;
         state.mini_ready = true;
         state.mini_uploaded = Some(Instant::now());
@@ -8903,6 +8918,7 @@ mod tests {
         assert!(state.share_link.from.is_none());
         assert_eq!(state.world.as_deref(), Some("world-second-save"));
         assert!(state.mini_image.is_empty());
+        assert!(state.mini_grid.is_none(), "a new save must not inherit the previous world's player-centred minimap grid");
         assert_eq!(state.mini_n, 2, "switching worlds preserves the configured minimap texture side");
         assert!(!state.mini_ready);
         assert!(state.mini_uploaded.is_none());
@@ -11345,6 +11361,30 @@ mod tests {
         assert_eq!(s.mode, Mode::Map);
         s.key("key.keyboard.escape", false, None, KEYS);
         assert!(s.take_close());
+    }
+
+    #[test]
+    fn changing_dimensions_discards_the_previous_minimap_frame_and_grid() {
+        let root = std::env::temp_dir().join(format!("atlas-dimension-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut state = State::default();
+        state.load_world(Some("world-dimension-switch".into()), root.clone());
+        state.load_map(Some(OVERWORLD.into()), Some(map_dir(&root, "world-dimension-switch", OVERWORLD)));
+        state.mini_grid = Some(mini_grid(32.0, 48.0, 0.0, false, 1.0, 2));
+        state.mini_image = vec![255; 16];
+        state.mini_ready = true;
+        state.mini_uploaded = Some(Instant::now());
+        state.mini_composed = Some(Instant::now());
+
+        state.load_map(Some(NETHER.into()), Some(map_dir(&root, "world-dimension-switch", NETHER)));
+
+        assert_eq!(state.map_dimension.as_deref(), Some(NETHER));
+        assert!(state.mini_grid.is_none());
+        assert!(state.mini_image.is_empty());
+        assert!(!state.mini_ready);
+        assert!(state.mini_uploaded.is_none());
+        assert!(state.mini_composed.is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
