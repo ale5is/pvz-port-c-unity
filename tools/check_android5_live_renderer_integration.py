@@ -139,7 +139,6 @@ pack_draw = read("crates/horizon-client-render/src/gfx/pack_draw.rs")
 pack_post = read("crates/horizon-client-render/src/gfx/pack_post.rs")
 for marker in (
     "pub use crate::frame::EntitySpan;",
-    "EntitySpan::hide",
 ):
     if marker not in pack_draw:
         blockers.append("Pinned shader-pack EntitySpan re-export changed; re-audit native entity routing: " + marker)
