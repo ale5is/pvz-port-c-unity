@@ -228,6 +228,10 @@ else:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    if "if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()" not in supported_frame:
+        blockers.append("GLES2 must reject shader-pack entity spans and shadow-only geometry until its pack passes exist")
+    if "cannot render shader-pack spans or shadow-only geometry yet" not in supported_frame:
+        blockers.append("Unsupported shader-pack entity routing must fail closed before beginning a GLES2 frame")
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
     additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", entity_stage + 1)
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
@@ -879,7 +883,7 @@ else:
             blockers.append("GLES2 terrain pass does not reset inherited GL state: " + marker)
 mesher = read("crates/horizon-client-render/src/mesher.rs")
 
-# Rust's 24-byte source ABI is intentionally not the 48-byte GL vertex.
+# Rust's 24-byte source ABI is intentionally not the 60-byte GLES2 entity vertex.
 # The C++ adapter expands quads, remaps atlas layers, and decodes Horizon's
 # packed color/material/light bits. Guard both sides of this boundary.
 rust_vertex = native_build.find("pub(crate) struct HorizonTerrainVertex")
