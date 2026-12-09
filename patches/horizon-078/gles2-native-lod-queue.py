@@ -365,6 +365,17 @@ if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     if egl_text.count(method_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime method insertion point")
     egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
+elif "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)" not in egl_text:
+    # An older queue helper may already exist in the pinned Runtime. Replace
+    # that whole pre-generation block rather than treating its presence as a
+    # completed migration or appending duplicate methods.
+    method_start = egl_text.find("    fn pending_lod_mesh_bytes(")
+    if method_start < 0:
+        method_start = egl_text.find("    pub(crate) fn queue_lod_mesh(")
+    method_end = egl_text.find(method_anchor, method_start)
+    if method_start < 0 or method_end < 0 or egl_text.count(method_anchor) != 1:
+        raise SystemExit("Could not isolate an older Runtime LOD queue for replacement")
+    egl_text = egl_text[:method_start] + methods + egl_text[method_end:]
 
 impl_anchor = "    fn remove_native_lod(\n"
 impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
