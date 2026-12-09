@@ -170,8 +170,12 @@ def main() -> None:
     trigger = workflow.split("permissions:", 1)[0]
     if "workflow_dispatch:" not in trigger or "pull_request:" in trigger:
         raise SystemExit("Android APK workflow must not launch duplicate PR builds.")
-    if "push:" in trigger and "branches: [fix/atlas-android-back-map]" not in trigger:
-        raise SystemExit("Final Android APK build must trigger only from the JourneyMap implementation branch.")
+    allowed_branch_filters = (
+        "branches: [fix/atlas-android-back-map]",
+        "branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps-journeymap]",
+    )
+    if "push:" in trigger and not any(branch_filter in trigger for branch_filter in allowed_branch_filters):
+        raise SystemExit("Final Android APK build must trigger only from the JourneyMap implementation or its isolated optimization branch.")
 
     print("JourneyMap API-80 server/client sharing hooks and lifecycle: OK")
     if "push:" in trigger:
