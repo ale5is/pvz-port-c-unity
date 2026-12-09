@@ -278,6 +278,18 @@ trait GameRendererBackend:
     /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
 
+    /// Submit the live HUD independently; WGPU keeps drawing it inside render_frame.
+    /// GLES2 consumes this batch through its safe CPU adapter and presents it on the
+    /// event thread. The default is intentionally a no-op for the WGPU fallback.
+    fn draw_hud(
+        &mut self,
+        _batch: &HudBatch,
+        _atlas: &HudAtlas,
+        _framebuffer_size: [u32; 2],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        Ok(())
+    }
+
     fn upload_section(
         &mut self,
         key: horizon_render_api::SectionKey,
