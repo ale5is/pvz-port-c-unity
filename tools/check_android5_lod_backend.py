@@ -85,7 +85,7 @@ for marker in (
     "Queued operations belong to the previous window generation.",
     "pub(crate) fn queue_lod_mesh(",
     "Result<(), (String, crate::mesher::SectionMesh)>",
-    "return Err((error, mesh));",
+    "Err(error) => return Err((error, mesh)),",
     "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
