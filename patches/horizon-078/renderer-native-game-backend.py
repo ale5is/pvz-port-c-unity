@@ -95,6 +95,9 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
         let _ = super::NativeTerrainStreamBackend::evict_native_columns(
             backend, generation, &[],
         );
+        let _ = super::NativeTerrainStreamBackend::update_native_occlusion(
+            backend, generation, [0.0; 3], 128.0,
+        );
         let _ = super::NativeTerrainStreamBackend::set_native_world_layout(
             backend, generation, -4, 24,
         );
