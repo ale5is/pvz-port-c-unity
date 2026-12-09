@@ -53,12 +53,14 @@ public:
     Gles2HudRenderer(Gles2HudRenderer&&) = delete;
     Gles2HudRenderer& operator=(Gles2HudRenderer&&) = delete;
     bool initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
-                    const std::uint8_t* glint_rgba, int glint_width, int glint_height);
+                    const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+                    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
     void release();
     void abandon_context() noexcept;
     const char* last_error() const { return error_.c_str(); }
     GLuint glint_texture() const { return glint_texture_; }
+    GLuint glint_armor_texture() const { return glint_armor_texture_; }
 
 private:
     GLuint program_ = 0;
@@ -66,6 +68,7 @@ private:
     GLuint vertex_buffer_ = 0;
     GLuint atlas_texture_ = 0;
     GLuint glint_texture_ = 0;
+    GLuint glint_armor_texture_ = 0;
     GLint position_ = -1, uv_ = -1, color_ = -1, depth_ = -1, glint_uv_ = -1;
     GLint screen_ = -1, atlas_sampler_ = -1, glint_sampler_ = -1;
     GLint portal_ = -1;
