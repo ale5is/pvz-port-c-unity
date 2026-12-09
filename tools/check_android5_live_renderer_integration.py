@@ -231,6 +231,10 @@ else:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    if "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
+        blockers.append("Default entity batch must retain armour-glint overlay 36")
+    if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])" not in native_build:
+        blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
     unsupported_guard = supported_frame.find("let unsupported = if")
     begin_frame_call = supported_frame.find("self.begin_frame(generation, clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
