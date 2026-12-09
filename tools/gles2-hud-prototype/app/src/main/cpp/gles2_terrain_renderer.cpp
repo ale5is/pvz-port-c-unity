@@ -523,7 +523,7 @@ void main() {
     float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
     vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * tint_alpha);
     if (color.a < 0.01) discard;
-    if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0) && u_glint_alpha > 0.0) {
+    if ((overlay == 7.0 || overlay == 8.0) && u_glint_alpha > 0.0) {
         vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);
         color.rgb += glint.rgb * glint.rgb;
         color.a = max(color.a, u_glint_alpha);
