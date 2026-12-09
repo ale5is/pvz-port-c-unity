@@ -293,7 +293,7 @@ varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
-varying mediump float v_opaque;
+varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 
 uniform float u_lod_fade_code;
@@ -347,7 +347,7 @@ void main() {
                             v_atlas_origin + v_atlas_scale - half_texel);
     vec2 atlas_uv = mix(terrain_uv, v_uv, step(0.5, u_direct_uv));
     vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
-    if (texel.a < 0.5 && v_opaque < 0.5) discard;
+    if (texel.a < 0.5 && v_opaque.x < 0.5) discard;
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
@@ -359,11 +359,11 @@ void main() {
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
     }
-    float flags = floor(v_color.a * 255.0 + 0.5);
-    float tier = 15.0 - mod(flags, 16.0);
-    float entity_emission = min(tier * 7.0 / 15.0, 1.0);
-    float emission = mix(clamp(v_material.x * 119.0, 0.0, 1.0),
-                         entity_emission, step(0.5, u_direct_uv));
+    // Vertex colour alpha carries packed flags, not entity emission. Horizon
+    // transports the entity emissive tier separately in Vertex::layer bits 16..23;
+    // its additive emissive pass is not implemented by this material pass.
+    float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *
+                     (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
     vec4 color = vec4(texel.rgb * v_color.rgb * light, 1.0);
     float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
@@ -418,18 +418,18 @@ void main() {
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
     float overlay = mix(floor(v_material.y * 255.0 + 0.5),
-                        floor(v_opaque + 0.5), step(0.5, u_direct_uv));
+                        floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
     // Match entity.wgsl's unlit overlays: celestial bodies, clouds, beacon
     // beams, End portals, breaking cracks and the related screen-space layers.
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
     }
-    float flags = floor(v_color.a * 255.0 + 0.5);
-    float tier = 15.0 - mod(flags, 16.0);
-    float entity_emission = min(tier * 7.0 / 15.0, 1.0);
-    float emission = mix(clamp(v_material.x * 119.0, 0.0, 1.0),
-                         entity_emission, step(0.5, u_direct_uv));
+    // Vertex colour alpha carries packed flags, not entity emission. Horizon
+    // transports the entity emissive tier separately in Vertex::layer bits 16..23;
+    // its additive emissive pass is not implemented by this material pass.
+    float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *
+                     (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
     // For direct-UV entity batches atlas bounds are unused and carry the
     // source Vertex::normal (RGBA8_SNORM normalized to [-1, 1]).
