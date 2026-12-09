@@ -1925,7 +1925,11 @@ impl Runtime {
     ) -> Result<(), String> {
         // Reject unsupported frame inputs before begin_frame clears the surface.
         // This partial path must never silently present a world with dropped passes.
-        let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
+        let unsupported = if frame.title {
+            Some("title panorama frames")
+        } else if frame.end_sky {
+            Some("the End skybox")
+        } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if frame.entities.iter().chain(frame.additive.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
