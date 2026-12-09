@@ -84,6 +84,10 @@ for marker in (
     "The framebuffer-alpha HDR mark and HDR resolve are still missing; `entity_tier` is preserved but not yet consumed by a rendered pass.",
     "overlay 36 transforms model UVs with the `globals.time.w` scroll clock",
     "framebuffer alpha marker",
+    "fs_hdr_mark",
+    "ColorWrites::ALPHA",
+    "0.7 * f32(4u - min(in.tier, 4u)) / 4.0",
+    "overlay 36 transforms model UVs with the `globals.time.w` scroll clock",
     "`Vertex::glint_uv`",
     "distinct opaque, cutout, translucent, additive",
 ):
