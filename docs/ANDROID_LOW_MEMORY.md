@@ -1,0 +1,37 @@
+# Android low-memory profile (2 GiB RAM target)
+
+The Android build applies a conservative first-run profile to the staged Horizon source. It does not edit the pinned upstream checkout, the desktop build, or the stable branch. The patch is idempotent and has a dedicated self-test in CI.
+
+## First-run defaults
+
+| Area | Android default |
+|---|---:|
+| Render distance | 6 chunks |
+| Simulation distance | 4 chunks |
+| Frame-rate cap | 60 FPS |
+| Internal render scale | 75% |
+| Texture top-mip budget | 96 MiB |
+| Chunk worker threads | 2 |
+| Mesh uploads | 8 sections / 2 MiB per frame (subject to the engine's tighter adaptive frame budget) |
+| Particles | Minimal |
+| Clouds, weather rendering, animated textures, entity shadows | Off |
+| Smooth lighting and biome blend | Off / 0 |
+| Entity render distance | 0.5 |
+| Mipmaps | 2 |
+| Far terrain detail | Reduced |
+| Entity and cave culling | On |
+
+These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. The existing Android mesh/sound cache is already bounded to 80 MiB total (16 MiB mesh + 64 MiB sound).
+
+## Compatibility and user settings
+
+- The profile is applied only when building for Android (cfg!(target_os = "android")); desktop defaults remain unchanged.
+- It changes defaults for a fresh options file. Existing options.txt and horizon-graphics.txt choices are still loaded, so existing players are not silently reset.
+- Users can raise render distance, render scale, effects, and other settings in Video/Graphics options. Higher settings can exceed the 2 GiB target.
+- The profile does not disable resource packs or mods. High-resolution packs and shader packs can still exceed the memory/performance budget; test them separately.
+
+## FPS expectations and validation
+
+60 FPS means a frame-time budget of 16.67 ms. A software default cannot guarantee that on every 2 GiB phone: GPU class, screen resolution, thermal throttling, world complexity, server load, Android background apps, and resource packs all matter. The goal is to make the default workload appropriate for low-memory phones and then validate real devices.
+
+For acceptance testing, record a performance report from the Android performance diagnostics while playing the same reproducible world/route for at least 3 minutes. Check average and 1% low frame times, CPU/GPU timings, chunk generation/meshing spikes, memory pressure, and sustained thermal behaviour. Do not call the 60 FPS target achieved until this device test passes without crashes or memory kills.
