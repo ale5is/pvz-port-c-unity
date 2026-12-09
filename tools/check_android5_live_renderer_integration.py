@@ -93,6 +93,8 @@ for marker in (
     "Both pass through `glint_over`",
     "squares the alpha-scaled sample's RGB contribution",
     "separate armour-glint texture",
+    "`Gles2HudRenderer::glint_texture_` is not yet a valid substitute",
+    "Entity glint needs explicit resource identity, upload/update/recovery ownership",
     "framebuffer alpha marker",
     "`hdr_mark_pipeline` replays the same entity indices after the colour draw",
     "`BlendState::REPLACE`, `ColorWrites::ALPHA`, and the entity depth comparison `GreaterEqual`",
