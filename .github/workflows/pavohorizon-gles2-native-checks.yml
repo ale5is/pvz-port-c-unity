@@ -63,6 +63,15 @@ jobs:
       - name: Check standalone terrain shader contract
         run: python3 tools/check_gles2_terrain_shaders.py
 
+      - name: Test native armor-glint scroll phases
+        run: |
+          set -euo pipefail
+          g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp \
+            -o "$RUNNER_TEMP/gles2_glint_phase_test"
+          "$RUNNER_TEMP/gles2_glint_phase_test"
+
       - name: Test native LOD fade timing
         run: |
           set -euo pipefail
