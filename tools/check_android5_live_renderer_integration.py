@@ -225,7 +225,7 @@ else:
     )
     positions = [supported_frame.find(marker) for marker in ordered_calls]
     counts = [supported_frame.count(marker) for marker in ordered_calls]
-    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1]:
+    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1, 1]:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
@@ -266,13 +266,13 @@ else:
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
-    text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35)")
+    text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
     text_draw = supported_frame.find("false, false, true, false, false,\n            frame.nether_lighting")
-    shadow_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(14)")
+    shadow_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]")
     shadow_draw = supported_frame.find("false, false, false, false, true,\n            frame.nether_lighting")
-    water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(13)")
+    water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]")
     water_draw = supported_frame.find("false, false, false, true, false,\n            frame.nether_lighting")
-    particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(15)")
+    particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]")
     particle_draw = supported_frame.find("false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
     additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", particle_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
@@ -286,7 +286,7 @@ else:
         water_stage < water_draw < particle_stage < particle_draw < additive_stage <
         see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, entity shadows, water mask, translucent-layer particles, additive geometry, then see-through text before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 7:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range, frame.glint_alpha") != 7:
         blockers.append("Camera-relative entity fog must use the relative origin for all seven entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -304,6 +304,7 @@ else:
         "entity_scratch: Vec::new()",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch",
         "&[0, 7, 8, 33]",
+        "&[35]",
         "frame.additive, frame.dynamic_lights, &mut self.entity_scratch",
         "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
         "see_through: bool,",
