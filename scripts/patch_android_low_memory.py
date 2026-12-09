@@ -62,14 +62,26 @@ def patch_graphics(source: str) -> str:
     return source
 
 
+def patch_runtime(source: str) -> str:
+    replacements = [
+        ("if mib == 0 { 80 } else {", "if mib == 0 { 50 } else {", "Android disposable cache budget"),
+        ("assert_eq!(super::cache_budgets(0), (16 << 20, 64 << 20));", "assert_eq!(super::cache_budgets(0), (10 << 20, 40 << 20));", "Android cache budget regression test"),
+    ]
+    for old, new, label in replacements:
+        source = replace_idempotent(source, old, new, label)
+    return source
+
+
 def patch_tree(root: Path) -> None:
     settings = root / "crates/horizon-client-render/src/settings.rs"
     graphics = root / "crates/horizon-client-render/src/graphics.rs"
-    if not settings.is_file() or not graphics.is_file():
+    runtime = root / "crates/horizon-client-render/src/android_runtime.rs"
+    if not settings.is_file() or not graphics.is_file() or not runtime.is_file():
         raise SystemExit(f"Staged Horizon renderer sources not found under {root}")
     settings.write_text(patch_settings(settings.read_text(encoding="utf-8")), encoding="utf-8")
     graphics.write_text(patch_graphics(graphics.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 2 chunk workers.", flush=True)
+    runtime.write_text(patch_runtime(runtime.read_text(encoding="utf-8")), encoding="utf-8")
+    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers.", flush=True)
 
 
 def self_test() -> None:
@@ -89,6 +101,7 @@ chunk_fade: 0.75,
 vignette: true,
 menu_blur: 5,
 """
+    runtime = """let bytes = if mib == 0 { 80 } else { mib.min(1024) } as usize * (1 << 20);\nassert_eq!(super::cache_budgets(0), (16 << 20, 64 << 20));\n"""
     graphics = """preset: Preset::Custom,
 far_detail: FarDetail::Full,
 entity_culling: false,
@@ -102,13 +115,17 @@ resolution_scale: 100,
 """
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
+    patched_runtime = patch_runtime(runtime)
     assert "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 }," in patched_settings
     assert "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 }," in patched_settings
     assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
     assert "texture_budget_mib: if cfg!(target_os = \"android\") { 96 } else { 0 }," in patched_graphics
     assert "resolution_scale: if cfg!(target_os = \"android\") { 75 } else { 100 }," in patched_graphics
     assert patch_settings(patched_settings) == patched_settings
+    assert "if mib == 0 { 50 } else {" in patched_runtime
+    assert "(10 << 20, 40 << 20)" in patched_runtime
     assert patch_graphics(patched_graphics) == patched_graphics
+    assert patch_runtime(patched_runtime) == patched_runtime
     assert "else { 12 }" in patched_settings and "else { 100 }" in patched_graphics
     print("Android low-memory patch self-test passed (Android-only values, desktop defaults preserved, idempotent).")
 
