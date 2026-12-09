@@ -428,7 +428,7 @@ for marker in (
     "impl GameRendererBackend for Renderer",
     "self.renderer = Some(Box::new(r));",
     "game.renderer = Some(Box::new(renderer));",
-    "horizon_render_api::GameRenderBackend<",
+    "horizon_render_api::NativeGameRenderBackend<",
 ):
     if marker not in source:
         raise SystemExit("Game backend object postcondition missing: " + marker)
