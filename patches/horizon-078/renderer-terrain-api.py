@@ -84,27 +84,100 @@ if dependency not in manifest_text:
     manifest_text = manifest_text.replace(anchor, anchor + dependency, 1)
 
 import_anchor = "use android_bundled::{\n"
-if "use horizon_render_api::TerrainStreamBackend as _;" not in game_text:
-    if game_text.count(import_anchor) != 1:
-        raise SystemExit("Could not uniquely locate game.rs imports for TerrainStreamBackend")
-    game_text = game_text.replace(import_anchor, "use horizon_render_api::TerrainStreamBackend as _;\n" + import_anchor, 1)
+# No trait import is needed: the final GameRendererBackend object exposes the
+# native stream wrapper methods after the Loading handoff patcher runs.
 
-replacements = (
-    ("renderer.upload(*key, mesh);", "renderer.upload_section(*key, mesh);"),
-    ("renderer.upload(key, &mesh);", "renderer.upload_section(key, &mesh);"),
-    ("renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)", "renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)"),
-    ("renderer.lod_detail_revision()", "renderer.section_lod_revision()"),
-)
-for old, new in replacements:
-    if game_text.count(old) != 1:
-        raise SystemExit(f"Expected exactly one Game terrain call site: {old}")
-    game_text = game_text.replace(old, new, 1)
+burst_old = """horizon_client::spans::time("upload", || {
+                    for (key, mesh) in &uploads {
+                        renderer.upload(*key, mesh);
+                    }
+                });
+                self.streaming.free(uploads);"""
+burst_new = """let upload_result = horizon_client::spans::time("upload", || {
+                    for (key, mesh) in &uploads {
+                        let eye_in_section = [
+                            (camera.x - f64::from(key.0) * 16.0) as f32,
+                            (camera.y - f64::from(key.1) * 16.0) as f32,
+                            (camera.z - f64::from(key.2) * 16.0) as f32,
+                        ];
+                        renderer.upload_section(*key, mesh, eye_in_section)?;
+                    }
+                    Ok::<(), horizon_render_api::RenderBackendError>(())
+                });
+                if let Err(error) = upload_result {
+                    self.pending_uploads.extend(uploads);
+                    return Err(error.into());
+                }
+                self.streaming.free(uploads);"""
+if burst_old in game_text:
+    game_text = game_text.replace(burst_old, burst_new, 1)
+elif burst_new not in game_text:
+    raise SystemExit("Could not adapt immediate Game terrain upload burst")
 
-eviction = "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));"
-eviction_replacement = "let unloaded_columns: Vec<_> = unloaded.iter().map(|c| (c.x, c.z)).collect();\n            renderer.evict_columns(&unloaded_columns);"
-if game_text.count(eviction) != 1:
-    raise SystemExit("Expected exactly one Game column-eviction call site")
-game_text = game_text.replace(eviction, eviction_replacement, 1)
+pending_old = """                let upload_started = Instant::now();
+                let mut uploaded = false;
+                horizon_client::spans::time("upload", || {
+                    while let Some((_, mesh)) = pending.last() {"""
+pending_new = """                let upload_started = Instant::now();
+                let mut uploaded = false;
+                let mut upload_error = None;
+                horizon_client::spans::time("upload", || {
+                    while let Some((_, mesh)) = pending.last() {"""
+if pending_old in game_text:
+    game_text = game_text.replace(pending_old, pending_new, 1)
+elif pending_new not in game_text:
+    raise SystemExit("Could not locate Game pending terrain upload loop")
+
+pending_upload_old = """                        let (key, mesh) = pending.pop().expect("checked above");
+                        renderer.upload(key, &mesh);
+                        uploaded = true;"""
+pending_upload_new = """                        let (key, mesh) = pending.pop().expect("checked above");
+                        let eye_in_section = [
+                            (camera.x - f64::from(key.0) * 16.0) as f32,
+                            (camera.y - f64::from(key.1) * 16.0) as f32,
+                            (camera.z - f64::from(key.2) * 16.0) as f32,
+                        ];
+                        if let Err(error) = renderer.upload_section(key, &mesh, eye_in_section) {
+                            pending.push((key, mesh));
+                            upload_error = Some(error);
+                            break;
+                        }
+                        uploaded = true;"""
+if pending_upload_old in game_text:
+    game_text = game_text.replace(pending_upload_old, pending_upload_new, 1)
+elif pending_upload_new not in game_text:
+    raise SystemExit("Could not adapt budgeted Game terrain upload")
+
+spent_old = """                });
+                self.streaming.free(spent);
+            }
+            renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));"""
+spent_new = """                });
+                self.streaming.free(spent);
+                if let Some(error) = upload_error {
+                    return Err(error.into());
+                }
+            }
+            let unloaded_columns: Vec<_> = unloaded.iter().map(|c| (c.x, c.z)).collect();
+            renderer.evict_columns(&unloaded_columns)?;"""
+if spent_old in game_text:
+    game_text = game_text.replace(spent_old, spent_new, 1)
+elif spent_new not in game_text:
+    raise SystemExit("Could not adapt Game terrain eviction/error handling")
+
+occlusion_old = "renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)"
+occlusion_new = "renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)?"
+if occlusion_old in game_text:
+    game_text = game_text.replace(occlusion_old, occlusion_new, 1)
+elif occlusion_new not in game_text:
+    raise SystemExit("Could not adapt Game occlusion call to native backend")
+
+revision_old = "renderer.lod_detail_revision()"
+revision_new = "renderer.section_lod_revision()"
+if revision_old in game_text:
+    game_text = game_text.replace(revision_old, revision_new, 1)
+elif revision_new not in game_text:
+    raise SystemExit("Could not adapt Game detail revision query")
 
 for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.lod_detail_revision()"):
     if stale in game_text:
