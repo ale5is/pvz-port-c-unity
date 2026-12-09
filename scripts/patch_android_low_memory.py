@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Apply conservative Android defaults for devices with 2 GiB RAM.
+
+The patch is applied only to the staged Horizon Android source. Desktop builds
+and the pinned upstream checkout remain unchanged.
+"""
+from pathlib import Path
+import sys
+
+
+def replace_idempotent(source: str, old: str, new: str, label: str) -> str:
+    old_count = source.count(old)
+    new_count = source.count(new)
+    if old_count == 1 and new_count == 0:
+        return source.replace(old, new, 1)
+    if old_count == 0 and new_count == 1:
+        return source
+    raise SystemExit(
+        f"{label}: expected exactly one original or patched expression "
+        f"(original={old_count}, patched={new_count})"
+    )
+
+
+def patch_settings(source: str) -> str:
+    replacements = [
+        ("render_distance: 12,", "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 },", "Android render distance"),
+        ("simulation_distance: 12,", "simulation_distance: if cfg!(target_os = \"android\") { 4 } else { 12 },", "Android simulation distance"),
+        ("max_fps: 120,", "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 },", "Android frame cap"),
+        ("smooth_lighting: true,", "smooth_lighting: !cfg!(target_os = \"android\"),", "Android smooth lighting"),
+        ('clouds: "true".into(),', 'clouds: (if cfg!(target_os = \"android\") { "false" } else { "true" }).into(),', "Android clouds"),
+        ("particles: 0,", "particles: if cfg!(target_os = \"android\") { 2 } else { 0 },", "Android particles"),
+        ("entity_distance: 1.0,", "entity_distance: if cfg!(target_os = \"android\") { 0.5 } else { 1.0 },", "Android entity distance"),
+        ("entity_shadows: true,", "entity_shadows: !cfg!(target_os = \"android\"),", "Android entity shadows"),
+        ("biome_blend: 2,", "biome_blend: if cfg!(target_os = \"android\") { 0 } else { 2 },", "Android biome blend"),
+        ('graphics_preset: "fancy".into(),', 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),', "Android graphics preset"),
+        ("mipmap_levels: 4,", "mipmap_levels: if cfg!(target_os = \"android\") { 2 } else { 4 },", "Android mipmaps"),
+        ("weather_radius: 10,", "weather_radius: if cfg!(target_os = \"android\") { 3 } else { 10 },", "Android weather radius"),
+        ("chunk_fade: 0.75,", "chunk_fade: if cfg!(target_os = \"android\") { 0.0 } else { 0.75 },", "Android chunk fade"),
+        ("vignette: true,", "vignette: !cfg!(target_os = \"android\"),", "Android vignette"),
+        ("menu_blur: 5,", "menu_blur: if cfg!(target_os = \"android\") { 0 } else { 5 },", "Android menu blur"),
+    ]
+    for old, new, label in replacements:
+        source = replace_idempotent(source, old, new, label)
+    return source
+
+
+def patch_graphics(source: str) -> str:
+    replacements = [
+        ("preset: Preset::Custom,", "preset: if cfg!(target_os = \"android\") { Preset::Performance } else { Preset::Custom },", "Android graphics preset"),
+        ("far_detail: FarDetail::Full,", "far_detail: if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full },", "Android far detail"),
+        ("entity_culling: false,", "entity_culling: cfg!(target_os = \"android\"),", "Android entity culling"),
+        ("chunk_updates: 0,", "chunk_updates: if cfg!(target_os = \"android\") { 8 } else { 0 },", "Android chunk update count"),
+        ("upload_budget_kib: 0,", "upload_budget_kib: if cfg!(target_os = \"android\") { 2048 } else { 0 },", "Android upload budget"),
+        ("texture_budget_mib: 0,", "texture_budget_mib: if cfg!(target_os = \"android\") { 96 } else { 0 },", "Android texture budget"),
+        ("weather: true,", "weather: !cfg!(target_os = \"android\"),", "Android weather rendering"),
+        ("animated_textures: true,", "animated_textures: !cfg!(target_os = \"android\"),", "Android animated textures"),
+        ("workers: 0,", "workers: if cfg!(target_os = \"android\") { 2 } else { 0 },", "Android chunk workers"),
+        ("resolution_scale: 100,", "resolution_scale: if cfg!(target_os = \"android\") { 75 } else { 100 },", "Android render scale"),
+    ]
+    for old, new, label in replacements:
+        source = replace_idempotent(source, old, new, label)
+    return source
+
+
+def patch_tree(root: Path) -> None:
+    settings = root / "crates/horizon-client-render/src/settings.rs"
+    graphics = root / "crates/horizon-client-render/src/graphics.rs"
+    if not settings.is_file() or not graphics.is_file():
+        raise SystemExit(f"Staged Horizon renderer sources not found under {root}")
+    settings.write_text(patch_settings(settings.read_text(encoding="utf-8")), encoding="utf-8")
+    graphics.write_text(patch_graphics(graphics.read_text(encoding="utf-8")), encoding="utf-8")
+    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 2 chunk workers.", flush=True)
+
+
+def self_test() -> None:
+    settings = """render_distance: 12,
+simulation_distance: 12,
+max_fps: 120,
+smooth_lighting: true,
+clouds: "true".into(),
+particles: 0,
+entity_distance: 1.0,
+entity_shadows: true,
+biome_blend: 2,
+graphics_preset: "fancy".into(),
+mipmap_levels: 4,
+weather_radius: 10,
+chunk_fade: 0.75,
+vignette: true,
+menu_blur: 5,
+"""
+    graphics = """preset: Preset::Custom,
+far_detail: FarDetail::Full,
+entity_culling: false,
+chunk_updates: 0,
+upload_budget_kib: 0,
+texture_budget_mib: 0,
+weather: true,
+animated_textures: true,
+workers: 0,
+resolution_scale: 100,
+"""
+    patched_settings = patch_settings(settings)
+    patched_graphics = patch_graphics(graphics)
+    assert "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 }," in patched_settings
+    assert "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 }," in patched_settings
+    assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
+    assert "texture_budget_mib: if cfg!(target_os = \"android\") { 96 } else { 0 }," in patched_graphics
+    assert "resolution_scale: if cfg!(target_os = \"android\") { 75 } else { 100 }," in patched_graphics
+    assert patch_settings(patched_settings) == patched_settings
+    assert patch_graphics(patched_graphics) == patched_graphics
+    assert "else { 12 }" in patched_settings and "else { 100 }" in patched_graphics
+    print("Android low-memory patch self-test passed (Android-only values, desktop defaults preserved, idempotent).")
+
+
+def main() -> None:
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        self_test()
+        return
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: patch_android_low_memory.py HORIZON_STAGE | --self-test")
+    patch_tree(Path(sys.argv[1]).resolve())
+
+
+if __name__ == "__main__":
+    main()
