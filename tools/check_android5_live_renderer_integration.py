@@ -133,6 +133,24 @@ for marker in (
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
+oit = read("crates/horizon-client-render/src/gfx/oit.rs")
+for marker in (
+    "const BOUNDS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;",
+    "const COEFFICIENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;",
+    "pub enum Stage {",
+    "DepthBounds,",
+    "Transmittance,",
+    "Accumulate,",
+    "wgpu::Features::FLOAT32_BLENDABLE",
+    "pub fn supported(device: &wgpu::Device) -> bool",
+    "target(BOUNDS_FORMAT, wgpu::BlendOperation::Max)",
+    "target(COEFFICIENT_FORMAT, add)",
+    "pub fn run(",
+    "for (stage, label, group, first, then) in [",
+    "self.execute_depth_bounds_cull(encoder, t, depth);",
+):
+    if marker not in oit:
+        blockers.append("Pinned Horizon OIT capability/pass graph changed; re-audit Android 5 fallback: " + marker)
 for marker in (
     "// RenderPipelines.WATER_MASK: the boat's water patch writes depth only.",
     "wgpu::ColorWrites::empty(),",
