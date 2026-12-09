@@ -19,22 +19,34 @@ for marker in ("pub trait RenderBackend<Frame>", "fn render_frame(", "fn resize(
 
 normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
+game_normal_new = """horizon_client::spans::time("renderer", || {
+                    renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)
+                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
+                    horizon_render_api::RenderBackend::render_frame(renderer, &frame)
+                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
+                })"""
 loading = "return renderer.render(&loading_frame(&hud));"
 loading_new = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
 normal_count = game_text.count(normal)
 loading_count = game_text.count(loading)
 if normal_count not in (0, 2) or loading_count not in (0, 5):
     raise SystemExit(f"Unexpected Game frame call-site inventory: normal={normal_count}, loading={loading_count}")
-if normal_count:
-    game_text = game_text.replace(normal, normal_new)
-elif game_text.count(normal_new) != 2:
-    raise SystemExit("Normal Game frame calls are neither pristine nor fully migrated")
+if normal_count == 2:
+    game_text = game_text.replace(normal, game_normal_new, 1)
+    game_text = game_text.replace(normal, normal_new, 1)
+elif normal_count == 0:
+    if game_text.count(game_normal_new) != 1 or game_text.count(normal_new) != 1:
+        raise SystemExit("Normal Game and Loading frame calls are neither pristine nor fully migrated")
+else:
+    raise SystemExit("Unexpected split between live Game and Loading frame submissions")
 if loading_count:
     game_text = game_text.replace(loading, loading_new)
 elif game_text.count(loading_new) != 5:
     raise SystemExit("Game loading-frame calls are neither pristine nor fully migrated")
 if normal in game_text or loading in game_text:
     raise SystemExit("Game still submits a frame through the concrete renderer API")
+if game_text.count("renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)") != 1:
+    raise SystemExit("Live Game HUD is not submitted exactly once through GameRendererBackend")
 
 # Screenshot requests are part of the Game backend contract, not a concrete
 # WGPU ScreenshotRequest type. Preserve the auto-icon crop and scale settings.
