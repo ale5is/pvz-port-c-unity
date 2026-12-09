@@ -226,15 +226,20 @@ else:
         "self.begin_frame(generation, clear)?",
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?",
+        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]",
-        "frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,",
+        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]",
+        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]",
+        "super::gles2_native::copy_entity_vertices_into(\n            frame.additive, frame.dynamic_lights",
         "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?",
+        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]",
         "self.draw_hud(generation, hud, framebuffer_size)?",
         "self.present(generation)",
     )
     positions = [supported_frame.find(marker) for marker in ordered_calls]
     counts = [supported_frame.count(marker) for marker in ordered_calls]
-    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1, 1, 1, 1, 1]:
+    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
@@ -281,32 +286,32 @@ else:
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;")
+    entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
+    text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
+    text_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,\\n            false, frame.nether_lighting")
     translucent_item_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]")
     translucent_item_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,")
-    translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
-    entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", translucent_terrain_stage)
-    text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,\n            false, frame.nether_lighting")
     shadow_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]")
-    shadow_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, true, false,\n            frame.nether_lighting")
+    shadow_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, true, false,\\n            frame.nether_lighting")
     water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]")
-    water_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, true, false, false,\n            frame.nether_lighting")
+    water_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, true, false, false,\\n            frame.nether_lighting")
+    additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\\n            frame.additive, frame.dynamic_lights")
+    translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
     particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
-    additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", particle_draw + 1)
+    particle_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, false,\\n            frame.nether_lighting", water_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false, false,\n            frame.nether_lighting")
+    see_through_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false, false,\\n            frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
-    if (opaque_terrain_stage < 0 or translucent_item_stage < 0 or translucent_item_draw < 0 or
-        translucent_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
-        shadow_stage < 0 or shadow_draw < 0 or water_stage < 0 or water_draw < 0 or
-        particle_stage < 0 or particle_draw < 0 or additive_stage < 0 or
+    if (opaque_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
+        translucent_item_stage < 0 or translucent_item_draw < 0 or shadow_stage < 0 or
+        shadow_draw < 0 or water_stage < 0 or water_draw < 0 or additive_stage < 0 or
+        translucent_terrain_stage < 0 or particle_stage < 0 or particle_draw < 0 or
         see_through_stage < 0 or see_through_draw < 0 or hud_stage < 0 or
-        not opaque_terrain_stage < translucent_item_stage < translucent_item_draw <
-        translucent_terrain_stage < entity_stage < text_stage < text_draw <
-        shadow_stage < shadow_draw < water_stage < water_draw < particle_stage <
-        particle_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
-        blockers.append("GLES2 frame must draw opaque terrain, translucent items, translucent terrain, then default entities, text, shadows, water mask, particles, additive and see-through batches before the HUD")
+        not opaque_terrain_stage < entity_stage < text_stage < text_draw <
+        translucent_item_stage < translucent_item_draw < shadow_stage < shadow_draw <
+        water_stage < water_draw < additive_stage < translucent_terrain_stage <
+        particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
+        blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
     if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*fog_color,\s*fog_range,\s*frame\.glint_alpha", supported_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
