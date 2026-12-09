@@ -81,7 +81,7 @@ for marker in (
     "Required integration gate",
     "Current blockers",
     "Entity adapter gaps that must not be mistaken for parity",
-    "Emission is now decoded from the original Horizon vertex colour.",
+    "The framebuffer-alpha HDR mark and HDR resolve are still missing; `entity_tier` is preserved but not yet consumed by a rendered pass.",
     "`Vertex::glint_uv`",
     "distinct opaque, cutout, translucent, additive",
 ):
