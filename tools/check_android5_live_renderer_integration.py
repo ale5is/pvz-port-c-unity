@@ -307,7 +307,7 @@ else:
         shadow_stage < shadow_draw < water_stage < water_draw < particle_stage <
         particle_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must draw opaque terrain, translucent items, translucent terrain, then default entities, text, shadows, water mask, particles, additive and see-through batches before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\\s*fog_color,\\s*fog_range,\\s*frame\\.glint_alpha", supported_frame)) != 8:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*fog_color,\s*fog_range,\s*frame\.glint_alpha", supported_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
