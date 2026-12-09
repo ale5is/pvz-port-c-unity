@@ -579,7 +579,7 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(GL_FALSE);",
+            "glDepthMask(!additive && !see_through);",
             "draw_buffer_range(translucent_program_, translucent_uniforms_",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
