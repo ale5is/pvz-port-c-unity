@@ -20,8 +20,8 @@ if game.count(loading) != 5:
 screenshot = "horizon_render_api::RenderBackend::request_screenshot("
 if game.count(screenshot) != 1 or "renderer.request_screenshot(" in game:
     raise SystemExit("FAIL: Game screenshot request does not use the backend-neutral API")
-if game.count("renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)") != 1:
-    raise SystemExit("FAIL: live Game HUD is not submitted exactly once through the backend handle")
+if game.count("renderer.render_game_frame(&frame, &hud, &self.gui.atlas, self.view_at)") != 1:
+    raise SystemExit("FAIL: live Game frame and HUD are not submitted exactly once through the backend handle")
 for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"):
     if stale in game:
         raise SystemExit(f"FAIL: concrete Game frame submission remains: {stale}")
