@@ -877,7 +877,8 @@ for marker in (
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue patcher is missing " + marker)
-queue_upload_start = native_lod_queue.find("    fn queue_native_lod(")
+native_lod_impl_start = native_lod_queue.find("impl_methods = r'''")
+queue_upload_start = native_lod_queue.find("    fn queue_native_lod(", native_lod_impl_start)
 queue_upload_end = native_lod_queue.find("    fn queue_native_lod_removal(", queue_upload_start)
 queue_upload_impl = native_lod_queue[queue_upload_start:queue_upload_end]
 if queue_upload_start < 0 or queue_upload_end < 0:
@@ -889,7 +890,7 @@ else:
     ):
         if marker not in queue_upload_impl:
             blockers.append("Native queued LOD adapter does not forward revision: " + marker)
-queued_upload_start = native_lod_queue.find("    fn upload_queued_native_lods(")
+queued_upload_start = native_lod_queue.find("    fn upload_queued_native_lods(", native_lod_impl_start)
 queued_upload_end = native_lod_queue.find("    }", queued_upload_start)
 queued_upload_impl = native_lod_queue[queued_upload_start:queued_upload_end]
 if queued_upload_start < 0 or "self.upload_queued_lods(generation, budget)" not in queued_upload_impl:
