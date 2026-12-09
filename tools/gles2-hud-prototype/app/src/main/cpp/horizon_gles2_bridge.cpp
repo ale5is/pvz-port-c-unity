@@ -243,13 +243,15 @@ extern "C" int pavo_gles2_update_atlas_layer(
 extern "C" int pavo_gles2_hud_initialize(
     PavoGles2Handle* handle,
     const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
-    const std::uint8_t* glint_rgba, int glint_width, int glint_height) {
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height) {
     if (!handle || !atlas_rgba || !glint_rgba) {
         set_error(handle, "Invalid GLES2 HUD initialization arguments");
         return 0;
     }
     if (!handle->hud_renderer.initialize(atlas_rgba, atlas_width, atlas_height,
-                                         glint_rgba, glint_width, glint_height)) {
+                                         glint_rgba, glint_width, glint_height,
+                                         glint_armor_rgba, glint_armor_width, glint_armor_height)) {
         set_error(handle, handle->hud_renderer.last_error());
         return 0;
     }
