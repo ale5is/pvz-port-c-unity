@@ -35,7 +35,8 @@ static_assert(offsetof(Gles2TerrainVertex, emission) == 40);
 static_assert(offsetof(Gles2TerrainVertex, material_flags) == 41);
 static_assert(offsetof(Gles2TerrainVertex, light) == 42);
 static_assert(offsetof(Gles2TerrainVertex, opaque_layer) == 44);
-static_assert(offsetof(Gles2TerrainVertex, glint_uv) == 48);\nstatic_assert(sizeof(Gles2TerrainVertex) == 56);
+static_assert(offsetof(Gles2TerrainVertex, glint_uv) == 48);
+static_assert(sizeof(Gles2TerrainVertex) == 56);
 
 // Every GL-facing method, including destruction/release, must run on the
 // thread that owns the current EGL context. Destroy this object before EGL teardown.
