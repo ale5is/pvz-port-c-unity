@@ -123,16 +123,31 @@ pub trait RenderBackend<Frame> {
     fn recreate_surface(&mut self) -> Result<(), RenderBackendError>;
     fn release_surface(&mut self);
     /// Queue a backend-neutral screenshot request; false means one is already pending.
+    /// Queue a screenshot when supported; native backends without readback return false.
     fn request_screenshot(
         &mut self,
-        path: std::path::PathBuf,
-        size: Option<[u32; 2]>,
-        scaled: bool,
-    ) -> bool;
-    fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>>;
-    fn take_latest_gpu_time(&mut self) -> Option<f32>;
-    fn take_gpu_times(&mut self) -> Vec<f32>;
-    fn lod_distance_capped(&self, distance: u32) -> u32;
+        _path: std::path::PathBuf,
+        _size: Option<[u32; 2]>,
+        _scaled: bool,
+    ) -> bool {
+        false
+    }
+    /// Consume a completed screenshot result, if this backend supports capture.
+    fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+        None
+    }
+    /// Consume one detailed GPU timing sample; unsupported backends report None.
+    fn take_latest_gpu_time(&mut self) -> Option<f32> {
+        None
+    }
+    /// Consume all detailed GPU timing samples; unsupported backends report an empty list.
+    fn take_gpu_times(&mut self) -> Vec<f32> {
+        Vec::new()
+    }
+    /// Apply the backend's explicit far-terrain limit; the neutral default is uncapped.
+    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        distance
+    }
     fn backend_info(&self) -> BackendInfo;
 }
 
