@@ -110,7 +110,7 @@ elif new_columns not in m:
     raise SystemExit("Could not adapt LOD detail-column collection")
 if g.count(impl_marker) != 1:
     raise SystemExit("Expected exactly one wgpu LodStreamBackend adapter")
-for stale in ("renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());", "renderer.lod_detail_columns()"):
+for stale in ("renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());", "horizon_render_api::LodStreamBackend::<horizon_client::mesher::SectionMesh>::lod_detail_columns(renderer)"):
     if stale in m:
         raise SystemExit("Concrete LOD API call remains: " + stale)
 for p, content in ((types,t),(api,a),(gfx,g),(game,m)):
