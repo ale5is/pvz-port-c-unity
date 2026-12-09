@@ -597,6 +597,8 @@ else:
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
             "(additive && (see_through || polygon_offset))",
+            "(see_through && polygon_offset)",
+            "if (see_through || polygon_offset)",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
