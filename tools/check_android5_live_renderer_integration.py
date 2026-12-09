@@ -238,6 +238,8 @@ else:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
     if "frame.glint_alpha" not in supported_frame:
         blockers.append("Entity draws must use the current frame's glint alpha")
+    if "self.renderer.ensure_hud_initialized(hud)?" not in supported_frame:
+        blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
         "let unsupported = if frame.title",
         "Some(\"title panorama frames\")",
@@ -622,6 +624,9 @@ else:
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool nether_lighting",
+            "GLuint item_glint_texture, float glint_alpha",
+            "!item_glint_texture || !std::isfinite(glint_alpha)",
+            "item_glint_texture, std::clamp(glint_alpha, 0.0f, 1.0f)",
             "(water_mask && !water_mask_program_)",
             "(entity_shadow && !entity_shadow_program_)",
             "(additive && (see_through || polygon_offset || water_mask || entity_shadow))",
@@ -660,6 +665,16 @@ else:
         "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
         "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
         "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
+        "glActiveTexture(GL_TEXTURE2)",
+        "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
+        "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_))",
+        "uniform sampler2D u_glint_item;",
+        "uniform float u_glint_alpha;",
+        "varying mediump vec2 v_glint_uv;",
+        "texture2D(u_glint_item, v_glint_uv)",
+        "color.rgb += glint.rgb * glint.rgb;",
+        "uniforms->item_glint = glGetUniformLocation(program, \"u_glint_item\");",
+        "uniforms->glint_alpha = glGetUniformLocation(program, \"u_glint_alpha\");",
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 draw-state guard does not restore cull/polygon-offset state: " + marker)
