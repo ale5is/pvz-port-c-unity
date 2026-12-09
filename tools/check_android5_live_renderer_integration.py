@@ -1419,15 +1419,12 @@ else:
     remove_column = egl[remove_column_start:remove_column_end]
     if "self.renderer.remove_column(x, z)?" not in remove_column or "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);" not in remove_column:
         blockers.append("Unloaded columns are not removed from both GLES2 and its recovery cache")
-game_owner_start = game_code.find("struct Game<'a> {")
-game_owner_end = game_code.find("\\n}", game_owner_start)
-if game_owner_start < 0 or game_owner_end < 0:
+game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game)
+if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-else:
-    game_owner = game_code[game_owner_start:game_owner_end]
-    if "renderer: Option<Box<horizon_render_api::GameBackendHandle<" not in game_owner:
-        blockers.append("Game still stores a concrete WGPU renderer instead of the event-thread backend handle")
-if "game.renderer = Some(Box::new(renderer));" not in game_code:
+elif "renderer: Option<Box<horizon_render_api::GameBackendHandle<" not in game_owner.group(2):
+    blockers.append("Game still stores a concrete WGPU renderer instead of the event-thread backend handle")
+if "game.renderer = Some(Box::new(renderer));" not in game:
     blockers.append("The WGPU fallback is not coerced into the backend-neutral Game renderer handle")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
