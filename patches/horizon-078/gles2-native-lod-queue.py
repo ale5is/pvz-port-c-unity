@@ -98,7 +98,7 @@ trait_new = """pub trait NativeLodStreamBackend<Mesh> {
         &mut self,
         generation: WindowGeneration,
         budget: std::time::Duration,
-    ) -> Result<usize, RenderBackendError>;
+    ) -> Result<(), RenderBackendError>;
 
     fn remove_native_lod(
         &mut self,
@@ -414,8 +414,9 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
         &mut self,
         generation: WindowGeneration,
         budget: std::time::Duration,
-    ) -> Result<usize, horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.upload_queued_lods(generation, budget)
+            .map(|_| ())
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
