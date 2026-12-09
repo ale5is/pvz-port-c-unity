@@ -648,7 +648,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-        additive: i32, see_through: i32, nether_lighting: i32,
+        additive: i32, see_through: i32, polygon_offset: i32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -851,6 +851,7 @@ impl Backend {
         fog_range: &[f32; 2],
         additive: bool,
         see_through: bool,
+        polygon_offset: bool,
         nether_lighting: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
@@ -858,7 +859,7 @@ impl Backend {
             pavo_gles2_draw_entity_batch(
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
-                i32::from(additive), i32::from(see_through), i32::from(nether_lighting),
+                i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(nether_lighting),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
