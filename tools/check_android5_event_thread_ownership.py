@@ -59,8 +59,12 @@ if "fn check_owner(&self)" not in native or "thread::current().id() != self.owne
 if "pub(crate) struct Runtime" not in egl or "renderer: super::gles2_native::Backend" not in egl:
     blockers.append("EGL Runtime no longer owns the thread-affine native backend")
 
-if "game.renderer = Some(renderer);" not in finish:
+if "game.renderer = Some(Box::new(renderer));" not in finish:
     blockers.append("Loading-to-Game renderer handoff point changed; re-audit owner transfer")
+if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game:
+    blockers.append("Game renderer object is not stored without a Send bound for event-thread GLES2")
+if "GameRendererBackend + Send" in game:
+    blockers.append("Game renderer object incorrectly requires Send and cannot own the EGL thread-affine Runtime")
 if "game::loading_renderer(" not in launcher_open or "renderer.set_loading_ui(" not in launcher_open:
     blockers.append("Launcher loading renderer setup changed; re-audit event-thread ownership")
 
