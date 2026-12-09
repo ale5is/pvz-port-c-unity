@@ -217,7 +217,7 @@ bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t
         for (float value : vertex.glint_uv) {
             if (!std::isfinite(value)) return false;
         }
-        if (!std::isfinite(vertex.opaque_layer)) return false;
+        if (!std::isfinite(vertex.opaque_layer) || !std::isfinite(vertex.entity_tier)) return false;
     }
     return true;
 }
@@ -241,7 +241,7 @@ attribute vec2 a_atlas_scale;
 attribute vec4 a_color;
 attribute vec2 a_light;
 attribute vec2 a_material;
-attribute float a_opaque;
+attribute vec2 a_opaque;
 uniform mat4 u_mvp;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
@@ -252,7 +252,7 @@ varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_glint_uv;
-varying mediump float v_opaque;
+varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 varying mediump vec3 v_local;
 void main() {
@@ -352,7 +352,7 @@ void main() {
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
     float overlay = mix(floor(v_material.y * 255.0 + 0.5),
-                        floor(v_opaque + 0.5), step(0.5, u_direct_uv));
+                        floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
     // Match entity.wgsl's unlit overlays: celestial bodies, clouds, beacon
     // beams, End portals, breaking cracks and the related screen-space layers.
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
@@ -1517,7 +1517,9 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                           reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, color)));
     glVertexAttribPointer(5, 2, GL_UNSIGNED_BYTE, GL_TRUE, stride,
                           reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, light)));
-    glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, stride,
+    // For entity vertices the adjacent pair is {overlay id, HDR tier}; terrain
+    // shaders consume only x. This keeps the GLES2 attribute budget at eight.
+    glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE, stride,
                           reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, opaque_layer)));
     if (direct_uv) {
         glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE, stride,
