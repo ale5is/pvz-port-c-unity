@@ -248,6 +248,7 @@ varying mediump vec2 v_atlas_scale;
 varying lowp vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
+varying mediump vec2 v_glint_uv;
 varying mediump float v_opaque;
 varying mediump float v_distance;
 varying mediump vec3 v_local;
@@ -261,6 +262,9 @@ void main() {
     v_color = a_color;
     v_light = a_light * 255.0;
     v_material = a_material;
+    // Attribute 7 is a normalized byte pair for terrain, but direct-UV entity
+    // draws bind the same slot as two floats containing Vertex::glint_uv.
+    v_glint_uv = a_material;
     v_opaque = a_opaque;
     v_distance = length(world_position - u_camera_position);
 }
@@ -344,14 +348,19 @@ void main() {
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
-    float overlay = floor(v_material.y * 255.0 + 0.5);
+    float overlay = mix(floor(v_material.y * 255.0 + 0.5),
+                        floor(v_opaque + 0.5), step(0.5, u_direct_uv));
     // Match entity.wgsl's unlit overlays: celestial bodies, clouds, beacon
     // beams, End portals, breaking cracks and the related screen-space layers.
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
     }
-    float emission = clamp(v_material.x * 119.0, 0.0, 1.0);
+    float flags = floor(v_color.a * 255.0 + 0.5);
+    float tier = 15.0 - mod(flags, 16.0);
+    float entity_emission = min(tier * 7.0 / 15.0, 1.0);
+    float emission = mix(clamp(v_material.x * 119.0, 0.0, 1.0),
+                         entity_emission, step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
     vec4 color = vec4(texel.rgb * v_color.rgb * light, 1.0);
     float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
@@ -428,7 +437,10 @@ void main() {
     }
     // Entity tint alpha is part of Horizon's vertex color; dropping it makes
     // partially transparent entity materials render fully opaque.
-    vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * v_color.a);
+    // Horizon entity vertex alpha stores HDR flags, not tint opacity; its
+    // entity shader explicitly restores tint alpha to 1 before texturing.
+    float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
+    vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * tint_alpha);
     if (color.a < 0.01) discard;
     float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
@@ -1499,8 +1511,13 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                           reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, light)));
     glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, stride,
                           reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, opaque_layer)));
-    glVertexAttribPointer(7, 2, GL_UNSIGNED_BYTE, GL_TRUE, stride,
-                          reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, emission)));
+    if (direct_uv) {
+        glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE, stride,
+                              reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, glint_uv)));
+    } else {
+        glVertexAttribPointer(7, 2, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+                              reinterpret_cast<const void*>(offsetof(Gles2TerrainVertex, emission)));
+    }
     glDrawArrays(GL_TRIANGLES, first, count);
     for (GLuint index = 0; index <= 7; ++index) glDisableVertexAttribArray(index);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
