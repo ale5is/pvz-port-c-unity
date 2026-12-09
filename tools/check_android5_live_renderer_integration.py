@@ -265,7 +265,7 @@ else:
         see_through_stage < 0 or see_through_draw < 0 or hud_stage < 0 or
         not entity_stage < text_stage < text_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, additive geometry, then see-through text before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 3:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 4:
         blockers.append("Camera-relative entity fog must use the relative origin for all three entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -852,9 +852,9 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false," not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false," not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the dedicated see-through pass")
-if "int see_through, int nether_lighting);" not in terrain_bridge_h:
+if "int see_through, int polygon_offset, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose the see-through pass flag")
 for marker in (
     "GLuint entity_vbo_ = 0;",
