@@ -156,6 +156,9 @@ jobs:
         run: |
           rustfmt --edition 2024 --emit stdout mod/jade.rs > /dev/null
 
+      - name: Validate JourneyMap Android bridge Rust syntax
+        run: rustfmt --edition 2024 --emit stdout mod/atlas_bridge.rs > /dev/null
+
       - name: Apply API-80 SVC and Jade bundles and build public ARM64 APK
         env:
           PAVO_ANDROID_KEYSTORE_BASE64: ${{ secrets.PAVO_ANDROID_KEYSTORE_BASE64 || secrets.PAVO_ANDROID_DEBUG_KEYSTORE_BASE64 }}
