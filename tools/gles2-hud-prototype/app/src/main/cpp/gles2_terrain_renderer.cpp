@@ -1,4 +1,5 @@
 #include "gles2_terrain_renderer.h"
+#include "gles2_glint_phase.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1624,11 +1625,6 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     // Keep scroll uniforms in [0, 1]: GLES2 only guarantees mediump
     // fragment precision, whose range cannot represent the 110000/30000 ms
     // source clock. Compute the exact repeating phases on the CPU instead.
-    const auto normalized_glint_phase = [](float ticks, float period) {
-        float phase = std::fmod(ticks, period);
-        if (phase < 0.0f) phase += period;
-        return phase / period;
-    };
     const float glint_offset_u = normalized_glint_phase(glint_ticks, 110000.0f);
     const float glint_offset_v = normalized_glint_phase(glint_ticks, 30000.0f);
     if (uniforms.glint_offset_u >= 0) glUniform1f(uniforms.glint_offset_u, glint_offset_u);
