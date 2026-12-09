@@ -33,14 +33,14 @@ exist in GLES2. A missing implementation must remain a visible blocker.
 
 ## Entity adapter gaps that must not be mistaken for parity
 
-The current transient GLES2 entity adapter is intentionally partial:
+The transient GLES2 entity adapter has one verified material-data correction and several remaining parity gaps:
 
-- `copy_entity_vertices` writes `emission: 0` for every vertex. The C++ vertex layout forwards that byte to the material/emission attribute, so emissive entity geometry currently loses its source emission.
-- Horizon's source `Vertex::glint_uv` is not copied into the 48-byte GLES2 vertex. Entity foil/glint therefore has no source UV input in this path.
+- **Emission is now decoded from the original Horizon vertex colour.** The high alpha byte encodes the HDR tier in its low nibble: `tier = 15 - (flags & 0x0f)`. The adapter forwards that tier through the existing normalized emission byte; the GLES2 fragment shader's `v_material.x * 119.0` reproduces Horizon's `tier * 7 / 15` emission curve. Regression cases cover all 16 tiers and verify that the source alpha byte remains intact.
+- Horizon's source `Vertex::glint_uv` is still not copied into the 48-byte GLES2 vertex. Entity foil/glint therefore has no source UV input in this path.
 - The converter preserves the packed normal and applies the selected dynamic block-light sources on the CPU, but it does not yet implement the complete upstream entity material/shader-pack path.
 - Entity batches are currently submitted through the translucent program. This is not a substitute for Horizon's distinct opaque, cutout, translucent, additive, and shader-pack stage semantics.
 
-Do not repurpose the normal storage or overlay/material bytes to hide these omissions. A complete adapter must extend the CPU/GLES2 vertex contract and shader interface deliberately, retain the GLES2 minimum-attribute budget, and add layout assertions plus regression coverage for emission, glint UVs, and each material stage before claiming entity parity.
+Do not repurpose the normal storage or overlay/material bytes to hide the remaining omissions. Glint and material-stage support need deliberate CPU/GLES2 contract and shader changes, GLES2 attribute-budget accounting, layout assertions, and regression coverage before claiming entity parity.
 
 ## Frame ordering and state isolation
 
