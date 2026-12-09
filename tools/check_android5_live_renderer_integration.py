@@ -269,7 +269,7 @@ else:
         not entity_stage < text_stage < text_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, additive geometry, then see-through text before the HUD")
     if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 4:
-        blockers.append("Camera-relative entity fog must use the relative origin for all three entity passes")
+        blockers.append("Camera-relative entity fog must use the relative origin for all four entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
@@ -595,11 +595,6 @@ else:
             "glDepthMask(!additive && !see_through);",
             "draw_buffer_range(translucent_program_, translucent_uniforms_",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-        "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
-        "glCullFace(static_cast<GLenum>(cull_mode_))",
-        "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
-        "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
-        "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
             "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
             "(additive && (see_through || polygon_offset))",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
@@ -610,6 +605,15 @@ else:
         ):
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
+    for marker in (
+        "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
+        "glCullFace(static_cast<GLenum>(cull_mode_))",
+        "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
+        "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
+        "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
+    ):
+        if marker not in terrain_renderer_cpp:
+            blockers.append("GLES2 draw-state guard does not restore cull/polygon-offset state: " + marker)
     for marker in (
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
