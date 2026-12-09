@@ -57,7 +57,7 @@ for label, candidate, markers in [
         "i32::from(water_mask)",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
         "overlay_filter: Option<u16>",
-        "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
+        "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
         "Some(35)",
         "Some(13)",
         "Some(14)",
