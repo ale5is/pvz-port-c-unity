@@ -216,6 +216,7 @@ if supported_frame_start < 0 or supported_frame_end < 0:
 else:
     supported_frame = native_build[supported_frame_start:supported_frame_end]
     ordered_calls = (
+        "self.renderer.ensure_hud_initialized(hud)?",
         "self.begin_frame(generation, clear)?",
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?",
@@ -232,6 +233,11 @@ else:
     begin_frame_call = supported_frame.find("self.begin_frame(generation, clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
+    ensure_hud_call = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
+    if ensure_hud_call < 0 or begin_frame_call < 0 or ensure_hud_call >= begin_frame_call:
+        blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
+    if "frame.glint_alpha" not in supported_frame:
+        blockers.append("Entity draws must use the current frame's glint alpha")
     for marker in (
         "let unsupported = if frame.title",
         "Some(\"title panorama frames\")",
@@ -372,7 +378,7 @@ else:
     for source, markers, label in (
         (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
         (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
-        (bridge_cpp, ("nether_lighting != 0",), "GLES2 bridge dispatch"),
+        (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "float glint_alpha"), "GLES2 bridge dispatch"),
         (terrain_renderer_cpp, ("u_nether_lighting", "normalize(vec3(0.2, 1.0, -0.7))", "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))"), "GLES2 entity shader"),
     ):
         for marker in markers:
@@ -883,6 +889,7 @@ terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terra
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
 terrain_bridge_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+hud_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
 entity_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
 entity_upload_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_upload_start)
 if entity_upload_start < 0 or entity_upload_end < 0:
@@ -908,8 +915,14 @@ if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocati
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
 if "GLuint entity_shadow_program_ = 0;" not in terrain_renderer_h or "UniformLocations entity_shadow_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated entity-shadow program")
+if "GLuint item_glint_texture, float glint_alpha," not in terrain_renderer_h:
+    blockers.append("GLES2 renderer API does not accept the shared HUD item-glint texture")
+if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h:
+    blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
+if "float glint_alpha, int additive," not in terrain_bridge_h:
+    blockers.append("GLES2 C ABI header does not carry the frame glint alpha")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
