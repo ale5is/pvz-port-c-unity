@@ -422,11 +422,11 @@ else:
     entity_batch_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
     entity_batch_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_batch_start)
     if entity_batch_start < 0 or entity_batch_end < 0:
-        blockers.append("Cannot isolate transient GLES2 entity batch validation")
+        blockers.append("Cannot isolate reusable GLES2 entity batch validation")
     else:
         entity_batch = terrain_renderer_cpp[entity_batch_start:entity_batch_end]
         if "if (!terrain_vertices_are_finite(vertices, count))" not in entity_batch:
-            blockers.append("Transient GLES2 entity uploads do not reject non-finite vertex attributes")
+            blockers.append("Reusable GLES2 entity uploads do not reject non-finite vertex attributes")
 
     for function_name, end_marker, description in (
         ("bool Gles2TerrainRenderer::upload_section(", "bool Gles2TerrainRenderer::set_section_solid_ranges(", "section"),
