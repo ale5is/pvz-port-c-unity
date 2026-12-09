@@ -48,6 +48,15 @@ for label, candidate, markers in [
         "self.renderer.abandon();",
         "self.renderer = super::gles2_native::Backend::new()?;",
     )),
+    ("Rust entity polygon-offset ABI and filtered material conversion", android_build_patch, (
+        "additive: i32, see_through: i32, polygon_offset: i32, nether_lighting: i32,",
+        "polygon_offset: bool,",
+        "i32::from(polygon_offset)",
+        "pub(crate) fn copy_entity_vertices_filtered_into(",
+        "overlay_filter: Option<u16>",
+        "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
+        "Some(35)",
+    )),
 ]:
     missing_markers = [item for item in markers if item not in candidate]
     if missing_markers:
