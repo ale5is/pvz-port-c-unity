@@ -79,7 +79,7 @@ public:
     void draw_sections(const float* mvp, const float camera_position[3],
                        const float fog_color[4], const float fog_range[2],
                        float max_distance);
-    // Draw a transient camera-relative entity batch after terrain.
+    // Draw a camera-relative entity batch after terrain using the retained frame VBO.
     bool draw_entity_batch(const Gles2TerrainVertex* vertices, std::size_t count,
                            const float* mvp, const float camera_position[3],
                            const float fog_color[4], const float fog_range[2],
