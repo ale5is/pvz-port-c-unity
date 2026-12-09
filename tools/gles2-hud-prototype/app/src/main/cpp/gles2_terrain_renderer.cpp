@@ -1362,7 +1362,7 @@ void Gles2TerrainRenderer::clear_sections() {
 
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_position[3],
                                          const float fog_color[4], const float fog_range[2],
-                                         float max_distance) {
+                                         float max_distance, bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
     for (int stale_error = 0; stale_error < 16; ++stale_error) {
@@ -1485,41 +1485,45 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
-    for (const auto& section : visible) {
-        if (section.buffers->has_solid_ranges) {
-            for (const auto& range : section.buffers->solid_ranges) {
+    if (draw_solid) {
+        for (const auto& section : visible) {
+            if (section.buffers->has_solid_ranges) {
+                for (const auto& range : section.buffers->solid_ranges) {
+                    draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
+                                      range.first, range.second, mvp, section.origin,
+                                      camera_position, fog_color, fog_range,
+                                      section.fade_code, section.fade_level);
+                }
+            } else {
                 draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                                  range.first, range.second, mvp, section.origin,
+                                  0, section.buffers->solid_count, mvp, section.origin,
                                   camera_position, fog_color, fog_range,
                                   section.fade_code, section.fade_level);
             }
-        } else {
-            draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                              0, section.buffers->solid_count, mvp, section.origin,
-                              camera_position, fog_color, fog_range,
-                              section.fade_code, section.fade_level);
         }
     }
 
-    std::sort(visible.begin(), visible.end(),
-              [](const VisibleSection& a, const VisibleSection& b) {
-                  if (a.distance_squared != b.distance_squared) {
-                      return a.distance_squared > b.distance_squared;
-                  }
-                  return a.key < b.key;
-              });
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_FALSE);
-    for (const auto& section : visible) {
-        draw_buffer_range(translucent_program_, translucent_uniforms_,
-                          section.buffers->translucent_vbo, 0,
-                          section.buffers->translucent_count, mvp, section.origin,
-                          camera_position, fog_color, fog_range,
-                          section.fade_code, section.fade_level);
+    if (draw_translucent) {
+        std::sort(visible.begin(), visible.end(),
+                  [](const VisibleSection& a, const VisibleSection& b) {
+                      if (a.distance_squared != b.distance_squared) {
+                          return a.distance_squared > b.distance_squared;
+                      }
+                      return a.key < b.key;
+                  });
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const auto& section : visible) {
+            draw_buffer_range(translucent_program_, translucent_uniforms_,
+                              section.buffers->translucent_vbo, 0,
+                              section.buffers->translucent_count, mvp, section.origin,
+                              camera_position, fog_color, fog_range,
+                              section.fade_code, section.fade_level);
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
