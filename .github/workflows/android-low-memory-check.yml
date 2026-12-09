@@ -32,6 +32,13 @@ jobs:
         run: |
           rustfmt --edition 2024 --emit stdout horizon-source/crates/horizon-client-render/src/settings.rs > /dev/null
           rustfmt --edition 2024 --emit stdout horizon-source/crates/horizon-client-render/src/graphics.rs > /dev/null
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - name: Type-check the patched renderer crate
+        run: cargo check --locked --manifest-path horizon-source/Cargo.toml -p horizon-client-render
       - name: Verify the patch is idempotent on the actual Horizon source
         run: |
           git -C horizon-source diff --check
