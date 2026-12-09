@@ -1,0 +1,39 @@
+name: Android low-memory profile check
+
+on:
+  push:
+    branches: [optimization/android-2gb-60fps]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch-and-parse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned Horizon 0.7.8 source
+        uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
+          path: horizon-source
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test patch idempotence and platform-specific defaults
+        run: python scripts/patch_android_low_memory.py --self-test
+      - name: Apply the profile to the pinned Android source
+        run: python scripts/patch_android_low_memory.py horizon-source
+      - name: Parse patched Rust files
+        run: |
+          rustfmt --edition 2024 --emit stdout horizon-source/crates/horizon-client-render/src/settings.rs > /dev/null
+          rustfmt --edition 2024 --emit stdout horizon-source/crates/horizon-client-render/src/graphics.rs > /dev/null
+      - name: Verify the patch is idempotent on the actual Horizon source
+        run: |
+          git -C horizon-source diff --check
+          python scripts/patch_android_low_memory.py horizon-source
+          git -C horizon-source diff --check
