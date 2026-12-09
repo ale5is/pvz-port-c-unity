@@ -82,6 +82,8 @@ for marker in (
     "Current blockers",
     "Entity adapter gaps that must not be mistaken for parity",
     "The framebuffer-alpha HDR mark and HDR resolve are still missing; `entity_tier` is preserved but not yet consumed by a rendered pass.",
+    "overlay 36 transforms model UVs with the `globals.time.w` scroll clock",
+    "framebuffer alpha marker",
     "`Vertex::glint_uv`",
     "distinct opaque, cutout, translucent, additive",
 ):
