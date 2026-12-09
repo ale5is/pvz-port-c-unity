@@ -382,6 +382,46 @@ void main() {
 }
 )GLSL";
 
+const char* kEntityShadowFragmentShader = R"GLSL(#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D u_terrain_atlas;
+uniform sampler2D u_lightmap;
+uniform vec2 u_atlas_size;
+uniform float u_sprite_size;
+uniform float u_direct_uv;
+uniform vec4 u_fog_color;
+uniform vec2 u_fog_range;
+varying mediump vec2 v_uv;
+varying mediump vec2 v_atlas_origin;
+varying mediump vec2 v_atlas_scale;
+varying mediump vec4 v_color;
+varying mediump vec2 v_light;
+varying mediump float v_distance;
+
+void main() {
+    vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
+    vec2 half_texel = 0.5 / u_atlas_size;
+    vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
+    vec2 terrain_uv = clamp(v_atlas_origin + tile_uv,
+                            v_atlas_origin + half_texel,
+                            v_atlas_origin + v_atlas_scale - half_texel);
+    vec2 atlas_uv = mix(terrain_uv, v_uv, step(0.5, u_direct_uv));
+    vec4 color = texture2D(u_terrain_atlas, atlas_uv) * v_color;
+    vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
+                          vec2(0.5 / 16.0), vec2(15.5 / 16.0));
+    color.rgb *= texture2D(u_lightmap, light_uv).rgb;
+    float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
+    color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
+    // Unlike ordinary entities, shadow blobs deliberately do not alpha-discard.
+    gl_FragColor = color;
+}
+)GLSL";
+
 const char* kWaterMaskFragmentShader = R"GLSL(#version 100
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -661,15 +701,19 @@ bool Gles2TerrainRenderer::create_programs() {
     const std::string solid_fragment = prepare_fragment(kSolidFragmentShader);
     const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
     const std::string water_mask_fragment = prepare_fragment(kWaterMaskFragmentShader);
+    const std::string entity_shadow_fragment = prepare_fragment(kEntityShadowFragmentShader);
     solid_program_ = link_program(solid_fragment.c_str(), error_, sizeof(error_));
     if (!solid_program_) return false;
     translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
     if (!translucent_program_) return false;
     water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));
     if (!water_mask_program_) return false;
+    entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));
+    if (!entity_shadow_program_) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
     if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
     if (!cache_uniforms(water_mask_program_, &water_mask_uniforms_)) return false;
+    if (!cache_uniforms(entity_shadow_program_, &entity_shadow_uniforms_)) return false;
     return true;
 }
 
@@ -1563,14 +1607,17 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
     const float camera_position[3], const float fog_color[4], const float fog_range[2],
-    bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting) {
+    bool additive, bool see_through, bool polygon_offset, bool water_mask,
+    bool entity_shadow, bool nether_lighting) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
         !fog_color || !fog_range || !solid_program_ || !translucent_program_ ||
         (water_mask && !water_mask_program_) ||
-        (additive && (see_through || polygon_offset || water_mask)) ||
-        (see_through && (polygon_offset || water_mask)) || (polygon_offset && water_mask)) {
+        (entity_shadow && !entity_shadow_program_) ||
+        (additive && (see_through || polygon_offset || water_mask || entity_shadow)) ||
+        (see_through && (polygon_offset || water_mask || entity_shadow)) ||
+        (polygon_offset && (water_mask || entity_shadow)) || (water_mask && entity_shadow)) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
         return false;
     }
@@ -1651,21 +1698,22 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         TerrainDrawBindings draw_bindings;
         VertexAttribState vertex_attrib_state;
         clear_gl_errors();
-        if (see_through || polygon_offset) {
+        if (see_through || polygon_offset || entity_shadow) {
             glEnable(GL_CULL_FACE);
             glCullFace(GL_BACK);
         } else {
             glDisable(GL_CULL_FACE);
         }
-        if (polygon_offset) {
+        if (polygon_offset || entity_shadow) {
             glEnable(GL_POLYGON_OFFSET_FILL);
-            glPolygonOffset(-1.0f, -10.0f);
+            if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);
+            else glPolygonOffset(-1.0f, -10.0f);
         } else {
             glDisable(GL_POLYGON_OFFSET_FILL);
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);
-        glDepthMask(!additive && !see_through);
+        glDepthMask(!additive && !see_through && !entity_shadow);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
         if (water_mask) {
             glDisable(GL_BLEND);
@@ -1674,8 +1722,10 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glBlendEquation(GL_FUNC_ADD);
         glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-        const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;
-        const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ : translucent_uniforms_;
+        const GLuint entity_program = water_mask ? water_mask_program_ :
+            (entity_shadow ? entity_shadow_program_ : translucent_program_);
+        const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ :
+            (entity_shadow ? entity_shadow_uniforms_ : translucent_uniforms_);
         draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
                           fog_color, fog_range, 0u, 0u, true, nether_lighting);
@@ -1729,9 +1779,11 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     solid_program_ = 0;
     translucent_program_ = 0;
     water_mask_program_ = 0;
+    entity_shadow_program_ = 0;
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
+    entity_shadow_uniforms_ = {};
     solid_count_ = 0;
     translucent_count_ = 0;
     sections_.clear();
@@ -1758,6 +1810,7 @@ void Gles2TerrainRenderer::release() {
     if (solid_program_) glDeleteProgram(solid_program_);
     if (translucent_program_) glDeleteProgram(translucent_program_);
     if (water_mask_program_) glDeleteProgram(water_mask_program_);
+    if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -1767,10 +1820,11 @@ void Gles2TerrainRenderer::release() {
     solid_vbo_ = translucent_vbo_ = atlas_texture_ = lightmap_texture_ = 0;
     entity_vbo_ = 0;
     entity_vbo_capacity_bytes_ = 0;
-    solid_program_ = translucent_program_ = water_mask_program_ = 0;
+    solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
+    entity_shadow_uniforms_ = {};
     solid_count_ = translucent_count_ = 0;
     atlas_width_ = atlas_height_ = sprite_size_ = 0;
 }
