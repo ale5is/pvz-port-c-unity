@@ -129,6 +129,10 @@ pub trait RenderBackend<Frame> {
         size: Option<[u32; 2]>,
         scaled: bool,
     ) -> bool;
+    fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>>;
+    fn take_latest_gpu_time(&mut self) -> Option<f32>;
+    fn take_gpu_times(&mut self) -> Vec<f32>;
+    fn lod_distance_capped(&self, distance: u32) -> u32;
     fn backend_info(&self) -> BackendInfo;
 }
 
@@ -267,6 +271,22 @@ impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {
         scaled: bool,
     ) -> bool {
         Renderer::request_screenshot(self, crate::gfx::ScreenshotRequest { path, size, scaled })
+    }
+
+    fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+        Renderer::take_screenshot_result(self)
+    }
+
+    fn take_latest_gpu_time(&mut self) -> Option<f32> {
+        Renderer::take_latest_gpu_time(self)
+    }
+
+    fn take_gpu_times(&mut self) -> Vec<f32> {
+        Renderer::take_gpu_times(self)
+    }
+
+    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        Renderer::lod_distance_capped(self, distance)
     }
 
     fn backend_info(&self) -> horizon_render_api::BackendInfo {
