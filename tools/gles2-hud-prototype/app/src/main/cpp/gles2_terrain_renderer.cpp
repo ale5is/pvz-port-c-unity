@@ -1640,7 +1640,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         if (polygon_offset) {
             glEnable(GL_POLYGON_OFFSET_FILL);
-            glPolygonOffset(1.0f, 10.0f);
+            glPolygonOffset(-1.0f, -10.0f);
         } else {
             glDisable(GL_POLYGON_OFFSET_FILL);
         }
