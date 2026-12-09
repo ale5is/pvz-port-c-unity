@@ -250,12 +250,12 @@ else:
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter().chain(frame.see_through.iter())",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
         "(vertex.layer & 0x01ff_ffff) != 0",
-        "Some(\"entity overlays other than item-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
@@ -313,7 +313,7 @@ else:
         "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
         "entity_scratch: Vec::new()",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch",
-        "&[0, 7, 8]",
+        "&[0, 7, 8, 36]",
         "&[35]",
         "frame.additive, frame.dynamic_lights, &mut self.entity_scratch",
         "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
@@ -329,6 +329,8 @@ else:
         "i32::from(translucent_item)",
         "glint_alpha: f32,",
         "frame.glint_alpha",
+        "frame.glint_ticks",
+        "glint_ticks: f32",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
@@ -393,7 +395,7 @@ else:
     for source, markers, label in (
         (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
         (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
-        (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "float glint_alpha", "translucent_item != 0", "draw_solid != 0, draw_translucent != 0"), "GLES2 bridge dispatch"),
+        (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "handle->hud_renderer.glint_armor_texture()", "float glint_alpha", "float glint_ticks", "translucent_item != 0", "draw_solid != 0, draw_translucent != 0"), "GLES2 bridge dispatch"),
         (terrain_renderer_cpp, ("u_nether_lighting", "normalize(vec3(0.2, 1.0, -0.7))", "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))"), "GLES2 entity shader"),
     ):
         for marker in markers:
@@ -688,6 +690,13 @@ else:
         "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
         "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_))",
         "uniform sampler2D u_glint_item;",
+        "uniform sampler2D u_glint_armor;",
+        "uniform float u_glint_ticks;",
+        "glActiveTexture(GL_TEXTURE3)",
+        "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+        "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture3_))",
+        "mod(u_glint_ticks, 110000.0)",
+        "mod(u_glint_ticks, 30000.0)",
         "uniform float u_glint_alpha;",
         "varying mediump vec2 v_glint_uv;",
         "texture2D(u_glint_item, v_glint_uv)",
@@ -951,11 +960,11 @@ if "GLuint entity_shadow_program_ = 0;" not in terrain_renderer_h or "UniformLoc
     blockers.append("GLES2 renderer header does not own the dedicated entity-shadow program")
 if "GLuint item_glint_texture, float glint_alpha," not in terrain_renderer_h:
     blockers.append("GLES2 renderer API does not accept the shared HUD item-glint texture")
-if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h:
+if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h or "GLuint glint_armor_texture() const { return glint_armor_texture_; }" not in hud_renderer_h:
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
-if "float glint_alpha, int additive," not in terrain_bridge_h:
+if "float glint_alpha, float glint_ticks, int additive," not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not carry the frame glint alpha")
 for marker in (
     "GLuint entity_vbo_ = 0;",
