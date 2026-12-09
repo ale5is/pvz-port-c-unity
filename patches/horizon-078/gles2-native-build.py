@@ -527,18 +527,22 @@ mod entity_vertex_tests {
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
         }; 12];
-        for (quad, layer) in source.chunks_exact_mut(4).zip([0u32, 35, 0]) {
+        for (index, (quad, layer)) in source.chunks_exact_mut(4)
+            .zip([0u32, 35, 0].into_iter().enumerate())
+        {
             for vertex in quad {
                 vertex.layer = layer;
+                vertex.pos[0] = index as f32;
             }
         }
         let mut output = Vec::new();
         copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(0)).unwrap();
         assert_eq!(output.len(), 12);
         assert_eq!(output[0].position[0], 0.0);
-        assert_eq!(output[6].position[0], 0.0);
+        assert_eq!(output[6].position[0], 2.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(35)).unwrap();
         assert_eq!(output.len(), 6);
+        assert_eq!(output[0].position[0], 1.0);
         assert_eq!(output[0].opaque_layer, 35.0);
     }
 
