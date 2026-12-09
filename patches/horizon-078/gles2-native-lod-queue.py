@@ -469,7 +469,7 @@ for marker in (
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
-    "let next_count = self.pending_lods.len().checked_sub(replaced_count)",,
+    "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "VecDeque::with_capacity(next_count)",
     "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
     "Queued operations belong to the previous window generation.",
