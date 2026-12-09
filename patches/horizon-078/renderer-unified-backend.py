@@ -94,6 +94,13 @@ object_test = """
         let _ = super::RenderBackend::take_latest_gpu_time(backend);
         let _ = super::RenderBackend::take_gpu_times(backend);
         let _ = super::RenderBackend::lod_distance_capped(backend, 64);
+        let _ = super::RenderBackend::adapter_name(backend);
+        let _ = super::RenderBackend::backend_name(backend);
+        let _ = super::RenderBackend::is_gl_backend(backend);
+        let _ = super::RenderBackend::is_vulkan_backend(backend);
+        let _ = super::RenderBackend::is_suspended(backend);
+        super::RenderBackend::wait_idle(backend);
+        super::RenderBackend::restore_after_renderer_handoff(backend);
         super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh);
         super::TerrainStreamBackend::evict_columns(backend, &[]);
         let _ = super::TerrainStreamBackend::section_lod_revision(backend);
