@@ -23,8 +23,8 @@ def read_repo(relative: str) -> str:
 
 blockers = []
 game = read("crates/horizon-client/src/game.rs")
-streaming_contract = read("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
-backend_adapter_audit = read("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
+streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
+backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 for marker in (
     "Exact incompatibilities",
     "Terrain upload omits data and errors required by GLES2",
@@ -101,7 +101,7 @@ native_game_contract = (
 for marker in native_game_contract:
     if marker not in render_api:
         blockers.append("Native Game backend composition is missing " + marker)
-frame_contract = read("patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md")
+frame_contract = read_repo("patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md")
 for marker in (
     "Frame data that must survive the backend switch",
     "Frame ordering and state isolation",
@@ -214,7 +214,7 @@ for marker in (
 ):
     if marker not in gfx:
         blockers.append("Pinned Horizon entity draw pipeline/order changed; re-audit GLES2 pass mapping: " + marker)
-native_build = read("patches/horizon-078/gles2-native-build.py")
+native_build = read_repo("patches/horizon-078/gles2-native-build.py")
 supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
 supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
 if supported_frame_start < 0 or supported_frame_end < 0:
@@ -374,7 +374,7 @@ else:
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
-    terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    terrain_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
     if terrain_renderer_cpp.count("uniform float u_nether_lighting;") < 2:
         blockers.append("Both GLES2 fragment programs must declare the Nether lighting uniform")
     if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *") < 2:
@@ -403,8 +403,8 @@ else:
         blockers.append("GLES2 attribute 6 must transport both overlay id and HDR tier")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
     # reach the GLES2 entity shader instead of silently using overworld vectors.
-    bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
-    bridge_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+    bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+    bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
     for source, markers, label in (
         (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
         (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
@@ -475,7 +475,7 @@ else:
         if draw_state_start < 0 or "glDeleteBuffers(1, &entity_vbo_);" in entity_draw[draw_state_start:]:
             blockers.append("Reusable entity VBO must outlive its vertex attribute pointers and scoped draw-state restoration")
 
-    hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
+    hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
     hud_state_start = hud_renderer_cpp.find("class HudDrawState")
     hud_state_end = hud_renderer_cpp.find("class HudArrayBufferState", hud_state_start)
     hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
@@ -766,10 +766,10 @@ else:
     ):
         if marker not in terrain_renderer_cpp:
             blockers.append("GLES2 entity shader/pass is missing " + marker)
-native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py")
-native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
-native_game_backend = read("patches/horizon-078/renderer-native-game-backend.py")
-lod_backend_checker = read("tools/check_android5_lod_backend.py")
+native_stream_adapter = read_repo("patches/horizon-078/gles2-native-stream-adapter.py")
+native_lod_queue = read_repo("patches/horizon-078/gles2-native-lod-queue.py")
+native_game_backend = read_repo("patches/horizon-078/renderer-native-game-backend.py")
+lod_backend_checker = read_repo("tools/check_android5_lod_backend.py")
 workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
@@ -946,26 +946,26 @@ for marker in (
 ):
     if marker not in egl:
         blockers.append("Generated GLES2 Runtime lacks bounded LOD queue state/operation " + marker)
-terrain_api_patcher = read("patches/horizon-078/renderer-terrain-api.py")
+terrain_api_patcher = read_repo("patches/horizon-078/renderer-terrain-api.py")
 if "fn upload_section(&mut self, key: SectionKey, mesh: &Mesh);" in terrain_api_patcher:
     blockers.append("TerrainStreamBackend upload contract still omits eye position, window generation and Result")
 if "fn evict_columns(&mut self, columns: &[(i32, i32)]);" in terrain_api_patcher:
     blockers.append("TerrainStreamBackend eviction contract still cannot propagate GLES2 errors")
-lod_api_patcher = read("patches/horizon-078/renderer-lod-api.py")
+lod_api_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
 for marker in (
     "fn clear_lods(&mut self);",
     "fn upload_lods(&mut self, budget: std::time::Duration);",
 ):
     if marker in lod_api_patcher:
         blockers.append("LodStreamBackend still suppresses GLES2 upload/clear failures: " + marker)
-terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
-terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
-terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
-terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
-terrain_bridge_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
-hud_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
-hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
-hud_adapter = read("patches/horizon-078/gles2-hud-adapter.py")
+terrain_adapter = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
+terrain_adapter_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
+terrain_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+terrain_bridge_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+hud_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
+hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
+hud_adapter = read_repo("patches/horizon-078/gles2-hud-adapter.py")
 entity_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
 entity_upload_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_upload_start)
 if entity_upload_start < 0 or entity_upload_end < 0:
@@ -1040,7 +1040,7 @@ else:
             blockers.append("GLES2 renderer release does not clear reusable entity VBO state: " + marker)
     if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_code:
         blockers.append("GLES2 renderer release does not delete the reusable entity VBO")
-hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
+hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
 hud_draw_end = hud_renderer_cpp.find("\\nvoid Gles2HudRenderer::release", hud_draw_start)
 if hud_draw_start < 0 or hud_draw_end < 0:
@@ -1076,8 +1076,8 @@ else:
     cleanup_positions = [hud_draw.rfind(marker) for marker in cleanup_order]
     if any(position < 0 for position in cleanup_positions) or cleanup_positions != sorted(cleanup_positions):
         blockers.append("GLES2 HUD pass does not restore its texture/program/depth state in order")
-terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
-terrain_adapter_bridge = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+terrain_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+terrain_adapter_bridge = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 terrain_draw_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw_sections(")
 terrain_draw_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::update_lightmap(", terrain_draw_start)
 if terrain_draw_start < 0 or terrain_draw_end < 0:
