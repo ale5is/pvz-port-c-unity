@@ -214,6 +214,9 @@ bool terrain_vertices_are_finite(const Gles2TerrainVertex* vertices, std::size_t
         for (float value : vertex.atlas_scale) {
             if (!std::isfinite(value)) return false;
         }
+        for (float value : vertex.glint_uv) {
+            if (!std::isfinite(value)) return false;
+        }
         if (!std::isfinite(vertex.opaque_layer)) return false;
     }
     return true;
@@ -414,14 +417,19 @@ void main() {
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
-    float overlay = floor(v_material.y * 255.0 + 0.5);
+    float overlay = mix(floor(v_material.y * 255.0 + 0.5),
+                        floor(v_opaque + 0.5), step(0.5, u_direct_uv));
     // Match entity.wgsl's unlit overlays: celestial bodies, clouds, beacon
     // beams, End portals, breaking cracks and the related screen-space layers.
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
     }
-    float emission = clamp(v_material.x * 119.0, 0.0, 1.0);
+    float flags = floor(v_color.a * 255.0 + 0.5);
+    float tier = 15.0 - mod(flags, 16.0);
+    float entity_emission = min(tier * 7.0 / 15.0, 1.0);
+    float emission = mix(clamp(v_material.x * 119.0, 0.0, 1.0),
+                         entity_emission, step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
     // For direct-UV entity batches atlas bounds are unused and carry the
     // source Vertex::normal (RGBA8_SNORM normalized to [-1, 1]).
