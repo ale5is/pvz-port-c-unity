@@ -391,7 +391,7 @@ else:
     for source, markers, label in (
         (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
         (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
-        (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "float glint_alpha"), "GLES2 bridge dispatch"),
+        (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "float glint_alpha", "translucent_item != 0", "draw_solid != 0, draw_translucent != 0"), "GLES2 bridge dispatch"),
         (terrain_renderer_cpp, ("u_nether_lighting", "normalize(vec3(0.2, 1.0, -0.7))", "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))"), "GLES2 entity shader"),
     ):
         for marker in markers:
