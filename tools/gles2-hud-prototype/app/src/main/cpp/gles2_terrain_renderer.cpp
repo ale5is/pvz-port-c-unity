@@ -523,7 +523,7 @@ void main() {
     float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
     vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * tint_alpha);
     if (color.a < 0.01) discard;
-    if ((overlay == 7.0 || overlay == 8.0) && u_glint_alpha > 0.0) {
+    if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0) && u_glint_alpha > 0.0) {
         vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);
         color.rgb += glint.rgb * glint.rgb;
         color.a = max(color.a, u_glint_alpha);
@@ -1637,7 +1637,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     const float camera_position[3], const float fog_color[4], const float fog_range[2],
     GLuint item_glint_texture, float glint_alpha,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
-    bool entity_shadow, bool nether_lighting) {
+    bool entity_shadow, bool translucent_item, bool nether_lighting) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
@@ -1645,9 +1645,10 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         !item_glint_texture || !std::isfinite(glint_alpha) ||
         (water_mask && !water_mask_program_) ||
         (entity_shadow && !entity_shadow_program_) ||
-        (additive && (see_through || polygon_offset || water_mask || entity_shadow)) ||
-        (see_through && (polygon_offset || water_mask || entity_shadow)) ||
-        (polygon_offset && (water_mask || entity_shadow)) || (water_mask && entity_shadow)) {
+        (additive && (see_through || polygon_offset || water_mask || entity_shadow || translucent_item)) ||
+        (see_through && (polygon_offset || water_mask || entity_shadow || translucent_item)) ||
+        (polygon_offset && (water_mask || entity_shadow || translucent_item)) ||
+        (water_mask && (entity_shadow || translucent_item)) || (entity_shadow && translucent_item)) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
         return false;
     }
@@ -1743,7 +1744,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);
-        glDepthMask(!additive && !see_through && !entity_shadow);
+        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
         if (water_mask) {
             glDisable(GL_BLEND);
