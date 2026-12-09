@@ -85,7 +85,7 @@ public:
                            const float fog_color[4], const float fog_range[2],
                            bool additive = false, bool see_through = false,
                            bool polygon_offset = false, bool water_mask = false,
-                           bool nether_lighting = false);
+                           bool entity_shadow = false, bool nether_lighting = false);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[2]);
@@ -145,9 +145,11 @@ private:
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
     GLuint water_mask_program_ = 0;
+    GLuint entity_shadow_program_ = 0;
     UniformLocations solid_uniforms_;
     UniformLocations translucent_uniforms_;
     UniformLocations water_mask_uniforms_;
+    UniformLocations entity_shadow_uniforms_;
     GLuint atlas_texture_ = 0;
     GLuint lightmap_texture_ = 0;
     GLuint solid_vbo_ = 0;
