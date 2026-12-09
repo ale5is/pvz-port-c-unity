@@ -932,8 +932,8 @@ for marker in (
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(bytes)",
-    "Pending GLES2 LOD queue byte accounting underflow after upload",
+    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "Pending GLES2 LOD queue byte accounting underflow before upload",
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue is missing " + marker)
