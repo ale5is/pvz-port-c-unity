@@ -127,7 +127,7 @@ else:
         "glint_uv: vertex.glint_uv",
         "opaque_layer: (vertex.layer & 0xffff) as f32",
         "entity_tier: ((vertex.layer >> 16) & 0xff) as f32",
-        "entity_converter_preserves_glint_uv_and_full_overlay_id",
+        "entity_converter_preserves_glint_uv_overlay_and_hdr_tier",
         "entity_converter_rejects_non_finite_glint_uv",
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
@@ -163,7 +163,8 @@ else:
         blockers.append("GLES2 normalized material attribute no longer reads the converted entity emission byte")
     if "glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, glint_uv)" not in terrain_renderer_cpp:
         blockers.append("Direct-UV GLES2 entity draws do not bind Horizon glint UVs")
-    if "for (float value : vertex.glint_uv)" not in terrain_renderer_cpp:
+    if "for (float value : vertex.glint_uv)",
+        "std::isfinite(vertex.entity_tier)" not in terrain_renderer_cpp:
         blockers.append("GLES2 vertex validation does not reject non-finite glint coordinates")
     if terrain_renderer_cpp.count("varying mediump vec4 v_color;") < 3:
         blockers.append("Entity HDR alpha flags do not retain sufficient varying precision")
