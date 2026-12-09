@@ -19,6 +19,15 @@ android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
+    ("renderer split terrain phases", header, (
+        "float max_distance, bool draw_solid, bool draw_translucent);",
+    )),
+    ("native bridge split terrain phases", bridge_header, (
+        "float max_distance, int draw_solid, int draw_translucent);",
+    )),
+    ("native bridge split terrain dispatch", bridge_source, (
+        "draw_solid != 0, draw_translucent != 0",
+    )),
     ("renderer item-glint API", header, (
         "GLuint item_glint_texture, float glint_alpha,",
         "GLint item_glint = -1;",
@@ -113,6 +122,9 @@ required_header = [
     "void remove_section(",
     "void remove_column(",
     "void draw_sections(",
+    "float max_distance, bool draw_solid, bool draw_translucent",
+    "if (draw_solid)",
+    "if (draw_translucent)",
     "std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_",
     "section_count() const",
     "offsetof(Gles2TerrainVertex, position) == 0",
