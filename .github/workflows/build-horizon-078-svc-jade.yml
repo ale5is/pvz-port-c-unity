@@ -158,6 +158,9 @@ jobs:
 
       - name: Validate JourneyMap Android bridge Rust syntax
         run: rustfmt --edition 2024 --emit stdout mod/atlas_bridge.rs > /dev/null
+        
+      - name: Validate JourneyMap Android radar Rust syntax
+        run: rustfmt --edition 2024 --emit stdout mod/atlas_native_hud.rs > /dev/null
 
       - name: Apply API-80 SVC and Jade bundles and build public ARM64 APK
         env:
