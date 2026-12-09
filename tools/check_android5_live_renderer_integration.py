@@ -244,7 +244,7 @@ else:
         "frame.additive.iter().chain(frame.see_through.iter())",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
         "(vertex.layer & 0x01ff_ffff) != 0",
-        "Some(\"entity overlays other than water-mask, entity-shadow, and polygon-offset text, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than water mask, entity shadows, and polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
