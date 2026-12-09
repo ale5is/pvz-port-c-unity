@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: horizon-078-svc-jade-android-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-arm64-apk:
