@@ -63,14 +63,14 @@ def patch_graphics(source: str) -> str:
         source = replace_idempotent(source, old, new, label)
     source = replace_idempotent(
         source,
-        "        }\\n        g\\n    }\\n    pub fn parse(text: &str) -> Self {",
+        "        }\n        if cfg!(target_os = \"android\") && g.texture_budget_mib == 0 {\n            g.texture_budget_mib = 96;\n        }\n        crate::sprites::set_texture_budget(g.texture_budget_mib);\n        g\n    }\n    pub fn parse(text: &str) -> Self {",
         "        }\\n        if cfg!(target_os = \\"android\\") && g.texture_budget_mib == 0 {\\n            g.texture_budget_mib = 96;\\n        }\\n        crate::sprites::set_texture_budget(g.texture_budget_mib);\\n        g\\n    }\\n    pub fn parse(text: &str) -> Self {",
         "Android texture budget initialization",
     )
     source = replace_idempotent(
         source,
-        "    pub fn save(&self, dir: &Path) {\\n        let _ = fs::write(dir.join(FILE), self.serialize());\\n    }",
-        "    pub fn save(&self, dir: &Path) {\\n        let budget = if cfg!(target_os = \\"android\\") { self.texture_budget_mib.max(96) } else { self.texture_budget_mib };\\n        crate::sprites::set_texture_budget(budget);\\n        let _ = fs::write(dir.join(FILE), self.serialize());\\n    }",
+        "    pub fn save(&self, dir: &Path) {\n        let _ = fs::write(dir.join(FILE), self.serialize());\n    }",
+        "    pub fn save(&self, dir: &Path) {\n        let budget = if cfg!(target_os = \"android\") { self.texture_budget_mib.max(96) } else { self.texture_budget_mib };\n        crate::sprites::set_texture_budget(budget);\n        let _ = fs::write(dir.join(FILE), self.serialize());\n    }",
         "Android texture budget updates",
     )
     return source
