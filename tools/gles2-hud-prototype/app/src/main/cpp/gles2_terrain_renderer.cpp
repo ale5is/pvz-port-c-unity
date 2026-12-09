@@ -1604,6 +1604,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         {
             ArrayBufferUploadState upload_state;
             glBindBuffer(GL_ARRAY_BUFFER, entity_vbo_);
+            // Orphan the previous store before refilling: the preceding draw may
+            // still be consuming it asynchronously on the GPU.
+            glBufferData(GL_ARRAY_BUFFER,
+                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),
+                         nullptr, GL_STREAM_DRAW);
             glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);
         }
         const GLenum upload_error = glGetError();
