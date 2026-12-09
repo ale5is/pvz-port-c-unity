@@ -1992,7 +1992,7 @@ impl Runtime {
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
-            Some("entity overlays other than water mask, entity shadows, and polygon-offset text, HDR tiers, or OIT materials")
+            Some("entity overlays other than water mask, entity shadows, translucent-layer particles, and polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
             || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
             || !frame.debug_crosshair.is_empty()
