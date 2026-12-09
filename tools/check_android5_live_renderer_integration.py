@@ -228,6 +228,10 @@ else:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    unsupported_guard = supported_frame.find("let unsupported = if")
+    begin_frame_call = supported_frame.find("self.begin_frame(generation, clear)?")
+    if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
+        blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
     for marker in (
         "let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "Some(\"see-through text and name tags\")",
