@@ -31,6 +31,17 @@ inputs whose values affect world appearance.
 The table is a migration checklist, not evidence that these passes currently
 exist in GLES2. A missing implementation must remain a visible blocker.
 
+## Entity adapter gaps that must not be mistaken for parity
+
+The current transient GLES2 entity adapter is intentionally partial:
+
+- `copy_entity_vertices` writes `emission: 0` for every vertex. The C++ vertex layout forwards that byte to the material/emission attribute, so emissive entity geometry currently loses its source emission.
+- Horizon's source `Vertex::glint_uv` is not copied into the 48-byte GLES2 vertex. Entity foil/glint therefore has no source UV input in this path.
+- The converter preserves the packed normal and applies the selected dynamic block-light sources on the CPU, but it does not yet implement the complete upstream entity material/shader-pack path.
+- Entity batches are currently submitted through the translucent program. This is not a substitute for Horizon's distinct opaque, cutout, translucent, additive, and shader-pack stage semantics.
+
+Do not repurpose the normal storage or overlay/material bytes to hide these omissions. A complete adapter must extend the CPU/GLES2 vertex contract and shader interface deliberately, retain the GLES2 minimum-attribute budget, and add layout assertions plus regression coverage for emission, glint UVs, and each material stage before claiming entity parity.
+
 ## Frame ordering and state isolation
 
 The backend must establish all GL state it relies on for each pass. In
