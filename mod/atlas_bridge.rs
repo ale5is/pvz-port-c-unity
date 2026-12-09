@@ -1,7 +1,9 @@
 use crate::game::Game;
 use crate::game::atlas_mod as m;
 use horizon_client::blocks::{BlockFacts, Fluid, MAP_COLORS};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+#[cfg(target_os = "android")]
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "android")]
@@ -2001,6 +2003,7 @@ fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z:
     let mut chunks: Vec<_> = game.world.chunks.iter().collect();
     chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
     let started = Instant::now();
+    let budget = if cfg!(target_os = "android") { Duration::from_micros(600) } else { Duration::from_micros(1000) };
     for (key, chunk) in chunks {
         let key = *key;
         if !m::with(|state| state.wants_portal_scan(key, revision, 5.0)) {
@@ -2011,7 +2014,7 @@ fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z:
             state.mark_portal_scan(key, revision);
             state.put_portals(key, found);
         });
-        if started.elapsed() >= if cfg!(target_os = "android") { Duration::from_micros(600) } else { Duration::from_micros(1000) } {
+        if started.elapsed() >= budget {
             return;
         }
     }
@@ -2043,6 +2046,7 @@ fn check_new_chunks(game: &Game<'_>) {
         return;
     }
     let started = Instant::now();
+    let budget = if cfg!(target_os = "android") { Duration::from_micros(600) } else { Duration::from_micros(1000) };
     for (key, chunk) in &game.world.chunks {
         if !m::with(|s| s.wants_new_check(*key)) {
             continue;
