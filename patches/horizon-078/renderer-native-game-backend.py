@@ -8,10 +8,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 api = root / "crates/horizon-render-api/src/lib.rs"
-if not api.is_file():
-    raise SystemExit("Missing horizon-render-api; install the backend and native stream APIs first")
+gfx = root / "crates/horizon-client-render/src/gfx.rs"
+if not api.is_file() or not gfx.is_file():
+    raise SystemExit("Missing renderer API or WGPU gfx source; install backend and stream APIs first")
 
 source = api.read_text(encoding="utf-8")
+gfx_source = gfx.read_text(encoding="utf-8")
 for marker in (
     "pub trait FrameFamily",
     "pub trait RenderBackend<Frame>",
@@ -22,6 +24,164 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit("Native game backend prerequisite is missing: " + marker)
+
+native_wgpu_impls = r'''
+impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
+    fn upload_native_section(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        key: horizon_render_api::SectionKey,
+        mesh: &SectionMesh,
+        _eye_in_section: [f32; 3],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::upload_section(self, key, mesh);
+        Ok(())
+    }
+
+    fn evict_native_columns(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        columns: &[(i32, i32)],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::evict_columns(self, columns);
+        Ok(())
+    }
+
+    fn update_native_occlusion(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::update_occlusion(self, camera, distance);
+        Ok(())
+    }
+
+    fn set_native_world_layout(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _min_y: i32,
+        _sections: u32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        Ok(())
+    }
+
+    fn native_lod_detail_revision(&self) -> u64 {
+        horizon_render_api::TerrainStreamBackend::section_lod_revision(self)
+    }
+
+    fn native_lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        horizon_render_api::LodStreamBackend::lod_detail_columns(self)
+    }
+}
+
+impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
+    fn supports_cutout_columns(&self) -> bool { true }
+
+    fn set_native_cutout_columns(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        columns: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self, Vec::new(), Vec::new(), columns,
+        );
+        Ok(())
+    }
+
+    fn upload_native_lod(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _expected_detail_revision: u64,
+        _key: (i32, i32, i32),
+        _mesh: &SectionMesh,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new(
+            "WGPU far meshes must use the queued LOD upload path",
+        ))
+    }
+
+    fn queue_native_lod(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _expected_detail_revision: u64,
+        key: (i32, i32, i32),
+        mesh: SectionMesh,
+    ) -> Result<(), (horizon_render_api::RenderBackendError, SectionMesh)> {
+        let level = match u8::try_from(key.2) {
+            Ok(level) => level,
+            Err(_) => return Err((
+                horizon_render_api::RenderBackendError::new("Invalid WGPU LOD level"),
+                mesh,
+            )),
+        };
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self,
+            vec![(horizon_render_types::LodTileKey { x: key.0, z: key.1, level }, mesh)],
+            Vec::new(),
+            None,
+        );
+        Ok(())
+    }
+
+    fn queue_native_lod_removal(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let level = u8::try_from(key.2)
+            .map_err(|_| horizon_render_api::RenderBackendError::new("Invalid WGPU LOD level"))?;
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self,
+            Vec::new(),
+            vec![horizon_render_types::LodTileKey { x: key.0, z: key.1, level }],
+            None,
+        );
+        Ok(())
+    }
+
+    fn upload_queued_native_lods(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        budget: std::time::Duration,
+    ) -> Result<usize, horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::upload_lods(self, budget);
+        Ok(0)
+    }
+
+    fn remove_native_lod(
+        &mut self,
+        generation: horizon_render_api::WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.queue_native_lod_removal(generation, key)?;
+        horizon_render_api::LodStreamBackend::upload_lods(self, std::time::Duration::MAX);
+        Ok(())
+    }
+
+    fn clear_native_lods(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::clear_lods(self);
+        Ok(())
+    }
+}
+'''
+native_impl_marker = "impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {"
+if native_impl_marker not in gfx_source:
+    gfx_source = gfx_source.rstrip() + "\n\n" + native_wgpu_impls + "\n"
+elif gfx_source.count(native_impl_marker) != 1:
+    raise SystemExit("Duplicate WGPU native stream adapter detected")
+for marker in (
+    "impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer",
+    "impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer",
+    "fn supports_cutout_columns(&self) -> bool { true }",
+    "fn update_native_occlusion(",
+    "fn set_native_cutout_columns(",
+):
+    if marker not in gfx_source:
+        raise SystemExit("WGPU native stream adapter is incomplete: " + marker)
 
 trait_marker = "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>"
 if trait_marker not in source:
@@ -180,4 +340,5 @@ if source.count("pub type NativeGameBackendHandle<'a, Frames, Mesh>") != 1:
     raise SystemExit("NativeGameBackendHandle alias missing or duplicated")
 
 api.write_text(source, encoding="utf-8")
+gfx.write_text(gfx_source, encoding="utf-8")
 print("Installed event-thread native composite backend and compile-time borrowed-frame/stream dispatch fixtures.")
