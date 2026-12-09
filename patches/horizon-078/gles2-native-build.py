@@ -536,13 +536,12 @@ mod entity_vertex_tests {
             }
         }
         let mut output = Vec::new();
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 33]).unwrap();
-        assert_eq!(output.len(), 30);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8]).unwrap();
+        assert_eq!(output.len(), 24);
         assert_eq!(output[0].position[0], 0.0);
         assert_eq!(output[6].position[0], 5.0);
         assert_eq!(output[12].position[0], 6.0);
-        assert_eq!(output[18].position[0], 7.0);
-        assert_eq!(output[24].position[0], 8.0);
+        assert_eq!(output[18].position[0], 8.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[35]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
@@ -2001,7 +2000,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 33 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 35) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
@@ -2043,7 +2042,7 @@ impl Runtime {
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Reuse one CPU triangle-list allocation across the material passes.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 33],
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8],
         )?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
