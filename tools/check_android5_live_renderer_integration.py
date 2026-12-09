@@ -235,8 +235,14 @@ else:
     if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 2:
         blockers.append("Camera-relative entity fog must use the relative origin for both entity batches")
     for marker in (
-        "copy_entity_vertices(frame.entities, frame.dynamic_lights)",
-        "copy_entity_vertices(frame.additive, frame.dynamic_lights)",
+        "pub(crate) fn copy_entity_vertices_into(",
+        "output.clear();",
+        "output.try_reserve_exact(capacity)",
+        "fn entity_converter_reuses_existing_output_allocation()",
+        "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
+        "entity_scratch: Vec::new()",
+        "copy_entity_vertices_into(frame.entities, frame.dynamic_lights, &mut self.entity_scratch)",
+        "copy_entity_vertices_into(frame.additive, frame.dynamic_lights, &mut self.entity_scratch)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
@@ -350,7 +356,7 @@ else:
          "terrain sections"),
         (terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch("),
          terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")),
-         "transient entities"),
+         "reusable entity batches"),
         (terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw("),
          terrain_renderer_cpp.find("void Gles2TerrainRenderer::abandon_context("),
          "single-section draw"),
@@ -364,9 +370,9 @@ else:
         blockers.append("Cannot isolate GLES2 entity draw cleanup")
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
-        cleanup = entity_draw.find("glDeleteBuffers(1, &transient);", entity_draw.find("VertexAttribState vertex_attrib_state;"))
-        if cleanup < 0 or "glDepthMask(GL_TRUE);" in entity_draw[cleanup:cleanup + 250] or "glDisable(GL_BLEND);" in entity_draw[cleanup:cleanup + 250] or "glUseProgram(0);" in entity_draw[cleanup:cleanup + 250]:
-            blockers.append("GLES2 entity cleanup overrides the scoped caller-state restoration")
+        draw_state_start = entity_draw.find("VertexAttribState vertex_attrib_state;")
+        if draw_state_start < 0 or "glDeleteBuffers(1, &entity_vbo_);" in entity_draw[draw_state_start:]:
+            blockers.append("Reusable entity VBO must outlive its vertex attribute pointers and scoped draw-state restoration")
 
     hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
     hud_state_start = hud_renderer_cpp.find("class HudDrawState")
