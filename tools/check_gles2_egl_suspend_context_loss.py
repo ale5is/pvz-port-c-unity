@@ -28,7 +28,7 @@ unbind = position(
 )
 error = position(r"const EGLint error = eglGetError\(\);", "captured EGL unbind error")
 context_lost = position(r"if\s*\(error == EGL_CONTEXT_LOST\)", "EGL_CONTEXT_LOST branch")
-invalidate = position(r" invalidate_lost_context\(owner\);", "lost-context invalidation")
+invalidate = position(r"if\s*\(!invalidate_lost_context\(owner\)\)\s*return 0;", "lost-context invalidation")
 other_error = position(r"set_error\(owner, \"eglMakeCurrent during suspend\", error\);", "non-context-loss diagnostic")
 fail_return = position(r"set_error\(owner, \"eglMakeCurrent during suspend\", error\);\s*return 0;", "failure return for an unsafe unbind")
 destroy_surface = position(r"eglDestroySurface\(owner->display, owner->surface\)", "surface destruction")
@@ -47,7 +47,7 @@ if "eglDestroySurface(owner->display, owner->surface) != EGL_TRUE" not in suspen
     raise SystemExit("BLOCKED: surface destruction failure must not be silently ignored")
 
 resume = code[end:code.find('extern "C" int pavo_egl_resize(', end)]
-if "if (context_recreated) ++owner->context_generation;" not in resume:
+if "if (context_recreated && !advance_context_generation(owner))" not in resume or "++owner->context_generation;" not in code:
     raise SystemExit("BLOCKED: recreated EGL context must advance its generation on resume")
 
 release_start = code.find("bool release_window_surface(PavoEglOwner* owner)")
@@ -58,7 +58,7 @@ release = code[release_start:release_end]
 unbind = release.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE")
 error = release.find("const EGLint error = eglGetError();")
 lost = release.find("if (error != EGL_CONTEXT_LOST)")
-invalidate = release.find("invalidate_lost_context(owner);")
+invalidate = release.find("if (!invalidate_lost_context(owner)) return false;")
 destroy = release.find("eglDestroySurface(owner->display, owner->surface) != EGL_TRUE")
 clear_surface = release.find("owner->surface = EGL_NO_SURFACE;")
 release_window = release.find("ANativeWindow_release(owner->window);")
@@ -82,7 +82,7 @@ ordered = (
     "eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE",
     "const EGLint error = eglGetError();",
     "if (error == EGL_CONTEXT_LOST)",
-    "invalidate_lost_context(owner);",
+    "if (!invalidate_lost_context(owner)) return false;",
     "set_error(owner, \"eglMakeCurrent during teardown\", error);",
     "return false;",
     "eglDestroySurface(owner->display, owner->surface) != EGL_TRUE",
@@ -128,7 +128,7 @@ if catch_start < 0 or catch_end < 0 or "discard_failed_creation(owner);" not in 
 destroy_start = code.find('extern "C" void pavo_egl_destroy(')
 destroy_end = code.find('\n}', destroy_start)
 destroy_fn = code[destroy_start:destroy_end]
-if "if (!teardown(owner)) return;" not in destroy_fn or "delete owner;" not in destroy_fn:
+if "if (!teardown(owner)) {" not in destroy_fn or "delete owner;" not in destroy_fn:
     raise SystemExit("BLOCKED: explicit EGL destruction must retain the owner if teardown fails")
 if '#include <android/log.h>' not in source:
     raise SystemExit("BLOCKED: preserved EGL teardown failures must be visible in Android logs")
