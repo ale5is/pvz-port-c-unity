@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                     "uniform sampler2D u_glint_item;",
                     "uniform float u_glint_alpha;",
                     "varying mediump vec2 v_glint_uv;",
-                    "overlay == 7.0 || overlay == 8.0 || overlay == 33.0",
+                    "overlay == 7.0 || overlay == 8.0",
                     "texture2D(u_glint_item, v_glint_uv)",
                     "color.rgb += glint.rgb * glint.rgb;",
                 ):
