@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <limits>
 
 int main() {
     using pavo::normalized_glint_phase;
@@ -24,6 +25,9 @@ int main() {
     near(normalized_glint_phase(-7500.0f, 30000.0f), 0.75f);
     near(normalized_glint_phase(330000.0f, 30000.0f), 0.0f);
     near(normalized_glint_phase(-330000.0f, 30000.0f), 0.0f);
+    const float tiny_negative = std::numeric_limits<float>::denorm_min();
+    const float near_one = normalized_glint_phase(-tiny_negative, 110000.0f);
+    assert(near_one > 0.0f && near_one < 1.0f);
 
     // Both independent offsets repeat together at the upstream 330000ms cycle.
     for (float ticks = -660000.0f; ticks <= 660000.0f; ticks += 13750.0f) {
