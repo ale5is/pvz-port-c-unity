@@ -639,7 +639,7 @@ if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_body:
     raise SystemExit("FAIL: renderer release must delete the retained entity VBO")
 print("PASS: reusable entity VBO growth, orphaned updates, and EGL lifecycle")
 
-if len(re.findall(r"^attribute\\s", source, re.MULTILINE)) != 8:
+if len(re.findall(r"^attribute\s", source, re.MULTILINE)) != 8:
     missing.append("renderer: GLES2 path must stay within the eight guaranteed vertex attribute slots")
 if "horizon_terrain_adapter.cpp" not in cmake:
     missing.append("CMake: CPU terrain adapter must be compiled into the Android native target")
