@@ -42,8 +42,9 @@ if spawn < 0:
     blockers.append("Renderer preparation worker boundary disappeared; review thread ownership manually")
 elif not guard or guard.start() > spawn or guard.start() > renderer_constructor:
     blockers.append("Native GLES2 ownership guard does not return before the WGPU replacement worker")
-elif "if gl" in prepare and "Android 5 native GLES2 renderer is not connected to Loading/Game yet" in prepare:
-    blockers.append("Legacy GL rejection guard remains alongside the native GLES2 Runtime path")
+legacy_gl_guard = prepare.find("Android 5 native GLES2 renderer is not connected to Loading/Game yet")
+if legacy_gl_guard >= 0 and (not guard or guard.start() > legacy_gl_guard):
+    blockers.append("Legacy wgpu-GL rejection guard can run before the native GLES2 event-thread ownership guard")
 if renderer_constructor < 0:
     blockers.append("Expected non-GLES WGPU replacement worker construction was not found")
 if "Some(context)" not in prepare:
