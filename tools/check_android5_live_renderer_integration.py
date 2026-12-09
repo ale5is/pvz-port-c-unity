@@ -972,7 +972,7 @@ if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocati
 if "GLuint entity_shadow_program_ = 0;" not in terrain_renderer_h or "UniformLocations entity_shadow_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated entity-shadow program")
 if "GLuint item_glint_texture, GLuint armor_glint_texture,\n                           float glint_alpha, float glint_ticks," not in terrain_renderer_h:
-    blockers.append("GLES2 renderer API does not accept the shared HUD item-glint texture")
+    blockers.append("GLES2 renderer API does not accept both shared HUD item- and armor-glint textures or their animation clock")
 if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h or "GLuint glint_armor_texture() const { return glint_armor_texture_; }" not in hud_renderer_h:
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height" not in hud_renderer_h:
@@ -981,10 +981,22 @@ if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_
     blockers.append("HUD renderer does not own/release the armor-glint texture")
 if "glint_armor_rgba: &'a [u8]" not in hud_adapter or "atlas.glint_armor.0" not in hud_adapter:
     blockers.append("Rust HUD adapter does not export the armor-glint atlas image")
+for marker in (
+    "uniform sampler2D u_glint_armor;",
+    "uniform float u_glint_ticks;",
+    "overlay == 36.0",
+    "float offset0 = mod(u_glint_ticks, 110000.0) / 110000.0;",
+    "float offset1 = mod(u_glint_ticks, 30000.0) / 30000.0;",
+    "float angle = 0.17453292;",
+    "vec2 scaled = v_glint_uv * 0.16;",
+    "texture2D(u_glint_armor, armor_uv)",
+):
+    if marker not in terrain_renderer_cpp:
+        blockers.append("GLES2 entity shader is missing armor-glint transform marker: " + marker)
 if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 if "float glint_alpha, float glint_ticks, int additive," not in terrain_bridge_h:
-    blockers.append("GLES2 C ABI header does not carry the frame glint alpha")
+    blockers.append("GLES2 C ABI header does not carry frame glint alpha and armor animation clock")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
