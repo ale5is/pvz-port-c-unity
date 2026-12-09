@@ -817,6 +817,7 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_bridge_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 entity_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
 entity_upload_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_upload_start)
 if entity_upload_start < 0 or entity_upload_end < 0:
@@ -836,6 +837,10 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
+if "bool additive = false, bool see_through = false," not in terrain_renderer_h:
+    blockers.append("GLES2 renderer header does not expose the dedicated see-through pass")
+if "int see_through, int nether_lighting);" not in terrain_bridge_h:
+    blockers.append("GLES2 C ABI header does not expose the see-through pass flag")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
