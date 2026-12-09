@@ -522,6 +522,14 @@ mod entity_vertex_tests {
         copy_entity_vertices_into(&[], &[], &mut output).unwrap();
         assert!(output.is_empty());
         assert_eq!(output.as_ptr(), allocation);
+        let invalid = [horizon_client_render::mesher::Vertex {
+            pos: [f32::NAN, 0.0, 0.0], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        assert!(copy_entity_vertices_into(&invalid, &[], &mut output).is_err());
+        assert!(output.is_empty());
+        assert_eq!(output.as_ptr(), allocation);
         copy_entity_vertices_into(&source, &[], &mut output).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output.as_ptr(), allocation);
