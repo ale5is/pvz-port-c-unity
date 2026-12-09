@@ -18,6 +18,8 @@ hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
 hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
+glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
@@ -41,6 +43,16 @@ for label, candidate, markers in [
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
     ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
     ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "glint_armor_width, glint_armor_height, GL_REPEAT", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "void Gles2HudRenderer::abandon_context() noexcept", "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;")),
+    ("CPU armor-glint scroll phase helper and tests", glint_phase_header + glint_phase_test, (
+        "inline float normalized_glint_phase(float ticks, float period) noexcept",
+        "std::fmod(ticks, period)",
+    "#include \\"gles2_glint_phase.h\\"",
+    "normalized_glint_phase(glint_ticks, 110000.0f)",
+    "normalized_glint_phase(glint_ticks, 30000.0f)",
+        "normalized_glint_phase(55000.0f, 110000.0f)",
+        "normalized_glint_phase(-7500.0f, 30000.0f)",
+        "normalized_glint_phase(ticks + 330000.0f, 110000.0f)",
+    )),
     ("HUD adapter armor-glint image", hud_adapter, (
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
