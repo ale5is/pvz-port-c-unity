@@ -36,6 +36,23 @@ elif game_text.count(loading_new) != 5:
 if normal in game_text or loading in game_text:
     raise SystemExit("Game still submits a frame through the concrete renderer API")
 
+# Screenshot requests are part of the Game backend contract, not a concrete
+# WGPU ScreenshotRequest type. Preserve the auto-icon crop and scale settings.
+screenshot_old = """renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {
+            path,
+            size: Some([64, 64]),
+            scaled: false,
+        });"""
+screenshot_new = """horizon_render_api::RenderBackend::request_screenshot(
+            renderer, path, Some([64, 64]), false,
+        );"""
+if screenshot_old in game_text:
+    if game_text.count(screenshot_old) != 1:
+        raise SystemExit("Game screenshot request is ambiguous")
+    game_text = game_text.replace(screenshot_old, screenshot_new, 1)
+elif game_text.count(screenshot_new) != 1:
+    raise SystemExit("Game screenshot request is neither pristine nor backend-dispatched")
+
 # Game owns a swappable, event-thread backend handle. Keep Loading's WGPU
 # renderer concrete: it is only the non-Android fallback and is transferred
 # into this trait object after the resource handoff.
