@@ -21,7 +21,7 @@ The Android build applies a conservative first-run profile to the staged Horizon
 | Far terrain detail | Reduced |
 | Entity and cave culling | On |
 
-These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. The existing Android mesh/sound cache is already bounded to 80 MiB total (16 MiB mesh + 64 MiB sound).
+These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. The existing Android mesh/sound cache is reduced to 50 MiB total (10 MiB mesh + 40 MiB sound) for this profile; these are disposable decoded-audio and empty-mesh caches, not the total RAM or VRAM budget.
 
 ## Compatibility and user settings
 
