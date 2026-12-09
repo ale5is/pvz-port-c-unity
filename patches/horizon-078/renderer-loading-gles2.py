@@ -183,31 +183,14 @@ draw_section = once(
     "Loading framebuffer size",
 )
 source = source[:draw_start] + draw_section + source[draw_end:]
-tail = """            if let Some(frame_ms) = frame_ms {
-                let cpu = now
-                    .elapsed()
-                    .saturating_sub(std::time::Duration::from_nanos(renderer.metrics().last_wait_ns))
-                    .as_secs_f32()
-                    * 1000.0;
-                self.menu
-                    .frame_graph
-                    .record(frame_ms, cpu, renderer.gpu_times.last().copied());
-                renderer.gpu_times.clear();
-            }
-        }
-        let _ = horizon_client::spans::take();"""
-tail_new = """            if let Some(frame_ms) = frame_ms {
-                let cpu = now
-                    .elapsed()
-                    .saturating_sub(std::time::Duration::from_nanos(renderer.metrics().last_wait_ns))
-                    .as_secs_f32()
-                    * 1000.0;
-                self.menu
-                    .frame_graph
-                    .record(frame_ms, cpu, renderer.gpu_times.last().copied());
-                renderer.gpu_times.clear();
-            }
-        }\n        #[cfg(target_os = \"android\")]\n        if let Some(renderer) = &mut self.gles2 {
+draw_start = source.find("fn draw(&mut self)", source.find("impl Loading"))
+draw_end = source.find("fn finish(&mut self, loaded: Loaded)", draw_start)
+if draw_start < 0 or draw_end < 0:
+    raise SystemExit("Could not isolate Loading::draw for GLES2 HUD submission")
+draw_section = source[draw_start:draw_end]
+spans_anchor = "        let _ = horizon_client::spans::take();"
+gles2_submit = """        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.gles2 {
             let generation = renderer.window_generation();
             let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
             if let Err(error) = renderer.draw_pages(generation, &batch, atlas, size)
@@ -219,8 +202,17 @@ tail_new = """            if let Some(frame_ms) = frame_ms {
                 return;
             }
         }
-        let _ = horizon_client::spans::take();"""
-source = once(source, tail, tail_new, "Loading GLES2 HUD submission")
+"""
+if draw_section.count(spans_anchor) != 1:
+    raise SystemExit("Loading HUD spans boundary is ambiguous or missing")
+draw_section = once(
+    draw_section,
+    spans_anchor,
+    gles2_submit + spans_anchor,
+    "Loading GLES2 HUD submission",
+)
+source = source[:draw_start] + draw_section + source[draw_end:]
+
 
 source = once(source,
     "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();",
