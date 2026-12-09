@@ -606,16 +606,22 @@ else:
             "glDepthMask(!additive && !see_through);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool nether_lighting",
             "(water_mask && !water_mask_program_)",
-            "(additive && (see_through || polygon_offset || water_mask))",
-            "(see_through && (polygon_offset || water_mask))",
-            "(polygon_offset && water_mask)",
+            "(entity_shadow && !entity_shadow_program_)",
+            "(additive && (see_through || polygon_offset || water_mask || entity_shadow))",
+            "(see_through && (polygon_offset || water_mask || entity_shadow))",
+            "(polygon_offset && (water_mask || entity_shadow))",
+            "(water_mask && entity_shadow)",
             "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
             "if (water_mask)",
             "glDisable(GL_BLEND);",
-            "const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;",
-            "if (see_through || polygon_offset)",
+            "const GLuint entity_program = water_mask ? water_mask_program_ :",
+            "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
+            "if (see_through || polygon_offset || entity_shadow)",
+            "if (polygon_offset || entity_shadow)",
+            "if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);",
+            "glDepthMask(!additive && !see_through && !entity_shadow);",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
@@ -626,6 +632,10 @@ else:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
         "const char* kWaterMaskFragmentShader =",
+        "const char* kEntityShadowFragmentShader =",
+        "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
+        "if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);",
+        "entity_shadow_program_ = 0;",
         "gl_FragColor = vec4(0.0);",
         "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
         "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
@@ -887,7 +897,9 @@ if "bool additive = false, bool see_through = false,\n                          
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
-if "int see_through, int polygon_offset, int water_mask, int nether_lighting);" not in terrain_bridge_h:
+if "GLuint entity_shadow_program_ = 0;" not in terrain_renderer_h or "UniformLocations entity_shadow_uniforms_;" not in terrain_renderer_h:
+    blockers.append("GLES2 renderer header does not own the dedicated entity-shadow program")
+if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 for marker in (
     "GLuint entity_vbo_ = 0;",
