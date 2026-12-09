@@ -43,7 +43,8 @@ fn atlas_radar_snapshot(
         let refresh = cache.session != session
             || cache.dimension != dimension
             || cache.sampled_at.is_none_or(|at| {
-                now.duration_since(at) >= std::time::Duration::from_millis(50)
+                now.duration_since(at)
+                    >= std::time::Duration::from_millis(if cfg!(target_os = "android") { 100 } else { 50 })
             });
         if refresh {
             if cache.session != session || cache.dimension != dimension {
@@ -302,7 +303,8 @@ pub(super) fn atlas_native_hud(
     if show_radar {
         // Project and clip against the exact visible minimap viewport before
         // applying the entity limit. The radar must never have its own range.
-        let limit = settings.entity_limit.clamp(1, 1000) as usize;
+        let max_entities = if cfg!(target_os = "android") { 256 } else { 1000 };
+        let limit = settings.entity_limit.clamp(1, max_entities) as usize;
         let half = size * 0.5;
         let dot_radius = (size / 100.0).clamp(0.5, 2.0)
             * settings.dot_size.clamp(1, 6) as f32
@@ -351,8 +353,11 @@ pub(super) fn atlas_native_hud(
             entities.push((distance, entity, px, py));
         }
 
+        if entities.len() > limit {
+            entities.select_nth_unstable_by(limit, |a, b| a.0.total_cmp(&b.0));
+            entities.truncate(limit);
+        }
         entities.sort_by(|a, b| a.0.total_cmp(&b.0));
-        entities.truncate(limit);
 
         for (_, entity, px, py) in entities {
             let position = entity.position;
