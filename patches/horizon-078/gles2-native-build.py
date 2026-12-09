@@ -2034,6 +2034,9 @@ impl Runtime {
         if let Some(pass) = unsupported {
             return Err(format!("GLES2 partial frame cannot render {pass} yet"));
         }
+        // The entity renderer borrows the HUD-owned repeating item-glint texture.
+        // Initialize it before any world batch can sample texture unit 2.
+        self.renderer.ensure_hud_initialized(hud)?;
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
@@ -2046,7 +2049,7 @@ impl Runtime {
         // be measured from the relative origin rather than the world camera.
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
             frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
@@ -2055,7 +2058,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, true, false, false,
             frame.nether_lighting,
         )?;
         // Entity shadows use their own shadow-colour shader, back-face
@@ -2064,7 +2067,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, true,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, true,
             frame.nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
@@ -2072,7 +2075,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, true, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, true, false,
             frame.nether_lighting,
         )?;
         // Translucent-layer particles share the entity shader but are submitted
@@ -2081,14 +2084,14 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
             frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, true, false, false, false, false,
             frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -2097,7 +2100,7 @@ impl Runtime {
             frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, true, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, true, false, false, false,
             frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
