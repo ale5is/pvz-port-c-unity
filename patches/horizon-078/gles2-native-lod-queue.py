@@ -305,8 +305,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             // Validate accounting while the operation is still in the queue,
             // before popping it or issuing any GPU work.
             let next_pending_bytes = match self.pending_lods.front().expect("queue checked non-empty") {
-                PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes
-                    .checked_sub(*bytes)
+                PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes.checked_sub(*bytes)
                     .ok_or_else(|| "Pending GLES2 LOD queue byte accounting underflow before upload".to_owned())?,
                 PendingLodOperation::Remove { .. } => self.pending_lod_bytes,
             };
