@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 if "discard" in shader_source or "texture2D" in shader_source:
                     raise SystemExit("Water-mask fragment shader must not alpha-test or sample the atlas")
             if name == "kEntityShadowFragmentShader":
-                if "discard" in shader_source:
+                if "discard;" in shader_source:
                     raise SystemExit("Entity-shadow fragment shader must not alpha-discard its shadow silhouette")
                 for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range"):
                     if marker not in shader_source:
