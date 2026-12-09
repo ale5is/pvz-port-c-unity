@@ -521,7 +521,7 @@ mod entity_vertex_tests {
     }
 
     #[test]
-    fn entity_converter_filters_polygon_offset_text_without_reordering_quads() {
+    fn entity_converter_filters_supported_material_runs_without_reordering_quads() {
         let mut source = [horizon_client_render::mesher::Vertex {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
