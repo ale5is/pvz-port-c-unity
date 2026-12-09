@@ -75,6 +75,9 @@ pub struct Gles2HudFrame<'a> {
     pub glint_width: u32,
     pub glint_height: u32,
     pub glint_rgba: &'a [u8],
+    pub glint_armor_width: u32,
+    pub glint_armor_height: u32,
+    pub glint_armor_rgba: &'a [u8],
     pub vertices: Vec<Gles2HudVertex>,
     pub runs: Vec<Gles2DrawRun>,
     pub patches: Vec<Gles2HudPatch>,
@@ -133,6 +136,9 @@ pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a
         glint_width: atlas.glint.1,
         glint_height: atlas.glint.2,
         glint_rgba: &atlas.glint.0,
+        glint_armor_width: atlas.glint_armor.1,
+        glint_armor_height: atlas.glint_armor.2,
+        glint_armor_rgba: &atlas.glint_armor.0,
         vertices,
         runs,
         patches: batch.patches.iter().map(|patch| Gles2HudPatch {
@@ -171,6 +177,7 @@ mod tests {
         assert_eq!([frame.atlas_width, frame.atlas_height], [1024, 1024]);
         assert_eq!(frame.atlas_rgba.len(), 1024 * 1024 * 4);
         assert_eq!(frame.glint_rgba.len(), (frame.glint_width * frame.glint_height * 4) as usize);
+        assert_eq!(frame.glint_armor_rgba.len(), (frame.glint_armor_width * frame.glint_armor_height * 4) as usize);
         assert_eq!(frame.vertices[0].position, [12.0, 24.0]);
         assert_eq!(frame.vertices[0].uv, [0.25, 0.75]);
         assert_eq!(frame.vertices[0].color, [0x11, 0x22, 0x33, 0x44]);
