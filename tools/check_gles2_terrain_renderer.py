@@ -215,7 +215,7 @@ required_source = [
     "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
     "texture2D(u_glint_armor, armor_uv)",
     "glUniform1i(uniforms.armor_glint, 3)",
-    "std::fmod(ticks, period)",
+    '#include "gles2_glint_phase.h"',
     "normalized_glint_phase(glint_ticks, 110000.0f)",
     "normalized_glint_phase(glint_ticks, 30000.0f)",
     "uniform sampler2D u_glint_armor;",
