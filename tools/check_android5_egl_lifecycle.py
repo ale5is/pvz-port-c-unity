@@ -112,8 +112,13 @@ require(
         "std::isfinite(alpha)",
     ),
 )
+begin_frame_start = native_text.find("int pavo_egl_begin_frame(")
+begin_frame_end = native_text.find('extern "C" int pavo_egl_swap(', begin_frame_start)
+if begin_frame_start < 0 or begin_frame_end < 0:
+    raise SystemExit("FAIL: cannot isolate EGL frame clear implementation")
+begin_frame_source = native_text[begin_frame_start:begin_frame_end]
 require_order(
-    native_text,
+    begin_frame_source,
     "EGL frame clear validates color, resets scissor/write masks, clears full surface and checks GL errors",
     (
         "int pavo_egl_begin_frame(",
