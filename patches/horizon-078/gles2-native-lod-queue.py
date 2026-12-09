@@ -465,7 +465,7 @@ for marker in (
     "pub(crate) fn upload_queued_lods(",
     "fn supports_cutout_columns(&self) -> bool { false }",
     "fn queue_native_lod(",
-    "Result<(), (RenderBackendError, Mesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
