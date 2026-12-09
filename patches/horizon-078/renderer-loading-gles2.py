@@ -159,6 +159,13 @@ size_anchors = (
         else {
             return;
         };""",
+    """        let Some(size) = self
+            .renderer
+            .as_ref()
+            .map(|r| horizon_render_api::RenderBackend::surface_size(r))
+        else {
+            return;
+        };""",
 )
 matched_sizes = [anchor for anchor in size_anchors if draw_section.count(anchor) == 1]
 if len(matched_sizes) != 1:
@@ -167,7 +174,7 @@ draw_section = once(
     draw_section,
     matched_sizes[0],
     """        let size = self.renderer.as_ref()
-            .map(|renderer| [renderer.metrics().width, renderer.metrics().height])
+            .map(|renderer| horizon_render_api::RenderBackend::surface_size(renderer))
             .or_else(|| self.window.as_ref().map(|window| {
                 let size = window.inner_size();
                 [size.width.max(1), size.height.max(1)]
