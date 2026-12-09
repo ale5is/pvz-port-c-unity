@@ -29,10 +29,10 @@ for label, candidate, markers in [
         "handle->renderer.abandon_context();",
         "handle->initialized = false;",
     )),
-    ("native bridge see-through entity ABI", bridge_header, ("int see_through, int polygon_offset, int nether_lighting);",)),
+    ("native bridge see-through entity ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int nether_lighting);",)),
     ("native bridge see-through entity ABI implementation", bridge_source, (
-        "int see_through, int polygon_offset, int nether_lighting)",
-        "additive != 0, see_through != 0, polygon_offset != 0, nether_lighting != 0",
+        "int see_through, int polygon_offset, int water_mask, int nether_lighting)",
+        "additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0, nether_lighting != 0",
     )),
     ("native bridge partial-initialization cleanup", bridge_source, (
         "void pavo_gles2_destroy(PavoGles2Handle* handle)",
@@ -101,7 +101,9 @@ required_header = [
     "sizeof(Gles2TerrainVertex) == 60",
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
-    "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false,",
+    "GLuint water_mask_program_ = 0;",
+    "UniformLocations water_mask_uniforms_;",
+    "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,",
 ]
 required_source = [
     "class TextureUploadState",
@@ -128,6 +130,11 @@ required_source = [
     "glDepthMask(!additive && !see_through);",
     "if (polygon_offset)",
     "glPolygonOffset(-1.0f, -10.0f);",
+    "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
+    "gl_FragColor = vec4(0.0);",
+    "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
+    "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
+    "water_mask_program_ = 0;",
     "glCullFace(GL_BACK);",
     "glEnable(GL_POLYGON_OFFSET_FILL);",
     "glPolygonOffset(-1.0f, -10.0f);",
@@ -469,9 +476,11 @@ entity_draw_start = source.index("bool Gles2TerrainRenderer::draw_entity_batch("
 entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw_start)
 entity_draw = source[entity_draw_start:entity_draw_end]
 for item in [
-    "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
+    "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting",
     "(additive && (see_through || polygon_offset))",
-    "(see_through && polygon_offset)",
+    "(see_through && (polygon_offset || water_mask))",
+    "(polygon_offset && water_mask)",
+    "(water_mask && !water_mask_program_)",
     "if (see_through || polygon_offset)",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
