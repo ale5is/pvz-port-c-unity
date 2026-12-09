@@ -607,7 +607,7 @@ for item in [
     "if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
-    "glDepthMask(!additive && !see_through);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
     "const GLsizeiptr required_bytes =",
     "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
     "glGenBuffers(1, &replacement_buffer);",
