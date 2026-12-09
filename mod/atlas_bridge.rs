@@ -1,8 +1,23 @@
 use crate::game::Game;
 use crate::game::atlas_mod as m;
 use horizon_client::blocks::{BlockFacts, Fluid, MAP_COLORS};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
+
+#[cfg(target_os = "android")]
+thread_local! {
+    /// Keep JourneyMap's optional discovery work off most frames on low-memory phones.
+    static ANDROID_ATLAS_FRAME: Cell<u64> = const { Cell::new(0) };
+}
+
+#[cfg(target_os = "android")]
+fn android_atlas_frame() -> u64 {
+    ANDROID_ATLAS_FRAME.with(|frame| {
+        let next = frame.get().wrapping_add(1);
+        frame.set(next);
+        next
+    })
+}
 
 thread_local! {
     /// Cache the server folder identity for the lifetime of one connection.
@@ -235,12 +250,31 @@ pub(super) fn frame(game: &mut Game<'_>) {
     share_client(game, &settings);
     // Keep the optional new/old chunk overlay populated on remote servers.
     // The checker skips integrated worlds and has its own bounded time budget.
-    check_new_chunks(game);
-    scan_portals(game, settings, native_player.x, native_player.z);
-    scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
-    scan_biomes(game, cut, native_player.x, native_player.z);
-    upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
-    if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
+    #[cfg(target_os = "android")]
+    let (new_chunks_due, portals_due, terrain_due, biomes_due, minimap_due, map_tiles_due) = {
+        let frame = android_atlas_frame();
+        (frame % 4 == 0, frame % 4 == 0, frame % 2 == 0, frame % 4 == 0, frame % 2 == 0, frame % 2 == 0)
+    };
+    #[cfg(not(target_os = "android"))]
+    let (new_chunks_due, portals_due, terrain_due, biomes_due, minimap_due, map_tiles_due) =
+        (true, true, true, true, true, true);
+
+    if new_chunks_due {
+        check_new_chunks(game);
+    }
+    if portals_due {
+        scan_portals(game, settings, native_player.x, native_player.z);
+    }
+    if terrain_due {
+        scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
+    }
+    if biomes_due {
+        scan_biomes(game, cut, native_player.x, native_player.z);
+    }
+    if minimap_due {
+        upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
+    }
+    if map_tiles_due && m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
     }
     m::with(|state| state.save_now_and_then(1.0));
@@ -333,7 +367,7 @@ fn scan_loaded_chunks(
     let revision = game.world.revision;
     let air = game.world.air.0;
     let started = Instant::now();
-    let budget = Duration::from_micros(2500);
+    let budget = if cfg!(target_os = "android") { Duration::from_micros(1200) } else { Duration::from_micros(2500) };
     // Prune partial and completed bookkeeping even on frames that hit the
     // time budget early; otherwise a long-running walk could grow this map.
     m::with(|state| state.forget_far_scans((cx, cz), 16));
@@ -593,7 +627,7 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
     chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
     let started = Instant::now();
-    let budget = Duration::from_micros(1800);
+    let budget = if cfg!(target_os = "android") { Duration::from_micros(800) } else { Duration::from_micros(1800) };
     for (key, chunk) in chunks {
         let key = *key;
         if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
@@ -703,7 +737,11 @@ fn upload_map_tiles(game: &mut Game<'_>) {
     }
 
     let started = Instant::now();
-    let mut budget = 6usize;
+    let (mut budget, time_budget) = if cfg!(target_os = "android") {
+        (3usize, Duration::from_millis(2))
+    } else {
+        (6usize, Duration::from_millis(4))
+    };
     for (key, _) in tiles {
         let id = m::with(|state| state.images.id(key));
         let Some((slot, fresh)) = slot_for(game, id) else {
@@ -719,7 +757,7 @@ fn upload_map_tiles(game: &mut Game<'_>) {
             });
             continue;
         }
-        if budget == 0 || started.elapsed() > Duration::from_millis(4) {
+        if budget == 0 || started.elapsed() > time_budget {
             if fresh {
                 m::with(|state| state.images.slots.remove(&key));
             }
@@ -1973,7 +2011,7 @@ fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z:
             state.mark_portal_scan(key, revision);
             state.put_portals(key, found);
         });
-        if started.elapsed() >= Duration::from_micros(1000) {
+        if started.elapsed() >= if cfg!(target_os = "android") { Duration::from_micros(600) } else { Duration::from_micros(1000) } {
             return;
         }
     }
