@@ -47,20 +47,20 @@ for marker in (
     if marker not in streaming_contract:
         blockers.append("Android 5 Game streaming migration contract is missing " + marker)
 
-# The pinned Game source still has a single WGPU-owned streaming pipeline.
-# Keep its policy visible in the gate until the adapter migration is real;
-# do not allow a launcher-only GLES2 path to satisfy the playable renderer gate.
-for marker in (
-    "if let Some(renderer) = self.renderer.as_mut()",
-    "renderer.upload(*key, mesh)",
-    "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)))",
-    "UploadBudget::with_frame_state",
-    "renderer.last_wait",
-    "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout())",
-    "renderer.upload_lods(std::time::Duration::from_millis(2))",
+# The backend patchers must still anchor to Horizon's real streaming calls.
+# Check the patchers rather than the post-migration Game file: these call sites
+# are intentionally rewritten to backend-neutral trait methods below.
+terrain_stream_patcher = read_repo("patches/horizon-078/renderer-terrain-api.py")
+lod_stream_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
+metrics_patcher = read_repo("patches/horizon-078/renderer-metrics-api.py")
+for source, markers, label in (
+    (terrain_stream_patcher, ("renderer.upload(*key, mesh);", "renderer.upload(key, &mesh);", "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));"), "terrain streaming"),
+    (lod_stream_patcher, ("renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());", "renderer.upload_lods(std::time::Duration::from_millis(2))"), "LOD streaming"),
+    (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
 ):
-    if marker not in game:
-        blockers.append("Game streaming policy inventory changed; re-audit before GLES2 migration: " + marker)
+    for marker in markers:
+        if marker not in source:
+            blockers.append("Game streaming migration no longer anchors to the pinned Horizon policy (" + label + "): " + marker)
 launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
@@ -1102,6 +1102,7 @@ else:
         if marker not in terrain_draw:
             blockers.append("GLES2 terrain pass does not reset inherited GL state: " + marker)
 mesher = read("crates/horizon-client-render/src/mesher.rs")
+render_types = read("crates/horizon-render-types/src/lib.rs")
 
 # Rust's 24-byte source ABI is intentionally not the 60-byte GLES2 entity vertex.
 # The C++ adapter expands quads, remaps atlas layers, and decodes Horizon's
@@ -1149,7 +1150,7 @@ if "(vertex_count % 4) != 0" not in terrain_adapter or "converted.push_back(quad
 # Horizon packs section UVs at 1/32768 but far-tile UVs at 1/32
 # block. Feeding both through the section divisor silently shrinks LOD
 # textures by 1024x and makes the distant terrain look incorrectly sampled.
-if "pub const TILED_UV_STEPS: f32 = 32.0;" not in mesher:
+if "pub const TILED_UV_STEPS: f32 = 32.0;" not in mesher and "pub const TILED_UV_STEPS: f32 = 32.0;" not in render_types:
     blockers.append("Pinned Horizon tiled-terrain UV scale changed; review GLES2 LOD conversion")
 lod_adapter_start = terrain_adapter.find("bool upload_horizon_lod(")
 lod_adapter_end = terrain_adapter.find("bool upload_horizon_section_with_ranges(", lod_adapter_start)
