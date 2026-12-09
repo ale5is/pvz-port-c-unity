@@ -65,7 +65,7 @@ int pavo_gles2_draw_entity_batch(
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[2], int additive,
-    int nether_lighting);
+    int see_through, int nether_lighting);
 int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
 int pavo_gles2_update_atlas_layer(
     PavoGles2Handle* handle,
