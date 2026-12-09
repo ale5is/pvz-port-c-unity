@@ -68,7 +68,7 @@ if "run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0" not in draw:
 
 patch_preflight = draw.find("if (!p.rgba || p.width == 0 || p.height == 0")
 patch_upload = draw.find("glTexSubImage2D(")
-patch_loop_end = draw.find("if (frame.vertex_count == 0)", patch_preflight)
+patch_loop_end = draw.find("if (frame.vertex_count == 0 && frame.patch_count == 0)", patch_preflight)
 if not (0 <= patch_preflight < patch_loop_end < patch_upload):
     raise SystemExit("BLOCKED: every HUD glyph patch must be validated before the first atlas upload")
 if "frame.patch_count == 0" not in draw:
