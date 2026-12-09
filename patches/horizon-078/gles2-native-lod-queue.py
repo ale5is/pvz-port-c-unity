@@ -57,6 +57,21 @@ trait_new = """pub trait NativeLodStreamBackend<Mesh> {
     /// Native GLES2 currently returns false until that policy is migrated.
     fn supports_cutout_columns(&self) -> bool { false }
 
+    /// Update the set of full-detail columns that far meshes must leave uncovered.
+    /// The default refuses non-empty cutout data instead of silently dropping it.
+    fn set_native_cutout_columns(
+        &mut self,
+        _generation: WindowGeneration,
+        columns: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), RenderBackendError> {
+        if columns.is_some() && !self.supports_cutout_columns() {
+            return Err(RenderBackendError::new(
+                "Native LOD backend does not support cutout-column residency",
+            ));
+        }
+        Ok(())
+    }
+
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
