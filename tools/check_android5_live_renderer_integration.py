@@ -282,6 +282,7 @@ else:
         "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
         "overlay_filter: Option<u16>",
         "Some(13)",
+        "Some(14)",
         "overlay_filter.is_some_and(|expected| (quad[0].layer & 0xffff) as u16 != expected)",
         "output.clear();",
         "output.try_reserve_exact(capacity)",
@@ -603,7 +604,7 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(!additive && !see_through);",
+            "glDepthMask(!additive && !see_through && !entity_shadow);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool nether_lighting",
@@ -893,7 +894,7 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false," not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false," not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
