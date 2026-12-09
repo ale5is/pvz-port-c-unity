@@ -82,7 +82,11 @@ required_header = [
     "offsetof(Gles2TerrainVertex, material_flags) == 41",
     "offsetof(Gles2TerrainVertex, light) == 42",
     "offsetof(Gles2TerrainVertex, opaque_layer) == 44",
-    "sizeof(Gles2TerrainVertex) == 48",
+    "offsetof(Gles2TerrainVertex, entity_tier) == 48",
+    "offsetof(Gles2TerrainVertex, glint_uv) == 52",
+    "sizeof(Gles2TerrainVertex) == 60",
+    "GLuint entity_vbo_ = 0;",
+    "std::size_t entity_vbo_capacity_bytes_ = 0;",
 ]
 required_source = [
     "class TextureUploadState",
@@ -106,6 +110,10 @@ required_source = [
     'uniforms->mvp = glGetUniformLocation(program, "u_mvp")',
     "draw_buffer_range(solid_program_, solid_uniforms_",
     "draw_buffer_range(translucent_program_, translucent_uniforms_",
+    "bool draw_entity_batch(",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+    "entity_vbo_capacity_bytes_",
+    "glBufferData(GL_ARRAY_BUFFER,",
     "glActiveTexture(GL_TEXTURE1)",
     "glBufferData(GL_ARRAY_BUFFER",
     "(count % 3) != 0",
@@ -430,6 +438,42 @@ if not (empty_branch < upload_buffer_body.index("glGenBuffers(1, &replacement_bu
         upload_buffer_body.index("*buffer = 0;", empty_branch) <
         upload_buffer_body.index("*vertex_count = 0;", empty_branch)):
     raise SystemExit("FAIL: renderer empty VBO upload must explicitly clear both buffer and vertex count")
+entity_draw_start = source.index("bool Gles2TerrainRenderer::draw_entity_batch(")
+entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw_start)
+entity_draw = source[entity_draw_start:entity_draw_end]
+for item in [
+    "const GLsizeiptr required_bytes =",
+    "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
+    "glGenBuffers(1, &replacement_buffer);",
+    "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);",
+    "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);",
+    "draw_buffer_range(translucent_program_, translucent_uniforms_, entity_vbo_, 0,",
+]:
+    if item not in entity_draw:
+        raise SystemExit(f"FAIL: reusable entity VBO path missing {item}")
+growth_error = entity_draw.index("if (upload_error != GL_NO_ERROR)")
+replacement_cleanup = entity_draw.index("glDeleteBuffers(1, &replacement_buffer);", growth_error)
+old_buffer_delete = entity_draw.index("if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);")
+new_buffer_commit = entity_draw.index("entity_vbo_ = replacement_buffer;")
+if not growth_error < replacement_cleanup < old_buffer_delete < new_buffer_commit:
+    raise SystemExit("FAIL: entity VBO growth must preserve the previous buffer until replacement upload succeeds")
+orphan = entity_draw.index("glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);")
+sub_update = entity_draw.index("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
+if orphan >= sub_update:
+    raise SystemExit("FAIL: entity VBO must orphan in-flight storage before sub-update")
+abandon_start = source.index("void Gles2TerrainRenderer::abandon_context() noexcept")
+release_start = source.index("void Gles2TerrainRenderer::release()", abandon_start)
+release_end = source.index("}  // namespace pavo", release_start)
+abandon_body = source[abandon_start:release_start]
+release_body = source[release_start:release_end]
+for item in ("entity_vbo_ = 0;", "entity_vbo_capacity_bytes_ = 0;"):
+    if item not in abandon_body or item not in release_body:
+        raise SystemExit(f"FAIL: entity VBO context lifecycle missing {item}")
+if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_body:
+    raise SystemExit("FAIL: renderer release must delete the retained entity VBO")
+print("PASS: reusable entity VBO growth, orphaned updates, and EGL lifecycle")
+
 if source.count("attribute ") != 8:
     missing.append("renderer: GLES2 path must stay within the eight guaranteed vertex attribute slots")
 if "horizon_terrain_adapter.cpp" not in cmake:
@@ -439,8 +483,8 @@ if "find_library(glesv2-lib GLESv2)" not in cmake or "${glesv2-lib}" not in cmak
 if missing:
     print("\n".join("FAIL: " + item for item in missing), file=sys.stderr)
     raise SystemExit(1)
-print("PASS: 48-byte Rust/C++ terrain vertex ABI")
-print("PASS: 24-byte Horizon input converts into the 48-byte GLES2 vertex ABI")
+print("PASS: 60-byte Rust/C++ terrain vertex ABI")
+print("PASS: 24-byte Horizon input converts into the 60-byte GLES2 vertex ABI")
 atlas_start = adapter_source.index("bool build_gles2_terrain_atlas(")
 atlas_end = adapter_source.index("\nbool convert_horizon_terrain_vertices(", atlas_start)
 atlas_body = adapter_source[atlas_start:atlas_end]
