@@ -234,6 +234,9 @@ else:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
     for marker in (
         "let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "frame.entities.iter().chain(frame.additive.iter())",
+        "(vertex.layer & 0x01ff_ffff) != 0",
+        "Some(\"non-default entity overlays, HDR tiers, or OIT materials\")",
         "Some(\"see-through text and name tags\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
