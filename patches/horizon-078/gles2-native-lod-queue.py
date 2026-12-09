@@ -303,6 +303,14 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
             && (completed == 0 || started.elapsed() < budget)
         {
             let operation = self.pending_lods.pop_front().expect("queue checked non-empty");
+            // Validate accounting before any GPU operation. A successful upload
+            // must never need to be requeued because a later counter update failed.
+            let next_pending_bytes = match &operation {
+                PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes
+                    .checked_sub(*bytes)
+                    .ok_or_else(|| "Pending GLES2 LOD queue byte accounting underflow before upload".to_owned())?,
+                PendingLodOperation::Remove { .. } => self.pending_lod_bytes,
+            };
             let result = match &operation {
                 PendingLodOperation::Upload {
                     generation: queued_generation, detail_revision, key, mesh, ..
@@ -325,19 +333,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
                 self.pending_lods.push_front(operation);
                 return Err(error);
             }
-            let uploaded_bytes = match &operation {
-                // Stale revision uploads are intentionally discarded as
-                // successfully consumed queue work; they must not block newer LODs.
-                PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
-                PendingLodOperation::Remove { .. } => None,
-            };
-            if let Some(bytes) = uploaded_bytes {
-                let Some(next_bytes) = self.pending_lod_bytes.checked_sub(bytes) else {
-                    self.pending_lods.push_front(operation);
-                    return Err("Pending GLES2 LOD queue byte accounting underflow after upload".to_owned());
-                };
-                self.pending_lod_bytes = next_bytes;
-            }
+            self.pending_lod_bytes = next_pending_bytes;
             completed += 1;
         }
         Ok(completed)
