@@ -330,7 +330,7 @@ if "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in source:
     source = source.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
 
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
-next_app_impl = source.find("\\nimpl ApplicationHandler for ", game_impl + 1)
+next_app_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
 if game_impl < 0 or next_app_impl < 0 or game_impl > next_app_impl:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 game_scope = source[game_impl:next_app_impl]
