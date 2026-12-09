@@ -282,7 +282,7 @@ else:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;")
     translucent_item_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]")
-    translucent_item_draw = supported_frame.find("frame.glint_alpha, false, false, false, false, false, true,")
+    translucent_item_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,")
     translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", translucent_terrain_stage)
     text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
