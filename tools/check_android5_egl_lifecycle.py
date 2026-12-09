@@ -288,7 +288,7 @@ require_order(
     native_text,
     "Context-loss invalidation is followed by EGL context recreation on resume",
     (
-        "void invalidate_lost_context(PavoEglOwner* owner)",
+        "bool invalidate_lost_context(PavoEglOwner* owner)",
         "extern \"C\" int pavo_egl_make_current",
         "extern \"C\" int pavo_egl_resume",
         "if (context_recreated && !advance_context_generation(owner))",
