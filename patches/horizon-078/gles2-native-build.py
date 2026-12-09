@@ -1923,15 +1923,39 @@ impl Runtime {
         max_distance: f32,
         hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
     ) -> Result<(), String> {
-        // EntitySpan is a shader-pack routing contract, not a vanilla material
-        // bucket. Until GLES2 can execute the pack's entity and shadow passes,
-        // reject these frames instead of drawing pack-owned geometry twice or
-        // silently dropping the pack-only shadow geometry.
-        if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
-            return Err(
-                "GLES2 entity submission cannot render shader-pack spans or shadow-only geometry yet"
-                    .to_owned(),
-            );
+        // Reject unsupported frame inputs before begin_frame clears the surface.
+        // This partial path must never silently present a world with dropped passes.
+        let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
+            Some("shader-pack entity spans or shadow-only geometry")
+        } else if !frame.see_through.is_empty() {
+            Some("see-through text and name tags")
+        } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
+            || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
+            || !frame.debug_crosshair.is_empty()
+        {
+            Some("entity outlines or debug geometry")
+        } else if !frame.weather.is_empty() || frame.clouds.is_some()
+            || !frame.lightning.bolts.is_empty() || !frame.celestial.is_empty()
+            || frame.stars.is_some()
+        {
+            Some("weather, clouds, lightning, or celestial geometry")
+        } else if !frame.hand.is_empty() {
+            Some("first-person hand and held-item geometry")
+        } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
+            || frame.menu_blur.is_some()
+        {
+            Some("screen effects, post-processing, or menu blur")
+        } else if frame.water_plane.is_some() || frame.underwater {
+            Some("water surface or underwater rendering")
+        } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
+            Some("colored dynamic lights or emissive resource-pack layers")
+        } else if frame.border.is_some() {
+            Some("world-border geometry")
+        } else {
+            None
+        };
+        if let Some(pass) = unsupported {
+            return Err(format!("GLES2 partial frame cannot render {pass} yet"));
         }
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
