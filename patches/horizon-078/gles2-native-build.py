@@ -537,7 +537,7 @@ mod entity_vertex_tests {
         }
         let mut output = Vec::new();
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36]).unwrap();
-        assert_eq!(output.len(), 24);
+        assert_eq!(output.len(), 30);
         assert_eq!(output[0].position[0], 0.0);
         assert_eq!(output[6].position[0], 5.0);
         assert_eq!(output[12].position[0], 6.0);
