@@ -590,9 +590,6 @@ entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw
 entity_draw = source[entity_draw_start:entity_draw_end]
 for item in [
     "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting",
-    "(additive && (see_through || polygon_offset || water_mask || entity_shadow))",
-    "(see_through && (polygon_offset || water_mask || entity_shadow))",
-    "(polygon_offset && (water_mask || entity_shadow))",
     "(water_mask && (entity_shadow || translucent_item))",
     "(entity_shadow && translucent_item)",
     "(entity_shadow && !entity_shadow_program_)",
