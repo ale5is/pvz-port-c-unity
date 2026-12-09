@@ -270,13 +270,103 @@ for marker in (
 # will implement this same surface once the complete native frame graph lands.
 game_backend = """/// Renderer operations owned by the live Game event loop.
 trait GameRendererBackend:
-    horizon_render_api::GameRenderBackend<
+    horizon_render_api::NativeGameRenderBackend<
         horizon_client_render::gfx::HorizonFrameFamily,
         horizon_client::mesher::SectionMesh,
     >
 {
     /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
+
+    fn upload_section(
+        &mut self,
+        key: horizon_render_api::SectionKey,
+        mesh: &horizon_client::mesher::SectionMesh,
+        eye_in_section: [f32; 3],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
+            self, generation, key, mesh, eye_in_section,
+        )
+    }
+
+    fn evict_columns(
+        &mut self,
+        columns: &[(i32, i32)],
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(
+            self, generation, columns,
+        )
+    }
+
+    fn update_occlusion(
+        &mut self,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
+            self, generation, camera, distance,
+        )
+    }
+
+    fn section_lod_revision(&self) -> u64 {
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self)
+    }
+
+    fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_columns(self)
+    }
+
+    fn clear_lods(&mut self) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)
+    }
+
+    fn queue_lods(
+        &mut self,
+        meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_types::LodTileKey>,
+        cutout: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(self) {
+            horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)?;
+            return Ok(());
+        }
+        horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
+            self, generation, cutout,
+        )?;
+        let revision =
+            horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self);
+        for (key, mesh) in meshes {
+            let key = (key.x, key.z, i32::from(key.level));
+            if let Err((error, _rejected_mesh)) =
+                horizon_render_api::NativeLodStreamBackend::queue_native_lod(
+                    self, generation, revision, key, mesh,
+                )
+            {
+                return Err(error);
+            }
+        }
+        for key in removed {
+            horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
+                self, generation, (key.x, key.z, i32::from(key.level)),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn upload_lods(
+        &mut self,
+        budget: std::time::Duration,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::RenderBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(
+            self, generation, budget,
+        )
+    }
 }
 
 impl GameRendererBackend for Renderer {
