@@ -4,18 +4,20 @@ from pathlib import Path
 if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_lod_backend.py <horizon-source-root>")
 root = Path(sys.argv[1]).resolve()
+workspace = Path(__file__).resolve().parents[1]
 paths = [root / p for p in (
     "crates/horizon-render-types/src/lib.rs",
     "crates/horizon-render-api/src/lib.rs",
     "crates/horizon-client-render/src/gfx.rs",
     "crates/horizon-client/src/game.rs",
     "crates/horizon-client/src/android/gles2_egl.rs",
-    "patches/horizon-078/gles2-native-lod-queue.py",
 )]
+patcher = workspace / "patches/horizon-078/gles2-native-lod-queue.py"
 for path in paths:
     if not path.is_file():
         raise SystemExit("FAIL: missing " + str(path))
-t, a, g, m, e, q = [p.read_text(encoding="utf-8") for p in paths]
+t, a, g, m, e = [p.read_text(encoding="utf-8") for p in paths]
+q = patcher.read_text(encoding="utf-8")
 for marker in ("pub struct LodTileKey", "pub x: i32", "pub z: i32", "pub level: u8"):
     if marker not in t: raise SystemExit("FAIL: neutral LOD identity missing " + marker)
 for marker in ("pub trait LodStreamBackend<Mesh>", "fn clear_lods(&mut self);", "fn queue_lods(", "fn upload_lods(&mut self, budget: std::time::Duration);", "fn lod_detail_columns(&self) -> Vec<(i32, i32)>;"):
