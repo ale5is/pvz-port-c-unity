@@ -671,7 +671,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-        glint_alpha: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
+        glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -876,6 +876,7 @@ impl Backend {
         fog_color: &[f32; 4],
         fog_range: &[f32; 2],
         glint_alpha: f32,
+        glint_ticks: f32,
         additive: bool,
         see_through: bool,
         polygon_offset: bool,
@@ -888,7 +889,7 @@ impl Backend {
         let ok = unsafe {
             pavo_gles2_draw_entity_batch(
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
-                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), glint_alpha,
+                camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), glint_alpha, glint_ticks,
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
             )
         };
@@ -2062,7 +2063,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range,
-            frame.glint_alpha, false, false, false, false, false, true,
+            frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,
             frame.nether_lighting,
         )?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;
@@ -2074,7 +2075,7 @@ impl Runtime {
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
             false, frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
@@ -2083,7 +2084,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, true, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
             false, frame.nether_lighting,
         )?;
         // Entity shadows use their own shadow-colour shader, back-face
@@ -2092,7 +2093,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, true,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
             false, frame.nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
@@ -2100,7 +2101,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, true, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
             false, frame.nether_lighting,
         )?;
         // Translucent-layer particles share the entity shader but are submitted
@@ -2109,14 +2110,14 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
             false, frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, true, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
             false, frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -2125,7 +2126,7 @@ impl Runtime {
             frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, true, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,
             false, frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
