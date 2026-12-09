@@ -713,6 +713,10 @@ else:
         "texture2D(u_glint_item, v_glint_uv)",
         "color.rgb += glint.rgb * glint.rgb;",
         "uniforms->item_glint = glGetUniformLocation(program, \"u_glint_item\");",
+        "uniforms->armor_glint = glGetUniformLocation(program, \"u_glint_armor\");",
+        "uniforms->glint_ticks = glGetUniformLocation(program, \"u_glint_ticks\");",
+        "glUniform1f(uniforms.glint_ticks, glint_ticks)",
+        "if (!item_glint_texture || !armor_glint_texture",
         "uniforms->glint_alpha = glGetUniformLocation(program, \"u_glint_alpha\");",
     ):
         if marker not in terrain_renderer_cpp:
