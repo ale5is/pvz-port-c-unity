@@ -653,7 +653,7 @@ else:
             "if (see_through || polygon_offset || entity_shadow)",
             "if (polygon_offset || entity_shadow)",
             "if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);",
-            "glDepthMask(!additive && !see_through && !entity_shadow);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
@@ -663,6 +663,11 @@ else:
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
+        "void Gles2TerrainRenderer::draw_sections(",
+        "float max_distance, bool draw_solid, bool draw_translucent",
+        "if (draw_solid)",
+        "if (draw_translucent)",
+        "draw_solid != 0, draw_translucent != 0",
         "const char* kWaterMaskFragmentShader =",
         "const char* kEntityShadowFragmentShader =",
         "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
