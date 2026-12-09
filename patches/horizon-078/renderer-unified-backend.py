@@ -90,6 +90,10 @@ object_test = """
         let _ = super::RenderBackend::request_screenshot(
             backend, std::path::PathBuf::new(), None, false,
         );
+        let _ = super::RenderBackend::take_screenshot_result(backend);
+        let _ = super::RenderBackend::take_latest_gpu_time(backend);
+        let _ = super::RenderBackend::take_gpu_times(backend);
+        let _ = super::RenderBackend::lod_distance_capped(backend, 64);
         super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh);
         super::TerrainStreamBackend::evict_columns(backend, &[]);
         let _ = super::TerrainStreamBackend::section_lod_revision(backend);
