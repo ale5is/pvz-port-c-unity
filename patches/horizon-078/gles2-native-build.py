@@ -1898,6 +1898,7 @@ impl Runtime {
     pub(crate) fn draw_sections(
         &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f32; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 2], max_distance: f32,
+        draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
@@ -1912,18 +1913,9 @@ impl Runtime {
             })?;
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(expired_bytes)
             .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
-        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance, true, false)?;
-        // Translucent item quads (overlays 32/33) are rendered after opaque
-        // terrain but before translucent terrain, with depth writes disabled.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33],
+        self.renderer.draw_sections(
+            mvp, camera, fog_color, fog_range, max_distance, draw_solid, draw_translucent,
         )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range,
-            frame.glint_alpha, false, false, false, false, false, true,
-            frame.nether_lighting,
-        )?;
-        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance, false, true)?;
         self.retiring_lods.retain(|_, (_, retired_at)| {
             retired_at.elapsed() < Duration::from_millis(600)
         });
@@ -2057,7 +2049,19 @@ impl Runtime {
         self.renderer.ensure_hud_initialized(hud)?;
         let framebuffer_size = self.begin_frame(generation, clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
-        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
+        // Opaque terrain is drawn first. Translucent item quads then blend over
+        // it without writing depth, before the translucent terrain pass.
+        let relative_origin = [0.0f32; 3];
+        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33],
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range,
+            frame.glint_alpha, false, false, false, false, false, true,
+            frame.nether_lighting,
+        )?;
+        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Reuse one CPU triangle-list allocation across the material passes.
         super::gles2_native::copy_entity_vertices_filtered_into(
@@ -2065,7 +2069,6 @@ impl Runtime {
         )?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
-        let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
             false, frame.nether_lighting,
