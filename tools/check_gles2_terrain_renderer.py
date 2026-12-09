@@ -472,7 +472,7 @@ for item in [
     "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
     "(additive && (see_through || polygon_offset))",
     "(see_through && polygon_offset)",
-    "if (see_through)",
+    "if (see_through || polygon_offset)",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
     "glDepthMask(!additive && !see_through);",
