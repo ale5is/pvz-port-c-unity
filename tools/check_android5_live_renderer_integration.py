@@ -879,9 +879,11 @@ else:
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
 if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false," not in terrain_renderer_h:
-    blockers.append("GLES2 renderer header does not expose the dedicated see-through pass")
+    blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
+if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
+    blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
 if "int see_through, int polygon_offset, int water_mask, int nether_lighting);" not in terrain_bridge_h:
-    blockers.append("GLES2 C ABI header does not expose the see-through pass flag")
+    blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
