@@ -35,6 +35,17 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 raise SystemExit("Solid shader must retain derivative and GLES2 fallback shader paths")
             if name == "kTranslucentFragmentShader" and ("lod_faded" in shader_source or "u_lod_fade_code" in shader_source):
                 raise SystemExit("Translucent terrain must not use solid-terrain LOD dithering")
+            if name == "kTranslucentFragmentShader":
+                for marker in (
+                    "uniform sampler2D u_glint_item;",
+                    "uniform float u_glint_alpha;",
+                    "varying mediump vec2 v_glint_uv;",
+                    "overlay == 7.0 || overlay == 8.0 || overlay == 33.0",
+                    "texture2D(u_glint_item, v_glint_uv)",
+                    "color.rgb += glint.rgb * glint.rgb;",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Item-glint entity shader is missing " + marker)
             if name == "kWaterMaskFragmentShader":
                 if "gl_FragColor = vec4(0.0);" not in shader_source:
                     raise SystemExit("Water-mask fragment shader must write zero for a colour-masked depth-only pass")
