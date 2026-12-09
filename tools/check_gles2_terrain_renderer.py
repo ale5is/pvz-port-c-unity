@@ -14,6 +14,7 @@ native_host = (root / "native_hud.cpp").read_text(encoding="utf-8")
 bridge_header = (root / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
 bridge_source = (root / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
 hud_header = (root / "gles2_hud_renderer.h").read_text(encoding="utf-8")
+hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 
@@ -29,11 +30,15 @@ for label, candidate, markers in [
         "draw_solid != 0, draw_translucent != 0",
     )),
     ("renderer item-glint API", header, (
-        "GLuint item_glint_texture, float glint_alpha,",
+        "GLuint item_glint_texture, GLuint armor_glint_texture,\n                           float glint_alpha, float glint_ticks,",
         "GLint item_glint = -1;",
         "GLint glint_alpha = -1;",
+        "GLint armor_glint = -1;",
+        "GLint glint_ticks = -1;",
     )),
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
+    ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
+    ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);")),
     ("renderer context-loss abandonment implementation", source, (
         "void Gles2TerrainRenderer::abandon_context() noexcept",
         "sections_.clear();",
@@ -45,12 +50,14 @@ for label, candidate, markers in [
         "handle->renderer.abandon_context();",
         "handle->initialized = false;",
     )),
-    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, int additive,")),
+    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, float glint_ticks, int additive,")),
     ("native bridge entity-pass ABI implementation", bridge_source, (
         "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting)",
         "additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0, entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
         "handle->hud_renderer.glint_texture()",
+        "handle->hud_renderer.glint_armor_texture()",
         "float glint_alpha",
+        "float glint_ticks",
     )),
     ("native bridge partial-initialization cleanup", bridge_source, (
         "void pavo_gles2_destroy(PavoGles2Handle* handle)",
@@ -88,6 +95,8 @@ for label, candidate, markers in [
         "&[14]",
         "glint_alpha: f32",
         "frame.glint_alpha",
+        "frame.glint_ticks",
+        "frame.glint_armor_rgba",
         "draw_solid: bool, draw_translucent: bool",
         "max_distance, true, false",
         "max_distance, false, true",
@@ -171,6 +180,13 @@ required_source = [
     "uniform float u_glint_alpha;",
     "varying mediump vec2 v_glint_uv;",
     "texture2D(u_glint_item, v_glint_uv)",
+    "uniform sampler2D u_glint_armor;",
+    "uniform float u_glint_ticks;",
+    "glActiveTexture(GL_TEXTURE3)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+    "texture2D(u_glint_armor, armor_uv)",
+    "mod(u_glint_ticks, 110000.0)",
+    "mod(u_glint_ticks, 30000.0)",
     "color.rgb += glint.rgb * glint.rgb;",
     "color.a = max(color.a, u_glint_alpha);",
     "uniforms->item_glint = glGetUniformLocation(program, \"u_glint_item\");",
