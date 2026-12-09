@@ -244,6 +244,8 @@ else:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
     if "frame.glint_alpha" not in supported_frame:
         blockers.append("Entity draws must use the current frame's glint alpha")
+    if supported_frame.count("self.renderer.draw_entity_batch(") != supported_frame.count("frame.glint_alpha, frame.glint_ticks"):
+        blockers.append("Every entity material pass must receive the current frame's glint strength and armour scroll clock")
     if "self.renderer.ensure_hud_initialized(hud)?" not in supported_frame:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
