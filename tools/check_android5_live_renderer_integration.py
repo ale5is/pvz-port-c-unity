@@ -121,7 +121,11 @@ else:
         "copy_entity_vertices(frame.entities, frame.dynamic_lights)",
         "copy_entity_vertices(frame.additive, frame.dynamic_lights)",
         "pub(crate) struct Gles2EntityVertex",
-        "size_of::<Gles2EntityVertex>() == 48",
+        "size_of::<Gles2EntityVertex>() == 56",
+        "offset_of!(Gles2EntityVertex, glint_uv) == 48",
+        "glint_uv: vertex.glint_uv",
+        "opaque_layer: (vertex.layer & 0xffff) as f32",
+        "entity_converter_preserves_glint_uv_and_full_overlay_id",
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
         "entity_converter_preserves_vertex_alpha_byte",
@@ -154,6 +158,14 @@ else:
         blockers.append("Both GLES2 fragment programs must apply Horizon's HDR entity emission curve")
     if "glVertexAttribPointer(7, 2, GL_UNSIGNED_BYTE, GL_TRUE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, emission)" not in terrain_renderer_cpp:
         blockers.append("GLES2 normalized material attribute no longer reads the converted entity emission byte")
+    if "glVertexAttribPointer(7, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, glint_uv)" not in terrain_renderer_cpp:
+        blockers.append("Direct-UV GLES2 entity draws do not bind Horizon glint UVs")
+    if "offsetof(Gles2TerrainVertex, glint_uv) == 48" not in terrain_renderer_h or "sizeof(Gles2TerrainVertex) == 56" not in terrain_renderer_h:
+        blockers.append("GLES2 entity vertex ABI does not reserve the appended glint UV pair")
+    if terrain_renderer_cpp.count("floor(v_opaque + 0.5)") < 2:
+        blockers.append("GLES2 shaders do not preserve the full entity overlay id")
+    if terrain_renderer_cpp.count("float flags = floor(v_color.a * 255.0 + 0.5);") < 2:
+        blockers.append("GLES2 shaders do not decode entity HDR tier from source colour alpha")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
     # reach the GLES2 entity shader instead of silently using overworld vectors.
     bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
