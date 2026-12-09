@@ -120,9 +120,9 @@ for marker in (
     "self.pending_lod_queue_accounting()?",
 ):
     if marker not in e: raise SystemExit("FAIL: generated Runtime queue state missing " + marker)
-queue_start = q.find("pub(crate) fn upload_queued_lods(")
-queue_end = q.find("pub(crate) fn window_generation(", queue_start)
-queue_body = q[queue_start:queue_end]
+queue_start = e.find("pub(crate) fn upload_queued_lods(")
+queue_end = e.find("pub(crate) fn window_generation(", queue_start)
+queue_body = e[queue_start:queue_end]
 if queue_start < 0 or queue_end < 0:
     raise SystemExit("FAIL: cannot isolate bounded LOD upload scheduling")
 if "self.pending_lod_bytes.saturating_sub(" in queue_body:
