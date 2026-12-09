@@ -92,7 +92,7 @@ ordered = (
     "owner->display = EGL_NO_DISPLAY;",
     "ANativeWindow_release(owner->window);",
     "owner->window = nullptr;",
-    "return true;",
+    "owner->error.clear();\n    return true;",
 )
 positions = [teardown.find(marker) for marker in ordered]
 if any(position < 0 for position in positions) or positions != sorted(positions):
