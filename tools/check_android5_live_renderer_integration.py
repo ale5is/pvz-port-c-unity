@@ -132,11 +132,7 @@ else:
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
         "entity_converter_rejects_partial_quads_and_non_finite_vertices",
         "entity_converter_preserves_vertex_alpha_byte",
-        "fn entity_emission_tier(color: u32) -> u8",
-        "15u8.saturating_sub(flags & 0x0f)",
-        "emission: entity_emission_tier(vertex.color)",
-        "entity_emission_tier_decodes_horizon_hdr_alpha_encoding",
-        "entity_converter_preserves_emission_and_vertex_alpha_byte",
+
         "position: vertex.pos",
         "vertex.normal[0] as f32 / 127.0",
         "vertex.normal[1] as f32 / 127.0",
@@ -166,16 +162,22 @@ else:
     if "for (float value : vertex.glint_uv)",
         "std::isfinite(vertex.entity_tier)" not in terrain_renderer_cpp:
         blockers.append("GLES2 vertex validation does not reject non-finite glint coordinates")
+    if terrain_renderer_cpp.count("varying mediump vec2 v_opaque;") < 3:
+        blockers.append("Vertex and fragment shaders must agree on the packed overlay/HDR-tier vec2 varying")
     if terrain_renderer_cpp.count("varying mediump vec4 v_color;") < 3:
-        blockers.append("Entity HDR alpha flags do not retain sufficient varying precision")
+        blockers.append("Entity vertex colour flags must retain sufficient varying precision")
+    if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *") < 2:
+        blockers.append("Entity draws must not decode emission from vertex-colour alpha flags")
+    if "float flags = floor(v_color.a * 255.0 + 0.5);" in terrain_renderer_cpp:
+        blockers.append("Entity material pass incorrectly treats vertex-colour alpha flags as emission")
     if "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));" not in terrain_renderer_cpp:
         blockers.append("Entity alpha flags are incorrectly treated as tint opacity")
     if ("offsetof(Gles2TerrainVertex, entity_tier) == 48" not in terrain_renderer_h or
         "offsetof(Gles2TerrainVertex, glint_uv) == 52" not in terrain_renderer_h or
         "sizeof(Gles2TerrainVertex) == 60" not in terrain_renderer_h):
         blockers.append("GLES2 entity vertex ABI does not preserve overlay, HDR tier and glint UV")
-    if terrain_renderer_cpp.count("floor(v_opaque.x + 0.5)") < 2:
-        blockers.append("GLES2 shaders do not preserve the full entity overlay id")
+    if terrain_renderer_cpp.count("floor(v_opaque.x + 0.5)") < 2 or "v_opaque.x < 0.5" not in terrain_renderer_cpp:
+        blockers.append("GLES2 shaders do not consistently consume the packed overlay/HDR-tier varying")
     if "glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp:
         blockers.append("GLES2 attribute 6 must transport both overlay id and HDR tier")
     if terrain_renderer_cpp.count("float flags = floor(v_color.a * 255.0 + 0.5);") < 2:
