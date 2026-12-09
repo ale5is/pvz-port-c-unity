@@ -293,6 +293,7 @@ def main():
         "--out", stage
     ])
     copy_prepared_data(source, stage)
+    run([sys.executable, ROOT / "scripts/patch_android_low_memory.py", stage])
     if args.jade_source is not None:
         notices = stage / "THIRD_PARTY_NOTICES.md"
         jade_license_text = (args.jade_source.expanduser().resolve() / "LICENSE").read_text(encoding="utf-8")
