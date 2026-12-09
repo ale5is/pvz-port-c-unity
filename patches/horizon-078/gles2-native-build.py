@@ -275,6 +275,15 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, emission) == 40);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, light) == 42);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 44);
 
+/// Decode the HDR tier packed into Horizon's vertex-colour alpha byte.
+/// This is the same encoding consumed by gfx/native_material.rs:
+/// tier = 15 - (flags & 0x0f), with zero meaning no emission.
+#[inline]
+fn entity_emission_tier(color: u32) -> u8 {
+    let flags = (color >> 24) as u8;
+    15u8.saturating_sub(flags & 0x0f)
+}
+
 /// Expand Horizon's camera-relative entity quads to the transient GLES2
 /// triangle list. Entity UVs already address the shared atlas directly.
 pub(crate) fn copy_entity_vertices(
@@ -328,7 +337,7 @@ pub(crate) fn copy_entity_vertices(
                     vertex.normal[3] as f32 / 127.0,
                 ],
                 color: vertex.color.to_le_bytes(),
-                emission: 0,
+                // The alpha byte stores Horizon's HDR tier in its low nibble.\n                // GLES2 shader multiplies this normalized byte by 119, matching\n                // native_material's tier * 7 / 15 emission curve.\n                emission: entity_emission_tier(vertex.color),
                 // Preserve the low overlay bits for native shader decisions.
                 material_flags: (vertex.layer & 0xff) as u8,
                 light: [sky, block],
@@ -377,6 +386,29 @@ mod entity_vertex_tests {
         assert_eq!(output[5].position, output[0].position);
         assert_eq!(output[0].uv, [0.0, 0.0]);
         assert_eq!(output[2].uv, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn entity_emission_tier_decodes_horizon_hdr_alpha_encoding() {
+        // native_material.rs: tier = 15 - (flags & 15); the high nibble
+        // carries fluid face metadata and must not affect entity emission.
+        for tier in 0u8..=15 {
+            let flags = (0xa0 | (15 - tier)) as u32;
+            let color = (flags << 24) | 0x00ff_ffff;
+            assert_eq!(entity_emission_tier(color), tier);
+        }
+    }
+
+    #[test]
+    fn entity_converter_preserves_emission_and_vertex_alpha_byte() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0xfaff_ffff, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        let output = copy_entity_vertices(&source, &[]).unwrap();
+        assert_eq!(output[0].emission, 5);
+        assert_eq!(output[5].emission, 5);
+        assert_eq!(output[0].color[3], 0xfa);
     }
 
     #[test]
