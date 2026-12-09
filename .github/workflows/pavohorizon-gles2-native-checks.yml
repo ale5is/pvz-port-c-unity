@@ -4,14 +4,6 @@ on:
   push:
     branches:
       - port/android-5-low-end
-    paths:
-      - ".github/workflows/pavohorizon-gles2-native-checks.yml"
-      - "tools/gles2-hud-prototype/app/src/main/cpp/**"
-      - "tools/gles2-hud-prototype/app/src/test/cpp/**"
-      - "tools/check_gles2_*.py"
-      - "patches/horizon-078/gles2-native-build.py"
-      - "patches/horizon-078/gles2-hud-adapter.py"
-      - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
   workflow_dispatch:
 
 permissions:
