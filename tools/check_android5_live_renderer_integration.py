@@ -130,6 +130,9 @@ else:
         "light[3] - distance",
         "dynamic_block_light * 16.0",
         "entity_converter_applies_horizon_dynamic_block_lighting",
+        "entity_converter_rejects_non_finite_dynamic_light_sources",
+        "entity_converter_uses_only_the_sixteen_selected_dynamic_sources",
+        "entity_converter_caps_dynamic_block_light_at_fifteen",
         "entity_converter_preserves_packed_normal_for_directional_lighting",
         "material_flags: (vertex.layer & 0xff) as u8",
     ):
