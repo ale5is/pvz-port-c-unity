@@ -113,6 +113,29 @@ for marker in (
     if marker not in frame_contract:
         blockers.append("Android 5 Game frame migration contract is missing " + marker)
 entity_batch = read("crates/horizon-client-render/src/gfx/entity_batch.rs")
+pack_draw = read("crates/horizon-client-render/src/gfx/pack_draw.rs")
+pack_post = read("crates/horizon-client-render/src/gfx/pack_post.rs")
+for marker in (
+    "pub struct EntitySpan {",
+    "pub start: u32,",
+    "pub stage: u32,",
+    "pub id: i32,",
+    "pub translucent: bool,",
+    "pub hidden: bool,",
+    "pub player: bool,",
+    "pub emissive: bool,",
+):
+    if marker not in pack_draw:
+        blockers.append("Pinned shader-pack EntitySpan contract changed; re-audit native entity routing: " + marker)
+for marker in (
+    "pub fn prepare_entities(",
+    "spans: &[super::pack_draw::EntitySpan]",
+    "Splits `entities` (`Frame::entities`) between the pack and Horizon",
+    "geometry.prepare(",
+    "each run `prepare_entities` kept",
+):
+    if marker not in pack_post:
+        blockers.append("Pinned shader-pack entity split/draw contract changed; re-audit native routing: " + marker)
 for marker in (
     "const MATERIALS: usize = 10;",
     "pub const OIT_ENTITY: u32 = 1 << 24;",
