@@ -154,7 +154,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         generation: horizon_render_api::WindowGeneration,
         key: (i32, i32, i32),
     ) -> Result<(), horizon_render_api::RenderBackendError> {
-        self.queue_native_lod_removal(generation, key)?;
+        horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(self, generation, key)?;
         horizon_render_api::LodStreamBackend::upload_lods(self, std::time::Duration::MAX);
         Ok(())
     }
