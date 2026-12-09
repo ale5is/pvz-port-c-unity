@@ -410,7 +410,9 @@ void main() {
                             v_atlas_origin + half_texel,
                             v_atlas_origin + v_atlas_scale - half_texel);
     vec2 atlas_uv = mix(terrain_uv, v_uv, step(0.5, u_direct_uv));
-    vec4 color = texture2D(u_terrain_atlas, atlas_uv) * v_color;
+    vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
+    float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
+    vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     color.rgb *= texture2D(u_lightmap, light_uv).rgb;
