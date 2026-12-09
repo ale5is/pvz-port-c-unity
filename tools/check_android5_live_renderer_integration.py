@@ -979,6 +979,7 @@ for marker in (
     "eye_in_section: [f32; 3]",
     "Result<(), RenderBackendError>",
     "fn evict_native_columns(",
+    "fn update_native_occlusion(",
     "fn set_native_world_layout(",
     "fn native_lod_detail_revision(&self) -> u64",
     "pub trait NativeLodStreamBackend<Mesh>",
