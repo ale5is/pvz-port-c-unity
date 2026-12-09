@@ -75,7 +75,8 @@ int pavo_gles2_update_atlas_layer(
 int pavo_gles2_hud_initialize(
     PavoGles2Handle* handle,
     const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
-    const std::uint8_t* glint_rgba, int glint_width, int glint_height);
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
 int pavo_gles2_draw_hud(
     PavoGles2Handle* handle,
     float gui_width, float gui_height, float scale, float glint_alpha,
