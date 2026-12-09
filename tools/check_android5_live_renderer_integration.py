@@ -7,11 +7,18 @@ from pathlib import Path
 if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_live_renderer_integration.py <horizon-source-root>")
 root = Path(sys.argv[1]).resolve()
+repo_root = Path(__file__).resolve().parents[1]
 
 def read(relative: str) -> str:
     path = root / relative
     if not path.is_file():
-        raise SystemExit(f"BLOCKED: required source is missing: {relative}")
+        raise SystemExit(f"BLOCKED: required upstream source is missing: {relative}")
+    return path.read_text(encoding="utf-8")
+
+def read_repo(relative: str) -> str:
+    path = repo_root / relative
+    if not path.is_file():
+        raise SystemExit(f"BLOCKED: required repository source is missing: {relative}")
     return path.read_text(encoding="utf-8")
 
 blockers = []
@@ -763,7 +770,7 @@ native_stream_adapter = read("patches/horizon-078/gles2-native-stream-adapter.py
 native_lod_queue = read("patches/horizon-078/gles2-native-lod-queue.py")
 native_game_backend = read("patches/horizon-078/renderer-native-game-backend.py")
 lod_backend_checker = read("tools/check_android5_lod_backend.py")
-workflow = read(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
+workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
