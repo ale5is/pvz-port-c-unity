@@ -375,6 +375,7 @@ else:
         if marker not in native_build:
             blockers.append("GLES2 entity frame adapter is missing " + marker)
     terrain_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+    terrain_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
     if terrain_renderer_cpp.count("uniform float u_nether_lighting;") < 2:
         blockers.append("Both GLES2 fragment programs must declare the Nether lighting uniform")
     if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *") < 2:
