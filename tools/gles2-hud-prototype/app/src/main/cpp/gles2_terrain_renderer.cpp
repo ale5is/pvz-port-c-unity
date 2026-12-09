@@ -450,6 +450,8 @@ precision mediump float;
 #endif
 uniform sampler2D u_terrain_atlas;
 uniform sampler2D u_lightmap;
+uniform sampler2D u_glint_item;
+uniform float u_glint_alpha;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
@@ -462,6 +464,7 @@ varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
+varying mediump vec2 v_glint_uv;
 varying mediump float v_distance;
 uniform float u_nether_lighting;
 
@@ -520,6 +523,11 @@ void main() {
     float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
     vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * tint_alpha);
     if (color.a < 0.01) discard;
+    if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0) && u_glint_alpha > 0.0) {
+        vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);
+        color.rgb += glint.rgb * glint.rgb;
+        color.a = max(color.a, u_glint_alpha);
+    }
     float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
@@ -741,6 +749,8 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->nether_lighting = glGetUniformLocation(program, "u_nether_lighting");
     uniforms->terrain_atlas = glGetUniformLocation(program, "u_terrain_atlas");
     uniforms->lightmap = glGetUniformLocation(program, "u_lightmap");
+    uniforms->item_glint = glGetUniformLocation(program, "u_glint_item");
+    uniforms->glint_alpha = glGetUniformLocation(program, "u_glint_alpha");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
     const GLenum query_error = glGetError();
@@ -1551,7 +1561,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                        const float section_origin[3], const float camera_position[3],
                                        const float fog_color[4], const float fog_range[2],
                                              std::uint32_t lod_fade_code, std::uint32_t lod_level,
-                                             bool direct_uv, bool nether_lighting) {
+                                             bool direct_uv, bool nether_lighting,
+                                              GLuint item_glint_texture, float glint_alpha) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1572,6 +1583,12 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, lightmap_texture_);
     if (uniforms.lightmap >= 0) glUniform1i(uniforms.lightmap, 1);
+    if (uniforms.item_glint >= 0) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, item_glint_texture);
+        glUniform1i(uniforms.item_glint, 2);
+    }
+    if (uniforms.glint_alpha >= 0) glUniform1f(uniforms.glint_alpha, glint_alpha);
 
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     const GLsizei stride = sizeof(Gles2TerrainVertex);
@@ -1614,12 +1631,14 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
     const float camera_position[3], const float fog_color[4], const float fog_range[2],
+    GLuint item_glint_texture, float glint_alpha,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
     bool entity_shadow, bool nether_lighting) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
         !fog_color || !fog_range || !solid_program_ || !translucent_program_ ||
+        !item_glint_texture || !std::isfinite(glint_alpha) ||
         (water_mask && !water_mask_program_) ||
         (entity_shadow && !entity_shadow_program_) ||
         (additive && (see_through || polygon_offset || water_mask || entity_shadow)) ||
@@ -1735,7 +1754,8 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             (entity_shadow ? entity_shadow_uniforms_ : translucent_uniforms_);
         draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,
                           static_cast<GLsizei>(count), mvp, origin, camera_position,
-                          fog_color, fog_range, 0u, 0u, true, nether_lighting);
+                          fog_color, fog_range, 0u, 0u, true, nether_lighting,
+                          item_glint_texture, std::clamp(glint_alpha, 0.0f, 1.0f));
     }
     // The scoped draw-state guard restores depth, blend and program state.
     const GLenum draw_error = glGetError();
