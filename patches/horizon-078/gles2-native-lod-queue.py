@@ -460,7 +460,7 @@ for marker in (
     "pub(crate) fn queue_lod_mesh(",
     "Result<(), (String, crate::mesher::SectionMesh)>",
     "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
-    "return Err((error, mesh));",
+    "Err(error) => return Err((error, mesh)),",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "fn supports_cutout_columns(&self) -> bool { false }",
