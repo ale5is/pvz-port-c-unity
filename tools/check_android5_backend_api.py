@@ -28,6 +28,10 @@ required_api = (
     "pub trait RenderBackend<Frame>",
     "fn render_frame(",
     "fn request_screenshot(",
+    "fn take_screenshot_result(",
+    "fn take_latest_gpu_time(",
+    "fn take_gpu_times(",
+    "fn lod_distance_capped(",
     "fn resize(",
     "fn suspend_surface(",
     "fn recreate_surface(",
@@ -49,7 +53,7 @@ if "impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer" 
     raise SystemExit("FAIL: existing wgpu Renderer does not implement the shared API")
 adapter_marker = "impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer"
 adapter = gfx_source[gfx_source.index(adapter_marker):]
-for method in ("render_frame", "resize", "suspend_surface", "recreate_surface", "release_surface", "backend_info"):
+for method in ("render_frame", "resize", "suspend_surface", "recreate_surface", "release_surface", "request_screenshot", "take_screenshot_result", "take_latest_gpu_time", "take_gpu_times", "lod_distance_capped", "backend_info"):
     if f"fn {method}(" not in adapter:
         raise SystemExit(f"FAIL: wgpu backend adapter is missing {method}")
 if "window_generation_rejects_stale_and_future_work" not in sources or "window_generation_cannot_roll_back_or_be_zero" not in sources:
