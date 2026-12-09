@@ -526,9 +526,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 16];
+        }; 20];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 13, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -544,9 +544,13 @@ mod entity_vertex_tests {
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
         assert_eq!(output[0].opaque_layer, 35.0);
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(13)).unwrap();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(14)).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 2.0);
+        assert_eq!(output[0].opaque_layer, 14.0);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(13)).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output[0].position[0], 3.0);
         assert_eq!(output[0].opaque_layer, 13.0);
     }
 
@@ -656,7 +660,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-        additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, nether_lighting: i32,
+        additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -861,6 +865,7 @@ impl Backend {
         see_through: bool,
         polygon_offset: bool,
         water_mask: bool,
+        entity_shadow: bool,
         nether_lighting: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
@@ -868,7 +873,7 @@ impl Backend {
             pavo_gles2_draw_entity_batch(
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
-                i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(nether_lighting),
+                i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(nether_lighting),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -1979,7 +1984,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 13 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 13 && overlay != 14 && overlay != 35) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
@@ -2024,7 +2029,7 @@ impl Runtime {
         // be measured from the relative origin rather than the world camera.
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, false,
             frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
@@ -2033,7 +2038,16 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35),
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true, false, false,
+            frame.nether_lighting,
+        )?;
+        // Entity shadows use their own unlit shadow-colour shader, back-face
+        // culling, no depth writes, and a small forward-depth bias.
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(14),
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, true,
             frame.nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
@@ -2041,14 +2055,14 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(13),
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, true,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, true, false,
             frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true, false, false, false, false,
             frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -2057,7 +2071,7 @@ impl Runtime {
             frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, true, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, true, false, false, false,
             frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
