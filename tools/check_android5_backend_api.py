@@ -27,6 +27,7 @@ required_api = (
     "pub struct RenderBackendError",
     "pub trait RenderBackend<Frame>",
     "fn render_frame(",
+    "fn request_screenshot(",
     "fn resize(",
     "fn suspend_surface(",
     "fn recreate_surface(",
