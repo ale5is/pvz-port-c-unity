@@ -70,7 +70,7 @@ def patch_graphics(source: str) -> str:
     source = replace_idempotent(
         source,
         "    pub fn save(&self, dir: &Path) {\n        let _ = fs::write(dir.join(FILE), self.serialize());\n    }",
-        "    pub fn save(&self, dir: &Path) {\n        let budget = if cfg!(target_os = \"android\") { self.texture_budget_mib.max(96) } else { self.texture_budget_mib };\n        crate::sprites::set_texture_budget(budget);\n        let _ = fs::write(dir.join(FILE), self.serialize());\n    }",
+        "    pub fn save(&self, dir: &Path) {\n        crate::sprites::set_texture_budget(self.texture_budget_mib);\n        let _ = fs::write(dir.join(FILE), self.serialize());\n    }",
         "Android texture budget updates",
     )
     return source
@@ -156,7 +156,7 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     assert "g.entity_culling = cfg!(target_os = \"android\");" in patched_graphics
     assert "g.far_detail = if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full };" in patched_graphics
     assert "crate::sprites::set_texture_budget(g.texture_budget_mib);" in patched_graphics
-    assert "self.texture_budget_mib.max(96)" in patched_graphics
+    assert "crate::sprites::set_texture_budget(self.texture_budget_mib);" in patched_graphics
     assert patch_settings(patched_settings) == patched_settings
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
