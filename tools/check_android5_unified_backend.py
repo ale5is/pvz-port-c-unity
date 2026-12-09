@@ -19,6 +19,7 @@ required_api = (
     "pub type GameBackendHandle<'a, Frames, Mesh>",
     "game_backend_object_dispatches_borrowed_frames_and_terrain",
     "super::RenderBackend::request_screenshot(",
+    "super::RenderBackend::window_generation(backend)",
     "super::RenderBackend::take_screenshot_result(backend)",
     "super::RenderBackend::take_latest_gpu_time(backend)",
     "super::RenderBackend::take_gpu_times(backend)",
