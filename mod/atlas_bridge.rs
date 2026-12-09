@@ -181,6 +181,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     let dimension = native_player.as_ref().map(|p| p.dimension.to_owned());
     let key = world_key(game, settings);
     let world_changed = m::with(|state| state.world != key);
+    let dimension_changed = m::with(|state| state.map_dimension != dimension);
     m::with(|state| {
         state.load_world(key.clone(), dir.clone());
         let maps = match (&key, &dimension) {
@@ -189,7 +190,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
         };
         state.load_map(dimension.clone(), maps);
     });
-    if world_changed {
+    if world_changed || dimension_changed {
         // Drop the CPU-side image as well as blanking Horizon's GPU atlas.
         // Otherwise upload_minimap can republish the previous world's pixels
         // on the first frame after the player becomes available.
