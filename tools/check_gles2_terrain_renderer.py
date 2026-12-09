@@ -69,7 +69,7 @@ for label, candidate, markers in [
         "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
         "overlay_filter: &[u16]",
         "!overlay_filter.is_empty() && !overlay_filter.contains(&((quad[0].layer & 0xffff) as u16))",
-        "&[0, 7, 8, 33]",
+        "&[0, 7, 8]",
         "&[35]",
         "&[13]",
         "&[14]",
