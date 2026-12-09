@@ -35,9 +35,13 @@ queue-removal coalescing, byte/count preflight, stale-revision disposal, failed
 upload restoration and bounded drain progress. These are source-contract guards;
 they have not been executed as tests in this implementation pass.
 
-These are API-boundary improvements only. They do **not** mean that
-`gles2_egl::Runtime` implements `RenderBackend<Frame<'_>>`, that Game stores
-a native backend handle, or that the native frame pass graph exists. The
+These are API-boundary improvements only. Game now stores a boxed,
+lifetime-generic `GameBackendHandle`; the existing WGPU renderer is coerced
+into that slot at the event-thread Loading-to-Game handoff, while Loading
+retains its concrete WGPU fallback owner. This removes the concrete WGPU type
+from Game's renderer field, but it does **not** mean that
+`gles2_egl::Runtime` implements `GameRenderBackend`, that the native frame
+pass graph exists, or that Game can yet receive a GLES2 runtime. The
 Loading-to-Game guard must remain in place until those implementations are
 real.
 
