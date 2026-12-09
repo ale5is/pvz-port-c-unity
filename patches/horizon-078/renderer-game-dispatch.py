@@ -19,12 +19,12 @@ for marker in ("pub trait RenderBackend<Frame>", "fn render_frame(", "fn resize(
 
 normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
-game_normal_new = """horizon_client::spans::time("renderer", || {
+game_normal_new = """{
                     renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)
                         .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
                     horizon_render_api::RenderBackend::render_frame(renderer, &frame)
                         .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
-                })"""
+                }"""
 loading = "return renderer.render(&loading_frame(&hud));"
 loading_new = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
 normal_count = game_text.count(normal)
