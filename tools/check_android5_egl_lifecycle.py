@@ -158,6 +158,10 @@ require(
     "All newly created EGL contexts use checked cleanup before their handles are cleared",
     (
         "bool destroy_owned_context(PavoEglOwner* owner, const char* operation)",
+        "if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE)",
+        "set_error(owner, operation, error);",
+        "Keep the handle so a later lifecycle operation can retry destruction.",
+        "owner->context = EGL_NO_CONTEXT;",
         "eglDestroyContext after failed make-current",
         "eglDestroyContext after context-generation overflow",
         "eglDestroyContext after failed resume make-current",
@@ -173,10 +177,7 @@ require(
     "Lost EGL context destruction preserves the handle and blocks replacement on cleanup failure",
     (
         "bool invalidate_lost_context(PavoEglOwner* owner)",
-        "if (eglDestroyContext(owner->display, owner->context) != EGL_TRUE)",
-        'set_error(owner, "eglDestroyContext while invalidating lost context", error);',
-        "return false;",
-        "owner->context = EGL_NO_CONTEXT;",
+        'return destroy_owned_context(owner, "eglDestroyContext while invalidating lost context");',
     ),
 )
 require(
