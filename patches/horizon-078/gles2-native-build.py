@@ -442,6 +442,23 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn entity_converter_preserves_armor_glint_uv_when_filtered() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.5, 0.25], layer: 36,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.125, -0.375],
+        }; 4];
+        let mut output = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[36]).unwrap();
+        assert_eq!(output.len(), 6);
+        for vertex in &output {
+            assert_eq!(vertex.opaque_layer, 36.0);
+            assert_eq!(vertex.entity_tier, 0.0);
+            assert_eq!(vertex.glint_uv, [0.125, -0.375]);
+        }
+    }
+
+    #[test]
     fn entity_converter_preserves_vertex_alpha_byte() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
