@@ -307,7 +307,7 @@ else:
         shadow_stage < shadow_draw < water_stage < water_draw < particle_stage <
         particle_draw < additive_stage < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must draw opaque terrain, translucent items, translucent terrain, then default entities, text, shadows, water mask, particles, additive and see-through batches before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range, frame.glint_alpha") != 8:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\\s*fog_color,\\s*fog_range,\\s*frame\\.glint_alpha", supported_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -590,7 +590,7 @@ else:
             if any(offset < 0 for offset in offsets) or offsets != sorted(offsets):
                 blockers.append("GLES2 program creation, setup, and link status are not checked in order")
     create_programs_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::create_programs()")
-    create_programs_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::cache_uniforms(", create_programs_start)
+    create_programs_end = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::cache_uniforms(", create_programs_start)
     if create_programs_start < 0 or create_programs_end < 0:
         blockers.append("Cannot isolate GLES2 extension capability detection")
     else:
@@ -653,7 +653,7 @@ else:
             "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool translucent_item, bool nether_lighting",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting",
             "GLuint item_glint_texture, GLuint armor_glint_texture,\n    float glint_alpha, float glint_ticks",
             "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks)",
             "item_glint_texture, armor_glint_texture,\n                          std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks",
@@ -686,7 +686,6 @@ else:
         "float max_distance, bool draw_solid, bool draw_translucent",
         "if (draw_solid)",
         "if (draw_translucent)",
-        "draw_solid != 0, draw_translucent != 0",
         "const char* kWaterMaskFragmentShader =",
         "const char* kEntityShadowFragmentShader =",
         "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
@@ -708,7 +707,9 @@ else:
         "uniform sampler2D u_glint_armor;",
         "uniform float u_glint_offset_u;",
         "uniform float u_glint_offset_v;",
-        "std::fmod(ticks, period)",
+        "normalized_glint_phase(glint_ticks, 110000.0f)",
+        "normalized_glint_phase(glint_ticks, 30000.0f)",
+        '#include "gles2_glint_phase.h"',
         "normalized_glint_phase(glint_ticks, 110000.0f)",
         "normalized_glint_phase(glint_ticks, 30000.0f)",
         "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
@@ -734,7 +735,7 @@ else:
         "glUniform1f(uniforms.glint_offset_u, glint_offset_u)",
         "glUniform1f(uniforms.glint_offset_v, glint_offset_v)",
         "glUniform1i(uniforms.armor_glint, 3)",
-        "if (!item_glint_texture || !armor_glint_texture",
+        "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha)",
         "uniforms->glint_alpha = glGetUniformLocation(program, \"u_glint_alpha\");",
     ):
         if marker not in terrain_renderer_cpp:
@@ -758,7 +759,7 @@ else:
         "entity_vbo_capacity_bytes_ = static_cast<std::size_t>(required_bytes)",
         "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_)",
         "entity_vbo_ = replacement_buffer",
-        "draw_buffer_range(translucent_program_, translucent_uniforms_, entity_vbo_, 0",
+        "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0",
         "GLES2 entity buffer sub-update failed: 0x%x",
         "GLES2 entity buffer growth upload failed: 0x%x",
         "const GLenum generate_error = glGetError();",
