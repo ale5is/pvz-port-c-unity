@@ -121,10 +121,12 @@ else:
         "copy_entity_vertices(frame.entities, frame.dynamic_lights)",
         "copy_entity_vertices(frame.additive, frame.dynamic_lights)",
         "pub(crate) struct Gles2EntityVertex",
-        "size_of::<Gles2EntityVertex>() == 56",
-        "offset_of!(Gles2EntityVertex, glint_uv) == 48",
+        "size_of::<Gles2EntityVertex>() == 60",
+        "offset_of!(Gles2EntityVertex, entity_tier) == 48",
+        "offset_of!(Gles2EntityVertex, glint_uv) == 52",
         "glint_uv: vertex.glint_uv",
         "opaque_layer: (vertex.layer & 0xffff) as f32",
+        "entity_tier: ((vertex.layer >> 16) & 0xff) as f32",
         "entity_converter_preserves_glint_uv_and_full_overlay_id",
         "entity_converter_rejects_non_finite_glint_uv",
         "entity_quads_keep_camera_relative_positions_and_expand_to_triangles",
@@ -167,10 +169,14 @@ else:
         blockers.append("Entity HDR alpha flags do not retain sufficient varying precision")
     if "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));" not in terrain_renderer_cpp:
         blockers.append("Entity alpha flags are incorrectly treated as tint opacity")
-    if "offsetof(Gles2TerrainVertex, glint_uv) == 48" not in terrain_renderer_h or "sizeof(Gles2TerrainVertex) == 56" not in terrain_renderer_h:
-        blockers.append("GLES2 entity vertex ABI does not reserve the appended glint UV pair")
-    if terrain_renderer_cpp.count("floor(v_opaque + 0.5)") < 2:
+    if ("offsetof(Gles2TerrainVertex, entity_tier) == 48" not in terrain_renderer_h or
+        "offsetof(Gles2TerrainVertex, glint_uv) == 52" not in terrain_renderer_h or
+        "sizeof(Gles2TerrainVertex) == 60" not in terrain_renderer_h):
+        blockers.append("GLES2 entity vertex ABI does not preserve overlay, HDR tier and glint UV")
+    if terrain_renderer_cpp.count("floor(v_opaque.x + 0.5)") < 2:
         blockers.append("GLES2 shaders do not preserve the full entity overlay id")
+    if "glVertexAttribPointer(6, 2, GL_FLOAT, GL_FALSE" not in terrain_renderer_cpp:
+        blockers.append("GLES2 attribute 6 must transport both overlay id and HDR tier")
     if terrain_renderer_cpp.count("float flags = floor(v_color.a * 255.0 + 0.5);") < 2:
         blockers.append("GLES2 shaders do not decode entity HDR tier from source colour alpha")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
