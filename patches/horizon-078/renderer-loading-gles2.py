@@ -272,48 +272,17 @@ game_backend = """/// Renderer operations owned by the live Game event loop.
 trait GameRendererBackend:
     horizon_render_api::GameRenderBackend<
         horizon_client_render::gfx::HorizonFrameFamily,
-        horizon_client_render::mesher::SectionMesh,
+        horizon_client::mesher::SectionMesh,
     >
 {
+    /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
-    fn screen_size(&self) -> [u32; 2];
-    fn lod_distance_capped(&self, distance: u32) -> u32;
-    fn drawn_section_count(&self) -> usize;
-    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>>;
-    fn has_pending_screenshot(&self) -> bool;
-    fn request_screenshot(&mut self, request: horizon_client::gfx::ScreenshotRequest) -> bool;
-    fn last_wait_duration(&self) -> std::time::Duration;
-    fn take_latest_gpu_time(&mut self) -> Option<f32>;
-    fn take_gpu_times(&mut self) -> Vec<f32>;
-    fn last_encode_duration(&self) -> std::time::Duration;
-    fn wait_idle(&self);
-    fn adapter_name(&self) -> &str;
-    fn backend_name(&self) -> String;
-    fn is_gl_backend(&self) -> bool;
-    fn is_vulkan_backend(&self) -> bool;
-    fn is_suspended(&self) -> bool;
-    fn restore_after_renderer_handoff(&mut self);
 }
 
 impl GameRendererBackend for Renderer {
-    fn configure_hud(&mut self, atlas: &HudAtlas) { Renderer::configure_hud(self, atlas); }
-    fn screen_size(&self) -> [u32; 2] { Renderer::screen_size(self) }
-    fn lod_distance_capped(&self, distance: u32) -> u32 { Renderer::lod_distance_capped(self, distance) }
-    fn drawn_section_count(&self) -> usize { Renderer::drawn_section_count(self) }
-    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> { Renderer::take_screenshot_result(self) }
-    fn has_pending_screenshot(&self) -> bool { Renderer::has_pending_screenshot(self) }
-    fn request_screenshot(&mut self, request: horizon_client::gfx::ScreenshotRequest) -> bool { Renderer::request_screenshot(self, request) }
-    fn last_wait_duration(&self) -> std::time::Duration { Renderer::last_wait_duration(self) }
-    fn take_latest_gpu_time(&mut self) -> Option<f32> { Renderer::take_latest_gpu_time(self) }
-    fn take_gpu_times(&mut self) -> Vec<f32> { Renderer::take_gpu_times(self) }
-    fn last_encode_duration(&self) -> std::time::Duration { Renderer::last_encode_duration(self) }
-    fn wait_idle(&self) { Renderer::wait_idle(self); }
-    fn adapter_name(&self) -> &str { Renderer::adapter_name(self) }
-    fn backend_name(&self) -> String { Renderer::backend_name(self) }
-    fn is_gl_backend(&self) -> bool { Renderer::is_gl_backend(self) }
-    fn is_vulkan_backend(&self) -> bool { Renderer::is_vulkan_backend(self) }
-    fn is_suspended(&self) -> bool { Renderer::is_suspended(self) }
-    fn restore_after_renderer_handoff(&mut self) { Renderer::restore_after_renderer_handoff(self); }
+    fn configure_hud(&mut self, atlas: &HudAtlas) {
+        Renderer::configure_hud(self, atlas);
+    }
 }
 
 """
@@ -324,10 +293,28 @@ elif "impl GameRendererBackend for Renderer" not in source:
     raise SystemExit("Game backend trait exists without its WGPU adapter")
 
 game_field = "    renderer: Option<Renderer>,"
-if source.count(game_field) < 2:
-    raise SystemExit(f"Expected Game and Loading renderer fields, found {source.count(game_field)}")
-if "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in source:
-    source = source.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
+backend_field = (
+    "    renderer: Option<Box<horizon_render_api::GameBackendHandle<"
+    "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
+)
+game_owner_start = source.find("struct Game<'a> {")
+game_owner_end = source.find("\\n}", game_owner_start)
+if game_owner_start < 0 or game_owner_end < 0:
+    raise SystemExit("Could not isolate Game renderer field before GLES2 handoff")
+game_owner = source[game_owner_start:game_owner_end]
+if game_field in game_owner:
+    if game_owner.count(game_field) != 1:
+        raise SystemExit("Game concrete renderer field is ambiguous")
+    game_owner = game_owner.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
+elif backend_field in game_owner:
+    game_owner = game_owner.replace(backend_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
+elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in game_owner:
+    raise SystemExit("Game renderer field is neither concrete nor a backend-neutral handle")
+source = source[:game_owner_start] + game_owner + source[game_owner_end:]
+loading_start = source.find("struct Loading {")
+loading_end = source.find("\\n}", loading_start)
+if loading_start < 0 or loading_end < 0 or game_field not in source[loading_start:loading_end]:
+    raise SystemExit("Loading must retain its separate concrete WGPU fallback renderer")
 
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
 next_app_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
