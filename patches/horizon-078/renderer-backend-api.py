@@ -122,6 +122,13 @@ pub trait RenderBackend<Frame> {
     fn suspend_surface(&mut self);
     fn recreate_surface(&mut self) -> Result<(), RenderBackendError>;
     fn release_surface(&mut self);
+    /// Queue a backend-neutral screenshot request; false means one is already pending.
+    fn request_screenshot(
+        &mut self,
+        path: std::path::PathBuf,
+        size: Option<[u32; 2]>,
+        scaled: bool,
+    ) -> bool;
     fn backend_info(&self) -> BackendInfo;
 }
 
@@ -251,6 +258,15 @@ impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {
 
     fn release_surface(&mut self) {
         Renderer::release_surface(self);
+    }
+
+    fn request_screenshot(
+        &mut self,
+        path: std::path::PathBuf,
+        size: Option<[u32; 2]>,
+        scaled: bool,
+    ) -> bool {
+        Renderer::request_screenshot(self, crate::gfx::ScreenshotRequest { path, size, scaled })
     }
 
     fn backend_info(&self) -> horizon_render_api::BackendInfo {
