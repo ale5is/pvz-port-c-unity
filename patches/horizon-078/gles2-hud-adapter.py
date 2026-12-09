@@ -176,8 +176,11 @@ mod tests {
         assert_eq!(frame.vertices.len(), 1);
         assert_eq!([frame.atlas_width, frame.atlas_height], [1024, 1024]);
         assert_eq!(frame.atlas_rgba.len(), 1024 * 1024 * 4);
+        assert!(frame.glint_width > 0 && frame.glint_height > 0);
+        assert!(frame.glint_armor_width > 0 && frame.glint_armor_height > 0);
         assert_eq!(frame.glint_rgba.len(), (frame.glint_width * frame.glint_height * 4) as usize);
         assert_eq!(frame.glint_armor_rgba.len(), (frame.glint_armor_width * frame.glint_armor_height * 4) as usize);
+        assert_ne!(frame.glint_rgba.as_ptr(), frame.glint_armor_rgba.as_ptr());
         assert_eq!(frame.vertices[0].position, [12.0, 24.0]);
         assert_eq!(frame.vertices[0].uv, [0.25, 0.75]);
         assert_eq!(frame.vertices[0].color, [0x11, 0x22, 0x33, 0x44]);
