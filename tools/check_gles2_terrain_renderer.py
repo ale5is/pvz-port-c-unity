@@ -133,7 +133,7 @@ required_source = [
     "range.first, range.second",
     "index <= 7",
     "glEnableVertexAttribArray(7)",
-    "glDepthFunc(GL_LEQUAL)",
+    "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
     "glDepthMask(GL_FALSE)",
     "glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)",
     "v_material.x * 119.0",
