@@ -65,6 +65,28 @@ for marker in (
 ):
     if marker not in frame:
         blockers.append("Shared CPU FrameFamily identity is missing " + marker)
+for marker in (
+    "pub glint_alpha: f32,",
+    "pub glint_ticks: f32,",
+    "pub colored_lights: &'a [crate::dynamic_light::Colored],",
+    "pub emissive_layers: &'a [[u32; 4]],",
+    "pub entities: &'a [Vertex],",
+    "pub entity_spans: &'a [EntitySpan],",
+    "pub dynamic_lights: &'a [[f32; 4]],",
+    "pub additive: &'a [Vertex],",
+    "pub see_through: &'a [Vertex],",
+    "pub shadow_only: &'a [Vertex],",
+    "pub struct EntitySpan {",
+    "pub start: u32,",
+    "pub stage: u32,",
+    "pub id: i32,",
+    "pub translucent: bool,",
+    "pub hidden: bool,",
+    "pub player: bool,",
+    "pub emissive: bool,",
+):
+    if marker not in frame:
+        blockers.append("CPU Frame or EntitySpan contract changed; re-audit GLES2 frame adapter: " + marker)
 native_game_contract = (
     "pub trait NativeGameRenderBackend<Frames: FrameFamily, Mesh>",
     "pub type NativeGameBackendHandle<'a, Frames, Mesh>",
@@ -116,17 +138,11 @@ entity_batch = read("crates/horizon-client-render/src/gfx/entity_batch.rs")
 pack_draw = read("crates/horizon-client-render/src/gfx/pack_draw.rs")
 pack_post = read("crates/horizon-client-render/src/gfx/pack_post.rs")
 for marker in (
-    "pub struct EntitySpan {",
-    "pub start: u32,",
-    "pub stage: u32,",
-    "pub id: i32,",
-    "pub translucent: bool,",
-    "pub hidden: bool,",
-    "pub player: bool,",
-    "pub emissive: bool,",
+    "pub use crate::frame::EntitySpan;",
+    "EntitySpan::hide",
 ):
     if marker not in pack_draw:
-        blockers.append("Pinned shader-pack EntitySpan contract changed; re-audit native entity routing: " + marker)
+        blockers.append("Pinned shader-pack EntitySpan re-export changed; re-audit native entity routing: " + marker)
 for marker in (
     "pub fn prepare_entities(",
     "spans: &[super::pack_draw::EntitySpan]",
@@ -156,20 +172,6 @@ for marker in (
 egl = read("crates/horizon-client/src/android/gles2_egl.rs")
 lightmap = read("crates/horizon-client-render/src/gles2_lightmap.rs")
 gfx = read("crates/horizon-client-render/src/gfx.rs")
-for marker in (
-    "pub glint_alpha: f32,",
-    "pub glint_ticks: f32,",
-    "pub colored_lights: &'a [crate::dynamic_light::Colored],",
-    "pub emissive_layers: &'a [[u32; 4]],",
-    "pub entities: &'a [Vertex],",
-    "pub entity_spans: &'a [pack_draw::EntitySpan],",
-    "pub dynamic_lights: &'a [[f32; 4]],",
-    "pub additive: &'a [Vertex],",
-    "pub see_through: &'a [Vertex],",
-    "pub shadow_only: &'a [Vertex],",
-):
-    if marker not in gfx:
-        blockers.append("Pinned Horizon Frame entity/light inputs changed; re-audit GLES2 frame adapter: " + marker)
 oit = read("crates/horizon-client-render/src/gfx/oit.rs")
 for marker in (
     "const BOUNDS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;",
