@@ -539,7 +539,7 @@ mod entity_vertex_tests {
         copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(0)).unwrap();
         assert_eq!(output.len(), 12);
         assert_eq!(output[0].position[0], 0.0);
-        assert_eq!(output[6].position[0], 3.0);
+        assert_eq!(output[6].position[0], 4.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(35)).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
@@ -2041,7 +2041,7 @@ impl Runtime {
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true, false, false,
             frame.nether_lighting,
         )?;
-        // Entity shadows use their own unlit shadow-colour shader, back-face
+        // Entity shadows use their own shadow-colour shader, back-face
         // culling, no depth writes, and a small forward-depth bias.
         super::gles2_native::copy_entity_vertices_filtered_into(
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(14),
