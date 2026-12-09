@@ -81,8 +81,8 @@ for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", 
 
 runtime_impl = egl_text.split("impl Runtime {", 1)[1]
 runtime_resume = runtime_impl.split("pub(crate) fn resume", 1)[1].split("pub(crate) fn is_initialized", 1)[0]
-resume_order = ("let generation = self.egl.resume(window)?;", "let context_changed = generation != self.context_generation;", "if context_changed {", "self.renderer = super::gles2_native::Backend::new()?;", "self.context_generation = generation;", "self.initialized = false;", "if self.initialized {" , "return Ok(context_changed);", "let restore = (|| -> Result<(), String> {", "if let Err(error) = restore {", "return Err(error);", "self.initialized = true;")
-if "self.renderer.upload_section(key, &solid, &translucent, &ranges)?;" not in egl_text or "self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });" not in egl_text:
+resume_order = ("let generation = self.egl.resume(window)?;", "let context_changed = generation != self.context_generation;", "if context_changed {", "self.renderer = super::gles2_native::Backend::new()?;", "self.initialized = false;", "if self.initialized {", "return Ok(context_changed);", "let restore = (|| -> Result<(), String> {", "if let Err(error) = restore {", "return Err(error);", "self.initialized = true;", "self.context_generation = generation;")
+if "let replacement = CachedSection { solid, translucent, ranges };" not in egl_text or "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;" not in egl_text or "self.cached_sections.insert(key, replacement);" not in egl_text:
     raise SystemExit("FAIL: terrain staging allocations are not moved into the recovery cache after successful upload")
 if "cached_solid.extend_from_slice(solid)" in egl_text or "cached_translucent.extend_from_slice(translucent)" in egl_text:
     raise SystemExit("FAIL: terrain recovery cache duplicates staging buffers")
