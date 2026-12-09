@@ -221,10 +221,6 @@ jobs:
           python3 patches/horizon-078/renderer-unified-lod-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
-      - name: Compile-test boxed Game backend dispatch before the live-frame gate
-        working-directory: ${{ runner.temp }}/horizon-078
-        run: cargo test -p horizon-render-api
-
       - name: Install generation-safe native GLES2 terrain and LOD adapters
         run: |
           python3 patches/horizon-078/gles2-native-stream-adapter.py "$RUNNER_TEMP/horizon-078"
@@ -244,6 +240,10 @@ jobs:
         run: |
           python3 patches/horizon-078/renderer-opaque-context.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_replacement_context.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Compile-test boxed Game backend dispatch before the live-frame gate
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: cargo test -p horizon-render-api
 
       - name: Connect Android launcher UI to native GLES2
         run: python3 patches/horizon-078/launcher-gles2-ui.py "$RUNNER_TEMP/horizon-078"
