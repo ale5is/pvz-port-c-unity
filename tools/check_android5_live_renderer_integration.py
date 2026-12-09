@@ -582,6 +582,13 @@ else:
             "glDepthMask(GL_FALSE);",
             "draw_buffer_range(translucent_program_, translucent_uniforms_",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+        "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
+        "glCullFace(static_cast<GLenum>(cull_mode_))",
+            "bool additive, bool see_through, bool nether_lighting",
+            "(additive && see_through)",
+            "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+            "glEnable(GL_CULL_FACE);",
+            "glCullFace(GL_BACK);",
         ):
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
