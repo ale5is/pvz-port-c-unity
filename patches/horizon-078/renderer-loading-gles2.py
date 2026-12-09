@@ -226,10 +226,13 @@ source = once(source,
         }
         let handoff_at = Instant::now();""",
     "Preflight native Game backend before consuming Loading state")
-source = once(source,
-    "        #[cfg(target_os = \"android\")]\n        if self.gles2.is_some() {\n            return Err(\"Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet\".into());\n        }\n        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
-    "        let renderer_at = Instant::now();\n        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {",
-    "Remove late fail-closed guard after state mutation")
+late_guard = """        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
+        }
+"""
+if late_guard in source:
+    source = source.replace(late_guard, "", 1)
 
 source = once(source,
     """            App::Loading(loading) => {
