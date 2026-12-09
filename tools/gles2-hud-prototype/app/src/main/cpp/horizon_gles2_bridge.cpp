@@ -190,7 +190,7 @@ extern "C" int pavo_gles2_draw_entity_batch(
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[2], int additive,
-    int see_through, int nether_lighting) {
+    int see_through, int polygon_offset, int nether_lighting) {
     if (!handle || !handle->initialized || (vertex_count && !vertices) ||
         !mvp || !camera_position || !fog_color || !fog_range) {
         set_error(handle, "Invalid or uninitialized GLES2 entity batch");
@@ -198,7 +198,7 @@ extern "C" int pavo_gles2_draw_entity_batch(
     }
     if (!handle->renderer.draw_entity_batch(
             vertices, vertex_count, mvp, camera_position, fog_color, fog_range,
-            additive != 0, see_through != 0, nether_lighting != 0)) {
+            additive != 0, see_through != 0, polygon_offset != 0, nether_lighting != 0)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }
