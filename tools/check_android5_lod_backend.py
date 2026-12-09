@@ -107,8 +107,8 @@ for marker in (
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(bytes)",
-    "Pending GLES2 LOD queue byte accounting underflow after upload",
+    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "Pending GLES2 LOD queue byte accounting underflow before upload",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
 for marker in (
@@ -127,6 +127,12 @@ queue_end = e.find("pub(crate) fn window_generation(", queue_start)
 queue_body = e[queue_start:queue_end]
 if queue_start < 0 or queue_end < 0:
     raise SystemExit("FAIL: cannot isolate bounded LOD upload scheduling")
+preflight = queue_body.find("self.pending_lod_bytes.checked_sub(*bytes)")
+pop = queue_body.find("self.pending_lods.pop_front()")
+upload = queue_body.find("self.upload_lod_mesh(")
+commit = queue_body.find("self.pending_lod_bytes = next_pending_bytes;")
+if min(preflight, pop, upload, commit) < 0 or not preflight < pop < upload < commit:
+    raise SystemExit("FAIL: queued LOD accounting must preflight before pop/upload and commit only after success")
 if "self.pending_lod_bytes.saturating_sub(" in queue_body:
     raise SystemExit("FAIL: LOD queue hides byte-accounting underflow with saturating subtraction")
 if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(bytes)" not in queue_body:
