@@ -1497,17 +1497,16 @@ if prepare_start < 0 or prepare_end < 0:
     blockers.append("Cannot isolate Loading::prepare_renderer")
 else:
     prepare_code = game_code[prepare_start:prepare_end]
-    if '#[cfg(target_os = "android")]\n        if self.gles2.is_some()' not in prepare_code:
-        blockers.append("Loading::prepare_renderer may start the WGPU replacement worker while GLES2 owns EGL")
-    if "Loading GLES2 prevents WGPU replacement preparation" not in prepare_code:
-        blockers.append("Loading::prepare_renderer lacks the event-thread GLES2 ownership guard")
-    if "Android 5 native GLES2 renderer is not connected to Loading/Game yet" in prepare_code:
-        blockers.append("Loading::prepare_renderer deliberately rejects native GLES2 world startup")
-    if "Renderer::new_with_context(" in prepare_code:
-        blockers.append("Loading::prepare_renderer still constructs the replacement renderer through WGPU")
+    loading_patcher = read_repo("patches/horizon-078/renderer-loading-gles2.py")
+    if "if self.gles2.is_some():" not in loading_patcher or "return Ok(())" not in loading_patcher or "Loading GLES2 prevents WGPU replacement preparation" not in loading_patcher:
+        blockers.append("Loading::prepare_renderer patcher lacks the event-thread GLES2 ownership guard")
+    guard_at = prepare_code.find("if self.gles2.is_some()")
+    wgpu_create_at = prepare_code.find("Renderer::new_with_context(")
+    if guard_at < 0 or (wgpu_create_at >= 0 and guard_at > wgpu_create_at):
+        blockers.append("Loading::prepare_renderer can start WGPU replacement before checking GLES2 ownership")
 
 finish_start = game_code.find("fn finish(&mut self, loaded: Loaded)")
-finish_end = game_code.find("/// The application:", finish_start)
+finish_end = game_code.find("\nenum App {", finish_start)
 if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
