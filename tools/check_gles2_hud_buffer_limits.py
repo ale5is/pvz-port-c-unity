@@ -242,7 +242,7 @@ program_create = link_body.find("GLuint program = glCreateProgram();")
 clear_before_create = link_body.rfind("clear_gl_errors();", 0, program_create)
 if not (0 <= clear_before_create < program_create):
     raise SystemExit("BLOCKED: terrain program allocation must clear stale GL errors first")
-allocation_guard = link_body.find("if (!program)")
+allocation_guard = link_body.find("if (create_error != GL_NO_ERROR || !program)")
 first_attach = link_body.find("glAttachShader(program, vertex_shader)")
 cleanup_vertex = link_body.find("glDeleteShader(vertex_shader);", allocation_guard)
 cleanup_fragment = link_body.find("glDeleteShader(fragment_shader);", allocation_guard)
