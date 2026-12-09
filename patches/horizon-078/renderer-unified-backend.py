@@ -75,6 +75,12 @@ object_test = """
     }
 
     #[allow(dead_code)]
+    fn game_backend_handle_can_be_owned_by_game(
+        _backend: Box<super::GameBackendHandle<'static, BorrowedFrameFamily, Vec<u8>>>,
+    ) {
+    }
+
+    #[allow(dead_code)]
     fn game_backend_object_dispatches_borrowed_frames_and_terrain(
         backend: &mut super::GameBackendHandle<'_, BorrowedFrameFamily, Vec<u8>>,
         frame: &BorrowedFrame<'_>,
