@@ -886,6 +886,7 @@ if "pub(crate) fn window_generation(&self) -> WindowGeneration" not in native_bu
 # Native streaming is deliberately a separate event-thread contract;
 # do not force the !Send Runtime into the legacy WGPU convenience traits.
 for marker in (
+    "fn set_native_cutout_columns(",
     "fn queue_native_lod(",
     "Result<(), (RenderBackendError, Mesh)>",
     "fn queue_native_lod_removal(",
