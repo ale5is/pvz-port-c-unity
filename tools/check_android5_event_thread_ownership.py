@@ -33,7 +33,7 @@ launcher_open = section(launcher, "fn open(&mut self", "fn request_back(", "Laun
 blockers = []
 spawn = prepare.find(".spawn(move ||")
 guard = re.search(
-    r'#\[cfg\(target_os = "android"\)\]\s*if self\.gles2\.is_some\(\)\s*\{\s*return Ok\(\);',
+    r'#\[cfg\(target_os = "android"\)\]\s*if self\.gles2\.is_some\(\)\s*\{\s*return Ok\(\(\)\);',
     prepare,
     re.S,
 )
