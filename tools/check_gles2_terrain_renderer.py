@@ -29,10 +29,10 @@ for label, candidate, markers in [
         "handle->renderer.abandon_context();",
         "handle->initialized = false;",
     )),
-    ("native bridge see-through entity ABI", bridge_header, ("int see_through, int nether_lighting);",)),
+    ("native bridge see-through entity ABI", bridge_header, ("int see_through, int polygon_offset, int nether_lighting);",)),
     ("native bridge see-through entity ABI implementation", bridge_source, (
-        "int see_through, int nether_lighting)",
-        "additive != 0, see_through != 0, nether_lighting != 0",
+        "int see_through, int polygon_offset, int nether_lighting)",
+        "additive != 0, see_through != 0, polygon_offset != 0, nether_lighting != 0",
     )),
     ("native bridge partial-initialization cleanup", bridge_source, (
         "void pavo_gles2_destroy(PavoGles2Handle* handle)",
@@ -92,7 +92,7 @@ required_header = [
     "sizeof(Gles2TerrainVertex) == 60",
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
-    "bool additive = false, bool see_through = false,",
+    "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false,",
 ]
 required_source = [
     "class TextureUploadState",
@@ -111,10 +111,17 @@ required_source = [
     "glBufferData(GL_ARRAY_BUFFER",
     "class ArrayBufferUploadState",
     "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
+    "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
+    "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
+    "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
     "glCullFace(static_cast<GLenum>(cull_mode_))",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
     "glDepthMask(!additive && !see_through);",
+    "if (polygon_offset)",
+    "glPolygonOffset(1.0f, 10.0f);",
     "glCullFace(GL_BACK);",
+    "glEnable(GL_POLYGON_OFFSET_FILL);",
+    "glPolygonOffset(1.0f, 10.0f);",
     "glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer_binding_)",
     "glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous_array_buffer_binding_))",
     "void Gles2TerrainRenderer::cache_uniforms",
@@ -453,8 +460,9 @@ entity_draw_start = source.index("bool Gles2TerrainRenderer::draw_entity_batch("
 entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw_start)
 entity_draw = source[entity_draw_start:entity_draw_end]
 for item in [
-    "bool additive, bool see_through, bool nether_lighting",
-    "(additive && see_through)",
+    "bool additive, bool see_through, bool polygon_offset, bool nether_lighting",
+    "(additive && (see_through || polygon_offset))",
+    "(see_through && polygon_offset)",
     "if (see_through)",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
