@@ -84,7 +84,7 @@ public:
                            const float* mvp, const float camera_position[3],
                            const float fog_color[4], const float fog_range[2],
                            bool additive = false, bool see_through = false,
-                           bool nether_lighting = false);
+                           bool polygon_offset = false, bool nether_lighting = false);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[2]);
