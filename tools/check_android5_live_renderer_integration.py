@@ -553,7 +553,7 @@ else:
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
         "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));",
         "texel.a * tint_alpha",
-        "clear_gl_errors();\n    const GLsizeiptr required_bytes =",
+        "const GLsizeiptr required_bytes =\n        static_cast<GLsizeiptr>(count * sizeof(Gles2TerrainVertex));\n    clear_gl_errors();",
         "const GLenum allocation_error = glGetError();",
         "if (!replacement_buffer || allocation_error != GL_NO_ERROR)",
         "Could not allocate reusable GLES2 entity buffer (GL 0x%x)",
@@ -777,6 +777,22 @@ for marker in (
 ):
     if marker not in terrain_renderer_h:
         blockers.append("Reusable GLES2 entity VBO state is missing " + marker)
+entity_abandon_start = terrain_renderer_cpp.find("void Gles2TerrainRenderer::abandon_context() noexcept")
+entity_abandon_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::release()", entity_abandon_start)
+entity_release_start = entity_abandon_end
+entity_release_end = terrain_renderer_cpp.find("}  // namespace pavo", entity_release_start)
+if entity_abandon_start < 0 or entity_abandon_end < 0 or entity_release_end < 0:
+    blockers.append("Cannot isolate reusable GLES2 entity VBO context lifecycle")
+else:
+    abandon_code = terrain_renderer_cpp[entity_abandon_start:entity_abandon_end]
+    release_code = terrain_renderer_cpp[entity_release_start:entity_release_end]
+    for marker in ("entity_vbo_ = 0;", "entity_vbo_capacity_bytes_ = 0;"):
+        if marker not in abandon_code:
+            blockers.append("EGL context abandonment does not clear reusable entity VBO state: " + marker)
+        if marker not in release_code:
+            blockers.append("GLES2 renderer release does not clear reusable entity VBO state: " + marker)
+    if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_code:
+        blockers.append("GLES2 renderer release does not delete the reusable entity VBO")
 hud_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
 hud_draw_end = hud_renderer_cpp.find("\\nvoid Gles2HudRenderer::release", hud_draw_start)
