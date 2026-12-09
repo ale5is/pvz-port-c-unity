@@ -360,8 +360,9 @@ void main() {
         light = vec3(1.0);
     }
     // Vertex colour alpha carries packed flags, not entity emission. Horizon
-    // transports the entity emissive tier separately in Vertex::layer bits 16..23;
-    // its additive emissive pass is not implemented by this material pass.
+    // transports the HDR tier separately in Vertex::layer bits 16..23.
+    // Horizon marks HDR entity pixels in a later alpha-only framebuffer pass;
+    // this material pass does not implement that mark or the HDR resolve.
     float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *
                      (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
@@ -426,8 +427,9 @@ void main() {
         light = vec3(1.0);
     }
     // Vertex colour alpha carries packed flags, not entity emission. Horizon
-    // transports the entity emissive tier separately in Vertex::layer bits 16..23;
-    // its additive emissive pass is not implemented by this material pass.
+    // transports the HDR tier separately in Vertex::layer bits 16..23.
+    // Horizon marks HDR entity pixels in a later alpha-only framebuffer pass;
+    // this material pass does not implement that mark or the HDR resolve.
     float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *
                      (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
