@@ -29,7 +29,7 @@ unbind = position(
 error = position(r"const EGLint error = eglGetError\(\);", "captured EGL unbind error")
 context_lost = position(r"if\s*\(error == EGL_CONTEXT_LOST\)", "EGL_CONTEXT_LOST branch")
 invalidate = position(r"if\s*\(!invalidate_lost_context\(owner\)\)\s*return 0;", "lost-context invalidation")
-other_error = position(r"set_error\(owner, \"eglMakeCurrent during suspend\", error\);", "non-context-loss diagnostic")
+other_error = position(r"else\s*\{[\s\S]*?set_error\(owner, \"eglMakeCurrent during suspend\", error\);", "non-context-loss diagnostic branch")
 fail_return = position(r"set_error\(owner, \"eglMakeCurrent during suspend\", error\);\s*return 0;", "failure return for an unsafe unbind")
 destroy_surface = position(r"eglDestroySurface\(owner->display, owner->surface\)", "surface destruction")
 release_window = position(r"ANativeWindow_release\(owner->window\)", "native-window release")
