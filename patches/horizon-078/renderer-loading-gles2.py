@@ -298,7 +298,7 @@ backend_field = (
     "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
 )
 game_owner_start = source.find("struct Game<'a> {")
-game_owner_end = source.find("\\n}", game_owner_start)
+game_owner_end = source.find("\n}", game_owner_start)
 if game_owner_start < 0 or game_owner_end < 0:
     raise SystemExit("Could not isolate Game renderer field before GLES2 handoff")
 game_owner = source[game_owner_start:game_owner_end]
@@ -312,7 +312,7 @@ elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in game_owner:
     raise SystemExit("Game renderer field is neither concrete nor a backend-neutral handle")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
-loading_end = source.find("\\n}", loading_start)
+loading_end = source.find("\n}", loading_start)
 if loading_start < 0 or loading_end < 0 or game_field not in source[loading_start:loading_end]:
     raise SystemExit("Loading must retain its separate concrete WGPU fallback renderer")
 
