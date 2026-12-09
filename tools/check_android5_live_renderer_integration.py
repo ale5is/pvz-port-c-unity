@@ -233,7 +233,10 @@ else:
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
     for marker in (
-        "let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "let unsupported = if frame.title",
+        "Some(\"title panorama frames\")",
+        "Some(\"the End skybox\")",
+        "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().chain(frame.additive.iter())",
         "(vertex.layer & 0x01ff_ffff) != 0",
         "Some(\"non-default entity overlays, HDR tiers, or OIT materials\")",
