@@ -17,6 +17,9 @@ if game.count(normal) != 2:
     raise SystemExit(f"FAIL: expected 2 backend-dispatched normal frames, got {game.count(normal)}")
 if game.count(loading) != 5:
     raise SystemExit(f"FAIL: expected 5 backend-dispatched loading frames, got {game.count(loading)}")
+screenshot = "horizon_render_api::RenderBackend::request_screenshot("
+if game.count(screenshot) != 1 or "renderer.request_screenshot(" in game:
+    raise SystemExit("FAIL: Game screenshot request does not use the backend-neutral API")
 for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"):
     if stale in game:
         raise SystemExit(f"FAIL: concrete Game frame submission remains: {stale}")
