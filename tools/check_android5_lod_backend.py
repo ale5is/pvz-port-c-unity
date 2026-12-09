@@ -93,7 +93,7 @@ for marker in (
     "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "Pending GLES2 LOD operation count overflow/underflow",
     "VecDeque::with_capacity(next_count)",
-    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
+    "let next_bytes = queued_bytes.checked_sub(replaced_bytes)",
     "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
     "PendingLodOperation::Upload { mesh, bytes, .. }",
     "Self::pending_lod_mesh_bytes(mesh)?",
