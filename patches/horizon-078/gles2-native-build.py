@@ -667,7 +667,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
-        glint_alpha: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, nether_lighting: i32,
+        glint_alpha: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -876,6 +876,7 @@ impl Backend {
         polygon_offset: bool,
         water_mask: bool,
         entity_shadow: bool,
+        translucent_item: bool,
         nether_lighting: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
@@ -883,7 +884,7 @@ impl Backend {
             pavo_gles2_draw_entity_batch(
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), glint_alpha,
-                i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(nether_lighting),
+                i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -1907,7 +1908,18 @@ impl Runtime {
             })?;
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(expired_bytes)
             .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
-        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance)?;
+        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance, true, false)?;
+        // Translucent item quads (overlays 32/33) are rendered after opaque
+        // terrain but before translucent terrain, with depth writes disabled.
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33],
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range,
+            frame.glint_alpha, false, false, false, false, false, true,
+            frame.nether_lighting,
+        )?;
+        self.renderer.draw_sections(mvp, camera, fog_color, fog_range, max_distance, false, true)?;
         self.retiring_lods.retain(|_, (_, retired_at)| {
             retired_at.elapsed() < Duration::from_millis(600)
         });
@@ -2052,7 +2064,7 @@ impl Runtime {
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
         // pipeline: back-face culling, depth writes, and forward-depth offset (-1, -10).
@@ -2061,7 +2073,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, true, false, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         // Entity shadows use their own shadow-colour shader, back-face
         // culling, no depth writes, and a small forward-depth bias.
@@ -2070,7 +2082,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, false, true,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
@@ -2078,7 +2090,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, false, false, true, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         // Translucent-layer particles share the entity shader but are submitted
         // after the translucent terrain and retain ordinary entity depth writes.
@@ -2094,7 +2106,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, true, false, false, false, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
@@ -2103,7 +2115,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, false, true, false, false, false,
-            frame.nether_lighting,
+            false, frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)
