@@ -411,6 +411,16 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn entity_converter_rejects_non_finite_glint_uv() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 7,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [f32::NAN, 0.5],
+        }; 4];
+        assert!(copy_entity_vertices(&source, &[]).is_err());
+    }
+
+    #[test]
     fn entity_converter_preserves_glint_uv_and_full_overlay_id() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0x1234,
