@@ -442,11 +442,25 @@ else:
         ):
             if marker not in terrain_upload:
                 blockers.append("GLES2 terrain VBO allocation guard is missing " + marker)
+    entity_draw_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+    entity_draw_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_draw_start)
+    if entity_draw_start < 0 or entity_draw_end < 0:
+        blockers.append("Cannot isolate the provisional GLES2 entity material-stage policy")
+    else:
+        entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
+        for marker in (
+            "glDepthMask(GL_FALSE);",
+            "draw_buffer_range(translucent_program_, translucent_uniforms_",
+            "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+        ):
+            if marker not in entity_draw:
+                blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
-        "texel.a * v_color.a",
+        "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));",
+        "texel.a * tint_alpha",
         "clear_gl_errors();\n    GLuint transient = 0;\n    glGenBuffers(1, &transient);",
         "const GLenum allocation_error = glGetError();",
         "if (!transient || allocation_error != GL_NO_ERROR)",
