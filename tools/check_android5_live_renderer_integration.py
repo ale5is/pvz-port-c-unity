@@ -150,6 +150,10 @@ else:
     terrain_renderer_cpp = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
     if terrain_renderer_cpp.count("uniform float u_nether_lighting;") < 2:
         blockers.append("Both GLES2 fragment programs must declare the Nether lighting uniform")
+    if terrain_renderer_cpp.count("float emission = clamp(v_material.x * 119.0, 0.0, 1.0);") < 2:
+        blockers.append("Both GLES2 fragment programs must apply Horizon's HDR entity emission curve")
+    if "glVertexAttribPointer(7, 2, GL_UNSIGNED_BYTE, GL_TRUE" not in terrain_renderer_cpp or "offsetof(Gles2TerrainVertex, emission)" not in terrain_renderer_cpp:
+        blockers.append("GLES2 normalized material attribute no longer reads the converted entity emission byte")
     # Nether cardinal lighting is a per-frame input; it must cross Rust FFI and
     # reach the GLES2 entity shader instead of silently using overworld vectors.
     bridge_header = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
