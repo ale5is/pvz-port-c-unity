@@ -265,5 +265,96 @@ for marker in (
     if marker not in source:
         raise SystemExit(f"Postcondition missing: {marker}")
 
+# Game owns a backend-neutral object, not a concrete WGPU renderer. The
+# WGPU implementation remains the fallback; the event-thread GLES2 Runtime
+# will implement this same surface once the complete native frame graph lands.
+game_backend = """/// Renderer operations owned by the live Game event loop.
+trait GameRendererBackend:
+    horizon_render_api::GameRenderBackend<
+        horizon_client_render::gfx::HorizonFrameFamily,
+        horizon_client_render::mesher::SectionMesh,
+    >
+{
+    fn configure_hud(&mut self, atlas: &HudAtlas);
+    fn screen_size(&self) -> [u32; 2];
+    fn lod_distance_capped(&self, distance: u32) -> u32;
+    fn drawn_section_count(&self) -> usize;
+    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>>;
+    fn has_pending_screenshot(&self) -> bool;
+    fn request_screenshot(&mut self, request: horizon_client::gfx::ScreenshotRequest) -> bool;
+    fn last_wait_duration(&self) -> std::time::Duration;
+    fn take_latest_gpu_time(&mut self) -> Option<f32>;
+    fn take_gpu_times(&mut self) -> Vec<f32>;
+    fn last_encode_duration(&self) -> std::time::Duration;
+    fn wait_idle(&self);
+    fn adapter_name(&self) -> &str;
+    fn backend_name(&self) -> String;
+    fn is_gl_backend(&self) -> bool;
+    fn is_vulkan_backend(&self) -> bool;
+    fn is_suspended(&self) -> bool;
+    fn restore_after_renderer_handoff(&mut self);
+}
+
+impl GameRendererBackend for Renderer {
+    fn configure_hud(&mut self, atlas: &HudAtlas) { Renderer::configure_hud(self, atlas); }
+    fn screen_size(&self) -> [u32; 2] { Renderer::screen_size(self) }
+    fn lod_distance_capped(&self, distance: u32) -> u32 { Renderer::lod_distance_capped(self, distance) }
+    fn drawn_section_count(&self) -> usize { Renderer::drawn_section_count(self) }
+    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> { Renderer::take_screenshot_result(self) }
+    fn has_pending_screenshot(&self) -> bool { Renderer::has_pending_screenshot(self) }
+    fn request_screenshot(&mut self, request: horizon_client::gfx::ScreenshotRequest) -> bool { Renderer::request_screenshot(self, request) }
+    fn last_wait_duration(&self) -> std::time::Duration { Renderer::last_wait_duration(self) }
+    fn take_latest_gpu_time(&mut self) -> Option<f32> { Renderer::take_latest_gpu_time(self) }
+    fn take_gpu_times(&mut self) -> Vec<f32> { Renderer::take_gpu_times(self) }
+    fn last_encode_duration(&self) -> std::time::Duration { Renderer::last_encode_duration(self) }
+    fn wait_idle(&self) { Renderer::wait_idle(self); }
+    fn adapter_name(&self) -> &str { Renderer::adapter_name(self) }
+    fn backend_name(&self) -> String { Renderer::backend_name(self) }
+    fn is_gl_backend(&self) -> bool { Renderer::is_gl_backend(self) }
+    fn is_vulkan_backend(&self) -> bool { Renderer::is_vulkan_backend(self) }
+    fn is_suspended(&self) -> bool { Renderer::is_suspended(self) }
+    fn restore_after_renderer_handoff(&mut self) { Renderer::restore_after_renderer_handoff(self); }
+}
+
+"""
+if "trait GameRendererBackend:" not in source:
+    game_anchor = "struct Game<'a> {"
+    source = once(source, game_anchor, game_backend + game_anchor, "Game backend trait")
+elif "impl GameRendererBackend for Renderer" not in source:
+    raise SystemExit("Game backend trait exists without its WGPU adapter")
+
+game_field = "    renderer: Option<Renderer>,"
+if source.count(game_field) < 2:
+    raise SystemExit(f"Expected Game and Loading renderer fields, found {source.count(game_field)}")
+if "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in source:
+    source = source.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
+
+game_impl = source.find("impl ApplicationHandler for Game<'_>")
+loading_impl = source.find("impl ApplicationHandler for Loading")
+if game_impl < 0 or loading_impl < 0 or game_impl > loading_impl:
+    raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
+game_scope = source[game_impl:loading_impl]
+if "self.renderer = Some(r);" in game_scope:
+    game_scope = game_scope.replace("self.renderer = Some(r);", "self.renderer = Some(Box::new(r));", 1)
+elif "self.renderer = Some(Box::new(r));" not in game_scope:
+    raise SystemExit("Game renderer construction assignment is missing")
+source = source[:game_impl] + game_scope + source[loading_impl:]
+
+finish_anchor = "game.renderer = Some(renderer);"
+if finish_anchor in source:
+    source = once(source, finish_anchor, "game.renderer = Some(Box::new(renderer));", "Game renderer handoff")
+elif "game.renderer = Some(Box::new(renderer));" not in source:
+    raise SystemExit("Loading::finish Game renderer assignment is missing")
+
+for marker in (
+    "renderer: Option<Box<dyn GameRendererBackend + 'a>>",
+    "impl GameRendererBackend for Renderer",
+    "self.renderer = Some(Box::new(r));",
+    "game.renderer = Some(Box::new(renderer));",
+    "horizon_render_api::GameRenderBackend<",
+):
+    if marker not in source:
+        raise SystemExit("Game backend object postcondition missing: " + marker)
+
 game.write_text(source, encoding="utf-8")
 print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")
