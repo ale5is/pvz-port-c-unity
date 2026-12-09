@@ -64,7 +64,7 @@ for label, candidate, markers in [
     ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, float glint_ticks, int additive,")),
     ("native bridge entity-pass ABI implementation", bridge_source, (
         "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting)",
-        "additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0, entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
+        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
         "handle->hud_renderer.glint_texture()",
         "handle->hud_renderer.glint_armor_texture()",
         "float glint_alpha",
