@@ -974,7 +974,7 @@ if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height" not in hud_renderer_h:
     blockers.append("HUD renderer initialization does not accept the separate armor-glint texture")
-if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp:
+if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;" not in hud_renderer_cpp:
     blockers.append("HUD renderer does not own/release the armor-glint texture")
 if "glint_armor_rgba: &'a [u8]" not in hud_adapter or "atlas.glint_armor.0" not in hud_adapter:
     blockers.append("Rust HUD adapter does not export the armor-glint atlas image")
