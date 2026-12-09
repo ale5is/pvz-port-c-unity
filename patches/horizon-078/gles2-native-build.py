@@ -1983,7 +1983,7 @@ impl Runtime {
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
-            Some("entity overlays other than polygon-offset text, HDR tiers, or OIT materials")
+            Some("entity overlays other than water-mask/polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
             || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
             || !frame.debug_crosshair.is_empty()
@@ -2016,7 +2016,7 @@ impl Runtime {
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
-        // UVs. Reuse one CPU triangle-list allocation for both frame batches.
+        // UVs. Reuse one CPU triangle-list allocation across the material passes.
         super::gles2_native::copy_entity_vertices_filtered_into(
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(0),
         )?;
@@ -2028,7 +2028,7 @@ impl Runtime {
             frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
-        // pipeline: back-face culling, depth writes, and polygon offset (1, 10).
+        // pipeline: back-face culling, depth writes, and forward-depth offset (-1, -10).
         super::gles2_native::copy_entity_vertices_filtered_into(
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35),
         )?;
