@@ -872,8 +872,8 @@ for marker in (
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue patcher is missing " + marker)
-queue_upload_start = native_lod_queue.find("fn queue_native_lod(")
-queue_upload_end = native_lod_queue.find("fn queue_native_lod_removal(", queue_upload_start)
+queue_upload_start = native_lod_queue.find("    fn queue_native_lod(")
+queue_upload_end = native_lod_queue.find("    fn queue_native_lod_removal(", queue_upload_start)
 queue_upload_impl = native_lod_queue[queue_upload_start:queue_upload_end]
 if queue_upload_start < 0 or queue_upload_end < 0:
     blockers.append("Cannot isolate native queued LOD upload adapter")
@@ -884,7 +884,7 @@ else:
     ):
         if marker not in queue_upload_impl:
             blockers.append("Native queued LOD adapter does not forward revision: " + marker)
-queued_upload_start = native_lod_queue.find("fn upload_queued_native_lods(")
+queued_upload_start = native_lod_queue.find("    fn upload_queued_native_lods(")
 queued_upload_end = native_lod_queue.find("    }", queued_upload_start)
 queued_upload_impl = native_lod_queue[queued_upload_start:queued_upload_end]
 if queued_upload_start < 0 or "self.upload_queued_lods(generation, budget)" not in queued_upload_impl:
@@ -911,7 +911,7 @@ for marker in (
     "std::mem::size_of::<crate::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
     "Result<(), (String, crate::mesher::SectionMesh)>",
-    "return Err((error, mesh));",
+    "Err(error) => return Err((error, mesh)),",
     "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
@@ -919,7 +919,7 @@ for marker in (
     "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "Pending GLES2 LOD operation count overflow/underflow",
     "VecDeque::with_capacity(next_count)",
-    "let next_bytes = self.pending_lod_bytes.checked_sub(replaced_bytes)",
+    "queued_bytes.checked_sub(replaced_bytes)",
     "self.pending_lod_bytes = 0;",
     "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
     "PendingLodOperation::Upload { mesh, bytes, .. }",
@@ -950,18 +950,20 @@ for marker in (
 ):
     if marker not in egl:
         blockers.append("Generated GLES2 Runtime lacks bounded LOD queue state/operation " + marker)
-terrain_api_patcher = read_repo("patches/horizon-078/renderer-terrain-api.py")
-if "fn upload_section(&mut self, key: SectionKey, mesh: &Mesh);" in terrain_api_patcher:
-    blockers.append("TerrainStreamBackend upload contract still omits eye position, window generation and Result")
-if "fn evict_columns(&mut self, columns: &[(i32, i32)]);" in terrain_api_patcher:
-    blockers.append("TerrainStreamBackend eviction contract still cannot propagate GLES2 errors")
-lod_api_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
+native_stream_adapter = read_repo("patches/horizon-078/gles2-native-stream-adapter.py")
 for marker in (
-    "fn clear_lods(&mut self);",
-    "fn upload_lods(&mut self, budget: std::time::Duration);",
+    "pub trait NativeTerrainStreamBackend<Mesh>",
+    "generation: WindowGeneration",
+    "eye_in_section: [f32; 3]",
+    "Result<(), RenderBackendError>",
+    "fn evict_native_columns(",
+    "fn set_native_world_layout(",
+    "fn native_lod_detail_revision(&self) -> u64",
+    "pub trait NativeLodStreamBackend<Mesh>",
+    "expected_detail_revision: u64",
 ):
-    if marker in lod_api_patcher:
-        blockers.append("LodStreamBackend still suppresses GLES2 upload/clear failures: " + marker)
+    if marker not in native_stream_adapter:
+        blockers.append("Native GLES2 stream adapter contract is missing " + marker)
 terrain_adapter = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
