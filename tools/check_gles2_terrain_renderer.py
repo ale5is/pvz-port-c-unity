@@ -49,13 +49,16 @@ for label, candidate, markers in [
         "self.renderer = super::gles2_native::Backend::new()?;",
     )),
     ("Rust entity polygon-offset ABI and filtered material conversion", android_build_patch, (
-        "additive: i32, see_through: i32, polygon_offset: i32, nether_lighting: i32,",
+        "additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, nether_lighting: i32,",
         "polygon_offset: bool,",
+        "water_mask: bool,",
         "i32::from(polygon_offset)",
+        "i32::from(water_mask)",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
         "overlay_filter: Option<u16>",
         "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
         "Some(35)",
+        "Some(13)",
     )),
 ]:
     missing_markers = [item for item in markers if item not in candidate]
@@ -128,6 +131,8 @@ required_source = [
     "glCullFace(static_cast<GLenum>(cull_mode_))",
     "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
     "glDepthMask(!additive && !see_through);",
+    "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
+    "const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;",
     "if (polygon_offset)",
     "glPolygonOffset(-1.0f, -10.0f);",
     "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
@@ -477,7 +482,7 @@ entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw
 entity_draw = source[entity_draw_start:entity_draw_end]
 for item in [
     "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting",
-    "(additive && (see_through || polygon_offset))",
+    "(additive && (see_through || polygon_offset || water_mask))",
     "(see_through && (polygon_offset || water_mask))",
     "(polygon_offset && water_mask)",
     "(water_mask && !water_mask_program_)",
@@ -491,7 +496,9 @@ for item in [
     "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);",
     "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);",
     "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);",
-    "draw_buffer_range(translucent_program_, translucent_uniforms_, entity_vbo_, 0,",
+    "if (water_mask)",
+    "glDisable(GL_BLEND);",
+    "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
 ]:
     if item not in entity_draw:
         raise SystemExit(f"FAIL: reusable entity VBO path missing {item}")
