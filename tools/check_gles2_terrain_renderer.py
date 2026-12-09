@@ -273,8 +273,8 @@ for item in required_atlas_contract:
         raise SystemExit(f"FAIL: renderer atlas contract missing {item}")
 print("PASS: gutter-packed 18px cells are accepted for 16px source sprites")
 
-if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 3:
-    raise SystemExit("FAIL: renderer: all three fragment shaders need GLES2 fragment highp fallback")
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
+    raise SystemExit("FAIL: renderer: all four fragment shaders need GLES2 fragment highp fallback")
 if "numeric_limits<GLsizeiptr>::max()" not in source:
     raise SystemExit("FAIL: renderer: VBO byte count must fit GLsizeiptr on 32-bit ARM")
 if "upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_LINEAR)" not in source:
