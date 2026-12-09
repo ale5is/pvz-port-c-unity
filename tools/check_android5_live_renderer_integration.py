@@ -1451,10 +1451,12 @@ if "render_terrain_and_hud(" in game:
 game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
 launcher_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher, flags=re.S)
 launcher_pages_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher_pages, flags=re.S)
-if not re.search(r"\.\s*draw_sections\s*\(", game_code):
-    blockers.append("No Game call site submits streamed terrain to GLES2")
+if not re.search(r"\.\s*upload_section\s*\(", game_code):
+    blockers.append("No Game call site submits streamed terrain through the generation-safe backend")
 if not re.search(r"\.\s*draw_hud\s*\(", game_code):
-    blockers.append("No Game call site submits the live HUD to GLES2")
+    blockers.append("No Game call site submits the live HUD through GameRendererBackend")
+if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in game or "NativeLodStreamBackend::upload_queued_native_lods(" not in game:
+    blockers.append("GameRendererBackend does not forward live world streaming through native generation-aware traits")
 if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
     blockers.append("Launcher page builder does not submit HUD through the selected backend")
 if "r.present(generation)" not in launcher_pages_code:
