@@ -358,6 +358,7 @@ pub(crate) fn copy_entity_vertices_into(
     Ok(())
 }
 
+#[cfg(test)]
 fn copy_entity_vertices(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
