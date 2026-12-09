@@ -282,10 +282,14 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 4
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, entity_tier) == 48);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, glint_uv) == 52);
 
-fn copy_entity_vertices(
+pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
-) -> Result<Vec<Gles2EntityVertex>, String> {
+    output: &mut Vec<Gles2EntityVertex>,
+) -> Result<(), String> {
+    // Reuse the Runtime-owned allocation across the normal and additive batches.
+    // clear() retains capacity; try_reserve_exact is a no-op when it already fits.
+    output.clear();
     // Match entity.wgsl: each dynamic source loses one block-light level
     // per block of distance; the result is stored in the vertex's 16x light units.
     let dynamic_lights = &dynamic_lights[..dynamic_lights.len().min(16)];
@@ -298,7 +302,6 @@ fn copy_entity_vertices(
     let quads = source.len() / 4;
     let capacity = quads.checked_mul(6)
         .ok_or_else(|| "Horizon entity triangle count overflow".to_owned())?;
-    let mut output = Vec::new();
     output.try_reserve_exact(capacity)
         .map_err(|_| "Not enough memory to stage Horizon entity vertices".to_owned())?;
     for quad in source.chunks_exact(4) {
@@ -352,6 +355,15 @@ fn copy_entity_vertices(
             vertices[2], vertices[3], vertices[0],
         ]);
     }
+    Ok(())
+}
+
+fn copy_entity_vertices(
+    source: &[horizon_client_render::mesher::Vertex],
+    dynamic_lights: &[[f32; 4]],
+) -> Result<Vec<Gles2EntityVertex>, String> {
+    let mut output = Vec::new();
+    copy_entity_vertices_into(source, dynamic_lights, &mut output)?;
     Ok(output)
 }
 
@@ -493,6 +505,26 @@ mod entity_vertex_tests {
         assert_eq!(output[0].atlas_scale, [1.0, -1.0]);
         assert_eq!(output[5].atlas_origin, output[0].atlas_origin);
         assert_eq!(output[5].atlas_scale, output[0].atlas_scale);
+    }
+
+    #[test]
+    fn entity_converter_reuses_existing_output_allocation() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let mut output = Vec::with_capacity(12);
+        let allocation = output.as_ptr();
+        copy_entity_vertices_into(&source, &[], &mut output).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output.as_ptr(), allocation);
+        copy_entity_vertices_into(&[], &[], &mut output).unwrap();
+        assert!(output.is_empty());
+        assert_eq!(output.as_ptr(), allocation);
+        copy_entity_vertices_into(&source, &[], &mut output).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output.as_ptr(), allocation);
     }
 
     #[test]
@@ -1112,6 +1144,8 @@ pub(crate) struct Runtime {
     initialized: bool,
     hud_ready: bool,
     cached_assets: Option<CachedAssets>,
+    /// Reused CPU staging allocation for normal and additive entity batches.
+    entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
     recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
@@ -1134,7 +1168,7 @@ impl Runtime {
             renderer, egl, context_generation, frame_context_generation: 0,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
-            cached_assets: None, recovery_cache_bytes: 0,
+            cached_assets: None, entity_scratch: Vec::new(), recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
             detail_min_y: 0, detail_sections: 0,
             detail_columns: std::collections::HashMap::new(), detail_revision: 0,
@@ -1884,18 +1918,22 @@ impl Runtime {
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
-        // UVs. Convert each quad to a transient GLES2 triangle list after terrain.
-        let entity_vertices = super::gles2_native::copy_entity_vertices(frame.entities, frame.dynamic_lights)?;
+        // UVs. Reuse one CPU triangle-list allocation for both frame batches.
+        super::gles2_native::copy_entity_vertices_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch,
+        )?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
-            &entity_vertices, mvp, &relative_origin, fog_color, fog_range, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false,
             frame.nether_lighting,
         )?;
-        let additive_vertices = super::gles2_native::copy_entity_vertices(frame.additive, frame.dynamic_lights)?;
+        super::gles2_native::copy_entity_vertices_into(
+            frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
+        )?;
         self.renderer.draw_entity_batch(
-            &additive_vertices, mvp, &relative_origin, fog_color, fog_range, true,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true,
             frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
