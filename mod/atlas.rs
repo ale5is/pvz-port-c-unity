@@ -748,7 +748,7 @@ pub struct BiomeStore {
     clock: u64,
     pub revision: u64,
 }
-const MAX_BIOME_TILES: usize = 512;
+const MAX_BIOME_TILES: usize = if cfg!(target_os = "android") { 256 } else { 512 };
 
 impl BiomeStore {
     fn touch(&mut self, chunk: (i32, i32)) {
@@ -1074,12 +1074,12 @@ pub fn ring_offsets(ring: i32) -> impl Iterator<Item = (i32, i32)> {
 pub const REGION: i32 = 32;
 const REGION_CHUNKS: usize = (REGION * REGION) as usize;
 /// The most regions kept in memory (a megabyte each at most).
-const MAX_REGIONS: usize = 160;
+const MAX_REGIONS: usize = if cfg!(target_os = "android") { 32 } else { 160 };
 /// The most regions' overviews kept (8 KB each, a store): 64 x 64
 /// regions, 32768 blocks square.
-const MAX_OVERVIEWS: usize = 4096;
+const MAX_OVERVIEWS: usize = if cfg!(target_os = "android") { 1024 } else { 4096 };
 /// Region files the world map may read in a frame (about 0.6 MB each).
-pub const MAP_READS: u32 = 8;
+pub const MAP_READS: u32 = if cfg!(target_os = "android") { 3 } else { 8 };
 /// From this level on (16 blocks a texel), the world map draws from the
 /// regions' overviews, so zoomed out it needn't hold every region shown.
 pub const OVERVIEW_LEVEL: u8 = 4;
@@ -3061,7 +3061,7 @@ pub const MIN_BPP: f64 = 1.0 / 8.0;
 pub const MAX_BPP: f64 = 64.0;
 /// The most images the world map shows at once (of the game's 256 map
 /// texture slots): past it, the next level's fewer, coarser ones.
-pub const MAX_TILES: usize = 180;
+pub const MAX_TILES: usize = if cfg!(target_os = "android") { 96 } else { 180 };
 
 impl TileKey {
     /// The blocks `[x0, z0, x1, z1]` (inclusive) the image covers.
@@ -7805,7 +7805,7 @@ const MAX_LIVE: usize = 4096;
 /// Regions a catch-up looks at a tick.
 const REGIONS_PER_TICK: usize = 8;
 /// Regions the disk thread keeps in memory (about 2.5 MB each at most).
-const SHARE_CACHE: usize = 8;
+const SHARE_CACHE: usize = if cfg!(target_os = "android") { 2 } else { 8 };
 /// Unwritten regions kept at most before new changes are dropped (they come
 /// back when their chunks load again).
 const MAX_UNSAVED: usize = 32;
