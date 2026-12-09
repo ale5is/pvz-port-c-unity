@@ -287,7 +287,16 @@ pub(crate) fn copy_entity_vertices_into(
     dynamic_lights: &[[f32; 4]],
     output: &mut Vec<Gles2EntityVertex>,
 ) -> Result<(), String> {
-    // Reuse the Runtime-owned allocation across the normal and additive batches.
+    copy_entity_vertices_filtered_into(source, dynamic_lights, output, None)
+}
+
+pub(crate) fn copy_entity_vertices_filtered_into(
+    source: &[horizon_client_render::mesher::Vertex],
+    dynamic_lights: &[[f32; 4]],
+    output: &mut Vec<Gles2EntityVertex>,
+    overlay_filter: Option<u16>,
+) -> Result<(), String> {
+    // Reuse the Runtime-owned allocation across the normal and specialized batches.
     // clear() retains capacity; try_reserve_exact is a no-op when it already fits.
     output.clear();
     // Match entity.wgsl: each dynamic source loses one block-light level
@@ -305,6 +314,9 @@ pub(crate) fn copy_entity_vertices_into(
     output.try_reserve_exact(capacity)
         .map_err(|_| "Not enough memory to stage Horizon entity vertices".to_owned())?;
     for quad in source.chunks_exact(4) {
+        if overlay_filter.is_some_and(|expected| (quad[0].layer & 0xffff) as u16 != expected) {
+            continue;
+        }
         let mut vertices = [Gles2EntityVertex::default(); 4];
         for (index, vertex) in quad.iter().enumerate() {
             if !vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter()).all(|value| value.is_finite()) {
@@ -506,6 +518,28 @@ mod entity_vertex_tests {
         assert_eq!(output[0].atlas_scale, [1.0, -1.0]);
         assert_eq!(output[5].atlas_origin, output[0].atlas_origin);
         assert_eq!(output[5].atlas_scale, output[0].atlas_scale);
+    }
+
+    #[test]
+    fn entity_converter_filters_polygon_offset_text_without_reordering_quads() {
+        let mut source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 12];
+        for (quad, layer) in source.chunks_exact_mut(4).zip([0u32, 35, 0]) {
+            for vertex in quad {
+                vertex.layer = layer;
+            }
+        }
+        let mut output = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(0)).unwrap();
+        assert_eq!(output.len(), 12);
+        assert_eq!(output[0].position[0], 0.0);
+        assert_eq!(output[6].position[0], 0.0);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(35)).unwrap();
+        assert_eq!(output.len(), 6);
+        assert_eq!(output[0].opaque_layer, 35.0);
     }
 
     #[test]
@@ -1932,10 +1966,14 @@ impl Runtime {
             Some("the End skybox")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
-        } else if frame.entities.iter().chain(frame.additive.iter()).chain(frame.see_through.iter())
+        } else if frame.entities.iter().any(|vertex| {
+            let overlay = vertex.layer & 0xffff;
+            let tier_or_oit = vertex.layer & 0x01ff_0000;
+            (overlay != 0 && overlay != 35) || tier_or_oit != 0
+        }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
-            Some("non-default entity overlays, HDR tiers, or OIT materials")
+            Some("entity overlays other than polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
             || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
             || !frame.debug_crosshair.is_empty()
@@ -1969,21 +2007,30 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Reuse one CPU triangle-list allocation for both frame batches.
-        super::gles2_native::copy_entity_vertices_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch,
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(0),
         )?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
         let relative_origin = [0.0f32; 3];
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false,
+            frame.nether_lighting,
+        )?;
+        // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
+        // pipeline: back-face culling, depth writes, and polygon offset (1, 10).
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35),
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true,
             frame.nether_lighting,
         )?;
         super::gles2_native::copy_entity_vertices_into(
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true, false,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, true, false, false,
             frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -1992,7 +2039,7 @@ impl Runtime {
             frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, true,
+            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, true, false,
             frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
