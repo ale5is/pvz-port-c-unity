@@ -18,6 +18,7 @@ required_api = (
     "for<'frame> RenderBackend<Frames::Frame<'frame>> + TerrainStreamBackend<Mesh>",
     "pub type GameBackendHandle<'a, Frames, Mesh>",
     "game_backend_object_dispatches_borrowed_frames_and_terrain",
+    "game_backend_handle_can_be_owned_by_game",
     "super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh)",
 )
 missing = [item for item in required_api if item not in api]
