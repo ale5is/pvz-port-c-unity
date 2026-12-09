@@ -46,7 +46,7 @@ for label, candidate, markers in [
     ("CPU armor-glint scroll phase helper and tests", glint_phase_header + glint_phase_test, (
         "inline float normalized_glint_phase(float ticks, float period) noexcept",
         "std::fmod(ticks, period)",
-    "#include \\"gles2_glint_phase.h\\"",
+    '#include "gles2_glint_phase.h"',
     "normalized_glint_phase(glint_ticks, 110000.0f)",
     "normalized_glint_phase(glint_ticks, 30000.0f)",
         "normalized_glint_phase(55000.0f, 110000.0f)",
