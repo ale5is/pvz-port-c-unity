@@ -95,7 +95,7 @@ if old_queue in m:
     m = m.replace(old_queue, new_queue, 1)
 elif "LodStreamBackend::<horizon_client::mesher::SectionMesh>::queue_lods(" not in m:
     raise SystemExit("Could not locate Game LOD queue call")
-m = m.replace("renderer.clear_lods();", "renderer.clear_lods()?;")
+m = m.replace("renderer.clear_lods();", "let _ = renderer.clear_lods();")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
 lod_upload_new = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                })?;"""
 if lod_upload_old in m:
