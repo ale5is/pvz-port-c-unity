@@ -144,9 +144,9 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
         budget: std::time::Duration,
-    ) -> Result<usize, horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::LodStreamBackend::upload_lods(self, budget);
-        Ok(0)
+        Ok(())
     }
 
     fn remove_native_lod(
