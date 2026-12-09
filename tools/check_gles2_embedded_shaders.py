@@ -43,6 +43,12 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                     "overlay == 7.0 || overlay == 8.0 || overlay == 33.0",
                     "texture2D(u_glint_item, v_glint_uv)",
                     "color.rgb += glint.rgb * glint.rgb;",
+                    "uniform sampler2D u_glint_armor;",
+                    "uniform float u_glint_ticks;",
+                    "overlay == 36.0",
+                    "mod(u_glint_ticks, 110000.0)",
+                    "mod(u_glint_ticks, 30000.0)",
+                    "texture2D(u_glint_armor, armor_uv)",
                 ):
                     if marker not in shader_source:
                         raise SystemExit("Item-glint entity shader is missing " + marker)
