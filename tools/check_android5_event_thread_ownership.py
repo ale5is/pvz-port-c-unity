@@ -28,7 +28,7 @@ def section(source: str, start: str, end: str, label: str) -> str:
 
 prepare = section(game, "fn prepare_renderer(&mut self)", "fn resumed(", "Loading::prepare_renderer")
 finish = section(game, "fn finish(&mut self, loaded: Loaded)", "/// The application:", "Loading::finish")
-launcher_open = section(launcher, "fn open(&mut self", "fn fail(", "Launcher::open")
+launcher_open = section(launcher, "fn open(&mut self", "fn request_back(", "Launcher::open")
 
 blockers = []
 spawn = prepare.find(".spawn(move ||")
