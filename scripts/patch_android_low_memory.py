@@ -46,6 +46,8 @@ def patch_settings(source: str) -> str:
 
 def patch_graphics(source: str) -> str:
     replacements = [
+        ('Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),', 'Preset::Performance => if cfg!(target_os = "android") { (6, 4, "false", 2, false, 0, 2, 0.5, false, 3) } else { (8, 6, "false", 2, false, 0, 0, 0.5, false, 3) },', "Android Performance preset"),
+        ("    g.cave_culling = true;\n    g.animated_textures = true;\n    g.chunk_updates = 0;\n    g.upload_budget_kib = 0;\n    g.sky = true;\n    g.fog = true;\n    g.weather = true;", "    g.cave_culling = true;\n    g.animated_textures = !cfg!(target_os = \"android\");\n    g.chunk_updates = if cfg!(target_os = \"android\") { 8 } else { 0 };\n    g.upload_budget_kib = if cfg!(target_os = \"android\") { 2048 } else { 0 };\n    g.texture_budget_mib = if cfg!(target_os = \"android\") { 96 } else { 0 };\n    g.workers = if cfg!(target_os = \"android\") { 2 } else { 0 };\n    g.resolution_scale = if cfg!(target_os = \"android\") { 75 } else { 100 };\n    g.far_detail = if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full };\n    g.sky = true;\n    g.fog = true;\n    g.weather = !cfg!(target_os = \"android\");", "Android Performance preset renderer limits"),
         ("preset: Preset::Custom,", "preset: if cfg!(target_os = \"android\") { Preset::Performance } else { Preset::Custom },", "Android graphics preset"),
         ("far_detail: FarDetail::Full,", "far_detail: if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full },", "Android far detail"),
         ("entity_culling: false,", "entity_culling: cfg!(target_os = \"android\"),", "Android entity culling"),
@@ -112,6 +114,14 @@ weather: true,
 animated_textures: true,
 workers: 0,
 resolution_scale: 100,
+Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
+    g.cave_culling = true;
+    g.animated_textures = true;
+    g.chunk_updates = 0;
+    g.upload_budget_kib = 0;
+    g.sky = true;
+    g.fog = true;
+    g.weather = true;
 """
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
@@ -121,6 +131,9 @@ resolution_scale: 100,
     assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
     assert "texture_budget_mib: if cfg!(target_os = \"android\") { 96 } else { 0 }," in patched_graphics
     assert "resolution_scale: if cfg!(target_os = \"android\") { 75 } else { 100 }," in patched_graphics
+    assert 'Preset::Performance => if cfg!(target_os = "android") { (6, 4, "false", 2, false, 0, 2, 0.5, false, 3) } else {' in patched_graphics
+    assert "g.upload_budget_kib = if cfg!(target_os = \"android\") { 2048 } else { 0 };" in patched_graphics
+    assert "g.workers = if cfg!(target_os = \"android\") { 2 } else { 0 };" in patched_graphics
     assert patch_settings(patched_settings) == patched_settings
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
