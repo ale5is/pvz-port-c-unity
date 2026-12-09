@@ -606,6 +606,10 @@ else:
             "(additive && (see_through || polygon_offset || water_mask))",
             "(see_through && (polygon_offset || water_mask))",
             "(polygon_offset && water_mask)",
+            "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
+            "if (water_mask)",
+            "glDisable(GL_BLEND);",
+            "const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;",
             "if (see_through || polygon_offset)",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
@@ -616,6 +620,11 @@ else:
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
+        "const char* kWaterMaskFragmentShader =",
+        "gl_FragColor = vec4(0.0);",
+        "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
+        "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
+        "water_mask_program_ = 0;",
         "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
         "glCullFace(static_cast<GLenum>(cull_mode_))",
         "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
