@@ -228,10 +228,21 @@ else:
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
-    if "if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()" not in supported_frame:
-        blockers.append("GLES2 must reject shader-pack entity spans and shadow-only geometry until its pack passes exist")
-    if "cannot render shader-pack spans or shadow-only geometry yet" not in supported_frame:
-        blockers.append("Unsupported shader-pack entity routing must fail closed before beginning a GLES2 frame")
+    for marker in (
+        "let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "Some(\"see-through text and name tags\")",
+        "Some(\"entity outlines or debug geometry\")",
+        "Some(\"weather, clouds, lightning, or celestial geometry\")",
+        "Some(\"first-person hand and held-item geometry\")",
+        "Some(\"screen effects, post-processing, or menu blur\")",
+        "Some(\"water surface or underwater rendering\")",
+        "Some(\"colored dynamic lights or emissive resource-pack layers\")",
+        "Some(\"world-border geometry\")",
+        "if let Some(pass) = unsupported",
+        "GLES2 partial frame cannot render {pass} yet",
+    ):
+        if marker not in supported_frame:
+            blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(")
     additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", entity_stage + 1)
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
