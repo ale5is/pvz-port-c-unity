@@ -44,7 +44,7 @@ for label, candidate, markers in [
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
     )),
-    ("Rust entity armor-glint routing", native_build, (
+    ("Rust entity armor-glint routing", android_build_patch, (
         "overlay != 35 && overlay != 36",
         "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
