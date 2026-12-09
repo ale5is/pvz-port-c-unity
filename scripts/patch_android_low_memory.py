@@ -61,6 +61,18 @@ def patch_graphics(source: str) -> str:
     ]
     for old, new, label in replacements:
         source = replace_idempotent(source, old, new, label)
+    source = replace_idempotent(
+        source,
+        "        }\\n        g\\n    }\\n    pub fn parse(text: &str) -> Self {",
+        "        }\\n        if cfg!(target_os = \\"android\\") && g.texture_budget_mib == 0 {\\n            g.texture_budget_mib = 96;\\n        }\\n        crate::sprites::set_texture_budget(g.texture_budget_mib);\\n        g\\n    }\\n    pub fn parse(text: &str) -> Self {",
+        "Android texture budget initialization",
+    )
+    source = replace_idempotent(
+        source,
+        "    pub fn save(&self, dir: &Path) {\\n        let _ = fs::write(dir.join(FILE), self.serialize());\\n    }",
+        "    pub fn save(&self, dir: &Path) {\\n        let budget = if cfg!(target_os = \\"android\\") { self.texture_budget_mib.max(96) } else { self.texture_budget_mib };\\n        crate::sprites::set_texture_budget(budget);\\n        let _ = fs::write(dir.join(FILE), self.serialize());\\n    }",
+        "Android texture budget updates",
+    )
     return source
 
 
@@ -122,6 +134,13 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     g.sky = true;
     g.fog = true;
     g.weather = true;
+        }
+        g
+    }
+    pub fn parse(text: &str) -> Self {
+    pub fn save(&self, dir: &Path) {
+        let _ = fs::write(dir.join(FILE), self.serialize());
+    }
 """
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
@@ -136,6 +155,8 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     assert "g.workers = if cfg!(target_os = \"android\") { 2 } else { 0 };" in patched_graphics
     assert "g.entity_culling = cfg!(target_os = \"android\");" in patched_graphics
     assert "g.far_detail = if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full };" in patched_graphics
+    assert "crate::sprites::set_texture_budget(g.texture_budget_mib);" in patched_graphics
+    assert "self.texture_budget_mib.max(96)" in patched_graphics
     assert patch_settings(patched_settings) == patched_settings
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
