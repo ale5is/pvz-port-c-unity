@@ -662,6 +662,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f32,
         fog_color: *const f32, fog_range: *const f32, max_distance: f32,
+        draw_solid: i32, draw_translucent: i32,
     ) -> i32;
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
@@ -849,12 +850,14 @@ impl Backend {
     pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f32; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 2], max_distance: f32,
+        draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
-                fog_range.as_ptr(), max_distance,
+                fog_range.as_ptr(), max_distance, i32::from(draw_solid),
+                i32::from(draw_translucent),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
