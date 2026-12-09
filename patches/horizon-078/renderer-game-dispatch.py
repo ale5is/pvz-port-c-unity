@@ -19,12 +19,8 @@ for marker in ("pub trait RenderBackend<Frame>", "fn render_frame(", "fn resize(
 
 normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
-game_normal_new = """{
-                    renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)
-                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
-                    horizon_render_api::RenderBackend::render_frame(renderer, &frame)
-                        .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
-                }"""
+game_normal_new = """renderer.render_game_frame(&frame, &hud, &self.gui.atlas, self.view_at)
+                    .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"""
 loading = "return renderer.render(&loading_frame(&hud));"
 loading_new = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
 normal_count = game_text.count(normal)
@@ -45,8 +41,8 @@ elif game_text.count(loading_new) != 5:
     raise SystemExit("Game loading-frame calls are neither pristine nor fully migrated")
 if normal in game_text or loading in game_text:
     raise SystemExit("Game still submits a frame through the concrete renderer API")
-if game_text.count("renderer.draw_hud(&hud, &self.gui.atlas, self.view_at)") != 1:
-    raise SystemExit("Live Game HUD is not submitted exactly once through GameRendererBackend")
+if game_text.count("renderer.render_game_frame(&frame, &hud, &self.gui.atlas, self.view_at)") != 1:
+    raise SystemExit("Live Game frame and HUD are not submitted exactly once through GameRendererBackend")
 
 # Screenshot requests are part of the Game backend contract, not a concrete
 # WGPU ScreenshotRequest type. Preserve the auto-icon crop and scale settings.
