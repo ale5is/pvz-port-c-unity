@@ -527,7 +527,7 @@ mod entity_vertex_tests {
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
         }; 12];
-        for (index, (quad, layer)) in source.chunks_exact_mut(4)
+        for (quad, (index, layer)) in source.chunks_exact_mut(4)
             .zip([0u32, 35, 0].into_iter().enumerate())
         {
             for vertex in quad {
