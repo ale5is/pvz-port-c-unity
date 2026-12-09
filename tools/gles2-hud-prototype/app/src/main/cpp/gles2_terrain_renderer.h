@@ -148,6 +148,9 @@ private:
     GLuint lightmap_texture_ = 0;
     GLuint solid_vbo_ = 0;
     GLuint translucent_vbo_ = 0;
+    // Reused for per-frame entity batches; grow only when a larger frame arrives.
+    GLuint entity_vbo_ = 0;
+    std::size_t entity_vbo_capacity_bytes_ = 0;
     GLsizei solid_count_ = 0;
     GLsizei translucent_count_ = 0;
     std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_;
