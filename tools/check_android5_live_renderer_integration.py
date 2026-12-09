@@ -771,6 +771,24 @@ for marker in (
 terrain_adapter = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp")
 terrain_adapter_h = read("tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.h")
 terrain_renderer_h = read("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+entity_upload_start = terrain_renderer_cpp.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+entity_upload_end = terrain_renderer_cpp.find("void Gles2TerrainRenderer::draw(", entity_upload_start)
+if entity_upload_start < 0 or entity_upload_end < 0:
+    blockers.append("Cannot isolate reusable GLES2 entity VBO upload policy")
+else:
+    entity_upload = terrain_renderer_cpp[entity_upload_start:entity_upload_end]
+    growth_error = entity_upload.find("if (upload_error != GL_NO_ERROR)")
+    replacement_cleanup = entity_upload.find("glDeleteBuffers(1, &replacement_buffer);", growth_error)
+    old_buffer_delete = entity_upload.find("if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);")
+    new_buffer_commit = entity_upload.find("entity_vbo_ = replacement_buffer;")
+    if min(growth_error, replacement_cleanup, old_buffer_delete, new_buffer_commit) < 0 or not (
+        growth_error < replacement_cleanup < old_buffer_delete < new_buffer_commit
+    ):
+        blockers.append("Entity VBO growth must upload successfully before replacing/deleting the previous buffer")
+    sub_update = entity_upload.find("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
+    sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
+    if sub_update < 0 or sub_update_error < sub_update:
+        blockers.append("Reusable entity VBO sub-updates must propagate GL errors")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
