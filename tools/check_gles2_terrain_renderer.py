@@ -16,6 +16,7 @@ bridge_source = (root / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
 hud_header = (root / "gles2_hud_renderer.h").read_text(encoding="utf-8")
 hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
+hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 
 for label, candidate, markers in [
@@ -39,6 +40,10 @@ for label, candidate, markers in [
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
     ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
     ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);")),
+    ("HUD adapter armor-glint image", hud_adapter, (
+        "pub glint_armor_rgba: &'a [u8],",
+        "glint_armor_rgba: &atlas.glint_armor.0,",
+    )),
     ("renderer context-loss abandonment implementation", source, (
         "void Gles2TerrainRenderer::abandon_context() noexcept",
         "sections_.clear();",
@@ -74,7 +79,7 @@ for label, candidate, markers in [
         "self.renderer = super::gles2_native::Backend::new()?;",
     )),
     ("Rust entity material-pass ABI and filtered conversion", android_build_patch, (
-        "glint_alpha: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,",
+        "glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,",
         "polygon_offset: bool,",
         "water_mask: bool,",
         "entity_shadow: bool,",
@@ -86,7 +91,7 @@ for label, candidate, markers in [
         "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
         "overlay_filter: &[u16]",
         "!overlay_filter.is_empty() && !overlay_filter.contains(&((quad[0].layer & 0xffff) as u16))",
-        "&[0, 7, 8]",
+        "&[0, 7, 8, 36]",
         "&[35]",
         "&[13]",
         "&[14]",
@@ -97,10 +102,10 @@ for label, candidate, markers in [
         "frame.glint_alpha",
         "frame.glint_ticks",
         "frame.glint_armor_rgba",
+        "frame.glint_armor_rgba",
         "draw_solid: bool, draw_translucent: bool",
         "max_distance, true, false",
         "max_distance, false, true",
-        "self.renderer.ensure_hud_initialized(hud)?;",
         "self.renderer.ensure_hud_initialized(hud)?;",
     )),
 ]:
@@ -180,6 +185,13 @@ required_source = [
     "uniform float u_glint_alpha;",
     "varying mediump vec2 v_glint_uv;",
     "texture2D(u_glint_item, v_glint_uv)",
+    "uniform sampler2D u_glint_armor;",
+    "uniform float u_glint_ticks;",
+    "glActiveTexture(GL_TEXTURE3)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+    "texture2D(u_glint_armor, armor_uv)",
+    "mod(u_glint_ticks, 110000.0)",
+    "mod(u_glint_ticks, 30000.0)",
     "uniform sampler2D u_glint_armor;",
     "uniform float u_glint_ticks;",
     "glActiveTexture(GL_TEXTURE3)",
