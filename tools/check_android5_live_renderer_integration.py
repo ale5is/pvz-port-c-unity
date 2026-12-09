@@ -603,7 +603,7 @@ else:
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
             "glEnable(GL_POLYGON_OFFSET_FILL);",
-            "glPolygonOffset(1.0f, 10.0f);",
+            "glPolygonOffset(-1.0f, -10.0f);",
         ):
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
