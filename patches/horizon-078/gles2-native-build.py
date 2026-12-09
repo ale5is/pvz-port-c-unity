@@ -408,6 +408,43 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn entity_converter_rejects_non_finite_dynamic_light_sources() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let invalid = [[f32::INFINITY, 0.0, 0.0, 15.0]];
+        assert!(copy_entity_vertices(&source, &invalid).is_err());
+    }
+
+    #[test]
+    fn entity_converter_uses_only_the_sixteen_selected_dynamic_sources() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let mut lights = [[100.0, 0.0, 0.0, 1.0]; 17];
+        // The seventeenth source must not bypass Horizon's selected 16-source frame limit.
+        lights[16] = [0.0, 0.0, 0.0, 15.0];
+        let output = copy_entity_vertices(&source, &lights).unwrap();
+        assert_eq!(output[0].light, [0, 0]);
+    }
+
+    #[test]
+    fn entity_converter_caps_dynamic_block_light_at_fifteen() {
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0,
+            color: 0xffff_ffff, light: 0, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        let lights = [[0.0, 0.0, 0.0, 20.0]];
+        let output = copy_entity_vertices(&source, &lights).unwrap();
+        assert_eq!(output[0].light, [0, 240]);
+    }
+
+    #[test]
     fn entity_converter_preserves_packed_normal_for_directional_lighting() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
