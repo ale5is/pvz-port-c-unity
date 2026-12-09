@@ -132,9 +132,15 @@ if "bool recreate_context(PavoEglOwner* owner)" not in egl_cpp or "return recrea
     raise SystemExit("FAIL: EGL_CONTEXT_LOST cannot recover while the Android surface remains attached")
 if "fn ensure_context_current(&mut self) -> Result<(), String>" not in egl_text:
     raise SystemExit("FAIL: Rust runtime does not detect and rebuild resources after in-place EGL context recovery")
-if "self.ensure_context_current()?;\n        self.egl.begin_frame(clear)?;" not in egl_text:
+begin_frame_body = egl_text.split("pub(crate) fn begin_frame", 1)[1].split("pub(crate) fn upload_horizon_section", 1)[0]
+begin_frame_recovery = begin_frame_body.find("self.ensure_context_current()?;")
+begin_frame_clear = begin_frame_body.find("self.egl.begin_frame(clear)?;")
+if begin_frame_recovery < 0 or begin_frame_clear < 0 or begin_frame_recovery > begin_frame_clear:
     raise SystemExit("FAIL: frame begin bypasses EGL context-generation recovery")
-if "self.ensure_context_current()?;\n        self.egl.present()" not in egl_text:
+present_body = egl_text.split("pub(crate) fn present", 1)[1].split("/// Draw the currently supported terrain", 1)[0]
+present_recovery = present_body.find("self.ensure_context_current()?;")
+present_swap = present_body.find("self.egl.present()")
+if present_recovery < 0 or present_swap < 0 or present_recovery > present_swap:
     raise SystemExit("FAIL: frame presentation bypasses EGL context-generation recovery")
 if "self.renderer.abandon();" not in egl_text or "self.context_generation = generation;" not in egl_text:
     raise SystemExit("FAIL: stale GLES2 objects are not abandoned when EGL context generation changes")
