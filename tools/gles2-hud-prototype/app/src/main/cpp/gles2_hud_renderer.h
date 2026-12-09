@@ -58,6 +58,7 @@ public:
     void release();
     void abandon_context() noexcept;
     const char* last_error() const { return error_.c_str(); }
+    GLuint glint_texture() const { return glint_texture_; }
 
 private:
     GLuint program_ = 0;
