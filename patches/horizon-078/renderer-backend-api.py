@@ -117,6 +117,11 @@ impl WindowGenerationClock {
 /// The frame type is a type parameter rather than a dependency: this crate can
 /// be compiled and audited without importing Horizon's renderer or wgpu.
 pub trait RenderBackend<Frame> {
+    /// Identity of the EGL/window lifetime currently owned by this renderer.
+    /// WGPU has no asynchronous native uploads and uses the initial generation.
+    fn window_generation(&self) -> WindowGeneration {
+        WindowGeneration::INITIAL
+    }
     fn render_frame(&mut self, frame: &Frame) -> Result<bool, RenderBackendError>;
     fn resize(&mut self, width: u32, height: u32);
     fn suspend_surface(&mut self);
