@@ -274,16 +274,16 @@ else:
     translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", translucent_terrain_stage)
     text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = supported_frame.find("frame.glint_alpha, false, false, true, false, false,\n            frame.nether_lighting")
+    text_draw = supported_frame.find("frame.glint_alpha, false, false, true, false, false,\n            false, frame.nether_lighting")
     shadow_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]")
-    shadow_draw = supported_frame.find("frame.glint_alpha, false, false, false, false, true,\n            frame.nether_lighting")
+    shadow_draw = supported_frame.find("frame.glint_alpha, false, false, false, false, true, false,\n            frame.nether_lighting")
     water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]")
-    water_draw = supported_frame.find("frame.glint_alpha, false, false, false, true, false,\n            frame.nether_lighting")
+    water_draw = supported_frame.find("frame.glint_alpha, false, false, false, true, false, false,\n            frame.nether_lighting")
     particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = supported_frame.find("frame.glint_alpha, false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
+    particle_draw = supported_frame.find("frame.glint_alpha, false, false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
     additive_stage = supported_frame.find("self.renderer.draw_entity_batch(", particle_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("frame.glint_alpha, false, true, false, false, false,\n            frame.nether_lighting")
+    see_through_draw = supported_frame.find("frame.glint_alpha, false, true, false, false, false, false,\n            frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
     if (opaque_terrain_stage < 0 or translucent_item_stage < 0 or translucent_item_draw < 0 or
         translucent_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
@@ -631,19 +631,20 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(!additive && !see_through && !entity_shadow);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool nether_lighting",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool entity_shadow, bool translucent_item, bool nether_lighting",
             "GLuint item_glint_texture, float glint_alpha",
             "!item_glint_texture || !std::isfinite(glint_alpha)",
             "item_glint_texture, std::clamp(glint_alpha, 0.0f, 1.0f)",
             "(water_mask && !water_mask_program_)",
             "(entity_shadow && !entity_shadow_program_)",
-            "(additive && (see_through || polygon_offset || water_mask || entity_shadow))",
-            "(see_through && (polygon_offset || water_mask || entity_shadow))",
-            "(polygon_offset && (water_mask || entity_shadow))",
-            "(water_mask && entity_shadow)",
+            "(additive && (see_through || polygon_offset || water_mask || entity_shadow || translucent_item))",
+            "(see_through && (polygon_offset || water_mask || entity_shadow || translucent_item))",
+            "(polygon_offset && (water_mask || entity_shadow || translucent_item))",
+            "(water_mask && (entity_shadow || translucent_item))",
+            "(entity_shadow && translucent_item)",
             "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
             "if (water_mask)",
             "glDisable(GL_BLEND);",
@@ -945,7 +946,7 @@ if "GLuint item_glint_texture, float glint_alpha," not in terrain_renderer_h:
     blockers.append("GLES2 renderer API does not accept the shared HUD item-glint texture")
 if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer_h:
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
-if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int nether_lighting);" not in terrain_bridge_h:
+if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);" not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 if "float glint_alpha, int additive," not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not carry the frame glint alpha")
