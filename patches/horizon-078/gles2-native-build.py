@@ -2024,6 +2024,9 @@ impl Runtime {
         max_distance: f32,
         hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
     ) -> Result<(), String> {
+        // NOT a complete Horizon Frame renderer: this path intentionally omits
+        // unsupported Horizon passes and must remain fail-closed until Game uses
+        // the complete backend-neutral frame graph.
         // Reject unsupported frame inputs before begin_frame clears the surface.
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
@@ -2039,7 +2042,7 @@ impl Runtime {
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
-            Some("entity overlays other than item-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
+            Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
             || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
             || !frame.debug_crosshair.is_empty()
