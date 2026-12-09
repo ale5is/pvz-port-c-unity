@@ -1927,6 +1927,10 @@ impl Runtime {
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
+        } else if frame.entities.iter().chain(frame.additive.iter())
+            .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
+        {
+            Some("non-default entity overlays, HDR tiers, or OIT materials")
         } else if !frame.see_through.is_empty() {
             Some("see-through text and name tags")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
