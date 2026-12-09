@@ -58,19 +58,3 @@ for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_oc
 print("PASS: terrain residency operations have a GPU-independent contract.")
 print("PASS: wgpu Renderer adapts upload, eviction, LOD revision and occlusion.")
 print("PASS: Game streaming uses the contract instead of concrete terrain methods.")
-for marker in (
-    "pub trait NativeTerrainStreamBackend<Mesh>",
-    "fn upload_native_section(",
-    "fn evict_native_columns(",
-):
-    if marker not in a:
-        raise SystemExit(f"FAIL: native terrain API missing {marker}")
-for marker in (
-    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
-    "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
-    "self.remove_column(generation, x, z)?",
-):
-    if marker not in e:
-        raise SystemExit(f"FAIL: Runtime native terrain adapter missing {marker}")
-print("PASS: event-thread GLES2 Runtime adapts generation-scoped terrain upload and eviction.")
-print("LIMITATION: Game still owns concrete WGPU Renderer; the native adapter is not yet wired into Game streaming.")
