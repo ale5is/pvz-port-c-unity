@@ -626,8 +626,9 @@ require(
         "solid: Vec<super::gles2_native::HorizonTerrainVertex>",
         "translucent: Vec<super::gles2_native::HorizonTerrainVertex>",
         "ranges: Vec<u32>",
-        "self.renderer.upload_section(key, &solid, &translucent, &ranges)?;",
-        "self.cached_sections.insert(key, CachedSection { solid, translucent, ranges });",
+        "let replacement = CachedSection { solid, translucent, ranges };",
+        "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;",
+        "self.cached_sections.insert(key, replacement);",
     ),
 )
 if "cached_solid.extend_from_slice(solid)" in generator_text:
