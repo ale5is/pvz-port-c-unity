@@ -41,7 +41,7 @@ for label, candidate, markers in [
     )),
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
     ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
-    ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);")),
+    ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;")),
     ("HUD adapter armor-glint image", hud_adapter, (
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
