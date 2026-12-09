@@ -19,6 +19,7 @@ expected = {
     "kSolidFragmentShader": "frag",
     "kTranslucentFragmentShader": "frag",
     "kWaterMaskFragmentShader": "frag",
+    "kEntityShadowFragmentShader": "frag",
 }
 missing = sorted(set(expected) - set(shaders))
 if missing:
@@ -39,6 +40,12 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                     raise SystemExit("Water-mask fragment shader must write zero for a colour-masked depth-only pass")
                 if "discard" in shader_source or "texture2D" in shader_source:
                     raise SystemExit("Water-mask fragment shader must not alpha-test or sample the atlas")
+            if name == "kEntityShadowFragmentShader":
+                if "discard" in shader_source:
+                    raise SystemExit("Entity-shadow fragment shader must not alpha-discard its shadow silhouette")
+                for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range"):
+                    if marker not in shader_source:
+                        raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
             version_end = shader_source.find("\n")
             if version_end < 0:
                 raise SystemExit(f"{name} is missing its GLSL version line")
@@ -56,9 +63,9 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             subprocess.run([validator, "-S", stage, str(path)], check=True)
             print(f"PASS: embedded {name} ({variant}) compiles as GLSL ES 1.00")
 
-if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 3:
-    raise SystemExit("All three embedded fragment shaders must include the GLES2 precision fallback")
-print("PASS: all three embedded fragment shaders include the optional-highp fallback")
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
+    raise SystemExit("All four embedded fragment shaders must include the GLES2 precision fallback")
+print("PASS: all four embedded fragment shaders include the optional-highp fallback")
 
 renderer = source_path.read_text(encoding="utf-8")
 translucent_match = re.search(r'const char\* kTranslucentFragmentShader = R"GLSL\((.*?)\)GLSL";', renderer, re.DOTALL)
