@@ -45,6 +45,8 @@ public:
         scissor_enabled_ = glIsEnabled(GL_SCISSOR_TEST);
         stencil_enabled_ = glIsEnabled(GL_STENCIL_TEST);
         glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_);
+        glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_);
+        glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_);
         cull_enabled_ = glIsEnabled(GL_CULL_FACE);
         polygon_offset_enabled_ = glIsEnabled(GL_POLYGON_OFFSET_FILL);
         depth_enabled_ = glIsEnabled(GL_DEPTH_TEST);
@@ -72,6 +74,7 @@ public:
         restore_capability(GL_SCISSOR_TEST, scissor_enabled_);
         restore_capability(GL_STENCIL_TEST, stencil_enabled_);
         glCullFace(static_cast<GLenum>(cull_mode_));
+        glPolygonOffset(polygon_offset_factor_, polygon_offset_units_);
         restore_capability(GL_CULL_FACE, cull_enabled_);
         restore_capability(GL_POLYGON_OFFSET_FILL, polygon_offset_enabled_);
         restore_capability(GL_DEPTH_TEST, depth_enabled_);
@@ -94,6 +97,8 @@ private:
     GLint array_buffer_ = 0;
     GLint depth_func_ = GL_LEQUAL;
     GLint cull_mode_ = GL_BACK;
+    GLfloat polygon_offset_factor_ = 0.0f;
+    GLfloat polygon_offset_units_ = 0.0f;
     GLint blend_equation_rgb_ = GL_FUNC_ADD;
     GLint blend_equation_alpha_ = GL_FUNC_ADD;
     GLint blend_src_rgb_ = GL_ONE;
@@ -1541,12 +1546,12 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
     const float camera_position[3], const float fog_color[4], const float fog_range[2],
-    bool additive, bool see_through, bool nether_lighting) {
+    bool additive, bool see_through, bool polygon_offset, bool nether_lighting) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
         !fog_color || !fog_range || !solid_program_ || !translucent_program_ ||
-        (additive && see_through)) {
+        (additive && (see_through || polygon_offset)) || (see_through && polygon_offset)) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
         return false;
     }
@@ -1627,11 +1632,17 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         TerrainDrawBindings draw_bindings;
         VertexAttribState vertex_attrib_state;
         clear_gl_errors();
-        if (see_through) {
+        if (see_through || polygon_offset) {
             glEnable(GL_CULL_FACE);
             glCullFace(GL_BACK);
         } else {
             glDisable(GL_CULL_FACE);
+        }
+        if (polygon_offset) {
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(1.0f, 10.0f);
+        } else {
+            glDisable(GL_POLYGON_OFFSET_FILL);
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);
