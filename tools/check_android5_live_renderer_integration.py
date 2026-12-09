@@ -602,7 +602,7 @@ else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
             "glDepthMask(!additive && !see_through);",
-            "draw_buffer_range(translucent_program_, translucent_uniforms_",
+            "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask, bool nether_lighting",
             "(water_mask && !water_mask_program_)",
