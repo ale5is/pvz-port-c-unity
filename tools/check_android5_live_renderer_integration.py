@@ -279,7 +279,7 @@ else:
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
-        "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
+        "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
         "overlay_filter: Option<u16>",
         "Some(13)",
         "Some(14)",
