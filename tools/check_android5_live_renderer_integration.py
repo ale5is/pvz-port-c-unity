@@ -298,9 +298,9 @@ else:
     additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\n            frame.additive, frame.dynamic_lights")
     translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
     particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, false,\n            frame.nether_lighting", water_draw + 1)
+    particle_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,\n            false, frame.nether_lighting", water_draw + 1)
     see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false, false,\n            frame.nether_lighting")
+    see_through_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,\n            false, frame.nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
     if (opaque_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
         translucent_item_stage < 0 or translucent_item_draw < 0 or shadow_stage < 0 or
