@@ -568,6 +568,7 @@ else:
         "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
         "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW)",
         "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+        "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW)",
         "entity_vbo_capacity_bytes_ = static_cast<std::size_t>(required_bytes)",
         "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_)",
         "entity_vbo_ = replacement_buffer",
@@ -791,10 +792,11 @@ else:
         growth_error < replacement_cleanup < old_buffer_delete < new_buffer_commit
     ):
         blockers.append("Entity VBO growth must upload successfully before replacing/deleting the previous buffer")
+    orphan = entity_upload.find("glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW)")
     sub_update = entity_upload.find("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
-    if sub_update < 0 or sub_update_error < sub_update:
-        blockers.append("Reusable entity VBO sub-updates must propagate GL errors")
+    if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
+        blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
 for marker in (
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
