@@ -392,7 +392,7 @@ varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
-varying mediump float v_opaque;
+varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 uniform float u_nether_lighting;
 
