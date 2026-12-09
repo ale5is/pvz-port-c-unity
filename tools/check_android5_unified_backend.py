@@ -19,6 +19,10 @@ required_api = (
     "pub type GameBackendHandle<'a, Frames, Mesh>",
     "game_backend_object_dispatches_borrowed_frames_and_terrain",
     "super::RenderBackend::request_screenshot(",
+    "super::RenderBackend::take_screenshot_result(backend)",
+    "super::RenderBackend::take_latest_gpu_time(backend)",
+    "super::RenderBackend::take_gpu_times(backend)",
+    "super::RenderBackend::lod_distance_capped(backend, 64)",
     "game_backend_handle_can_be_owned_by_game",
     "super::TerrainStreamBackend::upload_section(backend, (0, 0, 0), mesh)",
 )
