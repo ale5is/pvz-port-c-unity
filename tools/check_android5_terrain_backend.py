@@ -41,10 +41,11 @@ for marker in (
     if marker not in g:
         raise SystemExit(f"FAIL: wgpu terrain adapter missing {marker}")
 for marker in (
-    "use horizon_render_api::TerrainStreamBackend as _;",
-    "renderer.upload_section(*key, mesh);",
-    "renderer.upload_section(key, &mesh);",
-    "renderer.evict_columns(&unloaded_columns);",
+    "renderer.upload_section(*key, mesh, eye_in_section)?;",
+    "renderer.upload_section(key, &mesh, eye_in_section)",
+    "self.pending_uploads.extend(uploads)",
+    "pending.push((key, mesh));",
+    "renderer.evict_columns(&unloaded_columns)?;",
     "renderer.update_occlusion([camera.x, camera.y, camera.z],",
     "renderer.section_lod_revision()",
 ):
@@ -57,4 +58,4 @@ for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_oc
         raise SystemExit(f"FAIL: concrete Game terrain call remains: {stale}")
 print("PASS: terrain residency operations have a GPU-independent contract.")
 print("PASS: wgpu Renderer adapts upload, eviction, LOD revision and occlusion.")
-print("PASS: Game streaming uses the contract instead of concrete terrain methods.")
+print("PASS: Game streaming uses generation-safe wrappers and retains meshes when upload fails.")
