@@ -287,14 +287,14 @@ pub(crate) fn copy_entity_vertices_into(
     dynamic_lights: &[[f32; 4]],
     output: &mut Vec<Gles2EntityVertex>,
 ) -> Result<(), String> {
-    copy_entity_vertices_filtered_into(source, dynamic_lights, output, None)
+    copy_entity_vertices_filtered_into(source, dynamic_lights, output, &[])
 }
 
 pub(crate) fn copy_entity_vertices_filtered_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
     output: &mut Vec<Gles2EntityVertex>,
-    overlay_filter: Option<u16>,
+    overlay_filter: &[u16],
 ) -> Result<(), String> {
     // Reuse the Runtime-owned allocation across the normal and specialized batches.
     // clear() retains capacity; try_reserve_exact is a no-op when it already fits.
@@ -314,7 +314,7 @@ pub(crate) fn copy_entity_vertices_filtered_into(
     output.try_reserve_exact(capacity)
         .map_err(|_| "Not enough memory to stage Horizon entity vertices".to_owned())?;
     for quad in source.chunks_exact(4) {
-        if overlay_filter.is_some_and(|expected| (quad[0].layer & 0xffff) as u16 != expected) {
+        if !overlay_filter.is_empty() && !overlay_filter.contains(&((quad[0].layer & 0xffff) as u16)) {
             continue;
         }
         let mut vertices = [Gles2EntityVertex::default(); 4];
@@ -526,9 +526,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 24];
+        }; 36];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 15, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 7, 8, 33, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -536,23 +536,26 @@ mod entity_vertex_tests {
             }
         }
         let mut output = Vec::new();
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(0)).unwrap();
-        assert_eq!(output.len(), 12);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 33]).unwrap();
+        assert_eq!(output.len(), 30);
         assert_eq!(output[0].position[0], 0.0);
-        assert_eq!(output[6].position[0], 4.0);
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(35)).unwrap();
+        assert_eq!(output[6].position[0], 5.0);
+        assert_eq!(output[12].position[0], 6.0);
+        assert_eq!(output[18].position[0], 7.0);
+        assert_eq!(output[24].position[0], 8.0);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[35]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
         assert_eq!(output[0].opaque_layer, 35.0);
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(14)).unwrap();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[14]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 2.0);
         assert_eq!(output[0].opaque_layer, 14.0);
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(13)).unwrap();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[13]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 3.0);
         assert_eq!(output[0].opaque_layer, 13.0);
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, Some(15)).unwrap();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[15]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 4.0);
         assert_eq!(output[0].opaque_layer, 15.0);
@@ -1988,7 +1991,7 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 35) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 33 && overlay != 35) || tier_or_oit != 0
         }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
@@ -2027,7 +2030,7 @@ impl Runtime {
         // Horizon entity vertices are camera-relative and use direct shared-atlas
         // UVs. Reuse one CPU triangle-list allocation across the material passes.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(0),
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 33],
         )?;
         // Entity positions are already camera-relative, so fog distance must
         // be measured from the relative origin rather than the world camera.
@@ -2039,7 +2042,7 @@ impl Runtime {
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET
         // pipeline: back-face culling, depth writes, and forward-depth offset (-1, -10).
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(35),
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, true, false, false,
@@ -2048,7 +2051,7 @@ impl Runtime {
         // Entity shadows use their own shadow-colour shader, back-face
         // culling, no depth writes, and a small forward-depth bias.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(14),
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, true,
@@ -2056,7 +2059,7 @@ impl Runtime {
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(13),
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, true, false,
@@ -2065,7 +2068,7 @@ impl Runtime {
         // Translucent-layer particles share the entity shader but are submitted
         // after the translucent terrain and retain ordinary entity depth writes.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, Some(15),
+            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, false, false, false, false, false,
