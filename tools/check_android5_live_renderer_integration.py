@@ -272,13 +272,14 @@ else:
         not entity_stage < text_stage < text_draw < water_stage < water_draw <
         additive_stage < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 entity passes must draw default entities, polygon-offset text, water mask, additive geometry, then see-through text before the HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 4:
-        blockers.append("Camera-relative entity fog must use the relative origin for all four entity passes")
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or supported_frame.count("&relative_origin, fog_color, fog_range") != 5:
+        blockers.append("Camera-relative entity fog must use the relative origin for all five entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
         "fn entity_converter_filters_polygon_offset_text_without_reordering_quads()",
         "overlay_filter: Option<u16>",
+        "Some(13)",
         "overlay_filter.is_some_and(|expected| (quad[0].layer & 0xffff) as u16 != expected)",
         "output.clear();",
         "output.try_reserve_exact(capacity)",
@@ -291,8 +292,10 @@ else:
         "see_through: bool,",
         "polygon_offset: bool,",
         "water_mask: bool,",
+        "water_mask: bool,",
         "i32::from(see_through)",
         "i32::from(polygon_offset)",
+        "i32::from(water_mask)",
         "i32::from(water_mask)",
         "pub(crate) struct Gles2EntityVertex",
         "size_of::<Gles2EntityVertex>() == 60",
@@ -610,6 +613,7 @@ else:
             "if (water_mask)",
             "glDisable(GL_BLEND);",
             "const GLuint entity_program = water_mask ? water_mask_program_ : translucent_program_;",
+            "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
             "if (see_through || polygon_offset)",
             "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
             "glEnable(GL_CULL_FACE);",
