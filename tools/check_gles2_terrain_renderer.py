@@ -33,6 +33,8 @@ for label, candidate, markers in [
     ("renderer item-glint API", header, (
         "GLuint item_glint_texture, GLuint armor_glint_texture,\n                           float glint_alpha, float glint_ticks,",
         "GLint item_glint = -1;",
+        "GLint armor_glint = -1;",
+        "GLint glint_ticks = -1;",
         "GLint glint_alpha = -1;",
         "GLint armor_glint = -1;",
         "GLint glint_ticks = -1;",
@@ -60,6 +62,7 @@ for label, candidate, markers in [
         "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting)",
         "additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0, entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
         "handle->hud_renderer.glint_texture()",
+        "handle->hud_renderer.glint_armor_texture()",
         "handle->hud_renderer.glint_armor_texture()",
         "float glint_alpha",
         "float glint_ticks",
