@@ -143,7 +143,8 @@ private:
                      const float camera_position[3], const float fog_color[4],
                      const float fog_range[2], std::uint32_t lod_fade_code = 0u,
                      std::uint32_t lod_level = 0u, bool direct_uv = false,
-                     bool nether_lighting = false);
+                     bool nether_lighting = false, GLuint item_glint_texture = 0,
+                      float glint_alpha = 0.0f);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
