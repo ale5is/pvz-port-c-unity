@@ -31,6 +31,8 @@ public:
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0_);
         glActiveTexture(GL_TEXTURE1);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1_);
+        glActiveTexture(GL_TEXTURE2);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_);
         glGetBooleanv(GL_COLOR_WRITEMASK, color_mask_);
         glGetFloatv(GL_DEPTH_RANGE, depth_range_);
@@ -60,6 +62,8 @@ public:
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0_));
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture1_));
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_));
         glActiveTexture(static_cast<GLenum>(active_texture_));
         glColorMask(color_mask_[0], color_mask_[1], color_mask_[2], color_mask_[3]);
         glDepthRangef(depth_range_[0], depth_range_[1]);
@@ -94,6 +98,7 @@ private:
     GLint active_texture_ = GL_TEXTURE0;
     GLint texture0_ = 0;
     GLint texture1_ = 0;
+    GLint texture2_ = 0;
     GLint array_buffer_ = 0;
     GLint depth_func_ = GL_LEQUAL;
     GLint cull_mode_ = GL_BACK;
