@@ -1419,7 +1419,7 @@ else:
     remove_column = egl[remove_column_start:remove_column_end]
     if "self.renderer.remove_column(x, z)?" not in remove_column or "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);" not in remove_column:
         blockers.append("Unloaded columns are not removed from both GLES2 and its recovery cache")
-game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game)
+game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
 elif "renderer: Option<Box<horizon_render_api::GameBackendHandle<" not in game_owner.group(2):
