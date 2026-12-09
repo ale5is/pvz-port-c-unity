@@ -77,7 +77,7 @@ for marker in (
     "complete_column_order_is_deterministic",
 ):
     if marker not in e: raise SystemExit("FAIL: GLES2 complete-column tracking missing " + marker)
-for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn queue_native_lod(", "Result<(), (RenderBackendError, Mesh)>", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
+for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn set_native_cutout_columns(", "Native LOD backend does not support cutout-column residency", "fn queue_native_lod(", "Result<(), (RenderBackendError, Mesh)>", "fn queue_native_lod_removal(", "fn upload_queued_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD queue API missing " + marker)
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
