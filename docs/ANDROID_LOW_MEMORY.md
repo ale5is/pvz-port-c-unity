@@ -23,6 +23,8 @@ The Android build applies a conservative first-run profile to the staged Horizon
 
 On Android, JourneyMap's terrain discovery now runs every 2 frames with a 1.2 ms budget, biome capture every 4 frames with a 0.8 ms budget, portal/new-chunk discovery every 4 frames with 0.6 ms budgets, and minimap/map-tile uploads every 2 frames. Desktop scheduling is unchanged. This trades a small delay in newly explored map data for fewer frame-time spikes; map persistence and completed tile data are unchanged.
 
+The entity radar samples the world every 100 ms instead of 50 ms, caps visible markers at 256 instead of 1,000, and selects the nearest markers before sorting them. This reduces repeated entity traversal and sorting on crowded servers while retaining the closest players and mobs.
+
 JourneyMap's Android cache limits are also lower without deleting saved exploration: region cache 32 (desktop 160), overview cache 1,024 (desktop 4,096), biome tiles 256 (512), visible map tiles 96 (180), region reads 3 per frame (8), and shared-map region cache 2 (8). Evicted regions remain persisted on disk and are loaded again when needed. The combined theoretical cache ceilings are roughly 173 MiB lower; actual savings depend on how much of each cache is occupied.
 
 These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. The existing Android mesh/sound cache is reduced to 50 MiB total (10 MiB mesh + 40 MiB sound) for this profile; these are disposable decoded-audio and empty-mesh caches, not the total RAM or VRAM budget.
