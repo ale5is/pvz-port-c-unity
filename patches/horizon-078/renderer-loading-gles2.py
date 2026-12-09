@@ -330,15 +330,15 @@ if "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in source:
     source = source.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
 
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
-loading_impl = source.find("impl ApplicationHandler for Loading")
-if game_impl < 0 or loading_impl < 0 or game_impl > loading_impl:
+next_app_impl = source.find("\\nimpl ApplicationHandler for ", game_impl + 1)
+if game_impl < 0 or next_app_impl < 0 or game_impl > next_app_impl:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
-game_scope = source[game_impl:loading_impl]
+game_scope = source[game_impl:next_app_impl]
 if "self.renderer = Some(r);" in game_scope:
     game_scope = game_scope.replace("self.renderer = Some(r);", "self.renderer = Some(Box::new(r));", 1)
 elif "self.renderer = Some(Box::new(r));" not in game_scope:
     raise SystemExit("Game renderer construction assignment is missing")
-source = source[:game_impl] + game_scope + source[loading_impl:]
+source = source[:game_impl] + game_scope + source[next_app_impl:]
 
 finish_anchor = "game.renderer = Some(renderer);"
 if finish_anchor in source:
