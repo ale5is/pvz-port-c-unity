@@ -276,6 +276,12 @@ struct GameLodQueueFailure {
     cutout: Option<Vec<(i32, i32)>>,
 }
 
+impl std::fmt::Display for GameLodQueueFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.error)
+    }
+}
+
 /// Renderer operations owned by the live Game event loop.
 trait GameRendererBackend:
     horizon_render_api::NativeGameRenderBackend<
