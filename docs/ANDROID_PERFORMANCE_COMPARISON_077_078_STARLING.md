@@ -95,6 +95,10 @@ Prioridad de investigación para el port:
 - Experimental: GPU Culling Auto y translucent batching; requieren perfiles Vulkan por familia de GPU y control del uso de memoria.
 - Específica de shader packs: LOD/fog culling solo cuando el pack declara una distancia de niebla verificable.
 
+### 8. Presión de memoria y preparación en Starling
+
+Starling 0.9.1 también corrige límites de GPU con tamaños máximos de textura pequeños: mapas usan páginas propias y las imágenes de menús dejan de ocupar el atlas de texturas del juego. Es una mejora de compatibilidad y presión de memoria; no debe venderse como una ganancia directa de FPS del terreno. La preparación posterior reutiliza más archivos ya descargados, reduciendo trabajo de descarga/instalación y tiempo de arranque, no el tiempo de frame dentro del mundo.
+
 ## Qué dice realmente la comparación del POCO M3
 
 El reporte público del POCO M3 (Snapdragon 662, Adreno 610) anotó:
