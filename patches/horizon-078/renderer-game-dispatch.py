@@ -61,35 +61,23 @@ if screenshot_old in game_text:
 elif game_text.count(screenshot_new) != 1:
     raise SystemExit("Game screenshot request is neither pristine nor backend-dispatched")
 
-# Game owns a swappable, event-thread backend handle. Keep Loading's WGPU
-# renderer concrete: it is only the non-Android fallback and is transferred
-# into this trait object after the resource handoff.
-game_struct = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game_text)
+# Keep the existing WGPU Renderer concrete while Game still has direct consumers
+# of renderer-owned state. The native Runtime remains separate until every
+# gameplay, shader-pack, diagnostics and agent consumer has a real API.
+game_struct = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game_text)
 if not game_struct:
     raise SystemExit("Could not isolate the lifetime-parameterized Game owner")
 game_fields = game_struct.group(2)
-concrete_field = "    renderer: Option<Renderer>,"
-backend_field = (
-    "    renderer: Option<Box<horizon_render_api::GameBackendHandle<"
-    "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
-)
-if concrete_field in game_fields:
-    if game_fields.count(concrete_field) != 1:
-        raise SystemExit("Game has an ambiguous concrete renderer field")
-    game_fields = game_fields.replace(concrete_field, backend_field, 1)
-    game_text = game_text[:game_struct.start(2)] + game_fields + game_text[game_struct.end(2):]
-elif backend_field not in game_fields:
-    raise SystemExit("Game renderer field is neither concrete nor the expected backend handle")
-
+if game_fields.count("    renderer: Option<Renderer>,") != 1:
+    raise SystemExit("Game must retain its concrete WGPU renderer until all direct consumers are migrated")
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
-if handoff in game_text:
-    if game_text.count(handoff) != 1:
+if boxed_handoff in game_text:
+    if game_text.count(boxed_handoff) != 1:
         raise SystemExit("Game renderer handoff is ambiguous")
-    game_text = game_text.replace(handoff, boxed_handoff, 1)
-elif game_text.count(boxed_handoff) != 1:
-    raise SystemExit("Game WGPU fallback is not boxed into the backend-neutral handle")
-
+    game_text = game_text.replace(boxed_handoff, handoff, 1)
+elif game_text.count(handoff) != 1:
+    raise SystemExit("Game WGPU fallback handoff is not concrete")
 # The Loading owner must remain concrete and separate from Game's swappable
 # backend slot; otherwise its asynchronous replacement worker could own EGL.
 loading_start = game_text.find("struct Loading {")
