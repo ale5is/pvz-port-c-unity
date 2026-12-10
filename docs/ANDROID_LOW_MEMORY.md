@@ -42,6 +42,17 @@ Detailed GPU pass profiling remains off by default because collecting extra per-
 - Users can raise render distance, render scale, effects, and other settings in Video/Graphics options. Higher settings can exceed the 2 GiB target.
 - The profile does not disable resource packs or mods. High-resolution packs and shader packs can still exceed the memory/performance budget; test them separately.
 
+## Android memory-pressure response
+
+Winit forwards Android's critical `onLowMemory` callback to `ApplicationHandler::memory_warning`. The Android app now handles it instead of silently ignoring it:
+
+- The decoded sound cache is cleared and its hash-map allocation is shrunk. Active sounds continue because playing channels retain their own `Arc` references to sample data.
+- The disposable mesh/sound cache budget is reduced from 50 MiB to 24 MiB for the rest of the session, limiting future cache growth.
+- Optional GPU resources are dropped: cached menu blur, vanilla post-effect targets, OIT transparency buffers, frame-scale targets, and opaque output targets. They are recreated lazily if needed.
+- The handler also trims a renderer that is being prepared on the loading screen.
+
+This callback is a last-resort response to Android's critical low-memory notification, not a continuous memory monitor. It does not delete worlds, resource packs, JourneyMap's persistent exploration data, or currently playing sounds. Dropping optional GPU targets can cause a one-time rebuild/stutter if those effects are used again.
+
 ## FPS expectations and validation
 
 60 FPS means a frame-time budget of 16.67 ms. A software default cannot guarantee that on every 2 GiB phone: GPU class, screen resolution, thermal throttling, world complexity, server load, Android background apps, and resource packs all matter. The goal is to make the default workload appropriate for low-memory phones and then validate real devices.
