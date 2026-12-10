@@ -82,9 +82,10 @@ impl Queue {
     pub fn wait(&self) {
         if !self.pending.load(Ordering::Acquire) { return; }
         let done = self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !self.pending.swap(false, Ordering::AcqRel) { return; }
+        if !self.pending.load(Ordering::Acquire) { return; }
         let started = Instant::now();
         done.recv().expect("Horizon renderer: submit thread stopped");
+        self.pending.store(false, Ordering::Release);
         let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.waited.fetch_add(nanos, Ordering::Relaxed);
     }
