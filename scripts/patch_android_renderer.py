@@ -82,16 +82,16 @@ def patch(source: str) -> str:
 
 
 def self_test() -> None:
-    sample = OLD + "\n"
-    patched = patch(sample.replace(OLD_FEATURES, NEW_FEATURES) if OLD_FEATURES in sample else OLD_FEATURES + "\n" + OLD)
+    sample = OLD_FEATURES + "\n" + OLD + "\n"
+    patched = patch(sample)
+    mobile_branch = NEW_FEATURES.split("} else if mobile {", 1)[1].split("} else {", 1)[0]
     assert NEW_FEATURES in patched
     assert NEW in patched
-    assert "INDIRECT_FIRST_INSTANCE" in patched
+    assert "INDIRECT_FIRST_INSTANCE" in mobile_branch
+    assert "MAPPABLE_PRIMARY_BUFFERS" not in mobile_branch
     assert "INDIRECT_EXECUTION" in patched
-    assert "else if mobile" in patched
-    assert "MAPPABLE_PRIMARY_BUFFERS" not in patched
     assert patch(patched) == patched
-    print("Android indirect-draw patch self-test passed; feature request is capability-gated and direct-draw fallback is preserved.")
+    print("Android indirect-draw patch self-test passed; Android feature request is capability-gated and direct-draw fallback is preserved.")
 
 
 def main() -> None:
