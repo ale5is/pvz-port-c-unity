@@ -110,35 +110,100 @@ def patch_runtime(source: str) -> str:
     return source
 
 
+def insert_before_idempotent(source: str, anchor: str, addition: str, marker: str, label: str) -> str:
+    if marker in source:
+        return source
+    count = source.count(anchor)
+    if count != 1:
+        raise SystemExit(f"{label}: expected exactly one insertion anchor (found={count})")
+    return source.replace(anchor, addition + anchor, 1)
+
+
+def insert_after_idempotent(source: str, anchor: str, addition: str, marker: str, label: str) -> str:
+    if marker in source:
+        return source
+    count = source.count(anchor)
+    if count != 1:
+        raise SystemExit(f"{label}: expected exactly one insertion anchor (found={count})")
+    return source.replace(anchor, anchor + addition, 1)
+
+
 def patch_audio_memory(source: str) -> str:
-    source = replace_idempotent(
+    source = insert_before_idempotent(
         source,
         "    fn size(samples: &Samples) -> usize {",
-        "    /// Drop cached decoded samples; active channels retain their own Arc references.\n    fn clear(&mut self) {\n        self.entries.clear();\n        self.entries.shrink_to_fit();\n        self.bytes = 0;\n        self.clock = 0;\n    }\n    fn size(samples: &Samples) -> usize {",
+        "    /// Drop cached decoded samples; active channels retain their own Arc references.\n"
+        "    fn clear(&mut self) {\n"
+        "        self.entries.clear();\n"
+        "        self.entries.shrink_to_fit();\n"
+        "        self.bytes = 0;\n"
+        "        self.clock = 0;\n"
+        "    }\n",
+        "    fn clear(&mut self)",
         "Android sound-cache memory trim",
     )
-    return replace_idempotent(
+    return insert_after_idempotent(
         source,
         "    pub fn stop_all(&mut self) {\n        self.engine.stop_all(&mut self.backend);\n    }",
-        "    pub fn stop_all(&mut self) {\n        self.engine.stop_all(&mut self.backend);\n    }\n    /// Release decoded sound samples when Android reports critical memory pressure.\n    #[cfg(target_os = \"android\")]\n    pub fn trim_memory(&mut self) {\n        crate::android_runtime::configure_cache_budget(24);\n        if let Ok(mut cache) = self.backend.cache.lock() {\n            cache.clear();\n        }\n    }",
+        "\n    /// Release decoded sound samples when Android reports critical memory pressure.\n"
+        "    #[cfg(target_os = \"android\")]\n"
+        "    pub fn trim_memory(&mut self) {\n"
+        "        crate::android_runtime::configure_cache_budget(24);\n"
+        "        if let Ok(mut cache) = self.backend.cache.lock() {\n"
+        "            cache.clear();\n"
+        "        }\n"
+        "    }",
+        "pub fn trim_memory(&mut self)",
         "Android Audio memory-pressure trim",
     )
 
 
 def patch_renderer_memory(source: str) -> str:
-    return replace_idempotent(
+    return insert_after_idempotent(
         source,
-        "    pub fn invalidate_menu_blur(&mut self) {\n        if let Some(blur) = &mut self.menu_blur {\n            blur.invalidate();\n        }\n    }",
-        "    pub fn invalidate_menu_blur(&mut self) {\n        if let Some(blur) = &mut self.menu_blur {\n            blur.invalidate();\n        }\n    }\n    /// Release optional render targets after Android reports critical memory pressure.\n    #[cfg(target_os = \"android\")]\n    pub fn trim_memory(&mut self) {\n        self.menu_blur = None;\n        self.post_effects = None;\n        self.oit = None;\n        self.frame_scale = None;\n        self.opaque_output = None;\n    }",
+        "    pub fn invalidate_menu_blur(&mut self) {\n"
+        "        if let Some(blur) = &mut self.menu_blur {\n"
+        "            blur.invalidate();\n"
+        "        }\n"
+        "    }",
+        "\n    /// Release optional render targets after Android reports critical memory pressure.\n"
+        "    #[cfg(target_os = \"android\")]\n"
+        "    pub fn trim_memory(&mut self) {\n"
+        "        self.menu_blur = None;\n"
+        "        self.post_effects = None;\n"
+        "        self.oit = None;\n"
+        "        self.frame_scale = None;\n"
+        "        self.opaque_output = None;\n"
+        "    }",
+        "pub fn trim_memory(&mut self)",
         "Android renderer memory-pressure trim",
     )
 
 
 def patch_game_memory(source: str) -> str:
-    return replace_idempotent(
+    return insert_after_idempotent(
         source,
         "impl ApplicationHandler for App {\n",
-        "impl ApplicationHandler for App {\n    #[cfg(target_os = \"android\")]\n    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {\n        match self {\n            App::Ready(game) => game.with_game(|game| {\n                game.audio.trim_memory();\n                if let Some(renderer) = &mut game.renderer {\n                    renderer.trim_memory();\n                }\n            }),\n            App::Loading(loading) => {\n                if let Some(renderer) = &mut loading.renderer {\n                    renderer.trim_memory();\n                }\n                if let Some(renderer) = &mut loading.prepared_renderer {\n                    renderer.trim_memory();\n                }\n            }\n        }\n    }\n",
+        "    #[cfg(target_os = \"android\")]\n"
+        "    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {\n"
+        "        match self {\n"
+        "            App::Ready(game) => game.with_game(|game| {\n"
+        "                game.audio.trim_memory();\n"
+        "                if let Some(renderer) = &mut game.renderer {\n"
+        "                    renderer.trim_memory();\n"
+        "                }\n"
+        "            }),\n"
+        "            App::Loading(loading) => {\n"
+        "                if let Some(renderer) = &mut loading.renderer {\n"
+        "                    renderer.trim_memory();\n"
+        "                }\n"
+        "                if let Some(renderer) = &mut loading.prepared_renderer {\n"
+        "                    renderer.trim_memory();\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "    }\n",
+        "fn memory_warning(&mut self, _event_loop: &ActiveEventLoop)",
         "Android App memory-warning handler",
     )
 
