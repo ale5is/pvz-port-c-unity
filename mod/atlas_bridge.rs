@@ -28,9 +28,8 @@ thread_local! {
     /// only while the integrated world's name still matches; server start
     /// clears it so a same-named save cannot inherit the previous map.
     static LOCAL_WORLD_KEY: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-    /// Portal block-state kinds, cached against the resource state's backing
-    /// slice so the overlay does not rebuild this lookup every frame.
-    static PORTAL_KINDS: RefCell<Option<(usize, usize, Vec<u8>)>> = const { RefCell::new(None) };
+    /// Portal block-state kinds, shared without cloning the full registry lookup.
+    static PORTAL_KINDS: RefCell<Option<(usize, usize, std::rc::Rc<[u8]>)>> = const { RefCell::new(None) };
 }
 
 /// Resolve the configured server identity, reading saved server names once
@@ -307,15 +306,19 @@ fn clear_minimap_sprite(game: &mut Game<'_>) {
 /// Horizon's own minimap updater runs before native frame hooks, so this patch
 /// is queued afterwards and becomes the image used by draw_minimap.
 fn upload_minimap(game: &mut Game<'_>, x: f64, z: f64, yaw: f32) {
-    let (enabled, size, mut image, opacity) = m::with(|state| {
+    let (enabled, upload, size, mut image, opacity) = m::with(|state| {
         let settings = state.settings();
         if !settings.minimap {
-            return (false, 0, Vec::new(), settings.opacity);
+            return (false, false, 0, Vec::new(), settings.opacity);
         }
-        state.update_minimap_lit(x, z, yaw, &|x, y, z| game.world.light(x, y, z));
-        (true, state.mini_n, state.mini_image.clone(), settings.opacity)
+        let changed = state.update_minimap_lit(x, z, yaw, &|x, y, z| game.world.light(x, y, z));
+        // Reuse the cached image between changes. Refresh periodically as a
+        // safety net for atlas recreation, rather than cloning and uploading
+        // the full RGBA minimap every other frame.
+        let due = state.mini_upload_due();
+        (true, changed || due, state.mini_n, state.mini_image.clone(), settings.opacity)
     });
-    if !enabled || size == 0 || image.len() != size * size * 4 {
+    if !enabled || !upload || size == 0 || image.len() != size * size * 4 {
         return;
     }
     // The native Horizon minimap draws this sprite directly; apply Atlas'
@@ -378,7 +381,7 @@ fn scan_loaded_chunks(
     // the current minimap reach left gaps whenever the player moved before
     // a chunk just outside that radius got scanned.
     let mut loaded_chunks: Vec<_> = game.world.chunks.iter().collect();
-    loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+    loaded_chunks.sort_unstable_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
     // Process one cut across all loaded chunks before moving to the next.
     // Maps keeps only a few cut stores open; cut-major order avoids opening
@@ -1975,23 +1978,23 @@ fn scan_tile(scan: &mut Scan<'_>, air: u32, cut: m::Cut) -> m::Tile {
 
 /// Portal kinds for the current block-state registry. Cache by the
 /// registry slice identity and length; resource reloads replace the slice.
-fn cached_portal_kinds(facts: &BlockFacts) -> Vec<u8> {
+fn cached_portal_kinds(facts: &BlockFacts) -> std::rc::Rc<[u8]> {
     let identity = facts.states.as_ptr() as usize;
     let count = facts.states.len();
     PORTAL_KINDS.with(|cell| {
         let mut cached = cell.borrow_mut();
         if cached.as_ref().is_none_or(|(ptr, len, _)| *ptr != identity || *len != count) {
-            let kinds = facts.states.iter().map(|state| {
+            let kinds: std::rc::Rc<[u8]> = facts.states.iter().map(|state| {
                 match state.name.strip_prefix("minecraft:").unwrap_or(&state.name) {
                     "nether_portal" => m::NETHER_PORTAL,
                     "end_portal" => m::END_PORTAL,
                     "end_gateway" => m::END_GATEWAY,
                     _ => 0,
                 }
-            }).collect();
+            }).collect::<Vec<_>>().into();
             *cached = Some((identity, count, kinds));
         }
-        cached.as_ref().map_or_else(Vec::new, |(_, _, kinds)| kinds.clone())
+        cached.as_ref().expect("portal kinds cache initialized").2.clone()
     })
 }
 
