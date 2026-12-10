@@ -32,9 +32,9 @@ gfx_text = gfx_text.replace(
 )
 
 game_text = game.read_text(encoding="utf-8")
-pattern = re.compile(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\.screen_size\\(\\)")
+pattern = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\.screen_size\(\)")
 game_text, replaced = pattern.subn(
-    r"horizon_render_api::RenderBackend::surface_size(\\1)",
+    r"horizon_render_api::RenderBackend::surface_size(\1)",
     game_text,
 )
 if replaced < 20:
