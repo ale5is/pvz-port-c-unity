@@ -7,10 +7,11 @@ import sys
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
     old_count, new_count = source.count(old), source.count(new)
+    # Some patched blocks intentionally contain the original anchor as a prefix.
+    if new_count == 1 and old_count <= 1:
+        return source
     if old_count == 1 and new_count == 0:
         return source.replace(old, new, 1)
-    if old_count == 0 and new_count == 1:
-        return source
     raise SystemExit(
         f"{label}: expected one original or patched block "
         f"(original={old_count}, patched={new_count})"
@@ -355,7 +356,9 @@ def self_test() -> None:
     assert after_driver_crash("Vulkan") == "OpenGl"
     assert after_driver_crash("OpenGl") == "OpenGl"
     assert after_driver_crash("Dx12") == "Dx12"
-    sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\\n    out.cylindrical = 2.0;\\n    let f = in.spherical + in.cylindrical;"
+    assert replace_once("old", "old", "old-new", "self-test") == "old-new"
+    assert replace_once("old-new", "old", "old-new", "self-test") == "old-new"
+    sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
     assert "fog_distance: vec2<f32>" in patched
     assert "out.fog_distance.x" in patched and "out.fog_distance.y" in patched
