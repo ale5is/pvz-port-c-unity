@@ -1,0 +1,138 @@
+# Auditoría de rendimiento: Horizon 0.7.7, 0.7.8 y Starling 0.9.1
+
+## Alcance y referencias exactas
+
+Esta auditoría compara el código fuente, no solo los nombres de versión:
+
+- Horizon Android **v0.7.7**: tag `v0.7.7`, commit `80700a6f26afe53a368032d8b28bd364f7c3e7e4`.
+- Horizon Android **v0.7.8**: tag `v0.7.8`, commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. Es la base fijada por nuestro port.
+- Starling **v0.9.1**: commit `8eb271b`.
+
+La comparación v0.7.7 → v0.7.8 contiene **101 commits y 160 archivos**. De ellos, 37 pertenecen al renderer (+5.954/-506 líneas) y 52 al cliente (+14.042/-1.710). Los cambios del cliente incluyen bastante interfaz y controles táctiles; no deben confundirse con mejoras de FPS. El renderer es el grupo que más importa para el rendimiento dentro del mundo.
+
+Referencias:
+- [Comparación completa v0.7.7...v0.7.8](https://github.com/starling-client/starling/compare/v0.7.7...v0.7.8)
+- [Fuente v0.7.7](https://github.com/starling-client/starling/tree/v0.7.7)
+- [Fuente v0.7.8](https://github.com/starling-client/starling/tree/v0.7.8)
+- [Starling v0.9.1 y sus notas](https://github.com/starling-client/starling/releases/tag/v0.9.1)
+- [Documentación de gráficos de Starling 0.9.1](https://github.com/starling-client/starling/blob/8eb271b/docs/graphics.md)
+
+## Diferencias de rendimiento entre Horizon 0.7.7 y 0.7.8
+
+### 1. Dibujos indirectos del terreno: regresión específica de Android
+
+**v0.7.7**
+- Solicitaba `INDIRECT_FIRST_INSTANCE` cuando no estaba activo el modo de compatibilidad.
+- `multi_draw` dependía de que el dispositivo tuviera `INDIRECT_FIRST_INSTANCE` y `INDIRECT_EXECUTION`.
+- No tenía una exclusión absoluta para Android.
+
+**v0.7.8**
+- La solicitud de características pasa a estar vacía cuando `compatibility || mobile`; por tanto, Android no solicita `INDIRECT_FIRST_INSTANCE`.
+- Además, `multi_draw` empieza con `!cfg!(target_os = "android")`, que lo desactiva aunque el dispositivo soporte ambas capacidades.
+
+**Consecuencia:** 0.7.8 impide esa ruta de multi-draw indirecto en Android. 0.7.7 la permitía, pero dependía de `GPU_BATCHING`/modo de compatibilidad. En nuestro análisis del código 0.7.8, `GPU_BATCHING` parte de falso y no encontramos una llamada que lo active en el arranque Android de este port; por eso no bastaba con quitar el veto de plataforma: la ruta podía seguir inactiva.
+
+**Corrección en nuestra rama:** el parche actualizado solicita `INDIRECT_FIRST_INSTANCE` automáticamente solo si el backend Android es Vulkan y el adaptador anuncia la característica. No solicita `MAPPABLE_PRIMARY_BUFFERS` ni activa el resto de las funciones opcionales de cómputo. Antes de dibujar indirectamente, el renderer sigue comprobando `INDIRECT_EXECUTION`. Si falta cualquiera de las dos capacidades, se conserva el camino original de dibujos directos. No se cambia la resolución, el detalle ni la distancia de chunks.
+
+Este cambio es más automático que el comportamiento opt-in de 0.7.7; queda pendiente validar en teléfonos reales que anuncien esas capacidades.
+
+### 2. Culling de entidades
+
+- **0.7.7:** la opción `entityCulling` respeta el valor guardado por el jugador.
+- **0.7.8:** al leer la configuración en Android fuerza `entity_culling = true`.
+
+El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Nuestro perfil conserva el comportamiento de 0.7.8 y lo deja activado en Android. No se fuerza culling agresivo de chunks ni se cambia lo que el jugador ve.
+
+### 3. Workers de chunks y LOD
+
+Los pools de muestreo y mallado de terreno lejano **ya existían en 0.7.7**; no son una novedad de 0.7.8. Las funciones de asignación de hilos se mantienen entre ambos tags:
+
+- Con menos de 8 núcleos, el muestreo usa aproximadamente un cuarto de los núcleos, limitado entre 1 y 3.
+- Con 8 o más, usa hasta la mitad, con máximo 8.
+- El mallado lejano tiene su propio pool, dimensionado para dejar capacidad a los ticks y al render.
+
+También existe `WORKER_LIMIT`, pero su valor inicial es cero: cero conserva la selección automática/manual del motor. No hay un límite universal de dos workers en el código base. Nuestro parche no impone un techo arbitrario. En móviles de pocos núcleos hay que medir la contención entre render, tick, generación y mallado; reducir workers a ciegas puede mejorar un pico y empeorar la carga de chunks.
+
+### 4. Presupuesto de subida de meshes a GPU
+
+- **0.7.7:** usa un presupuesto con límite de bytes y tiempo; en móvil el límite predeterminado llega a 8 MiB y el tiempo base es 2 ms, ajustable según la espera del frame.
+- **0.7.8:** añade `with_frame_state`. Tiene en cuenta el tiempo del frame y si hay interacción activa, y adapta el límite de subida para evitar que una tanda de meshes bloquee el hilo de render.
+
+**Efecto:** 0.7.8 prioriza la regularidad del frame cuando el juego ya está ocupado. El coste es que, en momentos de carga intensa, los chunks pueden terminar de subir más despacio. No reduce la distancia de renderizado ni elimina chunks. Conservamos este mecanismo adaptativo; no añadimos límites permanentes de memoria o de distancia.
+
+### 5. Arena de buffers de terreno
+
+Los dos tags ya tenían gestión/compactación de la arena de GPU. 0.7.8 añade páginas de reserva y `prewarm`: crea un buffer durante la carga para que la primera subida de chunks no tenga que bloquear el render creando uno con `vkCreateBuffer`. Es una mejora de picos y tirones, no un aumento directo garantizado del FPS medio. Debe conservarse.
+
+### 6. Desenfoque de menús
+
+0.7.8 añade caché del resultado del desenfoque y un objetivo reducido a un tercio del tamaño en Android. Reduce trabajo al abrir o mantener menús; no acelera directamente el render del mundo mientras se juega. No debe contabilizarse como mejora de FPS dentro del mundo.
+
+### 7. Selección del backend gráfico
+
+- **0.7.7:** el selector Android devolvía Vulkan salvo que se eligiera OpenGL.
+- **0.7.8:** prefiere Vulkan con `GraphicsApi::Auto`, conservando una ruta de fallback a GLES cuando no hay adaptador Vulkan.
+
+Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallback a GLES puede rendir distinto de Vulkan. No debemos forzar Vulkan en GPUs/controladores que se bloquean ni cambiar de backend sin registrar cuál se usó en la prueba.
+
+### 8. Otras mejoras de 0.7.8 que sí conviene conservar
+
+- Trabajo de inicialización del renderer fuera del hilo de eventos Android: mejora el arranque y reduce riesgo de ANR.
+- Cambios de presentación y actualización de recursos Vulkan para evitar esperas de cola y bloqueos.
+- Culling de terreno oculto por la niebla opaca del Nether.
+- Menos actualizaciones redundantes de detalle/LOD y menos invalidaciones innecesarias de meshes vecinos.
+- Reutilización y correcciones del mallado, con pruebas adicionales.
+- Compatibilidad y rutas nuevas para materiales, shaders y postprocesado. Parte de esto solo afecta a quien usa packs/shaders.
+- Se restaura la geometría Fancy de hojas: conserva el aspecto esperado, pero puede aumentar el trabajo de GPU en bosques respecto a una ruta que simplificaba esa geometría.
+- Herramientas de benchmark y diagnósticos para separar tiempos de CPU y GPU.
+
+### Qué NO fue una novedad de 0.7.8
+
+No debemos atribuirle a 0.7.8 la creación de los pools de LOD, la compactación básica de la arena, ni las cachés de tintes/capas de sprites que ya aparecen en 0.7.7. Esas funciones ya estaban en nuestra línea base antigua.
+
+## Qué añadió Starling 0.9.1 sobre la base 0.7.8
+
+Starling no se limitó a cambiar presets: añadió caminos de render y medición más sofisticados. Los beneficios y los riesgos no son iguales para un móvil de 2 GB.
+
+| Optimización de Starling | Qué hace | Valor para nuestro port |
+|---|---|---|
+| Submit Thread | Termina, envía y presenta el frame en un hilo dedicado, dejando que el hilo de ventana prepare el siguiente frame. Starling informa alrededor de +5% en una prueba superflat con Adreno 740 (314 frente a 299 FPS). | Prioridad alta para medir en Android, pero el resultado no prueba una mejora en Mali/PowerVR ni en un teléfono de 2 GB. Starling permite apagarlo si produce tirones. |
+| Culling asíncrono de entidades | Calcula visibilidad en workers y reutiliza resultados solo si cámara, límites y secciones siguen siendo válidos. Si el resultado está pendiente o viejo, deja la entidad visible. | Prioridad alta: puede bajar trabajo de CPU sin ocultar objetos por usar resultados obsoletos. |
+| Culling de partículas | Omite partículas fuera de vista, subpíxel u ocultas por terreno opaco; el modo asíncrono conserva partículas visibles mientras espera un resultado actual. | Prioridad alta/media; no debe cambiar la simulación de partículas. |
+| Caché de block entities | Mantiene modelos estáticos (por ejemplo, cofres cerrados, campanas y macetas) en buffers por sección; invalida solo la sección afectada. | Prioridad alta/media en bases con muchos cofres y estructuras. Vigilar VRAM y packs que requieren callbacks por frame. |
+| GPU Culling Auto | Un compute pass construye la lista de secciones a dibujar. Auto prueba solo cuando el CPU parece ser el cuello de botella y mantiene el cambio únicamente si la medición mejora. | Prioridad media; requiere compute y Vulkan con draw-indirect-count. Puede empeorar si la GPU ya es el límite; no forzarlo en todos los dispositivos. |
+| Parallel Tick Auto | Reparte fases independientes del tick del servidor integrado entre workers, solo en mundos single-player/LAN. Auto lo activa cuando el tick es pesado y lo conserva solo si mejora. | Prioridad media; útil si el servidor integrado limita el frame, pero no acelera servidores remotos y puede competir por CPU/RAM. |
+| Translucent batching | Agrupa agua, vidrio, hielo y otras superficies translúcidas para reducir draw calls. | No portarlo aún a móviles de 2 GB: la documentación muestra +1–15% de VRAM a distancia 32 y +5–10% a 64; los FPS publicados son de RTX 4090, no de móviles. Requiere multi-draw indirecto. |
+| Frame pacing Efficient | Duerme en vez de mantener el hilo girando al final del frame y usa intervalos de presentación regulares. | Candidato de bajo riesgo: cambia el ritmo de CPU, no los píxeles. Medir latencia y frame pacing. |
+| LOD de shader packs | Evita dibujar terreno lejano que el fog del shader pack oculta. | Solo afecta a packs que declaran LOD/fog; no es una optimización del terreno vanilla sin shaders. |
+| Leaf culling | Quita caras de hojas interiores o simplifica su silueta. | No activarlo como optimización base: puede cambiar el aspecto de las copas y la visibilidad a través de ellas. |
+
+Starling 0.9.0 también redujo trabajo de menús pausados, limitó la tasa de menús sobre el mundo y puso un máximo a shadow maps. Eso ayuda a temperatura y batería cuando el juego está en menús; no equivale a más FPS durante el juego activo. Starling 0.9.1 desactiva frame generation en Android porque causaba crashes: no debemos tratarlo como una optimización móvil disponible.
+
+## Prioridad de implementación en nuestra rama
+
+1. **P0 — Multi-draw indirecto Android Vulkan:** corrección ya preparada en `scripts/patch_android_renderer.py`. Se activa solo si el adaptador anuncia `INDIRECT_FIRST_INSTANCE` y el renderer confirma `INDIRECT_EXECUTION`; de lo contrario usa dibujos directos.
+2. **P1 — Submit Thread:** portar de forma aislada, con switch de recuperación y pruebas de orden de cola/presentación. No afirmar +5% en nuestros dispositivos hasta medirlo.
+3. **P2 — Culling asíncrono de entidades y partículas:** resultados obsoletos nunca deben ocultar entidades/partículas; conservar simulación e interacción.
+4. **P3 — Cachés de block entities:** invalidación por sección y fallback para packs/mods que requieran renderizado dinámico.
+5. **P4 — GPU Culling Auto y Parallel Tick Auto:** portar solo después de confirmar capacidades y medición CPU/GPU en el dispositivo.
+6. **Posponer — Translucent batching:** primero medir memoria GPU en Adreno/Mali de gama baja.
+7. **No aplicar como preset obligatorio:** reducción de resolución, límite de chunks, reducción de texturas, desactivar efectos, recortar hojas o imponer un techo arbitrario de workers.
+
+## Cómo validar la afirmación de que 0.7.7 iba más rápido
+
+La comparación anterior de 65–80 FPS en 0.7.7 contra 55–60 en 0.7.8 no demuestra por sí sola una regresión: se comparó una versión con FPS desbloqueados contra otra que se observó limitada a 60. El dato de vuelo (55 frente a 47) sí merece repetirse, pero tampoco basta sin condiciones idénticas.
+
+Prueba A/B necesaria:
+- Mismo teléfono, controlador, backend gráfico, mundo/semilla, posición, dirección de cámara y escena.
+- Misma resolución elegida, distancia de renderizado, simulación, calidad, packs y mods.
+- Ejecutar una ronda sin límite de FPS y otra a 60 FPS; no mezclar las dos.
+- Calentar el teléfono antes de medir y registrar temperatura, RAM libre y procesos en segundo plano.
+- Capturar FPS, CPU frame time, GPU frame time y percentiles p50/p95/p99 durante al menos 60 segundos, tanto quieto como caminando, volando y cargando chunks.
+- Comparar 0.7.7, 0.7.8 sin parches y nuestra rama por separado.
+
+El objetivo de 60 FPS exige que el frame se mantenga por debajo de 16,67 ms de forma sostenida. Un promedio de 60 con p95/p99 altos todavía puede sentirse entrecortado.
+
+## Estado de la rama
+
+Todo este trabajo corresponde a `optimization/android-2gb-60fps-journeymap`; la rama estable no se modifica. No se ha demostrado todavía 60 FPS en un dispositivo real. La compilación ARM64 del commit anterior `33f7c3f` sí terminó correctamente y produjo un APK verificable, pero la nueva corrección de multi-draw de esta auditoría necesita su propia ejecución de CI y pruebas en hardware.
