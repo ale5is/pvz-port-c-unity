@@ -15,9 +15,11 @@ The Android build applies only behavior-level optimizations that do not intentio
 | Texture budget / mipmaps | Engine and player settings; no 96 MiB clamp |
 | Chunk workers | Horizon's normal hardware-aware selection; no fixed 2-worker clamp |
 | Clouds, weather, particles, shadows, animated textures | Player-selected values are preserved |
-| Chunk upload budget | No extra forced 2 MiB limit |
+| Chunk upload budget | Horizon 0.7.8's adaptive frame-time budget is retained; it is not a chunk-distance cap |
 
 Entity visibility culling is enabled on Android. It skips drawing entities hidden behind opaque terrain; it does not remove entities from simulation, change entity distance, or reduce chunk distance. Horizon's cave culling remains enabled as before.
+
+Horizon 0.7.8's existing Android chunk-upload budget is retained: under normal conditions it is bounded by the upstream frame-aware policy (2 MiB / 2 ms when GPU batching is off, 4 MiB / 3 ms when on), and it tightens when frame time is already high or the player is interacting. This limits work submitted in one frame to reduce stalls; it does not cap render distance, simulation distance, chunk generation workers, or world resolution.
 
 ## Runtime and memory behavior
 
