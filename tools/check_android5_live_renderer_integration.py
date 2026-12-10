@@ -64,6 +64,20 @@ else:
         blockers.append("Context-abandon bridge must retain the opaque handle without GL deletion")
 if "impl Drop for Backend" not in native_build_lifecycle or "pavo_gles2_destroy(self.handle.as_ptr())" not in native_build_lifecycle:
     blockers.append("Rust native backend Drop must free the retained opaque handle after abandon")
+runtime_struct_start = native_build_lifecycle.find("pub(crate) struct Runtime {")
+runtime_struct_end = native_build_lifecycle.find("\\n}\\n\\nimpl Runtime", runtime_struct_start)
+if runtime_struct_start < 0 or runtime_struct_end < 0:
+    blockers.append("Cannot isolate GLES2 Runtime field declaration/drop order")
+else:
+    runtime_fields = native_build_lifecycle[runtime_struct_start:runtime_struct_end]
+    renderer_field = runtime_fields.find("renderer: super::gles2_native::Backend")
+    egl_field = runtime_fields.find("egl: EglOwner")
+    if renderer_field < 0 or egl_field < 0 or renderer_field > egl_field:
+        blockers.append("GLES2 Runtime must declare the native renderer before EglOwner so GL resources drop while EGL is alive")
+egl_drop_start = native_build_lifecycle.find("impl Drop for EglOwner")
+egl_drop_end = native_build_lifecycle.find("struct CachedSection", egl_drop_start)
+if egl_drop_start < 0 or egl_drop_end < 0 or "pavo_egl_destroy(self.handle.as_ptr())" not in native_build_lifecycle[egl_drop_start:egl_drop_end]:
+    blockers.append("EglOwner Drop must destroy EGL only after the Runtime's native renderer field has dropped")
 for marker in (
     "Exact incompatibilities",
     "Terrain upload omits data and errors required by GLES2",
