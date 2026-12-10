@@ -192,7 +192,7 @@ impl Settings {
 mod tests {
     fn corrupt() {
         assert_eq!(settings.display_hz, 0);
-        assert!(!settings.performance_hints && !settings.gpu_profile);
+            assert!(!settings.performance_hints && !settings.gpu_profile);
     }
 }"""
     patched_settings = patch_settings(settings)
