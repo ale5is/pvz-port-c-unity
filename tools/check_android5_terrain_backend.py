@@ -40,6 +40,8 @@ for marker in (
 ):
     if marker not in g:
         raise SystemExit(f"FAIL: wgpu terrain adapter missing {marker}")
+if m.count("let camera = glam::DVec3::from_array(self.view.position);") != 1:
+    raise SystemExit("FAIL: Game terrain upload eye position is not sourced from the resolved view")
 for marker in (
     "renderer.upload_section(*key, mesh, eye_in_section)?;",
     "renderer.upload_section(key, &mesh, eye_in_section)",
