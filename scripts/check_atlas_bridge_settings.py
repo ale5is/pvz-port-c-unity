@@ -183,7 +183,7 @@ for marker in (
     "scan_loaded_chunks(game, cut, settings,",
     "scan_portals(game, settings,",
     "PORTAL_KINDS",
-    "wants_portal_scan(key, revision, 5.0)",
+    "wants_portal_scan(*key, revision, 5.0)",
     "if cut_y > top",
     "m::scan_block_is_filtered",
     "m::scan_block_color",
