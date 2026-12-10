@@ -6,27 +6,33 @@ import sys
 SUBMIT_RS = r'''//! Finish, submit and present eligible frames on a dedicated thread.
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, mpsc};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use wgpu::{CommandEncoder, Queue as WgpuQueue, SurfaceTexture};
 
 struct Job {
     encoder: CommandEncoder,
     surface: SurfaceTexture,
-    done: mpsc::Sender<()>,
 }
 
 pub struct Queue {
     queue: WgpuQueue,
     jobs: Option<mpsc::Sender<Job>>,
     handle: Option<JoinHandle<()>>,
-    pending: Mutex<Option<mpsc::Receiver<()>>>,
+    pending: AtomicBool,
+    done: Mutex<mpsc::Receiver<()>>,
+    waited: AtomicU64,
     lost: Arc<AtomicBool>,
 }
 
 impl Queue {
     pub fn new(queue: WgpuQueue, threaded: bool, lost: Arc<AtomicBool>) -> Self {
-        let mut this = Self { queue, jobs: None, handle: None, pending: Mutex::new(None), lost };
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let mut this = Self {
+            queue, jobs: None, handle: None, pending: AtomicBool::new(false),
+            done: Mutex::new(done_rx), waited: AtomicU64::new(0), lost,
+        };
         if !threaded { return this; }
         let (jobs, receiver) = mpsc::channel::<Job>();
         let queue = this.queue.clone();
@@ -36,7 +42,7 @@ impl Queue {
                 let commands = job.encoder.finish();
                 queue.submit([commands]);
                 if !lost.load(Ordering::Relaxed) { queue.present(job.surface); }
-                let _ = job.done.send(());
+                let _ = done_tx.send(());
             }
         }) {
             Ok(handle) => { this.jobs = Some(jobs); this.handle = Some(handle); }
@@ -50,11 +56,10 @@ impl Queue {
     pub fn submit_frame(&self, encoder: CommandEncoder, surface: SurfaceTexture) {
         self.wait();
         if let Some(jobs) = &self.jobs {
-            let (done_tx, done_rx) = mpsc::channel();
-            let job = Job { encoder, surface, done: done_tx };
+            let job = Job { encoder, surface };
             match jobs.send(job) {
                 Ok(()) => {
-                    *self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(done_rx);
+                    self.pending.store(true, Ordering::Release);
                     return;
                 }
                 Err(error) => {
@@ -75,11 +80,18 @@ impl Queue {
     }
 
     pub fn wait(&self) {
-        let receiver = self.pending.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        if let Some(receiver) = receiver {
-            receiver.recv().expect("Horizon renderer: submit thread stopped");
-        }
+        if !self.pending.load(Ordering::Acquire) { return; }
+        let _guard = self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.pending.swap(false, Ordering::AcqRel) { return; }
+        let started = Instant::now();
+        self.done.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recv().expect("Horizon renderer: submit thread stopped");
+        let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.waited.fetch_add(nanos, Ordering::Relaxed);
+    }
+
+    pub fn take_waited(&self) -> Duration {
+        Duration::from_nanos(self.waited.swap(0, Ordering::Relaxed))
     }
 
     pub fn raw(&self) -> &WgpuQueue {
@@ -164,7 +176,7 @@ def patch_renderer(path, submit_path):
     s = s.replace("            queue: self.queue.clone(),", "            queue: self.queue.raw().clone(),")
     s = replace_once(s,
         '        let commands = crate::spans::time("encode", || encoder.finish());\n        let first_frame = self.first_frame == FirstFrame::Submit;',
-        '        let first_frame = self.first_frame == FirstFrame::Submit;\n        #[cfg(target_os = "android")]\n        let startup_pending = self.startup.is_some();\n        #[cfg(not(target_os = "android"))]\n        let startup_pending = false;\n        let submit_on_worker = self.queue.threaded()\n            && surface_frame.is_some()\n            && self.config.present_mode != wgpu::PresentMode::Fifo\n            && !reconfigure && !first_frame && !startup_pending\n            && checks.is_none() && readback.is_none() && hdr_readback.is_none()\n            && self.gpu_timer.is_none() && self.gpu_stages.is_none()\n            && self.cull.is_none() && self.hdr.is_none() && !self.pass_timing;\n        if submit_on_worker {\n            self.queue.submit_frame(encoder, surface_frame.expect("checked above"));\n            self.last_encode = started.elapsed().saturating_sub(self.last_wait);\n            self.visible = visible;\n            self.visible_lods = visible_lods;\n            self.shadow_visible = shadow_visible;\n            return Ok(true);\n        }\n        let commands = crate::spans::time("encode", || encoder.finish());',
+        '        let first_frame = self.first_frame == FirstFrame::Submit;\n        #[cfg(target_os = "android")]\n        let startup_pending = self.startup.is_some();\n        #[cfg(not(target_os = "android"))]\n        let startup_pending = false;\n        let submit_on_worker = self.queue.threaded()\n            && surface_frame.is_some()\n            && self.config.present_mode != wgpu::PresentMode::Fifo\n            && !reconfigure && !first_frame && !startup_pending\n            && checks.is_none() && readback.is_none() && hdr_readback.is_none()\n            && self.gpu_timer.is_none() && self.gpu_stages.is_none()\n            && self.cull.is_none() && self.hdr.is_none() && !self.pass_timing;\n        if submit_on_worker {\n            self.queue.submit_frame(encoder, surface_frame.expect("checked above"));\n            self.last_wait += self.queue.take_waited();\n            self.last_encode = started.elapsed().saturating_sub(self.last_wait);\n            self.visible = visible;\n            self.visible_lods = visible_lods;\n            self.shadow_visible = shadow_visible;\n            return Ok(true);\n        }\n        let commands = crate::spans::time("encode", || encoder.finish());',
         "worker frame gate")
     path.write_text(s, encoding="utf-8")
     submit_path.write_text(SUBMIT_RS, encoding="utf-8")
