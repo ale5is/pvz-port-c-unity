@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Restore Horizon 0.7.7's opt-in indirect terrain multi-draw path on Android.
+"""Restore Android's opt-in indirect draw path and Starling's GPU-specific sky order.
 
-Horizon 0.7.8 suppresses INDIRECT_FIRST_INSTANCE on Android and vetoes
-multi-draw after device creation. Restore the old GPU_BATCHING/compatibility
-gate, but request no MAPPABLE_PRIMARY_BUFFERS on mobile. The feature is still
-intersected with adapter.features(), and the renderer checks INDIRECT_EXECUTION.
-Direct draws remain the default and unsupported devices retain that fallback.
+Horizon 0.7.8 vetoes multi-draw on Android. Restore 0.7.7's GPU_BATCHING gate,
+without MAPPABLE_PRIMARY_BUFFERS on mobile; direct draws remain the default.
+Also use Starling 0.9.1's measured Late Sky default: normal sky order on Mali,
+Late Sky on other adapters. Neither change alters resolution or world detail.
 """
 from pathlib import Path
 import sys
@@ -59,6 +58,8 @@ NEW = '''        let multi_draw = device
                 .get_downlevel_capabilities()
                 .flags
                 .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);'''
+OLD_LATE_SKY = "            late_sky_on: true,"
+NEW_LATE_SKY = '            late_sky_on: !adapter_info.name.to_ascii_lowercase().contains("mali"),'
 
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
@@ -77,11 +78,12 @@ def patch(source: str) -> str:
     source = replace_once(
         source, OLD_FEATURES, NEW_FEATURES, "Android indirect-first-instance feature request"
     )
-    return replace_once(source, OLD, NEW, "Android indirect terrain multi-draw")
+    source = replace_once(source, OLD, NEW, "Android indirect terrain multi-draw")
+    return replace_once(source, OLD_LATE_SKY, NEW_LATE_SKY, "GPU-specific Late Sky default")
 
 
 def self_test() -> None:
-    sample = OLD_FEATURES + "\n" + OLD + "\n"
+    sample = OLD_FEATURES + "\n" + OLD + "\n" + OLD_LATE_SKY + "\n"
     patched = patch(sample)
     mobile_branch = NEW_FEATURES.split("} else if mobile {", 1)[1].split("} else {", 1)[0]
     assert NEW_FEATURES in patched
@@ -91,8 +93,10 @@ def self_test() -> None:
     assert "MAPPABLE_PRIMARY_BUFFERS" not in mobile_branch
     assert "INDIRECT_EXECUTION" in patched
     assert 'let multi_draw = !cfg!(target_os = "android")' not in patched
+    assert NEW_LATE_SKY in patched
+    assert 'contains("mali")' in NEW_LATE_SKY
     assert patch(patched) == patched
-    print("Android indirect-draw patch self-test passed; GPU_BATCHING remains opt-in and unsupported devices retain direct draws.")
+    print("Android renderer patch self-test passed; indirect draws stay opt-in and Late Sky defaults by GPU vendor.")
 
 
 def main() -> None:
