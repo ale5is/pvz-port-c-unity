@@ -174,7 +174,9 @@ spent_new = """                });
                 }
             }
             let unloaded_columns: Vec<_> = unloaded.iter().map(|c| (c.x, c.z)).collect();
-            renderer.evict_columns(&unloaded_columns)?;"""
+            if let Err(error) = GameRendererBackend::evict_columns(renderer, &unloaded_columns) {
+                log::warn!("Horizon: terrain column eviction deferred after backend error: {error}");
+            }"""
 if spent_old in game_text:
     game_text = game_text.replace(spent_old, spent_new, 1)
 elif spent_new not in game_text:
