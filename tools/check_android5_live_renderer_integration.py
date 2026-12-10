@@ -1481,6 +1481,8 @@ for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(c
         blockers.append("Native GLES2 runtime is missing " + marker)
 if "pub(crate) fn ensure_hud_initialized(" not in native_build:
     blockers.append("Native GLES2 backend generator is missing HUD atlas initialization")
+if native_build.count('"gles2_glint_phase.h"') != 2:
+    blockers.append("Android native build must copy and track the GLES2 glint phase header")
 
 # Game is not the only owner in the loading-to-world transition. The
 # Android Loading state still creates and draws a concrete wgpu renderer, then
