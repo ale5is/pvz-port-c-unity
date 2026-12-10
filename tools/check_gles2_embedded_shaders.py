@@ -53,6 +53,22 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 ):
                     if marker not in shader_source:
                         raise SystemExit("Item-glint entity shader is missing " + marker)
+            if name == "kTranslucentFragmentShader":
+                item_glint = shader_source.find("if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0)")
+                armor_glint = shader_source.find("else if (overlay == 36.0")
+                fog = shader_source.find("float fog_span =")
+                if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
+                    raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
+                for marker in (
+                    "vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);",
+                    "vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);",
+                    "color.rgb += glint.rgb * glint.rgb;",
+                    "color.a = max(color.a, u_glint_alpha);",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Entity glint composition is missing " + marker)
+                if "u_glint_ticks" in shader_source:
+                    raise SystemExit("GLES2 fragment shader must receive normalized CPU scroll phases, not large millisecond ticks")
             if name == "kWaterMaskFragmentShader":
                 if "gl_FragColor = vec4(0.0);" not in shader_source:
                     raise SystemExit("Water-mask fragment shader must write zero for a colour-masked depth-only pass")
