@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Restore Android's opt-in indirect draw path and Starling's GPU-specific sky order.
+"""Restore Horizon 0.7.7's opt-in, capability-gated indirect terrain draw path.
 
-Horizon 0.7.8 vetoes multi-draw on Android. Restore 0.7.7's opt-in,
-capability-gated path: GPU batching must be enabled and the adapter must support it.
-Also use Starling 0.9.1's measured Late Sky default: normal sky order on Mali,
-Late Sky on other adapters. Neither change alters resolution or world detail.
+Horizon 0.7.8 vetoes multi-draw on Android. Restore the earlier path only when
+GPU batching is enabled and the adapter/device support both required features.
+Keep the upstream Late Sky default unchanged; the Mali-G57 A/B result favours it.
 """
 from pathlib import Path
 import sys
@@ -59,8 +58,6 @@ NEW = '''        let multi_draw = device
                 .get_downlevel_capabilities()
                 .flags
                 .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);'''
-OLD_LATE_SKY = "            late_sky_on: true,"
-NEW_LATE_SKY = '            late_sky_on: !adapter_info.name.to_ascii_lowercase().contains("mali"),'
 
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
@@ -80,11 +77,10 @@ def patch(source: str) -> str:
         source, OLD_FEATURES, NEW_FEATURES, "Android indirect-first-instance feature request"
     )
     source = replace_once(source, OLD, NEW, "Android indirect terrain multi-draw")
-    return replace_once(source, OLD_LATE_SKY, NEW_LATE_SKY, "GPU-specific Late Sky default")
 
 
 def self_test() -> None:
-    sample = OLD_FEATURES + "\n" + OLD + "\n" + OLD_LATE_SKY + "\n"
+    sample = OLD_FEATURES + "\n" + OLD + "\n"
     patched = patch(sample)
     mobile_branch = NEW_FEATURES.split("} else if mobile {", 1)[1].split("} else {", 1)[0]
     assert NEW_FEATURES in patched
@@ -94,10 +90,8 @@ def self_test() -> None:
     assert "MAPPABLE_PRIMARY_BUFFERS" not in mobile_branch
     assert "INDIRECT_EXECUTION" in patched
     assert 'let multi_draw = !cfg!(target_os = "android")' not in patched
-    assert NEW_LATE_SKY in patched
-    assert 'contains("mali")' in NEW_LATE_SKY
     assert patch(patched) == patched
-    print("Android renderer patch self-test passed; indirect draws remain opt-in and capability-gated; Late Sky defaults by GPU vendor.")
+    print("Android renderer patch self-test passed; indirect draws remain opt-in and capability-gated; upstream Late Sky default is preserved.")
 
 
 def main() -> None:
@@ -110,7 +104,7 @@ def main() -> None:
     if not path.is_file():
         raise SystemExit(f"Horizon renderer source not found: {path}")
     path.write_text(patch(path.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android renderer: restored 0.7.7 opt-in, capability-gated indirect terrain multi-draw; unsupported GPUs retain direct draws.")
+    print("Android renderer: restored 0.7.7 opt-in, capability-gated indirect terrain multi-draw; unsupported GPUs retain direct draws; Late Sky unchanged.")
 
 
 if __name__ == "__main__":
