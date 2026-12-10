@@ -64,6 +64,8 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);",
                     "color.rgb += glint.rgb * glint.rgb;",
                     "color.a = max(color.a, u_glint_alpha);",
+                    "float alpha_cutoff = mix(0.01, 0.1, step(0.5, u_direct_uv));",
+                    "if (color.a < alpha_cutoff) discard;",
                 ):
                     if marker not in shader_source:
                         raise SystemExit("Entity glint composition is missing " + marker)
