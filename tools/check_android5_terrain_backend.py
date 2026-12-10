@@ -40,8 +40,14 @@ for marker in (
 ):
     if marker not in g:
         raise SystemExit(f"FAIL: wgpu terrain adapter missing {marker}")
-if m.count("let camera = glam::DVec3::from_array(self.view.position);") != 1:
-    raise SystemExit("FAIL: Game terrain upload eye position is not sourced from the resolved view")
+camera_scope = """        let (far_distance, far_reduced) = self.far_terrain_choice();
+        // Terrain side selection only needs the latest resolved world-space camera.
+        // Reuse Game's view state instead of recalculating collision-aware camera motion
+        // in the streaming update path.
+        let camera = glam::DVec3::from_array(self.view.position);
+        if let Some(renderer) = self.renderer.as_mut() {"""
+if m.count(camera_scope) != 1:
+    raise SystemExit("FAIL: resolved camera position must be declared in the terrain streaming upload scope")
 for marker in (
     "renderer.upload_section(*key, mesh, eye_in_section)?;",
     "renderer.upload_section(key, &mesh, eye_in_section)",
