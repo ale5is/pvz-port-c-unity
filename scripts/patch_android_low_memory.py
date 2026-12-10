@@ -347,7 +347,7 @@ chunk_fade: 0.75,
 vignette: true,
 menu_blur: 5,
 """
-    runtime = """let bytes = if mib == 0 { 80 } else { mib.min(1024) } as usize * (1 << 20);\nassert_eq!(super::cache_budgets(0), (16 << 20, 64 << 20));\n"""
+    runtime = """let bytes = if mib == 0 { 80 } else { mib.min(1024) } as usize * (1 << 20);\nassert_eq!(super::cache_budgets(0), (16 << 20, 64 << 20));\nstatic EXPERIMENTAL_LEAF_CULLING: AtomicBool = AtomicBool::new(false);\n"""
     graphics = """preset: Preset::Custom,
 far_detail: FarDetail::Full,
 entity_culling: false,
@@ -373,7 +373,7 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     catalog = """#[serde(default = "default_true")]
     pub zero_latency_touch: bool,
     #[serde(default = "default_true")]
-    pub fast_chunk_upload: bool,"""
+    pub fast_chunk_upload: bool,\n        settings.save(&options_path);"""
     device_preferences = """#[derive(Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
