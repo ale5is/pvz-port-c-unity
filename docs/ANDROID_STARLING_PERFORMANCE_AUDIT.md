@@ -30,18 +30,18 @@ Referencias:
 - La solicitud de características pasa a estar vacía cuando `compatibility || mobile`; por tanto, Android no solicita `INDIRECT_FIRST_INSTANCE`.
 - Además, `multi_draw` empieza con `!cfg!(target_os = "android")`, que lo desactiva aunque el dispositivo soporte ambas capacidades.
 
-**Consecuencia:** 0.7.8 impide esa ruta de multi-draw indirecto en Android. 0.7.7 la permitía, pero dependía de `GPU_BATCHING`/modo de compatibilidad. En nuestro análisis del código 0.7.8, `GPU_BATCHING` parte de falso y no encontramos una llamada que lo active en el arranque Android de este port; por eso no bastaba con quitar el veto de plataforma: la ruta podía seguir inactiva.
+**Consecuencia:** 0.7.8 impide esa ruta de multi-draw indirecto en Android. 0.7.7 la permitía cuando `GPU_BATCHING` desactivaba el modo de compatibilidad. En paralelo, 0.7.7 podía activar `flat` draws en Vulkan Android; 0.7.8 dejó esa ruta apagada por defecto y conserva los dibujos directos por página para evitar desplazamientos de chunks. Son dos mecanismos distintos.
 
-**Corrección en nuestra rama:** restauramos el comportamiento opt-in de 0.7.7, no lo activamos automáticamente. Si `GPU_BATCHING` está desactivado, `compatibility()` sigue siendo verdadero y el camino directo permanece activo. Si se habilita, el renderer solicita `INDIRECT_FIRST_INSTANCE` solo cuando el adaptador lo anuncia; en Android no solicita `MAPPABLE_PRIMARY_BUFFERS`. Antes de dibujar indirectamente, sigue comprobando `INDIRECT_EXECUTION`. Si falta una capacidad, se conserva el camino directo.
+**Corrección en nuestra rama:** restauramos solo la solicitud opt-in de `INDIRECT_FIRST_INSTANCE` y el `multi_draw` nativo; no reactivamos automáticamente `flat` draws ni el antiguo culling de oclusión. Si `GPU_BATCHING` está desactivado, `compatibility()` sigue siendo verdadero y el camino directo permanece activo. Si se habilita, el renderer solicita `INDIRECT_FIRST_INSTANCE` solo cuando el adaptador lo anuncia; en Android no solicita `MAPPABLE_PRIMARY_BUFFERS`. Antes de dibujar indirectamente, sigue comprobando `INDIRECT_EXECUTION`. Si falta una capacidad, se conserva el camino directo. Esta es una restauración parcial y segura del camino antiguo, no una copia completa de los presets 0.7.7.
 
 La razón para no activarlo por defecto es empírica: en una prueba de Mali-G57, los dibujos directos rindieron 18 FPS e indirectos 17 FPS con la GPU como cuello de botella. La opción de GPU batching tampoco debe confundirse con una mejora garantizada del draw-call path: el mantenedor explicó en el issue #408 que el ajuste antiguo del launcher controlaba principalmente cuánto dato de chunks se subía por frame. Por eso la ruta indirecta queda opt-in hasta tener A/B por GPU. No se cambia resolución, detalle ni distancia de chunks.
 
-### 2. Culling de entidades
+### 2. Culling de entidades y cuevas
 
-- **0.7.7:** la opción `entityCulling` respeta el valor guardado por el jugador.
-- **0.7.8:** al leer la configuración en Android fuerza `entity_culling = true`.
+- **0.7.7:** `entityCulling` y `caveCulling` respetaban lo guardado por el jugador. Sus valores iniciales eran entidad=false y cuevas=true.
+- **0.7.8:** el parser fuerza ambos a `true` en Android, incluso si el archivo guardaba `false`. El cambio del valor inicial de entidades es relevante; el de cuevas solo afecta a quien lo había desactivado.
 
-El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Nuestro perfil conserva el comportamiento de 0.7.8 y lo deja activado en Android. No se fuerza culling agresivo de chunks ni se cambia lo que el jugador ve.
+El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Puede ahorrar trabajo con muchos mobs, pero la consulta de visibilidad también cuesta CPU. El culling de cuevas reduce trabajo de zonas ocultas, aunque no es gratis. Nuestro perfil conserva el default de entidades activado, sin limitar resolución, chunks ni simulación.
 
 ### Culling de oclusión de chunks (no confundir con entidades)
 
@@ -88,8 +88,11 @@ El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mie
 - Trabajo de inicialización del renderer fuera del hilo de eventos Android: mejora el arranque y reduce riesgo de ANR.
 - Cambios de presentación y actualización de recursos Vulkan para evitar esperas de cola y bloqueos.
 - Culling de terreno oculto por la niebla opaca del Nether.
-- Menos actualizaciones redundantes de detalle/LOD y menos invalidaciones innecesarias de meshes vecinos.
-- Reutilización y correcciones del mallado, con pruebas adicionales.
+- **Agrupación de caras del mesher activada por defecto en Android:** 0.7.8 calcula y reutiliza el bucket de cada quad, separa opacos/cutout cuando el orden es seguro y conserva fallback al orden antiguo si la prueba de seguridad no pasa. Puede reducir overdraw y trabajo de dibujo; añade trabajo de ordenamiento CPU, así que no garantiza más FPS en toda escena.
+- **LOD por lotes:** agrupa cambios de detalle consecutivos e invalida vecinos una sola vez; evita repetir clones/escrituras y remeshes redundantes.
+- **Actualizaciones del mundo con visibilidad:** `set_with_visibility` evita marcar secciones y luz como sucias cuando el cambio no es visible.
+- **Arena GPU con página de reserva/prewarm:** crea una página durante la carga y la reutiliza para la primera subida de chunks; reduce el bloqueo inicial de `vkCreateBuffer`. En Android 64-bit el techo de crecimiento suave es 32 MiB por página, frente a 8 MiB en 32-bit; no es un límite de distancia ni de resolución.
+- Reutilización y correcciones del mallado, con pruebas adicionales; 0.7.8 también conserva capacidad de buffers de luces para reducir asignaciones.
 - Compatibilidad y rutas nuevas para materiales, shaders y postprocesado. Parte de esto solo afecta a quien usa packs/shaders.
 - Se restaura la geometría Fancy de hojas: conserva el aspecto esperado, pero puede aumentar el trabajo de GPU en bosques respecto a una ruta que simplificaba esa geometría.
 - Herramientas de benchmark y diagnósticos para separar tiempos de CPU y GPU.
@@ -99,6 +102,14 @@ El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mie
 No debemos atribuirle a 0.7.8 la creación de los pools de LOD, la compactación básica de la arena, ni las cachés de tintes/capas de sprites que ya aparecen en 0.7.7. Esas funciones ya estaban en nuestra línea base antigua.
 
 
+## GPU batching, compatibility y flat draws: no son lo mismo
+
+En el runtime 0.7.7, `GPU_BATCHING` empezaba desactivado y `compatibility()` era verdadero mientras siguiera desactivado. Al activarlo en Android Vulkan, el código podía solicitar `INDIRECT_FIRST_INSTANCE`, permitir `multi_draw` y dejar que `flat::wanted` preparase el camino de draws planos. En 0.7.8 se introdujeron dos protecciones distintas: se vació la solicitud de features para todo Android y se añadió el veto Android a `multi_draw`; además, `flat::wanted` dejó de activarse automáticamente y el comentario del renderer explica que se preservan los draws directos por página para evitar desplazamientos de chunks.
+
+El issue #408 aporta una aclaración del mantenedor: el selector antiguo del launcher no era un renderer mágico más rápido; influía principalmente en cuánto trabajo de subida de chunks se permitía por frame. En 0.7.8, `UploadBudget::with_frame_state` usa en Android un máximo normal de 2 MiB/2 ms (4 MiB/3 ms con `GPU_BATCHING`); si el frame supera 22 ms baja a 1 MiB/1 ms, y si supera 18 ms o hay interacción reduce el presupuesto a la mitad. Esto intenta proteger el frame, pero puede hacer que la cola de chunks tarde más en vaciarse. No cambia la distancia de renderizado.
+
+Por seguridad, nuestra rama no reactiva `flat` draws ni occlusion culling. El multi-draw indirecto queda opt-in y capability-gated. No debe darse por hecho que activarlo mejora el rendimiento: la prueba Mali-G57 de issue #408 midió 18 FPS directos frente a 17 indirectos.
+
 ## Datos reales que explican por qué 0.7.7 parecía más rápido
 
 ### Reporte POCO M3 (issue #401)
@@ -107,7 +118,7 @@ El reporte público de POCO M3, Android 12, Snapdragon 662 / Adreno 610, dice qu
 
 ### Pruebas del informe de regresión 0.7.7 en otros dispositivos
 
-El propio tag 0.7.7 incluye `docs/android-0.7.7-regression-review.md`. Sus mediciones en una tablet Adreno 710 muestran que el candidato 0.7.7 no fue universalmente más rápido que 0.7.4/0.7.5 en una escena de 16 chunks; las cifras dependen del dispositivo y del perfil de compilación. El mismo informe hizo pruebas A/B/A/B de las especializaciones `static_cutout` y `settled_cutout`, con mejoras medibles en Adreno 710 y Adreno 810. Ambas especializaciones siguen presentes en 0.7.8, por lo que no se perdieron al actualizar nuestra base.
+El propio tag 0.7.7 incluye `docs/android-0.7.7-regression-review.md`. En una tablet Adreno 710, el candidato 0.7.7 midió 39,61 FPS/21,72 ms GPU en una escena quieta de 16 chunks, frente a 46,09 FPS/19,38 ms de 0.7.4; el informe advierte que no eran perfiles de compilación idénticos (ThinLTO frente a optimized-fast), por lo que no es una comparación de producción concluyente. El mismo informe hizo A/B/A/B de `static_cutout` y `settled_cutout`: las especializaciones mejoraron el tiempo GPU en esa tablet y en Adreno 810. Ambas siguen presentes en 0.7.8, así que no se perdieron al actualizar la base.
 
 Estos datos no son una medición del POCO M3 ni deben mezclarse con ella. La conclusión válida es que 0.7.7 puede sentirse más rápida en un dispositivo/escena, pero no es una versión universalmente superior.
 
@@ -120,7 +131,7 @@ Starling no se limitó a cambiar presets: añadió caminos de render y medición
 | Optimización de Starling | Qué hace | Valor para nuestro port |
 |---|---|---|
 | Submit Thread | Termina, envía y presenta el frame en un hilo dedicado. Starling informa alrededor de +5% en una prueba superflat con Adreno 740 (314 frente a 299 FPS). | Solo se usa en condiciones concretas: superficie no-FIFO (normalmente VSync desactivado) u offscreen, y se excluye con readbacks/pases especiales. No extrapolar el +5% a Adreno 610 ni a Mali; puede causar tirones. |
-| Late Sky por GPU | El pase del cielo se dibuja después del terreno opaco para aprovechar el depth test; 0.7.7 y 0.7.8 ya tienen el pase y lo activan por defecto en todas las GPU Vulkan. Starling 0.9.1 cambia el valor predeterminado según el nombre de la GPU: normal/early sky en Mali y Late Sky en otras. | Mejora de orden de pases sin bajar resolución ni detalle. El test posterior de Starling con 144 Mali encontró el orden normal ~4% mejor en mediana y 8–11% en Mali-G57; en Adreno el resultado fue casi neutro, con una prueba del fork favorable a Late Sky en Adreno 710. Nuestra rama replica el default por GPU; el pase y la calidad visual se conservan. |
+| Late Sky por GPU | El pase del cielo se dibuja después del terreno opaco para aprovechar el depth test; 0.7.7 y 0.7.8 lo activan por defecto. Starling 0.9.1 lo deja apagado por defecto en Mali y encendido en otros adaptadores. | El resultado depende del modelo/escena: issue #408 midió en una Mali-G57 21,2 FPS con Late Sky frente a 19,3 Auto y 18 direct draws, pero el test posterior del fork sobre 144 Mali encontró el orden normal ~4% mejor en mediana y 8–11% en Mali-G57. No es una regla universal. Nuestra rama sigue el default agregado de 0.9.1; conviene añadir un override A/B para validar cada Mali. |
 | Culling asíncrono de entidades | Calcula visibilidad en workers y reutiliza resultados solo si cámara, límites y secciones siguen siendo válidos. Si el resultado está pendiente o viejo, deja la entidad visible. | Prioridad alta: puede bajar trabajo de CPU sin ocultar objetos por usar resultados obsoletos. |
 | Culling de partículas | Omite partículas fuera de vista, subpíxel u ocultas por terreno opaco; el modo asíncrono conserva partículas visibles mientras espera un resultado actual. | Prioridad alta/media; no debe cambiar la simulación de partículas. |
 | Caché de block entities | Mantiene modelos estáticos (por ejemplo, cofres cerrados, campanas y macetas) en buffers por sección; invalida solo la sección afectada. | Es nueva frente a 0.7.8, pero `CacheOptions` deja estos cachés apagados por defecto (la caché de texto de carteles es anterior). No activarlos todos en 2 GB: medir VRAM y compatibilidad de packs. |
