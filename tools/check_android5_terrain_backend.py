@@ -53,7 +53,9 @@ for marker in (
     "renderer.upload_section(key, &mesh, eye_in_section)",
     "self.pending_uploads.extend(uploads)",
     "pending.push((key, mesh));",
-    "GameRendererBackend::evict_columns(renderer, &unloaded_columns)",
+    "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
+    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+    "self.pending_column_evictions.clear()",
     "renderer.update_occlusion([camera.x, camera.y, camera.z],",
     "renderer.section_lod_revision()",
 ):
