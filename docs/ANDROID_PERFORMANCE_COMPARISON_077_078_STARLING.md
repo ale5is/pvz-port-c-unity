@@ -103,6 +103,10 @@ La release 0.9.1 también documenta tres cambios de consumo fuera de la partida:
 
 Starling 0.9.1 también corrige límites de GPU con tamaños máximos de textura pequeños: mapas usan páginas propias y las imágenes de menús dejan de ocupar el atlas de texturas del juego. Es una mejora de compatibilidad y presión de memoria; no debe venderse como una ganancia directa de FPS del terreno. La preparación posterior reutiliza más archivos ya descargados, reduciendo trabajo de descarga/instalación y tiempo de arranque, no el tiempo de frame dentro del mundo.
 
+### Presets que no debemos copiar
+
+Starling también ofrece presets que combinan optimizaciones con cambios visibles: su perfil Full Performance baja la distancia de renderizado a 6 chunks, la simulación a 5 y la resolución interna a 75%, además de reducir partículas, sombras y mipmaps. Esos valores no forman parte de nuestra estrategia. Solo se investigan optimizaciones de motor que mantengan la resolución y las distancias que eligió el jugador; no se importa el preset Full Performance ni se fuerzan sus valores.
+
 ## Qué dice realmente la comparación del POCO M3
 
 El reporte público del POCO M3 (Snapdragon 662, Adreno 610) anotó:
