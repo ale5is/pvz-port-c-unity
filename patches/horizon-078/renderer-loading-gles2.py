@@ -268,7 +268,15 @@ for marker in (
 # Game owns a backend-neutral object, not a concrete WGPU renderer. The
 # WGPU implementation remains the fallback; the event-thread GLES2 Runtime
 # will implement this same surface once the complete native frame graph lands.
-game_backend = """/// Renderer operations owned by the live Game event loop.
+game_backend = """/// A failed native LOD queue operation retains every operation not yet accepted.
+struct GameLodQueueFailure {
+    error: horizon_render_api::RenderBackendError,
+    meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
+    removed: Vec<horizon_render_types::LodTileKey>,
+    cutout: Option<Vec<(i32, i32)>>,
+}
+
+/// Renderer operations owned by the live Game event loop.
 trait GameRendererBackend:
     horizon_render_api::NativeGameRenderBackend<
         horizon_client_render::gfx::HorizonFrameFamily,
@@ -342,31 +350,59 @@ trait GameRendererBackend:
         meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
         removed: Vec<horizon_render_types::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), GameLodQueueFailure> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(self) {
-            horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)?;
-            return Ok(());
+            return Err(GameLodQueueFailure {
+                error: horizon_render_api::RenderBackendError::new(
+                    "Native LOD backend must preserve cutout-column residency",
+                ),
+                meshes,
+                removed,
+                cutout,
+            });
         }
-        horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
-            self, generation, cutout,
-        )?;
+        if let Err(error) =
+            horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
+                self, generation, cutout,
+            )
+        {
+            return Err(GameLodQueueFailure { error, meshes, removed, cutout });
+        }
         let revision =
             horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self);
-        for (key, mesh) in meshes {
-            let key = (key.x, key.z, i32::from(key.level));
-            if let Err((error, _rejected_mesh)) =
+        let mut pending_meshes = meshes.into_iter();
+        while let Some((tile, mesh)) = pending_meshes.next() {
+            let key = (tile.x, tile.z, i32::from(tile.level));
+            if let Err((error, rejected_mesh)) =
                 horizon_render_api::NativeLodStreamBackend::queue_native_lod(
                     self, generation, revision, key, mesh,
                 )
             {
-                return Err(error);
+                let mut remaining = vec![(tile, rejected_mesh)];
+                remaining.extend(pending_meshes);
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: remaining,
+                    removed,
+                    cutout: None,
+                });
             }
         }
-        for key in removed {
-            horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
-                self, generation, (key.x, key.z, i32::from(key.level)),
-            )?;
+        let mut pending_removals = removed.into_iter();
+        while let Some(tile) = pending_removals.next() {
+            if let Err(error) =
+                horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
+                    self, generation, (tile.x, tile.z, i32::from(tile.level)),
+                )
+            {
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: Vec::new(),
+                    removed: std::iter::once(tile).chain(pending_removals).collect(),
+                    cutout: None,
+                });
+            }
         }
         Ok(())
     }
