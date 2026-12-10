@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Restore Android's opt-in indirect draw path and Starling's GPU-specific sky order.
 
-Horizon 0.7.8 vetoes multi-draw on Android. Restore 0.7.7's GPU_BATCHING gate,
-without MAPPABLE_PRIMARY_BUFFERS on mobile; direct draws remain the default.
+Horizon 0.7.8 vetoes multi-draw on Android. Restore 0.7.7's automatic,
+capability-gated indirect-draw path; mobile avoids MAPPABLE_PRIMARY_BUFFERS.
 Also use Starling 0.9.1's measured Late Sky default: normal sky order on Mali,
 Late Sky on other adapters. Neither change alters resolution or world detail.
 """
@@ -30,8 +30,8 @@ NEW_FEATURES = '''        | (adapter.features()
             & (if compatibility {
                 wgpu::Features::empty()
             } else if mobile {
-                // Keep 0.7.7's opt-in behavior: only GPU_BATCHING=true requests indirect draws.
-                // Mobile still avoids mappable primary buffers and optional shader features.
+                // Match 0.7.7: request this only when the adapter advertises it.
+                // Multi-draw then follows the existing INDIRECT_EXECUTION capability check.
                 wgpu::Features::INDIRECT_FIRST_INSTANCE
             } else {
                 wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
@@ -96,7 +96,7 @@ def self_test() -> None:
     assert NEW_LATE_SKY in patched
     assert 'contains("mali")' in NEW_LATE_SKY
     assert patch(patched) == patched
-    print("Android renderer patch self-test passed; indirect draws stay opt-in and Late Sky defaults by GPU vendor.")
+    print("Android renderer patch self-test passed; indirect draws are capability-gated and Late Sky defaults by GPU vendor.")
 
 
 def main() -> None:
@@ -109,7 +109,7 @@ def main() -> None:
     if not path.is_file():
         raise SystemExit(f"Horizon renderer source not found: {path}")
     path.write_text(patch(path.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android renderer: restored 0.7.7 opt-in indirect terrain multi-draw; direct draws remain the default.")
+    print("Android renderer: restored 0.7.7 capability-gated indirect terrain multi-draw; unsupported GPUs retain direct draws.")
 
 
 if __name__ == "__main__":
