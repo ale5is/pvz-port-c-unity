@@ -71,13 +71,64 @@ def patch_graphics(source: str) -> str:
 
 
 def patch_catalog(source: str) -> str:
-    return replace_idempotent(
+    source = replace_idempotent(
         source,
-        '#[serde(default = "default_true")]\n    pub fast_chunk_upload: bool,',
-        '#[serde(default)]\n    pub fast_chunk_upload: bool,',
+        '#[serde(default = "default_true")]\\n    pub fast_chunk_upload: bool,',
+        '#[serde(default)]\\n    pub fast_chunk_upload: bool,',
         "2 GiB profile Fast Chunk Upload default",
     )
-
+    low_memory = """        if horizon_client::android_runtime::low_memory_device() {
+            // Preserve any setting already below the mobile ceiling; cap only costly values.
+            settings.render_distance = settings.render_distance.min(6);
+            settings.simulation_distance = settings.simulation_distance.min(5);
+            settings.max_fps = settings.max_fps.min(60);
+            settings.smooth_lighting = false;
+            settings.clouds = "false".into();
+            settings.particles = 2;
+            settings.entity_distance = settings.entity_distance.min(0.5);
+            settings.entity_shadows = false;
+            settings.biome_blend = 0;
+            settings.graphics_preset = "fast".into();
+            settings.mipmap_levels = settings.mipmap_levels.min(2);
+            settings.weather_radius = settings.weather_radius.min(3);
+            settings.chunk_fade = 0.0;
+            settings.menu_blur = 0;
+            settings.horizon.cave_culling = true;
+            settings.horizon.entity_culling = true;
+            settings.horizon.far_detail = horizon_client::graphics::FarDetail::Reduced;
+            settings.horizon.animated_textures = false;
+            settings.horizon.chunk_updates = if settings.horizon.chunk_updates == 0 {
+                8
+            } else {
+                settings.horizon.chunk_updates.min(8)
+            };
+            settings.horizon.upload_budget_kib = if settings.horizon.upload_budget_kib == 0 {
+                2048
+            } else {
+                settings.horizon.upload_budget_kib.min(2048)
+            };
+            settings.horizon.texture_budget_mib = if settings.horizon.texture_budget_mib == 0 {
+                96
+            } else {
+                settings.horizon.texture_budget_mib.min(96)
+            };
+            settings.horizon.workers = if settings.horizon.workers == 0 {
+                2
+            } else {
+                settings.horizon.workers.min(2)
+            };
+            settings.horizon.resolution_scale = settings.horizon.resolution_scale.min(75);
+            horizon_client::android_runtime::configure_cache_budget(50);
+            horizon_client::android_runtime::configure_worker_limit(2);
+        }
+"""
+    return insert_before_idempotent(
+        source,
+        "        settings.save(&options_path);",
+        low_memory,
+        "if horizon_client::android_runtime::low_memory_device()",
+        "automatic Android low-memory settings",
+    )
 
 def patch_device_preferences(source: str) -> str:
     source = replace_idempotent(
@@ -107,8 +158,54 @@ def patch_runtime(source: str) -> str:
     ]
     for old, new, label in replacements:
         source = replace_idempotent(source, old, new, label)
-    return source
+    addition = """/// Read the device's physical RAM from Android's kernel memory report.
+fn mem_total_kib(meminfo: &str) -> Option<u64> {
+    meminfo.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim() != "MemTotal" {
+            return None;
+        }
+        value.split_whitespace().next()?.parse().ok()
+    })
+}
 
+fn is_low_memory_total(total_kib: Option<u64>) -> bool {
+    // Treat unknown memory as low-memory rather than risking an OOM on old devices.
+    total_kib.is_none_or(|kib| kib <= 3 * 1024 * 1024)
+}
+
+/// True on Android devices with at most 3 GiB physical RAM (or unreadable MemTotal).
+pub fn low_memory_device() -> bool {
+    static LOW_MEMORY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LOW_MEMORY.get_or_init(|| {
+        if !cfg!(target_os = "android") {
+            return false;
+        }
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok();
+        is_low_memory_total(meminfo.as_deref().and_then(mem_total_kib))
+    })
+}
+
+#[cfg(test)]
+mod low_memory_device_tests {
+    #[test]
+    fn reads_linux_memtotal_and_classifies_conservatively() {
+        assert_eq!(super::mem_total_kib("MemTotal:        2048000 kB\\nMemFree: 100 kB"), Some(2_048_000));
+        assert!(super::is_low_memory_total(Some(2_048_000)));
+        assert!(super::is_low_memory_total(Some(3 * 1024 * 1024)));
+        assert!(!super::is_low_memory_total(Some(4 * 1024 * 1024)));
+        assert!(super::is_low_memory_total(None));
+    }
+}
+
+"""
+    return insert_before_idempotent(
+        source,
+        "static EXPERIMENTAL_LEAF_CULLING: AtomicBool = AtomicBool::new(false);",
+        addition,
+        "pub fn low_memory_device() -> bool",
+        "Android physical-memory detection",
+    )
 
 def insert_before_idempotent(source: str, anchor: str, addition: str, marker: str, label: str) -> str:
     if marker in source:
@@ -230,7 +327,7 @@ def patch_tree(root: Path) -> None:
     audio.write_text(patch_audio_memory(audio.read_text(encoding="utf-8")), encoding="utf-8")
     gfx.write_text(patch_renderer_memory(gfx.read_text(encoding="utf-8")), encoding="utf-8")
     game.write_text(patch_game_memory(game.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled, Fast Chunk Upload opt-in, and Android low-memory warning cache trimming.", flush=True)
+    print("Android low-memory profile applied on devices <=3 GiB: runtime caps for CPU/GPU load, 75% world resolution, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled, Fast Chunk Upload opt-in, and memory-warning cleanup.", flush=True)
 
 
 def self_test() -> None:
@@ -350,6 +447,13 @@ mod tests {
     assert patch_game_memory(patched_game) == patched_game
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
+    assert "pub fn low_memory_device() -> bool" in patched_runtime
+    assert "kib <= 3 * 1024 * 1024" in patched_runtime
+    assert "is_low_memory_total(None)" in patched_runtime
+    assert "settings.render_distance = settings.render_distance.min(6);" in patched_catalog
+    assert "settings.horizon.resolution_scale = settings.horizon.resolution_scale.min(75);" in patched_catalog
+    assert "configure_cache_budget(50)" in patched_catalog
+    assert "configure_worker_limit(2)" in patched_catalog
     assert patch_graphics(patched_graphics) == patched_graphics
     assert patch_runtime(patched_runtime) == patched_runtime
     assert "else { 12 }" in patched_settings and "else { 100 }" in patched_graphics
