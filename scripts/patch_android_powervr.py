@@ -199,7 +199,15 @@ NEW_RENDERER_FIELD = '''    /// The marker file of an HDR output that has not pr
 
 OLD_RENDERER_INIT = "            hdr_marker: None,"
 NEW_RENDERER_INIT = '''            hdr_marker: None,
-            start_marker: crate::graphics::renderer_start_marker(previous.is_none()),'''
+            start_marker,'''
+
+OLD_RENDERER_START = '''    ) -> Result<Self> {
+        #[cfg(target_os = "android")]
+        let startup = (!offscreen && api != GraphicsApi::OpenGl)'''
+NEW_RENDERER_START = '''    ) -> Result<Self> {
+        let start_marker = crate::graphics::renderer_start_marker(previous.is_none());
+        #[cfg(target_os = "android")]
+        let startup = (!offscreen && api != GraphicsApi::OpenGl)'''
 
 OLD_FIRST_FRAME = '''            if self.hdr.is_some()
                 && let Some(marker) = self.hdr_marker.take()
@@ -243,6 +251,7 @@ def patch_gfx(source: str) -> str:
         (OLD_GFX_MODS, NEW_GFX_MODS, "WGSL inter-stage test module"),
         (OLD_OPEN_DEVICE, NEW_OPEN_DEVICE, "PowerVR Rogue Vulkan fallback"),
         (OLD_RENDERER_FIELD, NEW_RENDERER_FIELD, "renderer-start marker field"),
+        (OLD_RENDERER_START, NEW_RENDERER_START, "write renderer-start marker before opening the device"),
         (OLD_RENDERER_INIT, NEW_RENDERER_INIT, "renderer-start marker initialization"),
         (OLD_FIRST_FRAME, NEW_FIRST_FRAME, "renderer-start marker first-frame cleanup"),
         (OLD_GFX_TEST, NEW_GFX_TEST, "PowerVR GPU-name test"),
@@ -333,6 +342,10 @@ def self_test() -> None:
     assert after_driver_crash("Dx12") == "Dx12"
     assert replace_once("old", "old", "old-new", "self-test") == "old-new"
     assert replace_once("old-new", "old", "old-new", "self-test") == "old-new"
+    marker_sample = OLD_RENDERER_START
+    marker_patched = replace_once(marker_sample, OLD_RENDERER_START, NEW_RENDERER_START, "marker self-test")
+    assert "renderer_start_marker(previous.is_none())" in marker_patched
+    assert replace_once(marker_patched, OLD_RENDERER_START, NEW_RENDERER_START, "marker self-test") == marker_patched
     sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
     assert "fog_distance: vec2<f32>" in patched
