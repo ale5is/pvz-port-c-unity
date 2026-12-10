@@ -109,6 +109,9 @@ jobs:
       - name: Test Android low-memory profile patch
         run: python scripts/patch_android_low_memory.py --self-test
 
+      - name: Test Android renderer multi-draw patch
+        run: python scripts/patch_android_renderer.py --self-test
+
       - name: Route Android system Back to close only the Atlas map
         run: |
           python scripts/patch_atlas_android_back.py --self-test
