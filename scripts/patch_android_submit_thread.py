@@ -156,7 +156,7 @@ def patch_renderer(path, submit_path):
     s = replace_once(s, "mod readback;\n", "mod readback;\npub mod submit;\n", "renderer module")
     s = replace_once(s, "    pub queue: wgpu::Queue,", "    pub queue: submit::Queue,", "renderer queue")
     s = replace_once(s, "            None => open_device(&window, offscreen, api, layers).await?,\n        };",
-        "            None => open_device(&window, offscreen, api, layers).await?,\n        };\n        let queue = submit::Queue::new(queue, crate::graphics::submit_thread_wanted(), device_lost.clone());",
+        "            None => open_device(&window, offscreen, api, layers).await?,\n        };\n        let queue = submit::Queue::new(queue, !offscreen && crate::graphics::submit_thread_wanted(), device_lost.clone());",
         "queue wrapper construction")
     clone_uses = s.count("            queue: self.queue.clone(),")
     if clone_uses != 2:
