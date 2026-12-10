@@ -3,6 +3,10 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 on:
   push:
     branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps-journeymap]
+    # Documentation-only commits must not cancel a long ARM64 build in progress.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
   workflow_dispatch:
 
 permissions:
