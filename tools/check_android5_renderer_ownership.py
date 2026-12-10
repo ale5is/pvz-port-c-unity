@@ -25,8 +25,8 @@ if len(launcher_field) != 1 or len(loading_factory) != 1:
         f"loading_renderer factory calls={len(loading_factory)}"
     )
 
-game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", source)
-loading_owner = re.search(r"(?ms)(^struct Loading \\{\\n)(.*?)(^\\})", source)
+game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", source)
+loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", source)
 if not game_owner or "renderer: Option<Renderer>" not in game_owner.group(2):
     raise SystemExit("Game must retain concrete WGPU state while existing game modules still use WGPU-specific fields and methods")
 if "GameBackendHandle<" in game_owner.group(2) or "renderer: Option<Box<dyn GameRendererBackend" in game_owner.group(2):
@@ -34,7 +34,7 @@ if "GameBackendHandle<" in game_owner.group(2) or "renderer: Option<Box<dyn Game
 if not loading_owner or "gles2: Option<super::gles2_egl::Runtime>" not in loading_owner.group(2):
     raise SystemExit("Native GLES2 Runtime must remain owned by Loading until full Game integration")
 finish_start = source.find("fn finish(&mut self, loaded: Loaded)")
-finish_end = source.find("\\nenum App {", finish_start)
+finish_end = source.find("\nenum App {", finish_start)
 finish = source[finish_start:finish_end] if finish_start >= 0 and finish_end >= 0 else ""
 guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
