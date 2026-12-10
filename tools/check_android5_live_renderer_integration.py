@@ -829,12 +829,12 @@ for marker in (
         blockers.append("Runtime native streaming adapter is missing " + marker)
 if not any(marker in egl for marker in (
     "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
 )):
     blockers.append("Runtime native terrain streaming adapter is missing its SectionMesh implementation")
 if not any(marker in egl for marker in (
     "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
 )):
     blockers.append("Runtime native LOD streaming adapter is missing its SectionMesh implementation")
 for marker in (
@@ -850,12 +850,12 @@ for marker in (
         blockers.append("Native stream adapter patcher is missing " + marker)
 if not any(marker in native_stream_adapter for marker in (
     "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
 )):
     blockers.append("Native stream adapter patcher lacks its SectionMesh terrain impl")
 if not any(marker in native_stream_adapter for marker in (
     "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
-    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
 )):
     blockers.append("Native stream adapter patcher lacks its SectionMesh LOD impl")
 # Runtime is intentionally event-thread-only: Backend's raw-pointer marker
@@ -931,11 +931,11 @@ for marker in (
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "mesh.solid.capacity().checked_add(mesh.translucent.capacity())",
     "Queued operations belong to the previous window generation.",
-    "std::mem::size_of::<crate::mesher::TerrainVertex>()",
+    "std::mem::size_of::<horizon_client::mesher::TerrainVertex>()",
     "pub(crate) fn queue_lod_mesh(",
-    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "Result<(), (String, horizon_client::mesher::SectionMesh)>",
     "Err(error) => return Err((error, mesh)),",
-    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
