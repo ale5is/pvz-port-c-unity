@@ -55,7 +55,7 @@ lod_stream_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
 metrics_patcher = read_repo("patches/horizon-078/renderer-metrics-api.py")
 for source, markers, label in (
     (terrain_stream_patcher, ("renderer.upload(*key, mesh);", "renderer.upload(key, &mesh);", "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));"), "terrain streaming"),
-    (lod_stream_patcher, ("renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());", "renderer.upload_lods(std::time::Duration::from_millis(2))"), "LOD streaming"),
+    (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)"), "LOD streaming"),
     (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
 ):
     for marker in markers:
