@@ -158,7 +158,10 @@ def patch_renderer(path, submit_path):
     s = replace_once(s, "            None => open_device(&window, offscreen, api, layers).await?,\n        };",
         "            None => open_device(&window, offscreen, api, layers).await?,\n        };\n        let queue = submit::Queue::new(queue, crate::graphics::submit_thread_wanted(), device_lost.clone());",
         "queue wrapper construction")
-    s = replace_once(s, "            queue: self.queue.clone(),", "            queue: self.queue.raw().clone(),", "replacement context queue")
+    clone_uses = s.count("            queue: self.queue.clone(),")
+    if clone_uses != 2:
+        raise SystemExit(f"expected two raw queue clone sites, found {clone_uses}")
+    s = s.replace("            queue: self.queue.clone(),", "            queue: self.queue.raw().clone(),")
     s = replace_once(s,
         '        let commands = crate::spans::time("encode", || encoder.finish());\n        let first_frame = self.first_frame == FirstFrame::Submit;',
         '        let first_frame = self.first_frame == FirstFrame::Submit;\n        #[cfg(target_os = "android")]\n        let startup_pending = self.startup.is_some();\n        #[cfg(not(target_os = "android"))]\n        let startup_pending = false;\n        let submit_on_worker = self.queue.threaded()\n            && surface_frame.is_some()\n            && self.config.present_mode != wgpu::PresentMode::Fifo\n            && !reconfigure && !first_frame && !startup_pending\n            && checks.is_none() && readback.is_none() && hdr_readback.is_none()\n            && self.gpu_timer.is_none() && self.gpu_stages.is_none()\n            && self.cull.is_none() && self.hdr.is_none() && !self.pass_timing;\n        if submit_on_worker {\n            self.queue.submit_frame(encoder, surface_frame.expect("checked above"));\n            self.last_encode = started.elapsed().saturating_sub(self.last_wait);\n            self.visible = visible;\n            self.visible_lods = visible_lods;\n            self.shadow_visible = shadow_visible;\n            return Ok(true);\n        }\n        let commands = crate::spans::time("encode", || encoder.finish());',
