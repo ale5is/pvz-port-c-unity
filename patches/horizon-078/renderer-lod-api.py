@@ -90,20 +90,22 @@ new_queue = """let meshes = meshes
                     .map(|key| horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level })
                     .collect();
                 let cutout = lod.take_cutout().map(|columns| columns.into_iter().collect());
-                renderer.queue_lods(meshes, removed, cutout)?;"""
+                if let Err(error) = GameRendererBackend::queue_lods(renderer, meshes, removed, cutout) {
+                    log::warn!("Horizon: LOD queue update deferred after backend error: {error}");
+                }"""
 if old_queue in m:
     m = m.replace(old_queue, new_queue, 1)
-elif "LodStreamBackend::<horizon_client::mesher::SectionMesh>::queue_lods(" not in m:
+elif "GameRendererBackend::queue_lods(" not in m:
     raise SystemExit("Could not locate Game LOD queue call")
-m = m.replace("renderer.clear_lods();", "let _ = renderer.clear_lods();")
+m = m.replace("renderer.clear_lods();", "if let Err(error) = GameRendererBackend::clear_lods(renderer) { log::warn!(\"Horizon: LOD clear deferred: {error}\"); }")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
-lod_upload_new = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                })?;"""
+lod_upload_new = """let lod_upload = horizon_client::spans::time("lod_upload", || {\n                    GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))\n                });\n                if let Err(error) = lod_upload {\n                    log::warn!("Horizon: LOD upload deferred after backend error: {error}");\n                }"""
 if lod_upload_old in m:
     m = m.replace(lod_upload_old, lod_upload_new, 1)
 elif lod_upload_new not in m:
     raise SystemExit("Could not adapt Game LOD upload error propagation")
 old_columns = "renderer\n                            .lod_detail_columns()"
-new_columns = "renderer.lod_detail_columns()"
+new_columns = "GameRendererBackend::lod_detail_columns(renderer)"
 if old_columns in m:
     m = m.replace(old_columns, new_columns + "\n                            .into_iter()", 1)
 elif new_columns not in m:
