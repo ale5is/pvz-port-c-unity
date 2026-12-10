@@ -110,9 +110,9 @@ fn rogue_vulkan_crashes(gpu: &str) -> bool {
 
 OLD_GRAPHICS_MARKER = 'pub const HDR_MARKER: &str = "horizon-hdr-pending";'
 NEW_GRAPHICS_MARKER = '''pub const HDR_MARKER: &str = "horizon-hdr-pending";
-/// Written before the Android renderer opens its device, removed after its first presented frame.
-/// If it survives a process crash, the next start switches Auto/Vulkan to OpenGL ES.
-pub const RENDERER_MARKER: &str = "horizon-renderer-pending";'''
+/// Written before the first Android renderer opens its device; removed after its first frame.
+pub const RENDERER_MARKER: &str = "horizon-renderer-pending";
+static RENDERER_MARKER_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();'''
 
 OLD_BOOL_TEXT = "fn bool_text(v: bool) -> &'static str {"
 NEW_BOOL_TEXT = '''/// If the previous Android start died in the graphics driver before presenting a frame,
@@ -122,6 +122,15 @@ fn after_driver_crash(api: GraphicsApi) -> GraphicsApi {
         GraphicsApi::Auto | GraphicsApi::Vulkan => GraphicsApi::OpenGl,
         other => other,
     }
+}
+/// Called by Renderer::new so the marker is written only when a first renderer is actually opened.
+pub(crate) fn renderer_start_marker(first_renderer: bool) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "android") || !first_renderer {
+        return None;
+    }
+    let marker = RENDERER_MARKER_DIR.get()?.join(RENDERER_MARKER);
+    std::fs::write(&marker, "the renderer was starting\\\\n").ok()?;
+    Some(marker)
 }
 fn bool_text(v: bool) -> &'static str {'''
 
@@ -151,6 +160,8 @@ NEW_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(HDR_MARKER)).is_ok() 
                  the graphics API is OpenGL ES now (Video Settings, or graphicsApi in {FILE})"
             );
         }
+        #[cfg(target_os = "android")]
+        let _ = RENDERER_MARKER_DIR.set(dir.to_path_buf());
         g'''
 
 OLD_GRAPHICS_TESTS = '''mod tests {
@@ -188,14 +199,7 @@ NEW_RENDERER_FIELD = '''    /// The marker file of an HDR output that has not pr
 
 OLD_RENDERER_INIT = "            hdr_marker: None,"
 NEW_RENDERER_INIT = '''            hdr_marker: None,
-            start_marker: None,'''
-
-OLD_SET_HDR = "    pub fn set_hdr("
-NEW_SET_HDR = '''    /// Removes the renderer-start marker once a frame has been presented.
-    pub fn forget_start_marker(&mut self, marker: std::path::PathBuf) {
-        self.start_marker = Some(marker);
-    }
-    pub fn set_hdr('''
+            start_marker: crate::graphics::renderer_start_marker(previous.is_none()),'''
 
 OLD_FIRST_FRAME = '''            if self.hdr.is_some()
                 && let Some(marker) = self.hdr_marker.take()
@@ -229,45 +233,6 @@ NEW_GFX_TEST = '''    #[test]
     #[test]
     fn auto_tries_vulkan_then_directx_12_then_opengl() {'''
 
-OLD_GAME_PREPARED = '''    let prepared = Some(prepared.unwrap_or_else(|| prepare_renderer_textures(pack)));
-    let mut renderer = pollster::block_on(Renderer::new('''
-NEW_GAME_PREPARED = '''    let prepared = Some(prepared.unwrap_or_else(|| prepare_renderer_textures(pack)));
-    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
-    #[cfg(target_os = "android")]
-    let start_marker = previous.is_none().then(|| {
-        let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
-        let _ = std::fs::write(&marker, "the renderer was starting\\n");
-        marker
-    });
-    let mut renderer = pollster::block_on(Renderer::new('''
-OLD_GAME_MARKER_COMMENT = "    // Made here when the worker did not: the renderer's own fallback has no LabPBR maps.\\n"
-NEW_GAME_MARKER_COMMENT = OLD_GAME_MARKER_COMMENT + '''    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
-    #[cfg(target_os = "android")]
-    let start_marker = previous.is_none().then(|| {
-        let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
-        let _ = std::fs::write(&marker, "the renderer was starting\\n");
-        marker
-    });
-'''
-OLD_GAME_RENDERER = "    let mut renderer = pollster::block_on(Renderer::new("
-NEW_GAME_RENDERER = '''    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
-    #[cfg(target_os = "android")]
-    let start_marker = previous.is_none().then(|| {
-        let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
-        let _ = std::fs::write(&marker, "the renderer was starting\\n");
-        marker
-    });
-    let mut renderer = pollster::block_on(Renderer::new('''
-
-OLD_GAME_SPRITE = '''    renderer.hud.sprite_animations = atlas
-'''
-NEW_GAME_SPRITE = '''    #[cfg(target_os = "android")]
-    if let Some(marker) = start_marker {
-        renderer.forget_start_marker(marker);
-    }
-    renderer.hud.sprite_animations = atlas
-'''
-
 OLD_ENTITY_FIELDS = '''    @location(2) spherical: f32,
     @location(3) cylindrical: f32,'''
 NEW_ENTITY_FIELDS = '''    @location(2) fog_distance: vec2<f32>,'''
@@ -279,7 +244,6 @@ def patch_gfx(source: str) -> str:
         (OLD_OPEN_DEVICE, NEW_OPEN_DEVICE, "PowerVR Rogue Vulkan fallback"),
         (OLD_RENDERER_FIELD, NEW_RENDERER_FIELD, "renderer-start marker field"),
         (OLD_RENDERER_INIT, NEW_RENDERER_INIT, "renderer-start marker initialization"),
-        (OLD_SET_HDR, NEW_SET_HDR, "renderer-start marker method"),
         (OLD_FIRST_FRAME, NEW_FIRST_FRAME, "renderer-start marker first-frame cleanup"),
         (OLD_GFX_TEST, NEW_GFX_TEST, "PowerVR GPU-name test"),
     ):
@@ -290,28 +254,12 @@ def patch_gfx(source: str) -> str:
 def patch_graphics(source: str) -> str:
     for old, new, label in (
         (OLD_GRAPHICS_MARKER, NEW_GRAPHICS_MARKER, "renderer marker constant"),
-        (OLD_BOOL_TEXT, NEW_BOOL_TEXT, "driver-crash API fallback"),
+        (OLD_BOOL_TEXT, NEW_BOOL_TEXT, "driver-crash API fallback and marker helper"),
         (OLD_GRAPHICS_LOAD, NEW_GRAPHICS_LOAD, "driver-crash marker handling"),
         (OLD_GRAPHICS_TESTS, NEW_GRAPHICS_TESTS, "driver-crash fallback test"),
     ):
         source = replace_once(source, old, new, label)
     return source
-
-
-def patch_game(source: str) -> str:
-    if NEW_GAME_PREPARED in source or NEW_GAME_MARKER_COMMENT in source or NEW_GAME_RENDERER in source:
-        pass
-    elif OLD_GAME_PREPARED in source:
-        source = replace_once(source, OLD_GAME_PREPARED, NEW_GAME_PREPARED, "write renderer-start marker before prepared renderer")
-    elif source.count(OLD_GAME_MARKER_COMMENT) == 1:
-        # Native mixin injections rewrite the texture-preparation expression but leave
-        # this unique comment immediately before the first Renderer::new call.
-        source = replace_once(source, OLD_GAME_MARKER_COMMENT, NEW_GAME_MARKER_COMMENT, "write renderer-start marker before prepared renderer")
-    elif source.count(OLD_GAME_RENDERER) == 1:
-        source = replace_once(source, OLD_GAME_RENDERER, NEW_GAME_RENDERER, "write renderer-start marker before Renderer::new")
-    else:
-        raise SystemExit("write renderer-start marker: expected the prepared-renderer comment or Renderer::new anchor")
-    return replace_once(source, OLD_GAME_SPRITE, NEW_GAME_SPRITE, "attach renderer-start marker")
 
 
 def patch_entity_shader(source: str) -> str:
@@ -335,7 +283,6 @@ def patch_tree(root: Path) -> None:
     render = root / "crates/horizon-client-render/src"
     gfx_path = render / "gfx.rs"
     graphics_path = render / "graphics.rs"
-    game_path = root / "crates/horizon-client/src/game.rs"
     entity_path = render / "entity.wgsl"
     clouds_path = render / "oit_clouds.wgsl"
     template_path = Path(__file__).with_name("inter_stage_tests.rs.template")
@@ -344,7 +291,6 @@ def patch_tree(root: Path) -> None:
     for path, patcher in (
         (gfx_path, patch_gfx),
         (graphics_path, patch_graphics),
-        (game_path, patch_game),
         (entity_path, patch_entity_shader),
         (clouds_path, patch_cloud_shader),
     ):
@@ -387,15 +333,6 @@ def self_test() -> None:
     assert after_driver_crash("Dx12") == "Dx12"
     assert replace_once("old", "old", "old-new", "self-test") == "old-new"
     assert replace_once("old-new", "old", "old-new", "self-test") == "old-new"
-    game_sample = OLD_GAME_PREPARED + "\n    renderer.hud.sprite_animations = atlas\n"
-    patched_game = patch_game(game_sample)
-    assert NEW_GAME_PREPARED in patched_game and NEW_GAME_SPRITE in patched_game
-    assert patch_game(patched_game) == patched_game
-    # Native-mod mixins may rewrite texture preparation; keep the pre-device marker.
-    mixed_game_sample = OLD_GAME_MARKER_COMMENT + "    let prepared = Some(injected_prepare(pack));\n" + OLD_GAME_RENDERER + "\n    renderer.hud.sprite_animations = atlas\n"
-    patched_mixed_game = patch_game(mixed_game_sample)
-    assert NEW_GAME_MARKER_COMMENT in patched_mixed_game and NEW_GAME_SPRITE in patched_mixed_game
-    assert patch_game(patched_mixed_game) == patched_mixed_game
     sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
     assert "fog_distance: vec2<f32>" in patched
@@ -405,7 +342,7 @@ def self_test() -> None:
     template = Path(__file__).with_name("inter_stage_tests.rs.template").read_text(encoding="utf-8")
     assert "static_entity.wgsl" not in template
     assert "const LIMIT" in template
-    print("Android PowerVR compatibility patch self-test passed; Rogue fallback and BXM shader packing are ready.")
+    print("Android PowerVR compatibility patch self-test passed; Rogue fallback, crash marker and BXM shader packing are ready.")
 
 
 def main() -> None:
