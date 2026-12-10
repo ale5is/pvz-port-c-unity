@@ -355,7 +355,7 @@ jobs:
           cargo check --target "$RUST_TARGET" -p horizon-android --lib --no-default-features
 
       - name: Pin Mojang manifest to the Horizon lock
-        if: ${{ inputs.run_validation && inputs.build_diagnostic_apk }}
+        if: ${{ github.event_name == 'push' || (inputs.run_validation && inputs.build_diagnostic_apk) }}
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           python3 - <<'PY'
@@ -377,7 +377,7 @@ jobs:
           PY
 
       - name: Prepare official game tables and resources
-        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk)
         working-directory: ${{ runner.temp }}/horizon-078
         run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
 
