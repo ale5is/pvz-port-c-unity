@@ -841,6 +841,7 @@ else:
     queue_code = loading_game_backend[queue_start:queue_end]
     for marker in (
         "struct GameLodQueueFailure",
+        "impl std::fmt::Display for GameLodQueueFailure",
         "meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>",
         "removed: Vec<horizon_render_types::LodTileKey>",
         "cutout: Option<Vec<(i32, i32)>>",
