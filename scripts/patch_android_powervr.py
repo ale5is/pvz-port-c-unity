@@ -205,7 +205,9 @@ OLD_RENDERER_START = '''    ) -> Result<Self> {
         #[cfg(target_os = "android")]
         let startup = (!offscreen && api != GraphicsApi::OpenGl)'''
 NEW_RENDERER_START = '''    ) -> Result<Self> {
-        let start_marker = crate::graphics::renderer_start_marker(previous.is_none());
+        let start_marker = crate::graphics::renderer_start_marker(
+            previous.is_none() && !offscreen && api != GraphicsApi::OpenGl,
+        );
         #[cfg(target_os = "android")]
         let startup = (!offscreen && api != GraphicsApi::OpenGl)'''
 
@@ -344,7 +346,7 @@ def self_test() -> None:
     assert replace_once("old-new", "old", "old-new", "self-test") == "old-new"
     marker_sample = OLD_RENDERER_START
     marker_patched = replace_once(marker_sample, OLD_RENDERER_START, NEW_RENDERER_START, "marker self-test")
-    assert "renderer_start_marker(previous.is_none())" in marker_patched
+    assert "previous.is_none() && !offscreen && api != GraphicsApi::OpenGl" in marker_patched
     assert replace_once(marker_patched, OLD_RENDERER_START, NEW_RENDERER_START, "marker self-test") == marker_patched
     sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
