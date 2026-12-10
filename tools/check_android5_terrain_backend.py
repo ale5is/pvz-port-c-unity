@@ -61,6 +61,21 @@ for marker in (
 ):
     if marker not in m:
         raise SystemExit(f"FAIL: Game does not use terrain backend contract: {marker}")
+retry_guard = """            if !self.pending_column_evictions.is_empty() {
+                let pending_columns: Vec<_> =
+                    self.pending_column_evictions.iter().copied().collect();
+                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
+                    log::warn!("Horizon: terrain column eviction retry deferred: {error}");
+                    return;
+                }
+                self.pending_column_evictions.clear();
+            }"""
+if m.count(retry_guard) != 1:
+    raise SystemExit("FAIL: deferred column evictions must retry before any new terrain upload")
+eviction_start = m.find("self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))")
+eviction_success = m.find("self.pending_column_evictions.clear()", eviction_start)
+if eviction_start < 0 or eviction_success < eviction_start:
+    raise SystemExit("FAIL: unloaded columns must remain queued until backend eviction succeeds")
 if 'horizon-render-api = { path = "../horizon-render-api" }' not in d:
     raise SystemExit("FAIL: horizon-client does not depend on the neutral renderer API")
 for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.lod_detail_revision()"):
