@@ -110,13 +110,49 @@ def patch_runtime(source: str) -> str:
     return source
 
 
+def patch_audio_memory(source: str) -> str:
+    source = replace_idempotent(
+        source,
+        "    fn size(samples: &Samples) -> usize {",
+        "    /// Drop cached decoded samples; active channels retain their own Arc references.\n    fn clear(&mut self) {\n        self.entries.clear();\n        self.entries.shrink_to_fit();\n        self.bytes = 0;\n        self.clock = 0;\n    }\n    fn size(samples: &Samples) -> usize {",
+        "Android sound-cache memory trim",
+    )
+    return replace_idempotent(
+        source,
+        "    pub fn stop_all(&mut self) {\n        self.engine.stop_all(&mut self.backend);\n    }",
+        "    pub fn stop_all(&mut self) {\n        self.engine.stop_all(&mut self.backend);\n    }\n    /// Release decoded sound samples when Android reports critical memory pressure.\n    #[cfg(target_os = \"android\")]\n    pub fn trim_memory(&mut self) {\n        crate::android_runtime::configure_cache_budget(24);\n        if let Ok(mut cache) = self.backend.cache.lock() {\n            cache.clear();\n        }\n    }",
+        "Android Audio memory-pressure trim",
+    )
+
+
+def patch_renderer_memory(source: str) -> str:
+    return replace_idempotent(
+        source,
+        "    pub fn invalidate_menu_blur(&mut self) {\n        if let Some(blur) = &mut self.menu_blur {\n            blur.invalidate();\n        }\n    }",
+        "    pub fn invalidate_menu_blur(&mut self) {\n        if let Some(blur) = &mut self.menu_blur {\n            blur.invalidate();\n        }\n    }\n    /// Release optional render targets after Android reports critical memory pressure.\n    #[cfg(target_os = \"android\")]\n    pub fn trim_memory(&mut self) {\n        self.menu_blur = None;\n        self.post_effects = None;\n        self.oit = None;\n        self.frame_scale = None;\n        self.opaque_output = None;\n    }",
+        "Android renderer memory-pressure trim",
+    )
+
+
+def patch_game_memory(source: str) -> str:
+    return replace_idempotent(
+        source,
+        "impl ApplicationHandler for App {\n",
+        "impl ApplicationHandler for App {\n    #[cfg(target_os = \"android\")]\n    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {\n        match self {\n            App::Ready(game) => game.with_game(|game| {\n                game.audio.trim_memory();\n                if let Some(renderer) = &mut game.renderer {\n                    renderer.trim_memory();\n                }\n            }),\n            App::Loading(loading) => {\n                if let Some(renderer) = &mut loading.renderer {\n                    renderer.trim_memory();\n                }\n                if let Some(renderer) = &mut loading.prepared_renderer {\n                    renderer.trim_memory();\n                }\n            }\n        }\n    }\n",
+        "Android App memory-warning handler",
+    )
+
+
 def patch_tree(root: Path) -> None:
     settings = root / "crates/horizon-client-render/src/settings.rs"
     graphics = root / "crates/horizon-client-render/src/graphics.rs"
     runtime = root / "crates/horizon-client-render/src/android_runtime.rs"
     catalog = root / "crates/horizon-client/src/android/catalog.rs"
     device_preferences = root / "crates/horizon-client/src/android/device_preferences.rs"
-    required = (settings, graphics, runtime, catalog, device_preferences)
+    audio = root / "crates/horizon-client-render/src/audio.rs"
+    gfx = root / "crates/horizon-client-render/src/gfx.rs"
+    game = root / "crates/horizon-client/src/game.rs"
+    required = (settings, graphics, runtime, catalog, device_preferences, audio, gfx, game)
     if not all(path.is_file() for path in required):
         raise SystemExit(f"Staged Horizon Android/renderer sources not found under {root}")
     settings.write_text(patch_settings(settings.read_text(encoding="utf-8")), encoding="utf-8")
@@ -126,7 +162,10 @@ def patch_tree(root: Path) -> None:
     device_preferences.write_text(
         patch_device_preferences(device_preferences.read_text(encoding="utf-8")), encoding="utf-8"
     )
-    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled by default and Fast Chunk Upload opt-in.", flush=True)
+    audio.write_text(patch_audio_memory(audio.read_text(encoding="utf-8")), encoding="utf-8")
+    gfx.write_text(patch_renderer_memory(gfx.read_text(encoding="utf-8")), encoding="utf-8")
+    game.write_text(patch_game_memory(game.read_text(encoding="utf-8")), encoding="utf-8")
+    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled, Fast Chunk Upload opt-in, and Android low-memory warning cache trimming.", flush=True)
 
 
 def self_test() -> None:
@@ -195,11 +234,28 @@ mod tests {
             assert!(!settings.performance_hints && !settings.gpu_profile);
     }
 }"""
+    audio = """    fn size(samples: &Samples) -> usize { 0 }
+    pub fn stop_all(&mut self) {
+        self.engine.stop_all(&mut self.backend);
+    }
+"""
+    gfx = """    pub fn invalidate_menu_blur(&mut self) {
+        if let Some(blur) = &mut self.menu_blur {
+            blur.invalidate();
+        }
+    }
+"""
+    game = """impl ApplicationHandler for App {
+}
+"""
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
     patched_runtime = patch_runtime(runtime)
     patched_catalog = patch_catalog(catalog)
     patched_device_preferences = patch_device_preferences(device_preferences)
+    patched_audio = patch_audio_memory(audio)
+    patched_gfx = patch_renderer_memory(gfx)
+    patched_game = patch_game_memory(game)
     assert "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 }," in patched_settings
     assert "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 }," in patched_settings
     assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
@@ -219,6 +275,14 @@ mod tests {
     assert 'assert!(settings.performance_hints && !settings.gpu_profile);' in patched_device_preferences
     assert patch_catalog(patched_catalog) == patched_catalog
     assert patch_device_preferences(patched_device_preferences) == patched_device_preferences
+    assert "pub fn trim_memory(&mut self)" in patched_audio
+    assert "cache.clear();" in patched_audio
+    assert patch_audio_memory(patched_audio) == patched_audio
+    assert "self.post_effects = None;" in patched_gfx and "self.frame_scale = None;" in patched_gfx
+    assert patch_renderer_memory(patched_gfx) == patched_gfx
+    assert "fn memory_warning(&mut self, _event_loop: &ActiveEventLoop)" in patched_game
+    assert "game.audio.trim_memory();" in patched_game and "loading.prepared_renderer" in patched_game
+    assert patch_game_memory(patched_game) == patched_game
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
     assert patch_graphics(patched_graphics) == patched_graphics
