@@ -49,8 +49,7 @@ would still expose a path that has not been validated on the target phones.
 
 **Decision:** do not enable GPU occlusion culling in the 2 GiB profile yet.
 First test the exact target devices, compare GPU frame-time percentiles and
-check image correctness. The existing CPU-side frustum/cave/entity culling
-remains enabled by the low-memory profile.
+check image correctness. The profile defaults entity visibility culling on for new Android installs and preserves the player's saved culling choices; cave culling keeps its upstream default. These are visibility optimizations, not distance or simulation limits.
 
 ### 3. FrameScale is not dynamic resolution
 
@@ -59,18 +58,11 @@ copies it to the native surface content rectangle when the presentation
 surface dimensions/content rectangle differ. It is not a feedback controller
 and does not automatically change render scale based on GPU load.
 
-The 75% internal render scale in the low-memory profile is a static default.
-A future adaptive-resolution feature would need to use delayed GPU timings,
-hysteresis and safe bounds, and must avoid oscillating when GPU timestamps are
-unavailable. It should be a separate opt-in change with visual and thermal tests.
+The current low-memory profile does not force a 75% render scale: it preserves the player's selected world resolution. A future adaptive-resolution feature would need delayed GPU timings, hysteresis and safe bounds, and must avoid oscillating when GPU timestamps are unavailable. It should be a separate opt-in change with visual and thermal tests.
 
 ### 4. Indirect multi-draw remains a separate optimization
 
-The current Pavo patch removes only the unconditional Android veto around
-indirect terrain multi-draw. The original feature checks remain mandatory:
-`INDIRECT_FIRST_INSTANCE` and `INDIRECT_EXECUTION`. Unsupported adapters
-retain direct draws. This does not enable GPU occlusion culling and should not
-be conflated with it.
+The current Pavo patch restores the 0.7.7 opt-in GPU-batching path around indirect terrain multi-draw. Android must be out of compatibility mode before it requests `INDIRECT_FIRST_INSTANCE`; the adapter must advertise that feature and `INDIRECT_EXECUTION` must also be present before multi-draw is used. Unsupported adapters retain direct draws. This does not enable GPU occlusion culling and should not be conflated with it.
 
 ## Validation plan for a 2 GiB phone
 
