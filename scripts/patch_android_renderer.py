@@ -80,7 +80,7 @@ def patch(source: str) -> str:
 
 
 def self_test() -> None:
-    sample = OLD_FEATURES + "\n" + OLD + "\n"
+    sample = OLD_FEATURES + "\n" + OLD + "\nlate_sky_on: true,\n"
     patched = patch(sample)
     mobile_branch = NEW_FEATURES.split("} else if mobile {", 1)[1].split("} else {", 1)[0]
     assert NEW_FEATURES in patched
