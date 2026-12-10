@@ -65,7 +65,7 @@ else:
 if "impl Drop for Backend" not in native_build_lifecycle or "pavo_gles2_destroy(self.handle.as_ptr())" not in native_build_lifecycle:
     blockers.append("Rust native backend Drop must free the retained opaque handle after abandon")
 runtime_struct_start = native_build_lifecycle.find("pub(crate) struct Runtime {")
-runtime_struct_end = native_build_lifecycle.find("\\n}\\n\\nimpl Runtime", runtime_struct_start)
+runtime_struct_end = native_build_lifecycle.find("\n}\n\nimpl Runtime", runtime_struct_start)
 if runtime_struct_start < 0 or runtime_struct_end < 0:
     blockers.append("Cannot isolate GLES2 Runtime field declaration/drop order")
 else:
