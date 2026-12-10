@@ -92,27 +92,87 @@ impl horizon_render_api::LodStreamBackend<SectionMesh> for Renderer {
 }
 """
     g = g.rstrip() + "\n\n" + implementation
-old_queue = "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());"
-new_queue = """let meshes = meshes
-                    .into_iter()
-                    .map(|(key, mesh)| (
-                        horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level },
-                        mesh,
-                    ))
-                    .collect();
-                let removed = lod.removed()
-                    .into_iter()
-                    .map(|key| horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level })
-                    .collect();
-                let cutout = lod.take_cutout().map(|columns| columns.into_iter().collect());
-                if let Err(error) = GameRendererBackend::queue_lods(renderer, meshes, removed, cutout) {
-                    log::warn!("Horizon: LOD queue update deferred after backend error: {error}");
+lod_block_old = """                let at = (
+                    renderer.section_lod_revision(),
+                    self.streaming.center,
+                    self.streaming.radius,
+                );
+                let covered = (self.lod_covered_at != Some(at)).then(|| {
+                    self.lod_covered_at = Some(at);
+                    horizon_client::spans::time("lod_covered_set", || {
+                        GameRendererBackend::lod_detail_columns(renderer)
+                            .into_iter()
+                            .filter(|&(x, z)| {
+                                horizon_client::streaming::in_view_distance(at.1, at.2, x, z)
+                            })
+                            .collect()
+                    })
+                });
+                let meshes = horizon_client::spans::time("lod_update", || {
+                    lod.update(
+                        [player.position.x, player.position.y, player.position.z],
+                        self.streaming.radius,
+                        lod_distance,
+                        covered,
+                    )
+                });
+                renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());"""
+lod_block_new = """                if let Some(pending) = self.pending_lod_queue.take() {
+                    // Retry the exact rejected batch before collecting another.
+                    // This bounds retained CPU meshes without lowering LOD distance.
+                    if let Err(failure) = GameRendererBackend::queue_lods(
+                        renderer, pending.meshes, pending.removed, pending.cutout,
+                    ) {
+                        log::debug!("Horizon: retrying deferred LOD queue after backend error: {failure}");
+                        self.pending_lod_queue = Some(failure);
+                    }
+                } else {
+                    let at = (
+                        renderer.section_lod_revision(),
+                        self.streaming.center,
+                        self.streaming.radius,
+                    );
+                    let covered = (self.lod_covered_at != Some(at)).then(|| {
+                        self.lod_covered_at = Some(at);
+                        horizon_client::spans::time("lod_covered_set", || {
+                            GameRendererBackend::lod_detail_columns(renderer)
+                                .into_iter()
+                                .filter(|&(x, z)| {
+                                    horizon_client::streaming::in_view_distance(at.1, at.2, x, z)
+                                })
+                                .collect()
+                        })
+                    });
+                    let meshes = horizon_client::spans::time("lod_update", || {
+                        lod.update(
+                            [player.position.x, player.position.y, player.position.z],
+                            self.streaming.radius,
+                            lod_distance,
+                            covered,
+                        )
+                    });
+                    let meshes = meshes
+                        .into_iter()
+                        .map(|(key, mesh)| (
+                            horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level },
+                            mesh,
+                        ))
+                        .collect();
+                    let removed = lod.removed()
+                        .into_iter()
+                        .map(|key| horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level })
+                        .collect();
+                    let cutout = lod.take_cutout().map(|columns| columns.into_iter().collect());
+                    if let Err(failure) = GameRendererBackend::queue_lods(renderer, meshes, removed, cutout) {
+                        log::warn!("Horizon: LOD queue update deferred after backend error: {failure}");
+                        self.pending_lod_queue = Some(failure);
+                    }
                 }"""
-if old_queue in m:
-    m = m.replace(old_queue, new_queue, 1)
-elif "GameRendererBackend::queue_lods(" not in m:
-    raise SystemExit("Could not locate Game LOD queue call")
-m = m.replace("renderer.clear_lods();", "if let Err(error) = GameRendererBackend::clear_lods(renderer) { log::warn!(\"Horizon: LOD clear deferred: {error}\"); }")
+if lod_block_old in m:
+    m = m.replace(lod_block_old, lod_block_new, 1)
+elif "if let Some(pending) = self.pending_lod_queue.take()" not in m:
+    raise SystemExit("Could not locate complete Game LOD update block")
+m = m.replace("renderer.clear_lods();", "self.pending_lod_queue = None; if let Err(error) = GameRendererBackend::clear_lods(renderer) { log::warn!(\"Horizon: LOD clear deferred: {error}\"); }")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
 lod_upload_new = """let lod_upload = horizon_client::spans::time("lod_upload", || {\n                    GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))\n                });\n                if let Err(error) = lod_upload {\n                    log::warn!("Horizon: LOD upload deferred after backend error: {error}");\n                }"""
 if lod_upload_old in m:
