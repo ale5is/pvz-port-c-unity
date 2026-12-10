@@ -94,6 +94,7 @@ for label, candidate, markers in [
     ("native bridge partial-initialization cleanup", bridge_source, (
         "void pavo_gles2_destroy(PavoGles2Handle* handle)",
         "handle->renderer.release();",
+        "handle->hud_renderer.release();",
         "if (!handle->renderer.initialize(",
         "set_error(handle, handle->renderer.last_error());\n        handle->renderer.release();\n        handle->atlas = {};",
     )),
