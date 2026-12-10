@@ -94,8 +94,8 @@ def patch_device_preferences(source: str) -> str:
     )
     return replace_idempotent(
         source,
-        'assert_eq!(settings.display_hz, 0);\\n            assert!(!settings.performance_hints && !settings.gpu_profile);',
-        'assert_eq!(settings.display_hz, 0);\\n            assert!(settings.performance_hints && !settings.gpu_profile);',
+        'assert_eq!(settings.display_hz, 0);\n            assert!(!settings.performance_hints && !settings.gpu_profile);',
+        'assert_eq!(settings.display_hz, 0);\n            assert!(settings.performance_hints && !settings.gpu_profile);',
         "Android ADPF default regression test",
     )
 
