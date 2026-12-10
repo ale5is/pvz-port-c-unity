@@ -364,7 +364,7 @@ trait GameRendererBackend:
         }
         if let Err(error) =
             horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
-                self, generation, cutout,
+                self, generation, cutout.clone(),
             )
         {
             return Err(GameLodQueueFailure { error, meshes, removed, cutout });
