@@ -2,7 +2,7 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 
 on:
   push:
-    branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps-journeymap]
+    branches: [fix/atlas-android-back-map, optimization/android-2gb-60fps-journeymap, optimization/starling-submit-thread]
     # Documentation-only commits must not cancel a long ARM64 build in progress.
     paths-ignore:
       - "docs/**"
@@ -115,6 +115,9 @@ jobs:
 
       - name: Test Android renderer multi-draw patch
         run: python scripts/patch_android_renderer.py --self-test
+
+      - name: Test Android Submit Thread patch
+        run: python scripts/patch_android_submit_thread.py --self-test
 
       - name: Test Android PowerVR compatibility patch
         run: python scripts/patch_android_powervr.py --self-test
