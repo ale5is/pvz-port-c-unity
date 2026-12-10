@@ -95,6 +95,10 @@ Prioridad de investigación para el port:
 - Experimental: GPU Culling Auto y translucent batching; requieren perfiles Vulkan por familia de GPU y control del uso de memoria.
 - Específica de shader packs: LOD/fog culling solo cuando el pack declara una distancia de niebla verificable.
 
+### 9. Trabajo que Starling limita fuera del gameplay
+
+La release 0.9.1 también documenta tres cambios de consumo fuera de la partida: al pausar deja de dibujar el mundo detrás del menú, limita los menús sobre el mundo a 60 FPS y limita los shadow maps Android a 4096. Los dos primeros reducen GPU/temperatura mientras se navegan menús; no elevan el FPS del mundo activo. El límite de shadow maps sí puede cambiar la calidad de sombras en pantallas con resoluciones superiores, así que no lo portamos como una reducción automática de calidad.
+
 ### 8. Presión de memoria y preparación en Starling
 
 Starling 0.9.1 también corrige límites de GPU con tamaños máximos de textura pequeños: mapas usan páginas propias y las imágenes de menús dejan de ocupar el atlas de texturas del juego. Es una mejora de compatibilidad y presión de memoria; no debe venderse como una ganancia directa de FPS del terreno. La preparación posterior reutiliza más archivos ya descargados, reduciendo trabajo de descarga/instalación y tiempo de arranque, no el tiempo de frame dentro del mundo.
