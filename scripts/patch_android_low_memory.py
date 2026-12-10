@@ -96,13 +96,20 @@ def patch_catalog(source: str) -> str:
             settings.horizon.cave_culling = true;
             settings.horizon.entity_culling = true;
             settings.horizon.far_detail = horizon_client::graphics::FarDetail::Reduced;
+            settings.horizon.weather = false;
             settings.horizon.animated_textures = false;
+            settings.horizon.fxaa = false;
+            settings.horizon.taa = false;
+            settings.horizon.upscaling = horizon_client::graphics::Upscaling::Native;
+            settings.horizon.hdr = false;
             settings.horizon.chunk_updates = if settings.horizon.chunk_updates == 0 {
                 8
             } else {
                 settings.horizon.chunk_updates.min(8)
             };
-            settings.horizon.upload_budget_kib = if settings.horizon.upload_budget_kib == 0 {
+            settings.horizon.upload_budget_kib = if self.fast_chunk_upload {
+                settings.horizon.upload_budget_kib.max(4096)
+            } else if settings.horizon.upload_budget_kib == 0 {
                 2048
             } else {
                 settings.horizon.upload_budget_kib.min(2048)
@@ -452,6 +459,10 @@ mod tests {
     assert "is_low_memory_total(None)" in patched_runtime
     assert "settings.render_distance = settings.render_distance.min(6);" in patched_catalog
     assert "settings.horizon.resolution_scale = settings.horizon.resolution_scale.min(75);" in patched_catalog
+    assert "settings.horizon.weather = false;" in patched_catalog
+    assert "settings.horizon.taa = false;" in patched_catalog
+    assert "settings.horizon.upscaling = horizon_client::graphics::Upscaling::Native;" in patched_catalog
+    assert "if self.fast_chunk_upload" in patched_catalog
     assert "configure_cache_budget(50)" in patched_catalog
     assert "configure_worker_limit(2)" in patched_catalog
     assert patch_graphics(patched_graphics) == patched_graphics
