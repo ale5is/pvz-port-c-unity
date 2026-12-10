@@ -113,7 +113,7 @@ elif game_text.count(camera_with_declaration) != 1:
 # Dimension/world transitions clear the native terrain residency wholesale.
 # Any queued per-column evictions from the previous world are then obsolete.
 pending_clear_old = "        self.pending_uploads.clear();"
-pending_clear_new = pending_clear_old + "\\n        self.pending_column_evictions.clear();"
+pending_clear_new = pending_clear_old + "\n        self.pending_column_evictions.clear();"
 if pending_clear_old in game_text:
     if game_text.count(pending_clear_old) != 3:
         raise SystemExit("Expected three world/dimension terrain queue resets")
