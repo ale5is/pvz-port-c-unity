@@ -402,7 +402,7 @@ backend_field = (
 )
 boxed_field = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
 game_owner_start = source.find("struct Game<'a> {")
-game_owner_end = source.find("\\n}", game_owner_start)
+game_owner_end = source.find("\n}", game_owner_start)
 if game_owner_start < 0 or game_owner_end < 0:
     raise SystemExit("Could not isolate Game renderer field before GLES2 handoff")
 game_owner = source[game_owner_start:game_owner_end]
@@ -416,12 +416,12 @@ else:
     raise SystemExit("Game renderer field is not the concrete WGPU fallback or a known backend wrapper")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
-loading_end = source.find("\\n}", loading_start)
+loading_end = source.find("\n}", loading_start)
 if loading_start < 0 or loading_end < 0 or game_field not in source[loading_start:loading_end]:
     raise SystemExit("Loading must retain its separate concrete WGPU fallback renderer")
 
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
-next_app_impl = source.find("\\nimpl ApplicationHandler for ", game_impl + 1)
+next_app_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
 if game_impl < 0 or next_app_impl < 0 or game_impl > next_app_impl:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 game_scope = source[game_impl:next_app_impl]
