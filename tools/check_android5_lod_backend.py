@@ -38,7 +38,7 @@ print("PASS: Game dispatches LOD operations through generation-safe native wrapp
 for marker in ("pub trait NativeLodStreamBackend<Mesh>", "fn upload_native_lod(", "expected_detail_revision: u64", "fn remove_native_lod(", "fn clear_native_lods("):
     if marker not in a: raise SystemExit("FAIL: native LOD API missing " + marker)
 for marker in (
-    "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime",
+    "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime",
     "self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
     "self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
     "self.upload_queued_lods(generation, budget)",
@@ -82,13 +82,13 @@ for marker in ("fn supports_cutout_columns(&self) -> bool { false }", "fn set_na
 for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
-    "std::mem::size_of::<crate::mesher::TerrainVertex>()",
+    "std::mem::size_of::<horizon_client::mesher::TerrainVertex>()",
     "mesh.solid.capacity().checked_add(mesh.translucent.capacity())",
     "Queued operations belong to the previous window generation.",
     "pub(crate) fn queue_lod_mesh(",
-    "Result<(), (String, crate::mesher::SectionMesh)>",
+    "Result<(), (String, horizon_client::mesher::SectionMesh)>",
     "Err(error) => return Err((error, mesh)),",
-    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
