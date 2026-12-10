@@ -60,11 +60,11 @@ This callback is a last-resort response to Android's critical low-memory notific
 60 FPS means a frame-time budget of 16.67 ms. A software default cannot guarantee that on every 2 GiB phone: GPU class, screen resolution, thermal throttling, world complexity, server load, Android background apps, and resource packs all matter. The goal is to make the default workload appropriate for low-memory phones and then validate real devices.
 
 For acceptance testing, use Horizon 0.7.8's built-in Android performance recorder (no new profiler needs to be ported):
-1. In the launcher, open **Settings → Performance recording**, enable it, then press **Play**.
+1. In the PavoHorizon launcher, open **Telemetry & Saves** (Spanish: **Telemetría y partidas**) and enable **Record gameplay performance** (Spanish: **Registrar el rendimiento del juego**). The recording begins when you press **Play**.
 2. Reproduce the same world, route, camera movement and workload for at least 3 minutes. Keep render distance, simulation distance, resolution, backend, VSync/FPS cap, resource packs and graphics options identical between runs.
-3. Return to the launcher and open **Performance report → Open in Files / Reports**. Copy the newest `.jsonl` report from **Horizon Android → Reports**.
-4. Read the report's frame/CPU/GPU percentiles, named CPU spans, worker task totals, streaming queues, pending mesh uploads, terrain draw calls, resident sections, GPU allocations, resolution/distance/present mode, and thermal status. Compare the same scene with recording disabled afterward because timing instrumentation adds overhead.
-5. Repeat after the device cools, and record whether the phone entered Android power-saving mode or thermal throttling.
+3. Return to **Telemetry & Saves** and choose **Export raw performance data (.jsonl)** (Spanish: **Exportar datos de rendimiento sin procesar (.jsonl)**). Copy/share the generated JSONL from Android Files.
+4. The report includes frame-time and chunk-build telemetry. The underlying Horizon recorder also records frame/CPU/GPU percentiles, named CPU spans, worker task totals, streaming queues, pending mesh uploads, terrain draw calls, resident sections, GPU allocations, resolution/distance/present mode, and thermal status. **Detailed GPU Pass Profiling** is a separate option; enable it only for a targeted pass investigation because it adds overhead.
+5. Repeat the same scene with recording disabled for the final FPS comparison, then repeat after the device cools. Record whether Android power-saving mode or thermal throttling was active.
 
 The recorder is opt-in, retains the three newest reports, and bounds each run to 30 minutes / 8 MiB. Reports omit player coordinates, world names, seeds, chat, account tokens and server addresses; still review a report before sharing it. The full format and limitations are documented in the pinned source at `docs/android-performance.md`.
 
