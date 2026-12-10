@@ -1961,6 +1961,9 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        // Invalidate before context restoration or native drawing: either may
+        // fail after a previous frame had set hud_ready.
+        self.hud_ready = false;
         self.ensure_context_current()?;
         self.renderer.draw_hud(frame, framebuffer_size)?;
         self.hud_ready = true;
@@ -1980,9 +1983,10 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        self.ensure_context_current()?;
-        // A failed HUD draw must not leave the previous frame eligible for swap.
+        // Invalidate before context restoration as well as before drawing: a
+        // failed resume must not leave the previous back buffer presentable.
         self.hud_ready = false;
+        self.ensure_context_current()?;
         // EGL back buffers are undefined after a swap. Start every launcher
         // page with a deterministic opaque clear before drawing its full HUD.
         self.frame_context_generation = self.context_generation;
