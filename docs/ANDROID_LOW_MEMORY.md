@@ -1,25 +1,25 @@
-# Android low-memory profile (2 GiB RAM target)
+# Android performance profile (2 GiB RAM target)
 
-The Android build applies a conservative profile to the staged Horizon source. At game startup it reads `/proc/meminfo`; devices reporting at most 3 GiB of physical RAM receive runtime caps, while devices above that threshold keep their selected graphics settings. If the memory report cannot be read, the conservative profile is used. It does not edit the pinned upstream checkout, desktop build, or stable branch. The patch is idempotent and has a dedicated self-test in CI.
+The Android optimization branch improves the renderer and runtime without reducing the player's chosen visual range or image resolution. It does **not** force a lower render distance, simulation distance, world resolution, FPS cap, texture budget, particle setting, shadow setting, mipmap level, weather setting, or graphics preset. Existing `options.txt` and `horizon-graphics.txt` choices are preserved.
 
-## Base defaults and automatic low-memory profile
+The Android build applies only behavior-level optimizations that do not intentionally change the picture: capability-gated indirect terrain multi-draw, entity visibility culling, Android-appropriate GPU memory allocation hints, ADPF scheduling hints, efficient resource preparation, and memory-pressure cleanup. The patch is applied to the staged Horizon 0.7.8 source only; the pinned upstream checkout, desktop build, and stable branch remain unchanged. CI includes an idempotence/self-test for the patch.
 
-| Area | Android default |
-|---|---:|
-| Render distance | 6 chunks |
-| Simulation distance | 4 chunks |
-| Frame-rate cap | 60 FPS |
-| World internal render scale | 75% maximum on low-memory devices; UI/HUD surface remains at native scale |
-| Texture top-mip budget | 96 MiB |
-| Chunk worker threads | 2 |
-| Mesh uploads | 8 sections / 2 MiB per frame (subject to the engine's tighter adaptive frame budget) |
-| Particles | Minimal |
-| Clouds, weather rendering, animated textures, entity shadows | Off |
-| Smooth lighting and biome blend | Off / 0 |
-| Entity render distance | 0.5 |
-| Mipmaps | 2 |
-| Far terrain detail | Reduced |
-| Entity and cave culling | On |
+## No forced graphics or distance limits
+
+| Setting | Behavior |
+|---|---|
+| Render distance | Player-selected value; no automatic cap |
+| Simulation distance | Player-selected value; no automatic cap |
+| World render resolution | Player-selected value; no automatic downscale |
+| FPS limit / VSync | Player-selected value; no forced 60 FPS cap |
+| Texture budget / mipmaps | Engine and player settings; no 96 MiB clamp |
+| Chunk workers | Horizon's normal hardware-aware selection; no fixed 2-worker clamp |
+| Clouds, weather, particles, shadows, animated textures | Player-selected values are preserved |
+| Chunk upload budget | No extra forced 2 MiB limit |
+
+Entity visibility culling is enabled on Android. It skips drawing entities hidden behind opaque terrain; it does not remove entities from simulation, change entity distance, or reduce chunk distance. Horizon's cave culling remains enabled as before.
+
+## Runtime and memory behavior
 
 On Android, JourneyMap's terrain discovery now runs every 2 frames with a 1.2 ms budget, biome capture every 4 frames with a 0.8 ms budget, portal/new-chunk discovery every 4 frames with 0.6 ms budgets, and minimap/map-tile uploads every 2 frames. Desktop scheduling is unchanged. This trades a small delay in newly explored map data for fewer frame-time spikes; map persistence and completed tile data are unchanged.
 
@@ -27,7 +27,7 @@ The entity radar samples the world every 100 ms instead of 50 ms, caps visible m
 
 JourneyMap's Android cache limits are also lower without deleting saved exploration: region cache 32 (desktop 160), overview cache 1,024 (desktop 4,096), biome tiles 256 (512), visible map tiles 96 (180), region reads 3 per frame (8), and shared-map region cache 2 (8). Evicted regions remain persisted on disk and are loaded again when needed. The combined theoretical cache ceilings are roughly 173 MiB lower; actual savings depend on how much of each cache is occupied.
 
-These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. Fast Chunk Upload is now opt-in for this low-memory build: its 4 MiB override is not enabled by default, but users can still turn it on if chunk-upload stutter is worse than the additional per-frame memory traffic. The existing Android mesh/sound cache is reduced to 50 MiB total (10 MiB mesh + 40 MiB sound) for this profile; these are disposable decoded-audio and empty-mesh caches, not the total RAM or VRAM budget.
+JourneyMap keeps its existing bounded caches and paced discovery/upload work to avoid large bursts while preserving saved exploration. Cache eviction removes only disposable in-memory entries; persisted map data remains on disk. Fast Chunk Upload remains opt-in. The Android memory-pressure handler can temporarily reduce disposable cache growth after the OS reports critical memory pressure; it does not impose a permanently smaller graphics or chunk-distance configuration.
 
 ## Android scheduler hints and upload policy
 
@@ -37,18 +37,17 @@ Detailed GPU pass profiling remains off by default because collecting extra per-
 
 ## Compatibility and user settings
 
-- The automatic caps run only on Android devices with at most 3 GiB of physical RAM; desktop and larger Android devices retain their normal settings.
-- Existing options.txt and horizon-graphics.txt values are loaded first. On low-memory devices, values above the caps are lowered and saved through the launcher's existing settings flow; values already below a cap are preserved.
-- Fast Chunk Upload remains an explicit opt-in. When enabled, its 4 MiB upload allowance is retained; otherwise the low-memory profile caps uploads at 2 MiB per frame.
-- Resource bundle loading is sequential on low-memory devices to reduce peak RAM while the UI atlas and world tables are prepared. This can lengthen startup; the two chunk workers remain available once the world is running.
-- The 75% limit applies to the world's internal render target, not the touch UI/HUD surface. High-resolution block textures are downscaled to fit the 96 MiB atlas budget rather than dropping texture layers; shader packs and PBR maps still need separate testing.
+- No render-distance, simulation-distance, world-resolution, FPS, or texture-budget caps are applied by this optimization profile.
+- Player graphics settings are not rewritten or saved by the low-memory detector.
+- Resource bundle preparation is serialized on devices with at most 3 GiB of RAM to reduce peak startup memory; this may lengthen loading but does not reduce in-world chunk worker count.
+- Memory-pressure cleanup runs only after Android reports critical memory pressure; optional caches are not permanently constrained during normal play.
 
 ## Android memory-pressure response
 
 Winit forwards Android's critical `onLowMemory` callback to `ApplicationHandler::memory_warning`. The Android app now handles it instead of silently ignoring it:
 
 - The decoded sound cache is cleared and its hash-map allocation is shrunk. Active sounds continue because playing channels retain their own `Arc` references to sample data.
-- The disposable mesh/sound cache budget is reduced from 50 MiB to 24 MiB for the rest of the session, limiting future cache growth.
+- The disposable cache budget is reduced temporarily for the rest of the session, limiting future cache growth.
 - Optional GPU resources are dropped: cached menu blur, vanilla post-effect targets, OIT transparency buffers, frame-scale targets, and opaque output targets. They are recreated lazily if needed.
 - The handler also trims a renderer that is being prepared on the loading screen.
 
