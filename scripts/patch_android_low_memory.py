@@ -346,7 +346,7 @@ mod tests {
     assert "self.post_effects = None;" in patched_gfx and "self.frame_scale = None;" in patched_gfx
     assert patch_renderer_memory(patched_gfx) == patched_gfx
     assert "fn memory_warning(&mut self, _event_loop: &ActiveEventLoop)" in patched_game
-    assert "game.audio.trim_memory();" in patched_game and "loading.prepared_renderer" in patched_game
+    assert "game.host.audio.trim_memory();" in patched_game and "game.host.renderer" in patched_game and "loading.prepared_renderer" in patched_game
     assert patch_game_memory(patched_game) == patched_game
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
