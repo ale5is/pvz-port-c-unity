@@ -106,6 +106,9 @@ jobs:
       - name: Test repeated Android ABI source patching
         run: python scripts/test_android_build_patch_idempotence.py
 
+      - name: Test Android Submit Thread patch
+        run: python scripts/patch_android_submit_thread.py --self-test
+
       - name: Route Android system Back to close only the Atlas map
         run: |
           python scripts/patch_atlas_android_back.py --self-test
