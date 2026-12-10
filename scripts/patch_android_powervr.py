@@ -240,6 +240,15 @@ NEW_GAME_PREPARED = '''    let prepared = Some(prepared.unwrap_or_else(|| prepar
         marker
     });
     let mut renderer = pollster::block_on(Renderer::new('''
+OLD_GAME_RENDERER = "    let mut renderer = pollster::block_on(Renderer::new("
+NEW_GAME_RENDERER = '''    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
+    #[cfg(target_os = "android")]
+    let start_marker = previous.is_none().then(|| {
+        let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
+        let _ = std::fs::write(&marker, "the renderer was starting\\n");
+        marker
+    });
+    let mut renderer = pollster::block_on(Renderer::new('''
 
 OLD_GAME_SPRITE = '''    renderer.hud.sprite_animations = atlas
 '''
@@ -281,7 +290,16 @@ def patch_graphics(source: str) -> str:
 
 
 def patch_game(source: str) -> str:
-    source = replace_once(source, OLD_GAME_PREPARED, NEW_GAME_PREPARED, "write renderer-start marker")
+    if NEW_GAME_PREPARED in source or NEW_GAME_RENDERER in source:
+        pass
+    elif OLD_GAME_PREPARED in source:
+        source = replace_once(source, OLD_GAME_PREPARED, NEW_GAME_PREPARED, "write renderer-start marker before prepared renderer")
+    elif source.count(OLD_GAME_RENDERER) == 1:
+        # Native mixin injections can rewrite the texture-preparation statement.
+        # Renderer::new remains the stable point before the driver opens.
+        source = replace_once(source, OLD_GAME_RENDERER, NEW_GAME_RENDERER, "write renderer-start marker before Renderer::new")
+    else:
+        raise SystemExit("write renderer-start marker: expected the prepared or Renderer::new anchor")
     return replace_once(source, OLD_GAME_SPRITE, NEW_GAME_SPRITE, "attach renderer-start marker")
 
 
@@ -358,6 +376,15 @@ def self_test() -> None:
     assert after_driver_crash("Dx12") == "Dx12"
     assert replace_once("old", "old", "old-new", "self-test") == "old-new"
     assert replace_once("old-new", "old", "old-new", "self-test") == "old-new"
+    game_sample = OLD_GAME_PREPARED + "\n    renderer.hud.sprite_animations = atlas\n"
+    patched_game = patch_game(game_sample)
+    assert NEW_GAME_PREPARED in patched_game and NEW_GAME_SPRITE in patched_game
+    assert patch_game(patched_game) == patched_game
+    # Native-mod mixins may rewrite texture preparation; keep the pre-device marker.
+    mixed_game_sample = "// injected mixin setup\n" + OLD_GAME_RENDERER + "\n    renderer.hud.sprite_animations = atlas\n"
+    patched_mixed_game = patch_game(mixed_game_sample)
+    assert NEW_GAME_RENDERER in patched_mixed_game and NEW_GAME_SPRITE in patched_mixed_game
+    assert patch_game(patched_mixed_game) == patched_mixed_game
     sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
     assert "fog_distance: vec2<f32>" in patched
