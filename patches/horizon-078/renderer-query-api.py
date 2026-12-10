@@ -32,16 +32,13 @@ gfx_text = gfx_text.replace(
 )
 
 game_text = game.read_text(encoding="utf-8")
-# The pinned Game reads wgpu's concrete config in both width and height
-# positions. Replace each axis independently with the neutral [width, height].
-pattern = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\.config\.(width|height)")
-def replace_surface_axis(match: re.Match[str]) -> str:
-    receiver, axis = match.groups()
-    index = "0" if axis == "width" else "1"
-    return f"horizon_render_api::RenderBackend::surface_size({receiver})[{index}]"
-game_text, replaced = pattern.subn(replace_surface_axis, game_text)
+pattern = re.compile(r"\\b([A-Za-z_][A-Za-z0-9_]*)\\.screen_size\\(\\)")
+game_text, replaced = pattern.subn(
+    r"horizon_render_api::RenderBackend::surface_size(\\1)",
+    game_text,
+)
 if replaced < 20:
-    raise SystemExit(f"Expected at least 20 concrete backend surface-size reads, migrated {replaced}")
+    raise SystemExit(f"Expected at least 20 backend surface-size calls, migrated {replaced}")
 
 if ".config.width" in game_text or ".config.height" in game_text:
     raise SystemExit("Game still reads the concrete wgpu surface configuration")
