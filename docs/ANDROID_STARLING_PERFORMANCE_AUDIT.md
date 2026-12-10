@@ -40,8 +40,9 @@ La razón para no activarlo por defecto es empírica: en una prueba de Mali-G57,
 
 - **0.7.7:** `entityCulling` y `caveCulling` respetaban lo guardado por el jugador. Sus valores iniciales eran entidad=false y cuevas=true.
 - **0.7.8:** el parser fuerza ambos a `true` en Android, incluso si el archivo guardaba `false`. El cambio del valor inicial de entidades es relevante; el de cuevas solo afecta a quien lo había desactivado.
+- **Nuestra rama:** conserva ambos defaults de Android activados en instalaciones nuevas, pero restaura el parseo de 0.7.7 para respetar un `false` guardado explícitamente por el jugador.
 
-El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Puede ahorrar trabajo con muchos mobs, pero la consulta de visibilidad también cuesta CPU. El culling de cuevas reduce trabajo de zonas ocultas, aunque no es gratis. Nuestro perfil conserva el default de entidades activado, sin limitar resolución, chunks ni simulación.
+El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Puede ahorrar trabajo con muchos mobs, pero la consulta de visibilidad también cuesta CPU. El culling de cuevas reduce trabajo de zonas ocultas, aunque no es gratis. Nuestro perfil mantiene ambos defaults optimizados en Android, pero no sobreescribe una preferencia guardada por el jugador. No limita resolución, chunks ni simulación.
 
 ### Culling de oclusión de chunks (no confundir con entidades)
 
