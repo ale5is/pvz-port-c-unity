@@ -103,6 +103,38 @@ Do not add `Send` or `Sync` bounds to the Game backend trait, put Runtime into t
 
 Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, device/HUD resources, screenshot state, occlusion, and renderer configuration. Those accesses must be classified and moved behind explicit neutral contracts or kept in a WGPU-only branch. In particular, never synthesize GPU wait timing for GLES2 just to satisfy the WGPU upload budget.
 
+## EGL suspend, context-loss and native-handle lifetime audit
+
+The current EGL/native ownership path has two distinct suspend outcomes; they must
+not be collapsed into one cleanup operation:
+
+- A normal suspend unbinds the current EGL context and destroys only the window
+  surface. The EGL context generation remains unchanged, so the GLES2 object
+  names and their CPU recovery data remain owned by the existing native backend.
+  On resume, the existing context is made current again and the renderer can
+  continue using those names after the new surface is attached.
+- If EGL reports `EGL_CONTEXT_LOST` while unbinding, the EGL owner invalidates
+  and destroys that context. The runtime detects the changed context generation
+  on resume, calls the native backend's `abandon()` before replacing it, and
+  recreates the renderer from retained CPU assets/section/LOD data. The old GL
+  names must only be zeroed; they must never be passed to `glDelete*` in the
+  replacement context.
+- The native bridge's `pavo_gles2_abandon()` invalidates both terrain and HUD
+  renderer names but deliberately retains the opaque C++ handle. Rust's
+  `Drop` subsequently calls `pavo_gles2_destroy()`, which can free that
+  handle without issuing GL calls against the lost context.
+- On ordinary destruction, Rust field order is intentional: the native GLES2
+  backend is dropped while the EGL context is still owned, then the EGL owner
+  destroys the surface/context/display. Destruction must remain on the Android
+  render thread.
+
+This is a source-level lifecycle audit, not a device test. The remaining
+validation must exercise both normal suspend/resume (same context generation)
+and forced context loss (new generation), including terrain, LOD, HUD and both
+glint textures. A successful resume alone is insufficient: verify that the
+normal path retains GPU objects and the lost-context path rebuilds them from
+CPU data without stale-name reuse.
+
 ## Required implementation sequence
 
 1. The native-only terrain and LOD adapter contracts are now present; keep the WGPU convenience contracts intact until Game is migrated.
