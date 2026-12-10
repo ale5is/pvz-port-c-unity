@@ -94,7 +94,7 @@ El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mie
 - **Arena GPU con página de reserva/prewarm:** crea una página durante la carga y la reutiliza para la primera subida de chunks; reduce el bloqueo inicial de `vkCreateBuffer`. En Android 64-bit el techo de crecimiento suave es 32 MiB por página, frente a 8 MiB en 32-bit; no es un límite de distancia ni de resolución.
 - Reutilización y correcciones del mallado, con pruebas adicionales; 0.7.8 también conserva capacidad de buffers de luces para reducir asignaciones.
 - Compatibilidad y rutas nuevas para materiales, shaders y postprocesado. Parte de esto solo afecta a quien usa packs/shaders.
-- Se restaura la geometría Fancy de hojas: conserva el aspecto esperado, pero puede aumentar el trabajo de GPU en bosques respecto a una ruta que simplificaba esa geometría.
+- 0.7.8 añade `experimental_leaf_culling` para omitir hojas interiores completamente enterradas; el valor predeterminado sigue siendo `false`, por lo que no debe contarse como una optimización activa de la base. Si se habilita, cambia la geometría visible de copas y no lo activamos como preset.
 - Herramientas de benchmark y diagnósticos para separar tiempos de CPU y GPU.
 
 ### Qué NO fue una novedad de 0.7.8
