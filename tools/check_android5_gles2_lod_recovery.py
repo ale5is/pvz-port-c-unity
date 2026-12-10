@@ -99,10 +99,11 @@ queue_checks = {
         "self.pending_lods.push_front(operation);" in queue_source and
         "return Err(error);" in queue_source,
     "successful and stale queued uploads release their tracked CPU byte budget":
-        "if *detail_revision != self.detail_revision" in queue_source and
-        "Stale revision uploads are intentionally discarded" in queue_source and
-        "self.pending_lod_bytes.checked_sub(bytes)" in queue_source and
-        "self.pending_lod_bytes = next_bytes;" in queue_source,
+        "PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes.checked_sub(*bytes)" in queue_source and
+        "if *detail_revision != self.detail_revision {\n                        Ok(())" in queue_source and
+        "self.pending_lod_bytes = next_pending_bytes;" in queue_source and
+        queue_source.find("self.pending_lod_bytes = next_pending_bytes;") >
+            queue_source.find("if let Err(error) = result"),
     "a zero-duration drain still makes bounded forward progress on one operation":
         "while !self.pending_lods.is_empty()" in queue_source and
         "(completed == 0 || started.elapsed() < budget)" in queue_source,
