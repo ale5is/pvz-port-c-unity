@@ -145,7 +145,7 @@ enum PendingLodOperation {
         generation: WindowGeneration,
         detail_revision: u64,
         key: [i32; 3],
-        mesh: crate::mesher::SectionMesh,
+        mesh: horizon_client::mesher::SectionMesh,
         bytes: usize,
     },
     Remove {
@@ -161,9 +161,9 @@ if "enum PendingLodOperation" not in egl_text:
     egl_text = egl_text.replace(enum_anchor, enum_source + enum_anchor, 1)
 
 method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
-methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -> Result<usize, String> {
+methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::SectionMesh) -> Result<usize, String> {
         mesh.solid.capacity().checked_add(mesh.translucent.capacity())
-            .and_then(|count| count.checked_mul(std::mem::size_of::<crate::mesher::TerrainVertex>()))
+            .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::TerrainVertex>()))
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
 
@@ -205,8 +205,8 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &crate::mesher::SectionMesh) -
         generation: WindowGeneration,
         expected_detail_revision: u64,
         key: [i32; 3],
-        mesh: crate::mesher::SectionMesh,
-    ) -> Result<(), (String, crate::mesher::SectionMesh)> {
+        mesh: horizon_client::mesher::SectionMesh,
+    ) -> Result<(), (String, horizon_client::mesher::SectionMesh)> {
         // All fallible checks run before the queue is mutated. On rejection,
         // return ownership of the CPU mesh so Game can retain/retry it.
         let preflight = (|| -> Result<(usize, usize, usize), String> {
@@ -395,8 +395,8 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
         generation: WindowGeneration,
         expected_detail_revision: u64,
         key: (i32, i32, i32),
-        mesh: crate::mesher::SectionMesh,
-    ) -> Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)> {
+        mesh: horizon_client::mesher::SectionMesh,
+    ) -> Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)> {
         self.queue_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)
             .map_err(|(error, mesh)| (horizon_render_api::RenderBackendError::new(error), mesh))
     }
@@ -480,14 +480,14 @@ for marker in (
     "const MAX_PENDING_LOD_OPERATIONS: usize = 24;",
     "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;",
     "pub(crate) fn queue_lod_mesh(",
-    "Result<(), (String, crate::mesher::SectionMesh)>",
-    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
+    "Result<(), (String, horizon_client::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
     "Err(error) => return Err((error, mesh)),",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "fn supports_cutout_columns(&self) -> bool { false }",
     "fn queue_native_lod(",
-    "Result<(), (horizon_render_api::RenderBackendError, crate::mesher::SectionMesh)>",
+    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
     "fn queue_native_lod_removal(",
     "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
