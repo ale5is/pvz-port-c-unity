@@ -25,6 +25,45 @@ blockers = []
 game = read("crates/horizon-client/src/game.rs")
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
+
+native_build_lifecycle = read_repo("patches/horizon-078/gles2-native-build.py")
+egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp")
+native_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+lifecycle_audit = "EGL suspend, context-loss and native-handle lifetime audit"
+if lifecycle_audit not in backend_adapter_audit:
+    blockers.append("Android 5 backend audit omits the EGL suspend/context-loss lifecycle")
+runtime_suspend_start = native_build_lifecycle.find("pub(crate) fn suspend(&mut self, generation: WindowGeneration)")
+runtime_resume_start = native_build_lifecycle.find("pub(crate) fn resume(&mut self, generation: WindowGeneration", runtime_suspend_start)
+runtime_resume_end = native_build_lifecycle.find("pub(crate) fn ", runtime_resume_start + 1)
+if runtime_suspend_start < 0 or runtime_resume_start < 0 or runtime_resume_end < 0:
+    blockers.append("Cannot isolate GLES2 Runtime suspend/resume lifecycle")
+else:
+    suspend_code = native_build_lifecycle[runtime_suspend_start:runtime_resume_start]
+    resume_code = native_build_lifecycle[runtime_resume_start:runtime_resume_end]
+    if "self.egl.suspend()?" not in suspend_code or "self.surface_attached = false;" not in suspend_code:
+        blockers.append("Normal GLES2 suspend must detach the EGL surface before marking it detached")
+    if "self.renderer.abandon()" in suspend_code:
+        blockers.append("Normal surface suspension must retain GL resources when the EGL context survives")
+    if "let context_changed = generation != self.context_generation;" not in resume_code:
+        blockers.append("GLES2 resume does not compare the new EGL context generation")
+    if "if context_changed {" not in resume_code or "self.renderer.abandon();" not in resume_code:
+        blockers.append("Changed EGL context must abandon old GL names before replacing the native renderer")
+    if resume_code.find("self.renderer.abandon();") > resume_code.find("self.renderer = super::gles2_native::Backend::new()?;"):
+        blockers.append("GLES2 backend replacement occurs before old-context GL names are abandoned")
+if "if (error == EGL_CONTEXT_LOST)" not in egl_owner_cpp or "invalidate_lost_context(owner)" not in egl_owner_cpp:
+    blockers.append("EGL owner does not explicitly invalidate a context reported lost during suspend")
+abandon_start = native_bridge_cpp.find('extern "C" void pavo_gles2_abandon(')
+abandon_end = native_bridge_cpp.find('extern "C" int pavo_gles2_initialize(', abandon_start)
+if abandon_start < 0 or abandon_end < 0:
+    blockers.append("Cannot isolate native GLES2 context-abandon bridge")
+else:
+    abandon_code = native_bridge_cpp[abandon_start:abandon_end]
+    if "handle->renderer.abandon_context();" not in abandon_code or "handle->hud_renderer.abandon_context();" not in abandon_code:
+        blockers.append("Context loss must invalidate both terrain and HUD GL names")
+    if "release()" in abandon_code or "delete handle" in abandon_code:
+        blockers.append("Context-abandon bridge must retain the opaque handle without GL deletion")
+if "impl Drop for Backend" not in native_build_lifecycle or "pavo_gles2_destroy(self.handle.as_ptr())" not in native_build_lifecycle:
+    blockers.append("Rust native backend Drop must free the retained opaque handle after abandon")
 for marker in (
     "Exact incompatibilities",
     "Terrain upload omits data and errors required by GLES2",
