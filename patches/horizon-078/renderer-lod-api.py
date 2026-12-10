@@ -17,13 +17,13 @@ t, a, g, m = [p.read_text(encoding="utf-8") for p in (types, api, gfx, game)]
 
 # Retain rejected native LOD work and retry it before asking Lod for another batch.
 field_anchor = "    lod_covered_at: Option<(u64, (i32, i32), i32)>,\n"
-field_new = field_anchor + "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n    /// Column removals deferred until the GLES2 surface is available.\n    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,\n"
+field_new = field_anchor + "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n    /// Retry a failed far-terrain clear before accepting new tiles.\n    pending_lod_clear: bool,\n    /// Column removals deferred until the GLES2 surface is available.\n    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,\n"
 if field_anchor in m:
     m = m.replace(field_anchor, field_new, 1)
 elif "pending_lod_queue: Option<GameLodQueueFailure>" not in m:
     raise SystemExit("Could not add pending native LOD work to Game")
 init_anchor = "            lod_covered_at: None,\n"
-init_new = init_anchor + "            pending_lod_queue: None,\n            pending_column_evictions: Default::default(),\n"
+init_new = init_anchor + "            pending_lod_queue: None,\n            pending_lod_clear: false,\n            pending_column_evictions: Default::default(),\n"
 if init_anchor in m:
     m = m.replace(init_anchor, init_new, 1)
 elif "pending_lod_queue: None," not in m:
@@ -117,7 +117,16 @@ lod_block_old = """                let at = (
                     )
                 });
                 renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());"""
-lod_block_new = """                if let Some(pending) = self.pending_lod_queue.take() {
+lod_block_new = """                if self.pending_lod_clear {
+                    if let Err(error) = GameRendererBackend::clear_lods(renderer) {
+                        log::debug!("Horizon: retrying deferred LOD clear after backend error: {error}");
+                    } else {
+                        self.pending_lod_clear = false;
+                    }
+                }
+                if self.pending_lod_clear {
+                    // Do not enqueue new far tiles while old GPU tiles may remain.
+                } else if let Some(pending) = self.pending_lod_queue.take() {
                     // Retry the exact rejected batch before collecting another.
                     // This bounds retained CPU meshes without lowering LOD distance.
                     if let Err(failure) = GameRendererBackend::queue_lods(
@@ -176,9 +185,12 @@ clear_old = """        if let Some(renderer) = &mut self.renderer {
             renderer.clear_lods();
         }"""
 clear_new = """        self.pending_lod_queue = None;
+        self.pending_lod_clear = true;
         if let Some(renderer) = &mut self.renderer {
             if let Err(error) = GameRendererBackend::clear_lods(renderer) {
                 log::warn!("Horizon: LOD clear deferred: {error}");
+            } else {
+                self.pending_lod_clear = false;
             }
         }"""
 if clear_old in m:
