@@ -831,7 +831,29 @@ else:
 native_stream_adapter = read_repo("patches/horizon-078/gles2-native-stream-adapter.py")
 native_lod_queue = read_repo("patches/horizon-078/gles2-native-lod-queue.py")
 native_game_backend = read_repo("patches/horizon-078/renderer-native-game-backend.py")
+loading_game_backend = read_repo("patches/horizon-078/renderer-loading-gles2.py")
 lod_backend_checker = read_repo("tools/check_android5_lod_backend.py")
+queue_start = loading_game_backend.find("    fn queue_lods(")
+queue_end = loading_game_backend.find("    fn upload_lods(", queue_start)
+if queue_start < 0 or queue_end < 0:
+    blockers.append("Cannot isolate GameRendererBackend native LOD queue adapter")
+else:
+    queue_code = loading_game_backend[queue_start:queue_end]
+    for marker in (
+        "struct GameLodQueueFailure",
+        "meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>",
+        "removed: Vec<horizon_render_types::LodTileKey>",
+        "cutout: Option<Vec<(i32, i32)>>",
+        "Native LOD backend must preserve cutout-column residency",
+        "remaining.extend(pending_meshes);",
+        "std::iter::once(tile).chain(pending_removals).collect()",
+    ):
+        if marker not in loading_game_backend:
+            blockers.append("Game native LOD adapter does not preserve rejected work: " + marker)
+    if "clear_native_lods" in queue_code or "return Ok(())" in queue_code:
+        blockers.append("Game native LOD adapter silently clears or discards work when cutout residency is unsupported")
+    if "_rejected_mesh" in queue_code:
+        blockers.append("Game native LOD adapter drops the mesh returned by a rejected queue operation")
 workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
