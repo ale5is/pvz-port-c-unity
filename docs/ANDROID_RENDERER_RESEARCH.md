@@ -199,3 +199,47 @@ Minecraft-compatible port and not a reader of Minecraft worlds. Its GPU
 terrain generation, distant terrain and Android Vulkan support are useful
 engine research, but its world/game architecture cannot be transplanted into
 PavoHorizon while preserving Minecraft behavior and save compatibility.
+
+
+### Pomme
+
+https://github.com/PommeMC/Client is a separate Minecraft Java client rewritten
+in Rust and Vulkan, with an early arm64 Android APK project. Its Android README
+says the port is early, has no singleplayer on Android yet, and has only been
+tested through an emulator; it explicitly warns that emulator performance says
+nothing about real phones. Therefore its desktop renderer and chunk allocator
+are worth studying, but its current Android branch is not evidence of 2 GiB
+phone compatibility.
+
+Useful source areas include `pomme-client/src/renderer/chunk/` (mesh buffers,
+mesh columns, block lighting and a TLSF allocator), `renderer/distant/`
+(GPU distant terrain and worker pipeline), and the custom GPU allocator. The
+renderer has an occlusion graph and chunk mesh packing. These are possible
+memory/allocator references, not code to transplant without matching the
+world's data model.
+
+### Torch Client
+
+https://github.com/torch-client/torch-client has a real arm64 Android APK in
+release `v0.1.14` (about 48 MB). It is a Rust Minecraft client using Bevy
+0.19, with an Android NativeActivity, touch controls and a mobile build
+feature set. Its README's 700 MB versus 2.3 GB memory and 400 versus 180 FPS
+figures are not identified as measurements from a 2 GiB Android phone, so they
+must not be treated as such.
+
+Useful ideas to inspect include Bevy's render scheduling, the separate GPU
+benchmark scene, Android performance hints (`src/platform/perf_hint.rs`),
+render-range controls and optional renderer features. Its renderer uses wgpu
+29 rather than the pinned Starling wgpu 30.0.1, and Bevy's render graph is
+structurally different from Horizon's custom renderer. Treat it as an
+architecture/performance reference rather than a drop-in patch.
+
+### Crust
+
+https://github.com/11adyy/crust is a standalone voxel engine, not a Minecraft
+client, and its README identifies Windows as the primary development/release
+target. Its compute frustum/Hi-Z culling, packed quads, shared GPU arenas,
+indirect-count draws, asynchronous mesh workers and bounded streaming queues
+are useful renderer research. There is no verified Android build or mobile
+benchmark in the inspected repository, so it is not an Android-port candidate
+at this stage.
