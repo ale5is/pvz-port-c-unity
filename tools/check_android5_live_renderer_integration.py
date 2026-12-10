@@ -1301,6 +1301,8 @@ if "renderer.resume(generation, window)" not in launcher or "renderer.suspend(ge
     blockers.append("Launcher does not preserve native EGL ownership across Android suspend/resume")
 if "pub(crate) mod gles2_egl;" not in android_main:
     blockers.append("Android entry does not expose the native EGL runtime")
+if "pub(crate) use horizon_client::mesher;" not in android_main:
+    blockers.append("Android crate root does not expose Horizon mesher to the native GLES2 module")
 if "pub(crate) struct Runtime" not in egl or "pub(crate) fn new(window: &Window)" not in egl:
     blockers.append("Native EGL Runtime is not available to the Android renderer owner")
 # The low-memory TV cannot afford a second full copy of every streamed
