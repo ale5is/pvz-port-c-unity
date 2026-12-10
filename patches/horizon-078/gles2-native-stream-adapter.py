@@ -102,12 +102,12 @@ for marker in (
         raise SystemExit("Native terrain layout contract is incomplete: " + marker)
 
 impls = r'''
-impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime {
+impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime {
     fn upload_native_section(
         &mut self,
         generation: WindowGeneration,
         key: horizon_render_api::SectionKey,
-        mesh: &crate::mesher::SectionMesh,
+        mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)
@@ -149,13 +149,13 @@ impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> 
     }
 }
 
-impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime {
+impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime {
     fn upload_native_lod(
         &mut self,
         generation: WindowGeneration,
         expected_detail_revision: u64,
         key: (i32, i32, i32),
-        mesh: &crate::mesher::SectionMesh,
+        mesh: &horizon_client::mesher::SectionMesh,
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)
             .map_err(horizon_render_api::RenderBackendError::new)
@@ -183,12 +183,12 @@ impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for 
     }
 }
 '''
-if "impl horizon_render_api::NativeTerrainStreamBackend<crate::mesher::SectionMesh> for Runtime" not in egl_text:
+if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime" not in egl_text:
     drop_impl = "impl Drop for Runtime {"
     if egl_text.count(drop_impl) != 1:
         raise SystemExit("Could not uniquely locate Runtime drop implementation")
     egl_text = egl_text.replace(drop_impl, impls + "\n" + drop_impl, 1)
-elif "impl horizon_render_api::NativeLodStreamBackend<crate::mesher::SectionMesh> for Runtime" not in egl_text:
+elif "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime" not in egl_text:
     raise SystemExit("Native terrain adapter exists but native LOD adapter is missing")
 
 for marker in (
