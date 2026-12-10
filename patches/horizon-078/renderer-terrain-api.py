@@ -87,6 +87,20 @@ import_anchor = "use android_bundled::{\n"
 # No trait import is needed: the final GameRendererBackend object exposes the
 # native stream wrapper methods after the Loading handoff patcher runs.
 
+camera_anchor = "        let (far_distance, far_reduced) = self.far_terrain_choice();\\n        if let Some(renderer) = self.renderer.as_mut() {"
+camera_declaration = """        // Terrain side selection only needs the latest resolved world-space camera.
+        // Reuse Game's view state instead of recalculating collision-aware camera motion
+        // in the streaming update path.
+        let camera = glam::DVec3::from_array(self.view.position);
+"""
+camera_with_declaration = """        let (far_distance, far_reduced) = self.far_terrain_choice();
+"""+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {"""
+if camera_declaration not in game_text:
+    if game_text.count(camera_anchor) != 1:
+        raise SystemExit("Could not locate Game streaming renderer boundary for camera-relative section uploads")
+    game_text = game_text.replace(camera_anchor, camera_with_declaration, 1)
+elif game_text.count(camera_declaration) != 1:
+    raise SystemExit("Game camera declaration is duplicated")
 burst_old = """horizon_client::spans::time("upload", || {
                     for (key, mesh) in &uploads {
                         renderer.upload(*key, mesh);
