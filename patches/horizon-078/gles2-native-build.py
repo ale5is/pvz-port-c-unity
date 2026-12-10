@@ -1711,6 +1711,9 @@ impl Runtime {
         if !self.initialized {
             return Err("GLES2 assets must be initialized before presenting a frame".to_owned());
         }
+        // A new frame invalidates any prior HUD-ready token. Only a successful
+        // draw_hud() after this clear may make the current back buffer presentable.
+        self.hud_ready = false;
         self.frame_context_generation = self.context_generation;
         self.egl.begin_frame(clear)?;
         self.egl.resize()
@@ -1994,15 +1997,17 @@ impl Runtime {
     pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        if !self.initialized && !self.hud_ready {
-            return Err("GLES2 HUD or terrain assets must be initialized before presenting a frame".to_owned());
+        if !self.hud_ready {
+            return Err("GLES2 frame has no successfully drawn HUD; refusing to present a stale or incomplete back buffer".to_owned());
         }
+        // Consume the frame-ready token before any fallible EGL operation. A
+        // failed swap or context restoration requires a fresh complete redraw.
+        self.hud_ready = false;
         self.ensure_context_current()?;
         // Compare with the generation recorded when this frame's back buffer
         // was cleared, not merely the generation at entry to present(). Recovery
         // may already have happened during an upload or draw earlier this frame.
         if self.context_generation != self.frame_context_generation {
-            self.hud_ready = false;
             return Err("GLES2 context changed before presentation; redraw the complete frame on the restored context".to_owned());
         }
         self.egl.present()
