@@ -531,7 +531,9 @@ void main() {
     // entity shader explicitly restores tint alpha to 1 before texturing.
     float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
     vec4 color = vec4(texel.rgb * v_color.rgb * light, texel.a * tint_alpha);
-    if (color.a < 0.01) discard;
+    // Horizon entity.wgsl discards entity texels below alpha 0.1; terrain keeps its 0.01 threshold.
+    float alpha_cutoff = mix(0.01, 0.1, step(0.5, u_direct_uv));
+    if (color.a < alpha_cutoff) discard;
     if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0) && u_glint_alpha > 0.0) {
         vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);
         color.rgb += glint.rgb * glint.rgb;
