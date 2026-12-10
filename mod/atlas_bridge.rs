@@ -262,7 +262,7 @@ pub(super) fn frame(game: &mut Game<'_>) {
     // Share one nearest-first ordering across terrain, biome and portal scans.
     // Sorting the loaded-chunk map three times per frame wastes CPU on mobile.
     let (cx, cz) = ((native_player.x.floor() as i32) >> 4, (native_player.z.floor() as i32) >> 4);
-    let mut loaded_chunks: Vec<LoadedChunk<'_>> = game.world.chunks.iter().collect();
+    let mut loaded_chunks: Vec<LoadedChunk<'_>> = game.world.chunks.iter().map(|(key, chunk)| (key, chunk.as_ref())).collect();
     loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
     scan_portals(game, settings, &loaded_chunks);
     let scan_started = Instant::now();
