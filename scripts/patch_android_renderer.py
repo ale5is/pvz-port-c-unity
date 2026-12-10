@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Enable capability-gated indirect terrain multi-draw on Android Vulkan.
+"""Restore Horizon 0.7.7's opt-in indirect terrain multi-draw path on Android.
 
-Horizon 0.7.8 suppresses INDIRECT_FIRST_INSTANCE on every Android backend and
-vetoes multi-draw after device creation. Request only that feature on Android
-Vulkan when the adapter advertises it; do not enable unrelated compute features
-or MAPPABLE_PRIMARY_BUFFERS. The renderer still checks INDIRECT_EXECUTION, so
-unsupported adapters retain the existing direct-draw fallback.
+Horizon 0.7.8 suppresses INDIRECT_FIRST_INSTANCE on Android and vetoes
+multi-draw after device creation. Restore the old GPU_BATCHING/compatibility
+gate, but request no MAPPABLE_PRIMARY_BUFFERS on mobile. The feature is still
+intersected with adapter.features(), and the renderer checks INDIRECT_EXECUTION.
+Direct draws remain the default and unsupported devices retain that fallback.
 """
 from pathlib import Path
 import sys
@@ -28,16 +28,12 @@ OLD_FEATURES = '''        | (adapter.features()
                 | wgpu::Features::CLEAR_TEXTURE
                 | wgpu::Features::TEXTURE_ATOMIC));'''
 NEW_FEATURES = '''        | (adapter.features()
-            & (if mobile {
-                if adapter.get_info().backend == wgpu::Backend::Vulkan {
-                    // Restore 0.7.7's indirect-draw path, but select it automatically by
-                    // Vulkan capability instead of relying on the unused GPU_BATCHING flag.
-                    wgpu::Features::INDIRECT_FIRST_INSTANCE
-                } else {
-                    wgpu::Features::empty()
-                }
-            } else if compatibility {
+            & (if compatibility {
                 wgpu::Features::empty()
+            } else if mobile {
+                // Keep 0.7.7's opt-in behavior: only GPU_BATCHING=true requests indirect draws.
+                // Mobile still avoids mappable primary buffers and optional shader features.
+                wgpu::Features::INDIRECT_FIRST_INSTANCE
             } else {
                 wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
             } | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
@@ -87,16 +83,16 @@ def patch(source: str) -> str:
 def self_test() -> None:
     sample = OLD_FEATURES + "\n" + OLD + "\n"
     patched = patch(sample)
-    mobile_branch = NEW_FEATURES.split("if mobile {", 1)[1].split("} else if compatibility", 1)[0]
+    mobile_branch = NEW_FEATURES.split("} else if mobile {", 1)[1].split("} else {", 1)[0]
     assert NEW_FEATURES in patched
     assert NEW in patched
-    assert "adapter.get_info().backend == wgpu::Backend::Vulkan" in mobile_branch
+    assert "if compatibility" in NEW_FEATURES
     assert "INDIRECT_FIRST_INSTANCE" in mobile_branch
     assert "MAPPABLE_PRIMARY_BUFFERS" not in mobile_branch
     assert "INDIRECT_EXECUTION" in patched
     assert 'let multi_draw = !cfg!(target_os = "android")' not in patched
     assert patch(patched) == patched
-    print("Android Vulkan indirect-draw patch self-test passed; feature and downlevel checks preserve direct-draw fallback.")
+    print("Android indirect-draw patch self-test passed; GPU_BATCHING remains opt-in and unsupported devices retain direct draws.")
 
 
 def main() -> None:
@@ -109,7 +105,7 @@ def main() -> None:
     if not path.is_file():
         raise SystemExit(f"Horizon renderer source not found: {path}")
     path.write_text(patch(path.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android renderer: indirect terrain multi-draw auto-enabled only on Vulkan adapters advertising both required capabilities; others retain direct draws.")
+    print("Android renderer: restored 0.7.7 opt-in indirect terrain multi-draw; direct draws remain the default.")
 
 
 if __name__ == "__main__":
