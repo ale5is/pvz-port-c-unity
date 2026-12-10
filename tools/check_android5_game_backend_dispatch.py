@@ -13,8 +13,10 @@ for marker in ("pub trait RenderBackend<Frame>", "fn render_frame("):
         raise SystemExit(f"FAIL: backend API missing {marker}")
 normal = "horizon_render_api::RenderBackend::render_frame(renderer, &frame)"
 loading = "horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud))"
-if game.count(normal) != 2:
-    raise SystemExit(f"FAIL: expected 2 backend-dispatched normal frames, got {game.count(normal)}")
+# One ordinary frame uses RenderBackend::render_frame; the live Game frame
+# uses GameRendererBackend::render_game_frame so its HUD and atlas travel with it.
+if game.count(normal) != 1:
+    raise SystemExit(f"FAIL: expected 1 generic backend-dispatched normal frame, got {game.count(normal)}")
 if game.count(loading) != 5:
     raise SystemExit(f"FAIL: expected 5 backend-dispatched loading frames, got {game.count(loading)}")
 screenshot = "horizon_render_api::RenderBackend::request_screenshot("
