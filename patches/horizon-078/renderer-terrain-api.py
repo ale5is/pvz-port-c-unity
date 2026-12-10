@@ -94,7 +94,16 @@ camera_declaration = """        // Terrain side selection only needs the latest 
         let camera = glam::DVec3::from_array(self.view.position);
 """
 camera_with_declaration = """        let (far_distance, far_reduced) = self.far_terrain_choice();
-"""+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {"""
+"""+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {
+            if !self.pending_column_evictions.is_empty() {
+                let pending_columns: Vec<_> =
+                    self.pending_column_evictions.iter().copied().collect();
+                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
+                    log::warn!("Horizon: terrain column eviction retry deferred: {error}");
+                    return;
+                }
+                self.pending_column_evictions.clear();
+            }"""
 if camera_with_declaration not in game_text:
     if game_text.count(camera_anchor) != 1:
         raise SystemExit("Could not locate Game streaming renderer boundary for camera-relative section uploads")
@@ -173,9 +182,15 @@ spent_new = """                });
                     log::warn!("Horizon: budgeted terrain upload deferred after backend error: {error}");
                 }
             }
-            let unloaded_columns: Vec<_> = unloaded.iter().map(|c| (c.x, c.z)).collect();
-            if let Err(error) = GameRendererBackend::evict_columns(renderer, &unloaded_columns) {
-                log::warn!("Horizon: terrain column eviction deferred after backend error: {error}");
+            self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)));
+            if !self.pending_column_evictions.is_empty() {
+                let pending_columns: Vec<_> =
+                    self.pending_column_evictions.iter().copied().collect();
+                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
+                    log::warn!("Horizon: terrain column eviction deferred after backend error: {error}");
+                } else {
+                    self.pending_column_evictions.clear();
+                }
             }"""
 if spent_old in game_text:
     game_text = game_text.replace(spent_old, spent_new, 1)
