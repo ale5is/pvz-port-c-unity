@@ -77,6 +77,7 @@ def patch(source: str) -> str:
         source, OLD_FEATURES, NEW_FEATURES, "Android indirect-first-instance feature request"
     )
     source = replace_once(source, OLD, NEW, "Android indirect terrain multi-draw")
+    return source
 
 
 def self_test() -> None:
