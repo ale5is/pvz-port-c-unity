@@ -87,7 +87,7 @@ import_anchor = "use android_bundled::{\n"
 # No trait import is needed: the final GameRendererBackend object exposes the
 # native stream wrapper methods after the Loading handoff patcher runs.
 
-camera_anchor = "        let (far_distance, far_reduced) = self.far_terrain_choice();\\n        if let Some(renderer) = self.renderer.as_mut() {"
+camera_anchor = "        let (far_distance, far_reduced) = self.far_terrain_choice();\n        if let Some(renderer) = self.renderer.as_mut() {"
 camera_declaration = """        // Terrain side selection only needs the latest resolved world-space camera.
         // Reuse Game's view state instead of recalculating collision-aware camera motion
         // in the streaming update path.
