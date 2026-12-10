@@ -120,7 +120,8 @@ burst_new = """let upload_result = horizon_client::spans::time("upload", || {
                 });
                 if let Err(error) = upload_result {
                     self.pending_uploads.extend(uploads);
-                    return Err(error.into());
+                    log::warn!("Horizon: terrain upload deferred after backend error: {error}");
+                    return;
                 }
                 self.streaming.free(uploads);"""
 if burst_old in game_text:
@@ -169,7 +170,7 @@ spent_old = """                });
 spent_new = """                });
                 self.streaming.free(spent);
                 if let Some(error) = upload_error {
-                    return Err(error.into());
+                    log::warn!("Horizon: budgeted terrain upload deferred after backend error: {error}");
                 }
             }
             let unloaded_columns: Vec<_> = unloaded.iter().map(|c| (c.x, c.z)).collect();
