@@ -100,8 +100,8 @@ lod_block_old = """                let at = (
                 let covered = (self.lod_covered_at != Some(at)).then(|| {
                     self.lod_covered_at = Some(at);
                     horizon_client::spans::time("lod_covered_set", || {
-                        GameRendererBackend::lod_detail_columns(renderer)
-                            .into_iter()
+                        renderer
+                            .lod_detail_columns()
                             .filter(|&(x, z)| {
                                 horizon_client::streaming::in_view_distance(at.1, at.2, x, z)
                             })
@@ -172,7 +172,19 @@ if lod_block_old in m:
     m = m.replace(lod_block_old, lod_block_new, 1)
 elif "if let Some(pending) = self.pending_lod_queue.take()" not in m:
     raise SystemExit("Could not locate complete Game LOD update block")
-m = m.replace("renderer.clear_lods();", "self.pending_lod_queue = None; if let Err(error) = GameRendererBackend::clear_lods(renderer) { log::warn!(\"Horizon: LOD clear deferred: {error}\"); }")
+clear_old = """        if let Some(renderer) = &mut self.renderer {
+            renderer.clear_lods();
+        }"""
+clear_new = """        self.pending_lod_queue = None;
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = GameRendererBackend::clear_lods(renderer) {
+                log::warn!("Horizon: LOD clear deferred: {error}");
+            }
+        }"""
+if clear_old in m:
+    m = m.replace(clear_old, clear_new, 1)
+elif "self.pending_lod_queue = None;\n        if let Some(renderer) = &mut self.renderer" not in m:
+    raise SystemExit("Could not move pending LOD reset outside renderer-present guard")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
 lod_upload_new = """let lod_upload = horizon_client::spans::time("lod_upload", || {\n                    GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))\n                });\n                if let Err(error) = lod_upload {\n                    log::warn!("Horizon: LOD upload deferred after backend error: {error}");\n                }"""
 if lod_upload_old in m:
