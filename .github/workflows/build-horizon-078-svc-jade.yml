@@ -169,17 +169,32 @@ jobs:
         env:
           PAVO_ANDROID_KEYSTORE_BASE64: ${{ secrets.PAVO_ANDROID_KEYSTORE_BASE64 || secrets.PAVO_ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          python scripts/build_android_port.py \
-            --horizon-source horizon-source \
-            --abi arm64-v8a \
-            --sdk "$ANDROID_HOME" \
-            --java-home "$JAVA_HOME" \
-            --gradle "$GRADLE_BIN" \
-            --ndk-version 28.2.13676358 \
-            --build-tools-version 35.0.0 \
-            --profile release \
-            --public \
-            --trust-native-code
+          # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
+          # Keep Gradle's partially populated dependency cache and retry the full
+          # packaging step with bounded concurrency and exponential backoff.
+          export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.workers.max=2"
+          for attempt in 1 2 3 4; do
+            if python scripts/build_android_port.py \
+              --horizon-source horizon-source \
+              --abi arm64-v8a \
+              --sdk "$ANDROID_HOME" \
+              --java-home "$JAVA_HOME" \
+              --gradle "$GRADLE_BIN" \
+              --ndk-version 28.2.13676358 \
+              --build-tools-version 35.0.0 \
+              --profile release \
+              --public \
+              --trust-native-code; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 4 ]]; then
+              echo "Android ARM64 packaging failed after 4 attempts."
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Android packaging failed; retrying in ${delay}s (attempt $((attempt + 1))/4)."
+            sleep "$delay"
+          done
 
       - name: Verify ARM64 APK package identity, API 28 and update signatures
         shell: bash
