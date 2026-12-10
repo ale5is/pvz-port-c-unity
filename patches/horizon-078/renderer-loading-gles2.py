@@ -400,51 +400,55 @@ backend_field = (
     "    renderer: Option<Box<horizon_render_api::GameBackendHandle<"
     "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
 )
+boxed_field = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
 game_owner_start = source.find("struct Game<'a> {")
-game_owner_end = source.find("\n}", game_owner_start)
+game_owner_end = source.find("\\n}", game_owner_start)
 if game_owner_start < 0 or game_owner_end < 0:
     raise SystemExit("Could not isolate Game renderer field before GLES2 handoff")
 game_owner = source[game_owner_start:game_owner_end]
-if game_field in game_owner:
-    if game_owner.count(game_field) != 1:
-        raise SystemExit("Game concrete renderer field is ambiguous")
-    game_owner = game_owner.replace(game_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
-elif backend_field in game_owner:
-    game_owner = game_owner.replace(backend_field, "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,", 1)
-elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>," not in game_owner:
-    raise SystemExit("Game renderer field is neither concrete nor a backend-neutral handle")
+if game_owner.count(game_field) == 1:
+    pass
+elif game_owner.count(backend_field) == 1:
+    game_owner = game_owner.replace(backend_field, game_field, 1)
+elif game_owner.count(boxed_field) == 1:
+    game_owner = game_owner.replace(boxed_field, game_field, 1)
+else:
+    raise SystemExit("Game renderer field is not the concrete WGPU fallback or a known backend wrapper")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
-loading_end = source.find("\n}", loading_start)
+loading_end = source.find("\\n}", loading_start)
 if loading_start < 0 or loading_end < 0 or game_field not in source[loading_start:loading_end]:
     raise SystemExit("Loading must retain its separate concrete WGPU fallback renderer")
 
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
-next_app_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
+next_app_impl = source.find("\\nimpl ApplicationHandler for ", game_impl + 1)
 if game_impl < 0 or next_app_impl < 0 or game_impl > next_app_impl:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 game_scope = source[game_impl:next_app_impl]
-if "self.renderer = Some(r);" in game_scope:
-    game_scope = game_scope.replace("self.renderer = Some(r);", "self.renderer = Some(Box::new(r));", 1)
-elif "self.renderer = Some(Box::new(r));" not in game_scope:
+boxed_assignment = "self.renderer = Some(Box::new(r));"
+plain_assignment = "self.renderer = Some(r);"
+if boxed_assignment in game_scope:
+    game_scope = game_scope.replace(boxed_assignment, plain_assignment, 1)
+elif plain_assignment not in game_scope:
     raise SystemExit("Game renderer construction assignment is missing")
 source = source[:game_impl] + game_scope + source[next_app_impl:]
 
-finish_anchor = "game.renderer = Some(renderer);"
-if finish_anchor in source:
-    source = once(source, finish_anchor, "game.renderer = Some(Box::new(renderer));", "Game renderer handoff")
-elif "game.renderer = Some(Box::new(renderer));" not in source:
+boxed_handoff = "game.renderer = Some(Box::new(renderer));"
+plain_handoff = "game.renderer = Some(renderer);"
+if boxed_handoff in source:
+    source = once(source, boxed_handoff, plain_handoff, "Game renderer handoff")
+elif source.count(plain_handoff) != 1:
     raise SystemExit("Loading::finish Game renderer assignment is missing")
 
 for marker in (
-    "renderer: Option<Box<dyn GameRendererBackend + 'a>>",
+    "renderer: Option<Renderer>,",
     "impl GameRendererBackend for Renderer",
-    "self.renderer = Some(Box::new(r));",
-    "game.renderer = Some(Box::new(renderer));",
+    "self.renderer = Some(r);",
+    "game.renderer = Some(renderer);",
     "horizon_render_api::NativeGameRenderBackend<",
 ):
     if marker not in source:
-        raise SystemExit("Game backend object postcondition missing: " + marker)
+        raise SystemExit("Concrete Game renderer boundary postcondition missing: " + marker)
 
 game.write_text(source, encoding="utf-8")
 print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")
