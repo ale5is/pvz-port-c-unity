@@ -312,7 +312,7 @@ impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {
         Renderer::request_screenshot(self, crate::gfx::ScreenshotRequest { path, size, scaled })
     }
 
-    fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> {
         Renderer::take_screenshot_result(self)
     }
 
