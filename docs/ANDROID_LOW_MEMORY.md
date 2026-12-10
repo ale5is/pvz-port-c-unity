@@ -15,6 +15,8 @@ The Android build applies only behavior-level optimizations that do not intentio
 | Texture budget / mipmaps | Engine and player settings; no 96 MiB clamp |
 | Chunk workers | Horizon's normal hardware-aware selection; no fixed 2-worker clamp |
 | Clouds, weather, particles, shadows, animated textures | Player-selected values are preserved |
+
+The launcher also exposes optional **Super Performance Mode**, **Battery Performance Mode** and **Max FPS Mode** controls. They are not part of this branch's low-memory defaults and must not be silently enabled for the benchmark: their descriptions indicate changes to clouds/particles or VSync/FPS behavior. Keep the same user-selected mode and visual options for every A/B run; do not use a preset that changes the picture or frame cap as evidence for the base optimization.
 | Chunk upload budget | Horizon 0.7.8's adaptive frame-time budget is retained; it is not a chunk-distance cap |
 
 Entity visibility culling is enabled on Android. It skips drawing entities hidden behind opaque terrain; it does not remove entities from simulation, change entity distance, or reduce chunk distance. Horizon's cave culling remains enabled as before.
