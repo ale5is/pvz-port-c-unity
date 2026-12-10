@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: horizon-078-svc-jade-android-${{ github.ref }}
+  group: horizon-078-svc-jade-android-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
