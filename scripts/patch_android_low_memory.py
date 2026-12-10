@@ -86,11 +86,17 @@ def patch_device_preferences(source: str) -> str:
         "#[derive(Clone, Copy, Serialize, Deserialize)]\n#[serde(default)]\npub struct Settings {\n    pub display_hz: u16,\n    pub performance_hints: bool,\n    pub gpu_profile: bool,\n}\n\nimpl Default for Settings {\n    fn default() -> Self {\n        Self { display_hz: 0, performance_hints: true, gpu_profile: false }\n    }\n}\n\nimpl Settings {",
         "Android ADPF default",
     )
-    return replace_idempotent(
+    source = replace_idempotent(
         source,
         'self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(false);',
         'self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(true);',
         "Android ADPF legacy preference fallback",
+    )
+    return replace_idempotent(
+        source,
+        'assert_eq!(settings.display_hz, 0);\\n            assert!(!settings.performance_hints && !settings.gpu_profile);',
+        'assert_eq!(settings.display_hz, 0);\\n            assert!(settings.performance_hints && !settings.gpu_profile);',
+        "Android ADPF default regression test",
     )
 
 
@@ -181,6 +187,13 @@ impl Settings {
             self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(false);
         }
     }
+}
+#[cfg(test)]
+mod tests {
+    fn corrupt() {
+        assert_eq!(settings.display_hz, 0);
+        assert!(!settings.performance_hints && !settings.gpu_profile);
+    }
 }"""
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
@@ -203,6 +216,7 @@ impl Settings {
     assert '#[serde(default = "default_true")]\n    pub zero_latency_touch: bool,' in patched_catalog
     assert "performance_hints: true" in patched_device_preferences
     assert 'touch["performance_hints"].as_bool().unwrap_or(true)' in patched_device_preferences
+    assert 'assert!(settings.performance_hints && !settings.gpu_profile);' in patched_device_preferences
     assert patch_catalog(patched_catalog) == patched_catalog
     assert patch_device_preferences(patched_device_preferences) == patched_device_preferences
     assert "if mib == 0 { 50 } else {" in patched_runtime
