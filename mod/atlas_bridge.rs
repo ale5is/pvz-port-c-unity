@@ -625,16 +625,21 @@ fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
     let biomes = world_biomes!(game);
     let revision = game.world.revision;
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
-    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
-    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+    // Filter completed chunks before sorting: on most frames only a small
+    // fraction needs a biome refresh, so sorting the entire loaded world is
+    // wasted CPU work on mobile.
+    let mut chunks: Vec<_> = game.world.chunks.iter()
+        .filter_map(|(key, chunk)| {
+            m::with(|state| state.wants_biome_scan(cut, *key, revision, 5.0))
+                .then_some((key, chunk))
+        })
+        .collect();
+    chunks.sort_unstable_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
     let started = Instant::now();
     let budget = if cfg!(target_os = "android") { Duration::from_micros(800) } else { Duration::from_micros(1800) };
     for (key, chunk) in chunks {
         let key = *key;
-        if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
-            continue;
-        }
         if !m::with(|state| state.can_biome_scan(cut, key)) {
             continue;
         }
@@ -2000,15 +2005,19 @@ fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z:
     let kinds = cached_portal_kinds(facts);
     let revision = game.world.revision;
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
-    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
-    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+    // Only chunks whose portal scan is stale need prioritization. Avoid
+    // allocating and sorting every loaded chunk on the common no-work frames.
+    let mut chunks: Vec<_> = game.world.chunks.iter()
+        .filter_map(|(key, chunk)| {
+            m::with(|state| state.wants_portal_scan(*key, revision, 5.0))
+                .then_some((key, chunk))
+        })
+        .collect();
+    chunks.sort_unstable_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
     let started = Instant::now();
     let budget = if cfg!(target_os = "android") { Duration::from_micros(600) } else { Duration::from_micros(1000) };
     for (key, chunk) in chunks {
         let key = *key;
-        if !m::with(|state| state.wants_portal_scan(key, revision, 5.0)) {
-            continue;
-        }
         let found = portals_in(chunk, &kinds);
         m::with(|state| {
             state.mark_portal_scan(key, revision);
