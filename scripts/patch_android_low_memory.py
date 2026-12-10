@@ -312,6 +312,12 @@ def patch_renderer_memory(source: str) -> str:
 
 
 def patch_game_memory(source: str) -> str:
+    source = replace_idempotent(
+        source,
+        "let parallel = threads > 1;",
+        "let parallel = threads > 1 && !horizon_client::android_runtime::low_memory_device();",
+        "sequential resource loading on low-memory Android devices",
+    )
     return insert_after_idempotent(
         source,
         "impl ApplicationHandler for App {\n",
@@ -365,7 +371,7 @@ def patch_tree(root: Path) -> None:
     world_loading.write_text(
         patch_world_loading(world_loading.read_text(encoding="utf-8")), encoding="utf-8"
     )
-    print("Android low-memory profile applied on devices <=3 GiB: runtime caps for CPU/GPU load, 75% world resolution, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled, Fast Chunk Upload opt-in, and memory-warning cleanup.", flush=True)
+    print("Android low-memory profile applied on devices <=3 GiB: runtime CPU/GPU caps, 75% world resolution, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, sequential resource loading, ADPF, opt-in Fast Chunk Upload, and memory-warning cleanup.", flush=True)
 
 
 def self_test() -> None:
@@ -445,7 +451,8 @@ mod tests {
         }
     }
 """
-    game = """impl ApplicationHandler for App {
+    game = """let parallel = threads > 1;
+impl ApplicationHandler for App {
 }
 """
     world_loading = """    let worker_threads = if cfg!(target_os = "android") && !options.execution_role.is_client() {
@@ -488,6 +495,7 @@ mod tests {
     assert patch_audio_memory(patched_audio) == patched_audio
     assert "self.post_effects = None;" in patched_gfx and "self.frame_scale = None;" in patched_gfx
     assert patch_renderer_memory(patched_gfx) == patched_gfx
+    assert "let parallel = threads > 1 && !horizon_client::android_runtime::low_memory_device();" in patched_game
     assert "fn memory_warning(&mut self, _event_loop: &ActiveEventLoop)" in patched_game
     assert "game.host.audio.trim_memory();" in patched_game and "game.host.renderer" in patched_game and "loading.prepared_renderer" in patched_game
     assert patch_game_memory(patched_game) == patched_game
