@@ -287,7 +287,7 @@ trait GameRendererBackend:
         _hud: &HudBatch,
         _atlas: &HudAtlas,
         _framebuffer_size: [u32; 2],
-    ) -> Result<bool, horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
         horizon_render_api::RenderBackend::render_frame(self, frame)
     }
 
@@ -296,7 +296,7 @@ trait GameRendererBackend:
         key: horizon_render_api::SectionKey,
         mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
             self, generation, key, mesh, eye_in_section,
@@ -306,7 +306,7 @@ trait GameRendererBackend:
     fn evict_columns(
         &mut self,
         columns: &[(i32, i32)],
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(
             self, generation, columns,
@@ -317,7 +317,7 @@ trait GameRendererBackend:
         &mut self,
         camera: [f64; 3],
         distance: f32,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
             self, generation, camera, distance,
@@ -332,7 +332,7 @@ trait GameRendererBackend:
         horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_columns(self)
     }
 
-    fn clear_lods(&mut self) -> Result<(), horizon_render_api::RenderBackendError> {
+    fn clear_lods(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)
     }
@@ -342,7 +342,7 @@ trait GameRendererBackend:
         meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
         removed: Vec<horizon_render_types::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(self) {
             horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)?;
@@ -374,7 +374,7 @@ trait GameRendererBackend:
     fn upload_lods(
         &mut self,
         budget: std::time::Duration,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let generation = horizon_render_api::RenderBackend::window_generation(self);
         horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(
             self, generation, budget,
