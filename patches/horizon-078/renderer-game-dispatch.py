@@ -64,7 +64,7 @@ elif game_text.count(screenshot_new) != 1:
 # Keep the existing WGPU Renderer concrete while Game still has direct consumers
 # of renderer-owned state. The native Runtime remains separate until every
 # gameplay, shader-pack, diagnostics and agent consumer has a real API.
-game_struct = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game_text)
+game_struct = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game_text)
 if not game_struct:
     raise SystemExit("Could not isolate the lifetime-parameterized Game owner")
 game_fields = game_struct.group(2)
