@@ -1284,14 +1284,14 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Renderer>" in game_struct:
-        blockers.append("Game still owns a concrete wgpu Renderer")
-    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_struct:
-        blockers.append("Game renderer is not stored behind the backend-neutral event-loop interface")
+    if "renderer: Option<Renderer>" not in game_struct:
+        blockers.append("Game must retain concrete WGPU state until every renderer-specific call site is migrated")
+    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_struct or "GameBackendHandle<" in game_struct:
+        blockers.append("Game renderer was erased behind a partial trait object before the full API migration")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
-if "self.renderer = Some(Box::new(r));" not in game or "game.renderer = Some(Box::new(renderer));" not in game:
-    blockers.append("Game renderer construction/handoff does not box the backend implementation")
+if "self.renderer = Some(r);" not in game or "game.renderer = Some(renderer);" not in game:
+    blockers.append("Game renderer construction/handoff does not preserve the concrete WGPU fallback")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -1445,10 +1445,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2):
-    blockers.append("Game does not store the event-thread GameRendererBackend handle")
-if "game.renderer = Some(Box::new(renderer));" not in game:
-    blockers.append("The WGPU fallback is not coerced into the backend-neutral Game renderer handle")
+elif "renderer: Option<Renderer>" not in game_owner.group(2):
+    blockers.append("Game does not retain the concrete WGPU renderer state required by existing client call sites")
+if "game.renderer = Some(renderer);" not in game:
+    blockers.append("The WGPU fallback handoff is not concrete")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
