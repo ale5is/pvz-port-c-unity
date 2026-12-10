@@ -993,6 +993,7 @@ terrain_adapter_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizo
 terrain_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
 terrain_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_bridge_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+terrain_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 hud_renderer_h = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.h")
 hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_adapter = read_repo("patches/horizon-078/gles2-hud-adapter.py")
@@ -1029,6 +1030,10 @@ if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor
     blockers.append("HUD renderer initialization does not accept the separate armor-glint texture")
 if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;" not in hud_renderer_cpp:
     blockers.append("HUD renderer does not own/release the armor-glint texture")
+if "handle->hud_renderer.abandon_context();" not in terrain_bridge_cpp:
+    blockers.append("EGL context-loss bridge does not invalidate HUD-owned item/armor glint texture names")
+if "handle->hud_renderer.release();" not in terrain_bridge_cpp:
+    blockers.append("Native bridge destruction does not release the HUD renderer's GL resources")
 if "glint_armor_rgba: &'a [u8]" not in hud_adapter or "atlas.glint_armor.0" not in hud_adapter:
     blockers.append("Rust HUD adapter does not export the armor-glint atlas image")
 for marker in (
