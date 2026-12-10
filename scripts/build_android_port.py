@@ -9070,6 +9070,10 @@ def main():
         "--out", stage
     ])
     copy_prepared_data(source, stage)
+    # Keep player resolution and chunk distances; trim optional memory on pressure.
+    run([sys.executable, ROOT / "scripts/patch_android_low_memory.py", stage])
+    # Restore only the opt-in, adapter-capability-gated indirect terrain path.
+    run([sys.executable, ROOT / "scripts/patch_android_renderer.py", stage])
     # Starling's opt-in render-submit worker; patch only the staged Horizon tree.
     run([sys.executable, ROOT / "scripts/patch_android_submit_thread.py", stage])
     if args.jade_source is not None:
