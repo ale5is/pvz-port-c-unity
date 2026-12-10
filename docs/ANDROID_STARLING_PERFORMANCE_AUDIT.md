@@ -77,7 +77,7 @@ Los dos tags ya tenían gestión/compactación de la arena de GPU. 0.7.8 añade 
 - **0.7.7:** el selector Android devolvía Vulkan salvo que se eligiera OpenGL.
 - **0.7.8:** prefiere Vulkan con `GraphicsApi::Auto`, conservando una ruta de fallback a GLES cuando no hay adaptador Vulkan.
 
-Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallback a GLES puede rendir distinto de Vulkan. No debemos forzar Vulkan en GPUs/controladores que se bloquean ni cambiar de backend sin registrar cuál se usó en la prueba.
+Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallback a GLES puede rendir distinto de Vulkan. En Android 64-bit con Vulkan funcional (como Adreno 610), Auto normalmente debería seguir eligiendo Vulkan; en GPU antiguas puede caer a GLES y cambiar el rendimiento. No es una explicación demostrada para el POCO M3, pero sí una diferencia real de backend que hay que registrar en el A/B. No debemos forzar Vulkan en GPUs/controladores que se bloquean.
 
 ### Regresión de compatibilidad PowerVR en 0.7.8
 
