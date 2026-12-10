@@ -95,12 +95,12 @@ camera_declaration = """        // Terrain side selection only needs the latest 
 """
 camera_with_declaration = """        let (far_distance, far_reduced) = self.far_terrain_choice();
 """+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {"""
-if camera_declaration not in game_text:
+if camera_with_declaration not in game_text:
     if game_text.count(camera_anchor) != 1:
         raise SystemExit("Could not locate Game streaming renderer boundary for camera-relative section uploads")
     game_text = game_text.replace(camera_anchor, camera_with_declaration, 1)
-elif game_text.count(camera_declaration) != 1:
-    raise SystemExit("Game camera declaration is duplicated")
+elif game_text.count(camera_with_declaration) != 1:
+    raise SystemExit("Game camera declaration is duplicated or outside its streaming scope")
 burst_old = """horizon_client::spans::time("upload", || {
                     for (key, mesh) in &uploads {
                         renderer.upload(*key, mesh);
