@@ -55,7 +55,7 @@ for marker in (
     "pending.push((key, mesh));",
     "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
     "GameRendererBackend::evict_columns(renderer, &pending_columns)",
-    "self.pending_column_evictions.clear()",
+    "self.pending_column_evictions.clear()", "self.pending_column_evictions.clear();\\n",
     "renderer.update_occlusion([camera.x, camera.y, camera.z],",
     "renderer.section_lod_revision()",
 ):
