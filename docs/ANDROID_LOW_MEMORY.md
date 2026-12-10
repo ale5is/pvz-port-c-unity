@@ -15,9 +15,9 @@ The Android build applies only behavior-level optimizations that do not intentio
 | Texture budget / mipmaps | Engine and player settings; no 96 MiB clamp |
 | Chunk workers | Horizon's normal hardware-aware selection; no fixed 2-worker clamp |
 | Clouds, weather, particles, shadows, animated textures | Player-selected values are preserved |
+| Chunk upload budget | Horizon 0.7.8's adaptive frame-time budget is retained; it is not a chunk-distance cap |
 
 The launcher also exposes optional **Super Performance Mode**, **Battery Performance Mode** and **Max FPS Mode** controls. They are not part of this branch's low-memory defaults and must not be silently enabled for the benchmark: their descriptions indicate changes to clouds/particles or VSync/FPS behavior. Keep the same user-selected mode and visual options for every A/B run; do not use a preset that changes the picture or frame cap as evidence for the base optimization.
-| Chunk upload budget | Horizon 0.7.8's adaptive frame-time budget is retained; it is not a chunk-distance cap |
 
 Entity visibility culling is enabled on Android. It skips drawing entities hidden behind opaque terrain; it does not remove entities from simulation, change entity distance, or reduce chunk distance. Horizon's cave culling remains enabled as before.
 
@@ -35,7 +35,7 @@ JourneyMap keeps its existing bounded caches and paced discovery/upload work to 
 
 ## Android scheduler hints and upload policy
 
-Android Performance Hint Manager (ADPF) is enabled by default for new installs. On Android 13+ devices that expose the API, the client reports actual main-thread frame work against a 60 FPS target so Android can schedule CPU work more appropriately. The API is dynamically loaded; unsupported Android versions/devices simply do not create a session. Existing explicit user opt-outs remain respected. ADPF is a scheduling hint, not a frame-rate guarantee, and it does not replace GPU profiling.
+Android Performance Hint Manager (ADPF) is enabled by default for new installs. On Android 12+ (API 31+) devices that expose the API, the client reports CPU-side frame work (including submission waits, not GPU execution time) against a 60 FPS target so Android can schedule CPU work more appropriately. The API is dynamically loaded; unsupported Android versions/devices simply do not create a session. Existing explicit user opt-outs remain respected. ADPF is a scheduling hint, not a frame-rate guarantee, and it does not replace GPU profiling.
 
 Detailed GPU pass profiling remains off by default because collecting extra per-pass timings has overhead. The regular Android performance report remains available for measuring CPU/GPU frame times and memory/thermal behavior.
 
