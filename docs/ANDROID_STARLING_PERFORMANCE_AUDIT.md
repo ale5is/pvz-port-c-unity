@@ -110,7 +110,7 @@ En el runtime 0.7.7, `GPU_BATCHING` empezaba desactivado y `compatibility()` era
 
 El issue #408 aporta una aclaración del mantenedor: el selector antiguo del launcher no era un renderer mágico más rápido; influía principalmente en cuánto trabajo de subida de chunks se permitía por frame. En 0.7.8, `UploadBudget::with_frame_state` usa en Android un máximo normal de 2 MiB/2 ms (4 MiB/3 ms con `GPU_BATCHING`); si el frame supera 22 ms baja a 1 MiB/1 ms, y si supera 18 ms o hay interacción reduce el presupuesto a la mitad. Esto intenta proteger el frame, pero puede hacer que la cola de chunks tarde más en vaciarse. No cambia la distancia de renderizado.
 
-Por seguridad, nuestra rama no reactiva `flat` draws ni occlusion culling. El multi-draw indirecto queda opt-in y capability-gated. No debe darse por hecho que activarlo mejora el rendimiento: la prueba Mali-G57 de issue #408 midió 18 FPS directos frente a 17 indirectos.
+Por seguridad, nuestra rama no reactiva `flat` draws ni occlusion culling. El multi-draw indirecto queda opt-in y capability-gated. No debe darse por hecho que activarlo mejora el rendimiento: la prueba Mali-G57 de issue #408 midió 18 FPS directos frente a 17 indirectos y 13 FPS con el antiguo occlusion culling. En esa misma escena el GPU tardaba unos 51 ms y el CPU 9,5 ms; Late Sky bajó el GPU a unos 46,7 ms y subió el resultado de 19,3 a 21,2 FPS. Sigue muy lejos de los 16,67 ms necesarios para 60 FPS: es un caso GPU-bound, no se arregla limitando workers ni añadiendo hilos de CPU.
 
 ## Datos reales que explican por qué 0.7.7 parecía más rápido
 
