@@ -17,13 +17,13 @@ t, a, g, m = [p.read_text(encoding="utf-8") for p in (types, api, gfx, game)]
 
 # Retain rejected native LOD work and retry it before asking Lod for another batch.
 field_anchor = "    lod_covered_at: Option<(u64, (i32, i32), i32)>,\n"
-field_new = field_anchor + "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n"
+field_new = field_anchor + "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n    /// Column removals deferred until the GLES2 surface is available.\n    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,\n"
 if field_anchor in m:
     m = m.replace(field_anchor, field_new, 1)
 elif "pending_lod_queue: Option<GameLodQueueFailure>" not in m:
     raise SystemExit("Could not add pending native LOD work to Game")
 init_anchor = "            lod_covered_at: None,\n"
-init_new = init_anchor + "            pending_lod_queue: None,\n"
+init_new = init_anchor + "            pending_lod_queue: None,\n            pending_column_evictions: Default::default(),\n"
 if init_anchor in m:
     m = m.replace(init_anchor, init_new, 1)
 elif "pending_lod_queue: None," not in m:
