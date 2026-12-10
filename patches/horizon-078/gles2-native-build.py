@@ -2313,7 +2313,16 @@ if egl_decl not in render_text:
     anchor_decl = '#[path = "../../horizon-android/gles2_native.rs"]\npub(crate) mod gles2_native;\n'
     if render_text.count(anchor_decl) != 1:
         raise SystemExit("Could not uniquely locate gles2_native module declaration")
-    render_lib.write_text(render_text.replace(anchor_decl, anchor_decl + egl_decl), encoding="utf-8")
+    render_text = render_text.replace(anchor_decl, anchor_decl + egl_decl, 1)
+# android_main.rs is the horizon-android crate root, not horizon-client's
+# lib.rs. Keep the mesher path used by the generated GLES2 module explicit.
+mesher_alias = "pub(crate) use horizon_client::mesher;\n"
+if mesher_alias not in render_text:
+    anchor_alias = egl_decl
+    if render_text.count(anchor_alias) != 1:
+        raise SystemExit("Could not uniquely locate GLES2 module for the mesher crate-root alias")
+    render_text = render_text.replace(anchor_alias, anchor_alias + mesher_alias, 1)
+render_lib.write_text(render_text, encoding="utf-8")
 
 android_cargo = root / "crates/horizon-android/Cargo.toml"
 android_cargo_text = android_cargo.read_text(encoding="utf-8")
