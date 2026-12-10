@@ -25,27 +25,24 @@ if len(launcher_field) != 1 or len(loading_factory) != 1:
         f"loading_renderer factory calls={len(loading_factory)}"
     )
 
-pattern = re.compile(
-    r"\b(renderer|previous|r)\."
-    r"(device|queue|surface|spare_surface|instance|adapter|background_context|"
-    r"config|screenshot_result|screenshot|drawn_sections|last_wait|last_encode|"
-    r"gpu_times|info|hud|suspended)\b"
-)
-found = collections.Counter(f"{owner}.{member}" for owner, member in pattern.findall(source))
-# Replacement state is now requested through RenderBackend::replacement_context;
-# Game must not reach into the concrete wgpu renderer for its background context.
-expected = collections.Counter()
-
-if found != expected:
-    details = {
-        "expected": dict(sorted(expected.items())),
-        "found": dict(sorted(found.items())),
-    }
-    raise SystemExit(f"Unexpected game-side renderer ownership boundary: {details}")
+game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", source)
+loading_owner = re.search(r"(?ms)(^struct Loading \\{\\n)(.*?)(^\\})", source)
+if not game_owner or "renderer: Option<Renderer>" not in game_owner.group(2):
+    raise SystemExit("Game must retain concrete WGPU state while existing game modules still use WGPU-specific fields and methods")
+if "GameBackendHandle<" in game_owner.group(2) or "renderer: Option<Box<dyn GameRendererBackend" in game_owner.group(2):
+    raise SystemExit("Game renderer was erased behind an incomplete backend trait object")
+if not loading_owner or "gles2: Option<super::gles2_egl::Runtime>" not in loading_owner.group(2):
+    raise SystemExit("Native GLES2 Runtime must remain owned by Loading until full Game integration")
+finish_start = source.find("fn finish(&mut self, loaded: Loaded)")
+finish_end = source.find("\\nenum App {", finish_start)
+finish = source[finish_start:finish_end] if finish_start >= 0 and finish_end >= 0 else ""
+guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+consume = finish.find("self.options.take()")
+handoff = finish.find("game.renderer = Some(renderer);")
+if guard < 0 or consume < 0 or handoff < 0 or guard > consume or guard > handoff:
+    raise SystemExit("Loading::finish must fail closed before consuming state or handing WGPU to Game")
 
 print(
-    "Renderer ownership audit passed: Game no longer reads concrete GPU "
-    "ownership fields; Android Launcher still has exactly one concrete "
-    "Renderer field and one loading_renderer factory call. "
-    "Launcher migration remains an explicit requirement."
+    "Renderer ownership audit passed: Game retains concrete WGPU state for its remaining legacy call sites; "
+    "the GLES2 Runtime stays in Loading and the incomplete world handoff remains fail-closed."
 )
