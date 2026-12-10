@@ -33,6 +33,10 @@ En nuestro parche:
 
 Esto recupera el comportamiento anterior sin forzar batching ni asumir que indirect draw siempre es más rápido. La diferencia debe medirse por GPU y driver.
 
+### Modo de renderer predeterminado del launcher
+
+El launcher 0.7.8 ofrece Vulkan / GPU batching, OpenGL ES / experimental y Vulkan / compatibility. Su default es Vulkan Compatibility; el juego llama a `configure_gpu(false)` al entrar en ese modo y solo activa `gpu_batching=true` cuando se elige explícitamente Vulkan / GPU batching. Nuestra rama no cambia ese default. Por eso el camino indirecto restaurado es una opción disponible y segura, no una optimización que se activa a ciegas en cada teléfono.
+
 ### 1b. Flat terrain draws
 
 0.7.7 could use the flat terrain draw path on Android Vulkan when the GPU-batching mode was selected. 0.7.8 stopped selecting it automatically and retained direct per-page draws, because the flat path could shift chunk positions. This is separate from indirect multi-draw: the latter batches draw commands; flat draws use a different terrain layout/path. Our patch deliberately does not reactivate flat draws, because correctness (no visible chunk offset) takes priority over a possible CPU reduction.
