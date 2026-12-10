@@ -124,3 +124,78 @@ target-device acceptance test must compare Compatibility and GPU Batching
 with the same world and camera. If Batching is faster and visually correct on
 the actual 2 GiB device, it can be recommended for that device; do not assume
 Adreno results transfer to Mali or every Vulkan driver.
+
+
+## Additional Rust Android projects
+
+### Kestrel
+
+https://github.com/NepThunder/Kestrel is a detached Starling-engine fork that
+packages the same Rust Minecraft Java 26.3 client with a WASM mod SDK and
+in-launcher mod catalog. Its renderer and Android performance report are
+derived from the Starling codebase, so it is useful for app architecture and
+mod integration, but it is not an independent renderer-performance result.
+
+### Rayan-XOO/Horizon
+
+https://github.com/Rayan-XOO/horizon is another Android port of the Horizon
+Rust client. Its README reports about 2.2 GiB RAM use and recommends 4 GiB or
+more, with render distance 4–6 on weaker devices. That is an important warning:
+a low render distance alone does not prove the full app fits in a 2 GiB phone.
+
+Its renderer contains two different GPU-culling ideas which must not be
+confused:
+
+- The older depth-box occlusion pass (`HORIZON_GPU_CULL`) is explicitly
+  opt-in on Android. The source documents an Adreno tiler correctness issue:
+  sections could disappear briefly while blocks changed. Adreno's test-in-
+  shader path is used instead of the forced early-depth path for that case.
+- The newer `gpu_culling.rs` is a separate compute-based terrain path. It moves
+  near solid-section visibility filtering and indirect draw-list construction
+  from the render-thread CPU to GPU compute. It requires
+  `MULTI_DRAW_INDIRECT_COUNT`, compute shaders, at least eight storage buffers
+  per shader stage, compatible indirect first-instance behavior and compatible
+  arena layouts. It has asynchronous readbacks, CPU fallback for unsafe frames,
+  explicit out-of-video-memory shutdown and extensive CPU-reference/shader tests.
+
+The newer pass is exposed as Off / On / Auto. Auto uses 240-frame median windows,
+requires the CPU to be at least 1.3 times the GPU time and above 1.5 ms for two
+windows, then runs a trial. It keeps the trial only when the slower side improves
+by at least 3%; rejected trials are undone and retried after 5 minutes, then
+20 minutes, then not again during that run. Missing GPU timestamps leave Auto
+unchanged. This is a strong design for avoiding a GPU-side optimization on a
+GPU-bound phone.
+
+The same fork has Dynamic Resolution. It uses delayed GPU timestamps, a median
+window with at least eight samples, a 5% margin around the target frame time,
+5-point scale steps, and a one-second settling period. Its gentler shader-pack
+mode uses longer windows, larger steps and an eight-second settling period.
+It keeps the configured scale as the floor and moves up only when the projected
+pixel cost still fits under the target.
+
+**Porting assessment:** these two features are high-value research targets,
+especially GPU Culling Auto for CPU-bound scenes and Dynamic Resolution for
+GPU-bound scenes. They are not small patches: the compute culler is a separate
+multi-thousand-line module plus WGSL, settings, UI, lifecycle/fallback handling
+and renderer integration. Rayan's renderer has diverged substantially from the
+pinned Starling renderer, so copying only its module would be unsafe. First
+compare the dependency versions and renderer data structures; then port behind
+capability checks and Off-by-default settings, with a CPU reference and device
+tests. Dynamic Resolution is the smaller and more realistic first port.
+
+### Horizon Thor
+
+https://github.com/CIB/horizon-thor is another Android build of the Rust
+Horizon client. Its inspected renderer has capability-gated indirect
+multi-draw, but the inspected revision does not expose the same separate
+compute-based GPU culling implementation or Starling's opt-in Android
+performance report. It is useful as an alternate Android integration reference,
+not yet as evidence of a better 2 GiB performance profile.
+
+### Weft
+
+https://github.com/Weft-Rust/Weft is a separate Rust voxel sandbox, not a
+Minecraft-compatible port and not a reader of Minecraft worlds. Its GPU
+terrain generation, distant terrain and Android Vulkan support are useful
+engine research, but its world/game architecture cannot be transplanted into
+PavoHorizon while preserving Minecraft behavior and save compatibility.
