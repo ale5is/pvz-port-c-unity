@@ -101,3 +101,26 @@ evidence for its own test scenes, not a guarantee for 2 GiB Mali/Adreno devices.
   https://github.com/starling-client/starling/blob/68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29/crates/horizon-client-render/src/gfx/frame_timing.rs
 - Android performance recorder:
   https://github.com/starling-client/starling/blob/68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29/crates/horizon-client/src/android/performance.rs
+
+
+### 5. The launcher defaults to Vulkan Compatibility, not GPU Batching
+
+In the pinned Android launcher source, `RendererMode` has three choices:
+Vulkan / GPU batching, OpenGL ES / experimental, and Vulkan / compatibility.
+The enum's default is **VulkanCompatibility**. The launch request enables
+`gpu_batching` only when the user selects Vulkan / GPU batching. The current
+Pavo low-memory patch does not change this launcher choice.
+
+The upstream Android performance guide records a device-specific Adreno 710
+comparison at 2560×1600 and 16 chunks: flattened GPU index batches measured
+38.37 FPS versus 20.09 FPS for per-section indirect draws in that frozen
+scene. The automatic Batching path then measured 38.58 FPS and 22.29 ms mean
+GPU time at the same spawn; a moving camera flight measured 31.90 FPS and
+27.00 ms. These results show that batching can matter substantially, but also
+that it did not reach 60 FPS in that demanding fixture.
+
+**Decision:** retain Vulkan Compatibility as the safe default for now. The
+target-device acceptance test must compare Compatibility and GPU Batching
+with the same world and camera. If Batching is faster and visually correct on
+the actual 2 GiB device, it can be recommended for that device; do not assume
+Adreno results transfer to Mali or every Vulkan driver.
