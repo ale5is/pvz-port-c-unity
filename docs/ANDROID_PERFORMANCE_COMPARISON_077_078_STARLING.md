@@ -33,6 +33,12 @@ En nuestro parche:
 
 Esto recupera el comportamiento anterior sin forzar batching ni asumir que indirect draw siempre es más rápido. La diferencia debe medirse por GPU y driver.
 
+### 1b. Flat terrain draws
+
+0.7.7 could use the flat terrain draw path on Android Vulkan when the GPU-batching mode was selected. 0.7.8 stopped selecting it automatically and retained direct per-page draws, because the flat path could shift chunk positions. This is separate from indirect multi-draw: the latter batches draw commands; flat draws use a different terrain layout/path. Our patch deliberately does not reactivate flat draws, because correctness (no visible chunk offset) takes priority over a possible CPU reduction.
+
+The public maintainer explanation in issue #408 says the old launcher GPU-batching option mainly controlled how much chunk data was uploaded per frame, not a universally faster renderer. The 0.7.7 source also gates the request for `INDIRECT_FIRST_INSTANCE` through `compatibility()`, so source-level behavior affects whether indirect multi-draw is available when the adapter supports it. We record both facts and treat the real performance effect as an A/B question, not a guaranteed gain.
+
 ### 2. GPU occlusion culling
 
 En 0.7.7, el renderer podía solicitar las características de `cull::Cull` fuera del modo compatibilidad. En 0.7.8, la condición cambió a `compatibility || mobile`, deshabilitando esa ruta en Android.
@@ -62,6 +68,10 @@ Los tags 0.7.7 y 0.7.8 mantienen `late_sky_on: true`; no hay una regresión de v
 ### 5. Otras áreas tocadas
 
 El diff incluye cambios en `lod.rs`, `mesher.rs`, `streaming.rs`, `gfx.rs`, `android_runtime.rs`, `game.rs`, shaders y recursos. También incluye grandes cambios de launcher, login, documentos, skins, catálogo, controles táctiles y HUD. No se debe contar el total de commits/archivos como una regresión del motor. Cada modificación de render, meshing o streaming necesita una comparación localizada antes de atribuirle FPS.
+
+### 6. Preferencias de culling
+
+En 0.7.7 el parser respetaba `entityCulling` y `caveCulling` guardados. En 0.7.8 el parser Android fuerza ambos valores a `true`, incluso si el archivo guardaba `false`. Nuestra rama conserva culling de entidades activado por defecto en nuevas instalaciones, pero respeta un `false` explícito guardado por el jugador; cave culling mantiene su valor guardado. Esto evita que una actualización reescriba preferencias. El culling cambia qué se dibuja cuando algo está oculto, no la simulación ni la distancia de chunks.
 
 ## Qué aporta Starling 0.9.1 y qué conviene portar
 
