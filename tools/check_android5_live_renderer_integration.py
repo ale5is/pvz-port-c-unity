@@ -1288,7 +1288,7 @@ if begin_start < 0 or begin_end < 0 or "self.hud_ready = false;" not in native_b
     blockers.append("Starting a new GLES2 world frame must invalidate the previous HUD-ready token")
 if "self.hud_ready = true" not in native_build:
     blockers.append("Native GLES2 HUD submission does not unlock EGL presentation")
-draw_hud_start = native_build.find("pub(crate) fn draw_hud(\\n        &mut self,\\n        generation")
+draw_hud_start = native_build.find("pub(crate) fn draw_hud(\n        &mut self,\n        generation")
 draw_hud_end = native_build.find("/// Render one launcher's", draw_hud_start)
 if draw_hud_start < 0 or draw_hud_end < 0:
     blockers.append("Cannot isolate GLES2 HUD draw readiness transaction")
@@ -1300,7 +1300,7 @@ else:
     ready = draw_hud_code.find("self.hud_ready = true;")
     if min(invalidate, restore, native_draw, ready) < 0 or not invalidate < restore < native_draw < ready:
         blockers.append("GLES2 HUD draw must invalidate readiness before context restore/native draw and set it only after success")
-if "self.hud_ready = false;\\n        self.ensure_context_current()?;" not in native_build:
+if "self.hud_ready = false;\n        self.ensure_context_current()?;" not in native_build:
     blockers.append("HUD-only page draw must invalidate the previous frame before fallible context restoration")
 if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
