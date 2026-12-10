@@ -32,9 +32,9 @@ Referencias:
 
 **Consecuencia:** 0.7.8 impide esa ruta de multi-draw indirecto en Android. 0.7.7 la permitía, pero dependía de `GPU_BATCHING`/modo de compatibilidad. En nuestro análisis del código 0.7.8, `GPU_BATCHING` parte de falso y no encontramos una llamada que lo active en el arranque Android de este port; por eso no bastaba con quitar el veto de plataforma: la ruta podía seguir inactiva.
 
-**Corrección en nuestra rama:** el parche actualizado solicita `INDIRECT_FIRST_INSTANCE` automáticamente solo si el backend Android es Vulkan y el adaptador anuncia la característica. No solicita `MAPPABLE_PRIMARY_BUFFERS` ni activa el resto de las funciones opcionales de cómputo. Antes de dibujar indirectamente, el renderer sigue comprobando `INDIRECT_EXECUTION`. Si falta cualquiera de las dos capacidades, se conserva el camino original de dibujos directos. No se cambia la resolución, el detalle ni la distancia de chunks.
+**Corrección en nuestra rama:** restauramos el comportamiento opt-in de 0.7.7, no lo activamos automáticamente. Si `GPU_BATCHING` está desactivado, `compatibility()` sigue siendo verdadero y el camino directo permanece activo. Si se habilita, el renderer solicita `INDIRECT_FIRST_INSTANCE` solo cuando el adaptador lo anuncia; en Android no solicita `MAPPABLE_PRIMARY_BUFFERS`. Antes de dibujar indirectamente, sigue comprobando `INDIRECT_EXECUTION`. Si falta una capacidad, se conserva el camino directo.
 
-Este cambio es más automático que el comportamiento opt-in de 0.7.7; queda pendiente validar en teléfonos reales que anuncien esas capacidades.
+La razón para no activarlo por defecto es empírica: en una prueba de Mali-G57, los dibujos directos rindieron 18 FPS e indirectos 17 FPS con la GPU como cuello de botella. La opción de GPU batching tampoco debe confundirse con una mejora garantizada del draw-call path: el mantenedor explicó en el issue #408 que el ajuste antiguo del launcher controlaba principalmente cuánto dato de chunks se subía por frame. Por eso la ruta indirecta queda opt-in hasta tener A/B por GPU. No se cambia resolución, detalle ni distancia de chunks.
 
 ### 2. Culling de entidades
 
@@ -90,6 +90,21 @@ Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallba
 
 No debemos atribuirle a 0.7.8 la creación de los pools de LOD, la compactación básica de la arena, ni las cachés de tintes/capas de sprites que ya aparecen en 0.7.7. Esas funciones ya estaban en nuestra línea base antigua.
 
+
+## Datos reales que explican por qué 0.7.7 parecía más rápido
+
+### Reporte POCO M3 (issue #401)
+
+El reporte público de POCO M3, Android 12, Snapdragon 662 / Adreno 610, dice que las opciones eran iguales, pero **solo 0.7.7 tenía FPS desbloqueados**. Sus promedios fueron 65–80 al caminar y 55 al volar en 0.7.7, frente a 55–60 y 47 en 0.7.8. Por tanto, caminar no es una comparación válida de rendimiento bruto: 0.7.8 estaba limitado a 60. La diferencia al volar sí queda por debajo de 60 en ambas versiones y merece una prueba A/B controlada; el issue no incluye mediciones CPU/GPU que permitan atribuirla a una función concreta y sigue abierto.
+
+### Pruebas del informe de regresión 0.7.7 en otros dispositivos
+
+El propio tag 0.7.7 incluye `docs/android-0.7.7-regression-review.md`. Sus mediciones en una tablet Adreno 710 muestran que el candidato 0.7.7 no fue universalmente más rápido que 0.7.4/0.7.5 en una escena de 16 chunks; las cifras dependen del dispositivo y del perfil de compilación. El mismo informe hizo pruebas A/B/A/B de las especializaciones `static_cutout` y `settled_cutout`, con mejoras medibles en Adreno 710 y Adreno 810. Ambas especializaciones siguen presentes en 0.7.8, por lo que no se perdieron al actualizar nuestra base.
+
+Estos datos no son una medición del POCO M3 ni deben mezclarse con ella. La conclusión válida es que 0.7.7 puede sentirse más rápida en un dispositivo/escena, pero no es una versión universalmente superior.
+
+Referencias: [issue #401 (POCO M3)](https://github.com/starling-client/starling/issues/401), [issue #408 (A/B direct vs indirect en Mali-G57)](https://github.com/starling-client/starling/issues/408), [informe de regresión incluido en v0.7.7](https://github.com/starling-client/starling/blob/v0.7.7/docs/android-0.7.7-regression-review.md).
+
 ## Qué añadió Starling 0.9.1 sobre la base 0.7.8
 
 Starling no se limitó a cambiar presets: añadió caminos de render y medición más sofisticados. Los beneficios y los riesgos no son iguales para un móvil de 2 GB.
@@ -101,7 +116,7 @@ Starling no se limitó a cambiar presets: añadió caminos de render y medición
 | Culling de partículas | Omite partículas fuera de vista, subpíxel u ocultas por terreno opaco; el modo asíncrono conserva partículas visibles mientras espera un resultado actual. | Prioridad alta/media; no debe cambiar la simulación de partículas. |
 | Caché de block entities | Mantiene modelos estáticos (por ejemplo, cofres cerrados, campanas y macetas) en buffers por sección; invalida solo la sección afectada. | Prioridad alta/media en bases con muchos cofres y estructuras. Vigilar VRAM y packs que requieren callbacks por frame. |
 | GPU Culling Auto | Un compute pass construye la lista de secciones a dibujar. Auto prueba solo cuando el CPU parece ser el cuello de botella y mantiene el cambio únicamente si la medición mejora. | Prioridad media; requiere compute y Vulkan con draw-indirect-count. Puede empeorar si la GPU ya es el límite; no forzarlo en todos los dispositivos. |
-| Parallel Tick Auto | Reparte fases independientes del tick del servidor integrado entre workers, solo en mundos single-player/LAN. Auto lo activa cuando el tick es pesado y lo conserva solo si mejora. | Prioridad media; útil si el servidor integrado limita el frame, pero no acelera servidores remotos y puede competir por CPU/RAM. |
+| Parallel Tick Auto | El código de Starling incluye el pool y el modo Auto para el servidor integrado. | **No está activo en Starling Fork 0.9.1**: `FORK_PARALLEL_TICK_ENABLED = false` por la integración del dispatch tipado de hooks. |
 | Translucent batching | Agrupa agua, vidrio, hielo y otras superficies translúcidas para reducir draw calls. | No portarlo aún a móviles de 2 GB: la documentación muestra +1–15% de VRAM a distancia 32 y +5–10% a 64; los FPS publicados son de RTX 4090, no de móviles. Requiere multi-draw indirecto. |
 | Frame pacing Efficient | Duerme en vez de mantener el hilo girando al final del frame y usa intervalos de presentación regulares. | Candidato de bajo riesgo: cambia el ritmo de CPU, no los píxeles. Medir latencia y frame pacing. |
 | LOD de shader packs | Evita dibujar terreno lejano que el fog del shader pack oculta. | Solo afecta a packs que declaran LOD/fog; no es una optimización del terreno vanilla sin shaders. |
@@ -111,7 +126,7 @@ Starling 0.9.0 también redujo trabajo de menús pausados, limitó la tasa de me
 
 ## Prioridad de implementación en nuestra rama
 
-1. **P0 — Multi-draw indirecto Android Vulkan:** corrección ya preparada en `scripts/patch_android_renderer.py`. Se activa solo si el adaptador anuncia `INDIRECT_FIRST_INSTANCE` y el renderer confirma `INDIRECT_EXECUTION`; de lo contrario usa dibujos directos.
+1. **P0 — Multi-draw indirecto Android Vulkan:** corrección ya preparada en `scripts/patch_android_renderer.py`. Restaura el opt-in de 0.7.7; no se activa por defecto. Solo puede usarse si se habilita `GPU_BATCHING`, el adaptador anuncia `INDIRECT_FIRST_INSTANCE` y el renderer confirma `INDIRECT_EXECUTION`. En Mali-G57 la prueba publicada favoreció los dibujos directos.
 2. **P1 — Submit Thread:** portar de forma aislada, con switch de recuperación y pruebas de orden de cola/presentación. No afirmar +5% en nuestros dispositivos hasta medirlo.
 3. **P2 — Culling asíncrono de entidades y partículas:** resultados obsoletos nunca deben ocultar entidades/partículas; conservar simulación e interacción.
 4. **P3 — Cachés de block entities:** invalidación por sección y fallback para packs/mods que requieran renderizado dinámico.
