@@ -240,6 +240,15 @@ NEW_GAME_PREPARED = '''    let prepared = Some(prepared.unwrap_or_else(|| prepar
         marker
     });
     let mut renderer = pollster::block_on(Renderer::new('''
+OLD_GAME_MARKER_COMMENT = "    // Made here when the worker did not: the renderer's own fallback has no LabPBR maps.\\n"
+NEW_GAME_MARKER_COMMENT = OLD_GAME_MARKER_COMMENT + '''    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
+    #[cfg(target_os = "android")]
+    let start_marker = previous.is_none().then(|| {
+        let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
+        let _ = std::fs::write(&marker, "the renderer was starting\\n");
+        marker
+    });
+'''
 OLD_GAME_RENDERER = "    let mut renderer = pollster::block_on(Renderer::new("
 NEW_GAME_RENDERER = '''    // If opening the first Android renderer crashes in the driver, the next start uses GLES.
     #[cfg(target_os = "android")]
@@ -290,16 +299,18 @@ def patch_graphics(source: str) -> str:
 
 
 def patch_game(source: str) -> str:
-    if NEW_GAME_PREPARED in source or NEW_GAME_RENDERER in source:
+    if NEW_GAME_PREPARED in source or NEW_GAME_MARKER_COMMENT in source or NEW_GAME_RENDERER in source:
         pass
     elif OLD_GAME_PREPARED in source:
         source = replace_once(source, OLD_GAME_PREPARED, NEW_GAME_PREPARED, "write renderer-start marker before prepared renderer")
+    elif source.count(OLD_GAME_MARKER_COMMENT) == 1:
+        # Native mixin injections rewrite the texture-preparation expression but leave
+        # this unique comment immediately before the first Renderer::new call.
+        source = replace_once(source, OLD_GAME_MARKER_COMMENT, NEW_GAME_MARKER_COMMENT, "write renderer-start marker before prepared renderer")
     elif source.count(OLD_GAME_RENDERER) == 1:
-        # Native mixin injections can rewrite the texture-preparation statement.
-        # Renderer::new remains the stable point before the driver opens.
         source = replace_once(source, OLD_GAME_RENDERER, NEW_GAME_RENDERER, "write renderer-start marker before Renderer::new")
     else:
-        raise SystemExit("write renderer-start marker: expected the prepared or Renderer::new anchor")
+        raise SystemExit("write renderer-start marker: expected the prepared-renderer comment or Renderer::new anchor")
     return replace_once(source, OLD_GAME_SPRITE, NEW_GAME_SPRITE, "attach renderer-start marker")
 
 
@@ -381,9 +392,9 @@ def self_test() -> None:
     assert NEW_GAME_PREPARED in patched_game and NEW_GAME_SPRITE in patched_game
     assert patch_game(patched_game) == patched_game
     # Native-mod mixins may rewrite texture preparation; keep the pre-device marker.
-    mixed_game_sample = "// injected mixin setup\n" + OLD_GAME_RENDERER + "\n    renderer.hud.sprite_animations = atlas\n"
+    mixed_game_sample = OLD_GAME_MARKER_COMMENT + "    let prepared = Some(injected_prepare(pack));\n" + OLD_GAME_RENDERER + "\n    renderer.hud.sprite_animations = atlas\n"
     patched_mixed_game = patch_game(mixed_game_sample)
-    assert NEW_GAME_RENDERER in patched_mixed_game and NEW_GAME_SPRITE in patched_mixed_game
+    assert NEW_GAME_MARKER_COMMENT in patched_mixed_game and NEW_GAME_SPRITE in patched_mixed_game
     assert patch_game(patched_mixed_game) == patched_mixed_game
     sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\n    out.cylindrical = 2.0;\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
