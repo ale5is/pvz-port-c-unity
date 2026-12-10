@@ -26,14 +26,35 @@ def patch_settings(source: str) -> str:
     return source
 
 
+OLD_CULL_PARSER = '''                "caveCulling" => {
+                    g.cave_culling = if cfg!(target_os = "android") {
+                        true
+                    } else {
+                        flag(g.cave_culling)
+                    }
+                }
+                "entityCulling" => {
+                    g.entity_culling = if cfg!(target_os = "android") {
+                        true
+                    } else {
+                        flag(g.entity_culling)
+                    }
+                }'''
+NEW_CULL_PARSER = '''                "caveCulling" => g.cave_culling = flag(g.cave_culling),
+                "entityCulling" => g.entity_culling = flag(g.entity_culling),
+
+
 def patch_graphics(source: str) -> str:
-    # Visibility culling reduces invisible entity draw work without changing
-    # resolution, chunk distance, textures, or visual quality settings.
-    return replace_idempotent(
+    # New Android installs default to visibility culling, but an explicit
+    # saved false value remains the player's choice.
+    source = replace_idempotent(
         source,
         "entity_culling: false,",
         'entity_culling: cfg!(target_os = "android"),',
-        "Android entity visibility culling",
+        "Android entity visibility culling default",
+    )
+    return replace_idempotent(
+        source, OLD_CULL_PARSER, NEW_CULL_PARSER, "respect saved Android culling settings"
     )
 
 
@@ -246,11 +267,17 @@ def patch_tree(root: Path) -> None:
 
 def self_test() -> None:
     settings = "render_distance: 12,\\nsimulation_distance: 12,\\nmax_fps: 120,\\n"
-    graphics = "entity_culling: false,\\nresolution_scale: 100,\\n"
+    graphics = (
+        "entity_culling: false,\\n"
+        + OLD_CULL_PARSER
+        + "\\nresolution_scale: 100,\\n"
+    )
     runtime = "static EXPERIMENTAL_LEAF_CULLING: AtomicBool = AtomicBool::new(false);\\n"
     assert patch_settings(settings) == settings
     patched_graphics = patch_graphics(graphics)
     assert 'entity_culling: cfg!(target_os = "android"),' in patched_graphics
+    assert NEW_CULL_PARSER in patched_graphics
+    assert OLD_CULL_PARSER not in patched_graphics
     assert "resolution_scale: 100," in patched_graphics
     assert patch_graphics(patched_graphics) == patched_graphics
     patched_runtime = patch_runtime(runtime)
