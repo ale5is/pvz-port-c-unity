@@ -79,6 +79,7 @@ for label, candidate, markers in [
     ("native bridge context-loss ABI implementation", bridge_source, (
         'extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle)',
         "handle->renderer.abandon_context();",
+        "handle->hud_renderer.abandon_context();",
         "handle->initialized = false;",
     )),
     ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, float glint_ticks, int additive,")),
