@@ -748,7 +748,13 @@ pub struct BiomeStore {
     clock: u64,
     pub revision: u64,
 }
-const MAX_BIOME_TILES: usize = 512;
+const fn map_cache_limits(android: bool) -> (usize, usize, usize) {
+    // Resident LRU caches only: full exploration remains persisted on disk.
+    // Android's smaller cache does not cap render distance or map range.
+    if android { (16, 512, 128) } else { (160, 4096, 512) }
+}
+const MAP_CACHE_LIMITS: (usize, usize, usize) = map_cache_limits(cfg!(target_os = "android"));
+const MAX_BIOME_TILES: usize = MAP_CACHE_LIMITS.2;
 
 impl BiomeStore {
     fn touch(&mut self, chunk: (i32, i32)) {
@@ -1073,11 +1079,10 @@ pub fn ring_offsets(ring: i32) -> impl Iterator<Item = (i32, i32)> {
 /// A region is 32 x 32 chunks, one file.
 pub const REGION: i32 = 32;
 const REGION_CHUNKS: usize = (REGION * REGION) as usize;
-/// The most regions kept in memory (a megabyte each at most).
-const MAX_REGIONS: usize = 160;
-/// The most regions' overviews kept (8 KB each, a store): 64 x 64
-/// regions, 32768 blocks square.
-const MAX_OVERVIEWS: usize = 4096;
+/// Resident terrain regions per cut. Android uses a smaller write-through LRU.
+const MAX_REGIONS: usize = MAP_CACHE_LIMITS.0;
+/// Resident 8 KB region overviews per cut; evicted summaries are rebuilt from disk.
+const MAX_OVERVIEWS: usize = MAP_CACHE_LIMITS.1;
 /// Region files the world map may read in a frame (about 0.6 MB each).
 pub const MAP_READS: u32 = 8;
 /// From this level on (16 blocks a texel), the world map draws from the
@@ -10116,6 +10121,12 @@ mod tests {
         // Nothing was written into the Nether's folder by looking.
         assert!(!map_dir(&data, "world-x", NETHER).join("surface").exists());
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn android_map_cache_profile_bounds_ram_without_capping_exploration() {
+        assert_eq!(map_cache_limits(true), (16, 512, 128));
+        assert_eq!(map_cache_limits(false), (160, 4096, 512));
     }
 
     #[test]

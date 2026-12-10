@@ -14,7 +14,11 @@ thread_local! {
     /// Portal block-state kinds, cached against the resource state's backing
     /// slice so the overlay does not rebuild this lookup every frame.
     static PORTAL_KINDS: RefCell<Option<(usize, usize, Vec<u8>)>> = const { RefCell::new(None) };
+    /// Detect the enabled -> disabled transition so pending map writes flush once.
+    static ATLAS_WAS_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
+
+type LoadedChunk<'a> = (&'a (i32, i32), &'a horizon_client::chunk::Chunk);
 
 /// Resolve the configured server identity, reading saved server names once
 /// per connection rather than doing filesystem work on every frame.
@@ -110,6 +114,25 @@ fn world_key(game: &Game<'_>, settings: m::Settings) -> Option<String> {
 /// API-80 adapter: keep world discovery and chunk scanning independent of
 /// the newer Atlas rendering, networking and screen APIs.
 pub(super) fn frame(game: &mut Game<'_>) {
+    // Native frame hooks run even when a mod is disabled. Stop all map scans,
+    // cache work and disk activity in that state; flush pending data once.
+    let enabled = game.native_on(m::ID);
+    let was_enabled = ATLAS_WAS_ENABLED.with(|cell| cell.replace(enabled));
+    if !enabled {
+        if was_enabled {
+            #[cfg(target_os = "android")]
+            {
+                game.android_release_atlas_touch_keys();
+                crate::platform::hide();
+            }
+            m::with(|state| {
+                state.reset();
+                state.save_now_and_then(0.0);
+            });
+        }
+        return;
+    }
+
     let (close_screen, open_pause_menu) = m::with(|state| {
         (state.take_close(), state.take_pause_menu_request())
     });
@@ -236,9 +259,15 @@ pub(super) fn frame(game: &mut Game<'_>) {
     // Keep the optional new/old chunk overlay populated on remote servers.
     // The checker skips integrated worlds and has its own bounded time budget.
     check_new_chunks(game);
-    scan_portals(game, settings, native_player.x, native_player.z);
-    scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z);
-    scan_biomes(game, cut, native_player.x, native_player.z);
+    // Share one nearest-first ordering across terrain, biome and portal scans.
+    // Sorting the loaded-chunk map three times per frame wastes CPU on mobile.
+    let (cx, cz) = ((native_player.x.floor() as i32) >> 4, (native_player.z.floor() as i32) >> 4);
+    let mut loaded_chunks: Vec<LoadedChunk<'_>> = game.world.chunks.iter().collect();
+    loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
+    scan_portals(game, settings, &loaded_chunks);
+    let scan_started = Instant::now();
+    scan_loaded_chunks(game, cut, settings, native_player.x, native_player.z, &loaded_chunks, scan_started);
+    scan_biomes(game, cut, native_player.x, native_player.z, &loaded_chunks);
     upload_minimap(game, native_player.x, native_player.z, native_player.yaw);
     if m::with(|state| !matches!(&state.mode, m::Mode::Closed)) {
         upload_map_tiles(game);
@@ -330,6 +359,8 @@ fn scan_loaded_chunks(
     settings: m::Settings,
     player_x: f64,
     player_z: f64,
+    loaded_chunks: &[LoadedChunk<'_>],
+    started: Instant,
 ) {
     let facts = game.res.facts();
     let biomes = world_biomes!(game);
@@ -339,7 +370,6 @@ fn scan_loaded_chunks(
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
     let revision = game.world.revision;
     let air = game.world.air.0;
-    let started = Instant::now();
     let budget = Duration::from_micros(2500);
     // Prune partial and completed bookkeeping even on frames that hit the
     // time budget early; otherwise a long-running walk could grow this map.
@@ -348,9 +378,7 @@ fn scan_loaded_chunks(
     // Every loaded chunk is eligible for discovery. Restricting this to
     // the current minimap reach left gaps whenever the player moved before
     // a chunk just outside that radius got scanned.
-    let mut loaded_chunks: Vec<_> = game.world.chunks.iter().collect();
-    loaded_chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
-
+    // The caller sorted this list once for all three background scanners.
     // Process one cut across all loaded chunks before moving to the next.
     // Maps keeps only a few cut stores open; cut-major order avoids opening
     // and evicting the same store once per chunk when all cave layers map.
@@ -591,18 +619,22 @@ fn scan_loaded_chunks(
 /// four resolved colours are stored separately from terrain tiles. This reads
 /// only chunks already present in the client world; it never requests/generates
 /// chunks and has its own small frame budget.
-fn scan_biomes(game: &Game<'_>, cut: m::Cut, player_x: f64, player_z: f64) {
+fn scan_biomes(
+    game: &Game<'_>,
+    cut: m::Cut,
+    player_x: f64,
+    player_z: f64,
+    chunks: &[LoadedChunk<'_>],
+) {
     let facts = game.res.facts();
     let biomes = world_biomes!(game);
     let revision = game.world.revision;
     let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
-    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
-    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
 
     let started = Instant::now();
     let budget = Duration::from_micros(1800);
-    for (key, chunk) in chunks {
-        let key = *key;
+    for &(key_ref, chunk) in chunks {
+        let key = *key_ref;
         if !m::with(|state| state.wants_biome_scan(cut, key, revision, 5.0)) {
             continue;
         }
@@ -1959,19 +1991,20 @@ fn cached_portal_kinds(facts: &BlockFacts) -> Vec<u8> {
 
 /// Scan loaded chunks only, on a small budget. Empty chunks are tracked too,
 /// and a changed world revision makes them eligible for a later refresh.
-fn scan_portals(game: &Game<'_>, settings: m::Settings, player_x: f64, player_z: f64) {
+fn scan_portals(
+    game: &Game<'_>,
+    settings: m::Settings,
+    chunks: &[LoadedChunk<'_>],
+) {
     if !settings.portals {
         return;
     }
     let facts = game.res.facts();
     let kinds = cached_portal_kinds(facts);
     let revision = game.world.revision;
-    let (cx, cz) = ((player_x.floor() as i32) >> 4, (player_z.floor() as i32) >> 4);
-    let mut chunks: Vec<_> = game.world.chunks.iter().collect();
-    chunks.sort_by_key(|(key, _)| (key.0 - cx).abs().max((key.1 - cz).abs()));
     let started = Instant::now();
-    for (key, chunk) in chunks {
-        let key = *key;
+    for &(key_ref, chunk) in chunks {
+        let key = *key_ref;
         if !m::with(|state| state.wants_portal_scan(key, revision, 5.0)) {
             continue;
         }
