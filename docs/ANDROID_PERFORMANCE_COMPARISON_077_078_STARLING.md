@@ -81,7 +81,7 @@ En 0.7.7 el parser respetaba `entityCulling` y `caveCulling` guardados. En 0.7.8
 
 La documentación y el código actual de Starling describen:
 
-1. **Submit Thread**: termina, envía y presenta el frame desde un hilo dedicado. El código v0.9.1 lo habilita en Linux/Android si la preferencia está activa; el default de Graphics es activado. No manda todos los frames: difiere solo los que no necesitan readbacks (capturas), timers GPU, frame generation, comprobaciones de error, primer frame, reconfiguración ni presentación FIFO. Las operaciones posteriores de la cola esperan a que el frame diferido se envíe, conservando el orden. La release informa aproximadamente 5% más FPS en una prueba superflat con Adreno 740 (314 frente a 299 FPS), pero advierte que puede producir stutter y ofrece un switch para apagarlo. Es una hipótesis para nuestro port, no una ganancia garantizada en teléfonos de 2 GiB; el trabajo adicional de sincronización puede perjudicar GPUs o drivers distintos.
+1. **Submit Thread**: termina, envía y presenta el frame desde un hilo dedicado. El código v0.9.1 lo habilita en Linux/Android si la preferencia está activa; el default de Graphics es activado. Pero la ruta diferida exige `surface_frame.is_none() || present_mode != Fifo`: con VSync activado, `Auto` usa FIFO, así que el gameplay normal con VSync no pasa por el hilo nuevo. Se aplica principalmente con VSync desactivado y en render offscreen. Además excluye frames con readbacks (capturas), timers GPU, frame generation, comprobaciones de error, primer frame, reconfiguración y marcadores pendientes. Las operaciones posteriores de la cola esperan a que el frame diferido se envíe, conservando el orden. La release informa aproximadamente 5% más FPS en una prueba superflat con Adreno 740 (314 frente a 299 FPS), pero advierte que puede producir stutter y ofrece un switch para apagarlo. Por tanto, no es una mejora general para nuestros perfiles Android con VSync; solo merece una prueba opt-in en equipos CPU-bound y con VSync desactivado. El coste de sincronización puede perjudicar GPUs o drivers distintos.
 2. **Culling asíncrono de entidades y partículas**: evita repetir trabajo de visibilidad en el hilo principal. Los resultados ocultos solo se reutilizan si cámara, límites consultados y secciones opacas siguen siendo válidos; ante resultados viejos o pendientes se dibuja el objeto para evitar desapariciones.
 3. **Cachés de block entities**: conserva modelos estáticos y buffers por sección; invalida solo las secciones afectadas.
 4. **GPU Culling Auto**: construye listas de secciones en GPU, pero exige capacidades concretas y solo se mantiene activo si las mediciones muestran que mejora los frames. Una GPU lenta puede empeorar.
@@ -90,10 +90,12 @@ La documentación y el código actual de Starling describen:
 7. **Shader-pack LOD culling**: no dibuja terreno lejano que el fog del shader pack oculta. Es una optimización condicionada al shader pack, no una reducción general de render distance.
 
 Prioridad de investigación para el port:
-- Alta: Submit Thread con switch/fallback y medición de 1% lows; culling asíncrono conservador; caché de block entities con invalidación correcta.
-- Media: Parallel Tick con fases demostrablemente independientes y Auto por número de núcleos/medición.
-- Experimental: GPU Culling Auto y translucent batching; requieren perfiles Vulkan por familia de GPU y control del uso de memoria.
-- Específica de shader packs: LOD/fog culling solo cuando el pack declara una distancia de niebla verificable.
+- **Alta: instrumentación y A/B en teléfonos reales de 2 GiB.** Sin CPU/GPU frame time, 1% lows, memoria PSS/RSS y temperatura no podemos saber si el límite está en CPU, GPU o presión de memoria; cualquier optimización posterior debe compararse con el mismo mundo, recorrido, resolución, chunks y backend.
+- **Media: culling asíncrono de entidades/partículas.** La implementación de Starling es conservadora y evita ocultar objetos con resultados viejos, pero sus benchmarks públicos del 2 de noviembre en Intel HD 4000 no mostraron mejora de FPS en escena normal ni en pared con mobs; solo una reducción pequeña de CPU en el caso de pared. No hay medición publicada en un móvil de 2 GiB. Antes de portarlo hay que estimar memoria del snapshot/worker y medir escenas densas en Android.
+- **Media/experimental: Submit Thread.** Probarlo únicamente en modo opt-in, con VSync desactivado y evidencia de cuello de botella CPU. Con FIFO/VSync la ruta de Starling no difiere la presentación; la cifra +5% corresponde a Adreno 740 superflat y no se extrapola a GPUs de entrada.
+- **Experimental: caché de block entities.** Puede reducir preparación/draw calls de modelos estáticos, pero aumenta memoria de buffers y exige invalidación correcta; no activarla globalmente en 2 GiB sin un presupuesto y pruebas de packs.
+- **Experimental: GPU Culling Auto y translucent batching.** Requieren perfiles Vulkan por familia de GPU, equivalencia visual y control del uso de memoria.
+- **Específica de shader packs:** LOD/fog culling solo cuando el pack declara una distancia de niebla verificable.
 
 ### 9. Trabajo que Starling limita fuera del gameplay
 
@@ -131,4 +133,6 @@ Por tanto, caminar no es una comparación válida de FPS máximos. La caída vol
 - Comparación exacta: https://github.com/starling-client/starling/compare/v0.7.7...v0.7.8
 - Incidencia POCO M3 y advertencia del FPS desbloqueado: https://github.com/starling-client/starling/issues/401
 - Release Starling 0.9.1 y nota de Submit Thread: https://github.com/starling-client/starling/releases/tag/v0.9.1
+- Implementación de Submit Thread: https://github.com/starling-client/starling/blob/v0.9.1/crates/sunrise-client-render/src/gfx/submit.rs y https://github.com/starling-client/starling/blob/v0.9.1/crates/sunrise-client-render/src/gfx/frame/submit.rs
+- Benchmarks públicos de culling: https://github.com/starling-client/starling/tree/v0.9.1/benchmarks/entity-occlusion y https://github.com/starling-client/starling/tree/v0.9.1/benchmarks/particle-culling
 - Documentación actual de gráficos Starling: https://github.com/starling-client/starling/blob/starling/docs/graphics.md
