@@ -3015,6 +3015,9 @@ pub fn tint_grid(grid: &MiniGrid, color: usize, width: i32, image: &mut [u8]) {
 pub struct MiniKey {
     /// Of another dimension's maps.
     pub other: bool,
+    /// Visibility and opacity affect the uploaded native HUD texture.
+    pub minimap: bool,
+    pub opacity: i32,
     pub origin: [i64; 2],
     pub yaw_bits: u32,
     pub bpp_bits: u32,
@@ -4991,6 +4994,8 @@ impl State {
         let stamp = maps.store(cut).stamp(bx - reach, bz - reach, bx + reach, bz + reach);
         let key = MiniKey {
             other: is_other,
+            minimap: st.minimap,
+            opacity: st.opacity,
             origin: grid.origin,
             yaw_bits: if turning { yaw.to_bits() } else { 0 },
             bpp_bits: (bpp).to_bits(),
@@ -10220,6 +10225,19 @@ mod tests {
         // Off: every change makes a new image.
         s.settings = Some(Settings::default());
         assert!(s.update_minimap(2.5, 0.5, 0.0));
+    }
+
+    #[test]
+    fn minimap_upload_key_tracks_visibility_and_opacity() {
+        let mut state = State::default();
+        assert!(state.update_minimap(0.5, 0.5, 0.0));
+        assert!(!state.update_minimap(0.5, 0.5, 0.0));
+        state.settings = Some(Settings { opacity: 50, ..Settings::default() });
+        assert!(state.update_minimap(0.5, 0.5, 0.0));
+        state.settings = Some(Settings { minimap: false, opacity: 50, ..Settings::default() });
+        assert!(state.update_minimap(0.5, 0.5, 0.0));
+        state.settings = Some(Settings { minimap: true, opacity: 50, ..Settings::default() });
+        assert!(state.update_minimap(0.5, 0.5, 0.0));
     }
 
     #[test]

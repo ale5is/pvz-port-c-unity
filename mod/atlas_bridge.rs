@@ -272,11 +272,18 @@ fn clear_minimap_sprite(game: &mut Game<'_>) {
 /// is queued afterwards and becomes the image used by draw_minimap.
 fn upload_minimap(game: &mut Game<'_>, x: f64, z: f64, yaw: f32) {
     let (enabled, size, mut image, opacity) = m::with(|state| {
+        let changed = state.update_minimap_lit(x, z, yaw, &|x, y, z| game.world.light(x, y, z));
         let settings = state.settings();
         if !settings.minimap {
             return (false, 0, Vec::new(), settings.opacity);
         }
-        state.update_minimap_lit(x, z, yaw, &|x, y, z| game.world.light(x, y, z));
+        // Avoid cloning, alpha-processing and uploading the full RGBA image
+        // on every game frame. A changed key uploads immediately; the
+        // two-second refresh also restores the sprite after an atlas rebuild.
+        let refresh = state.mini_upload_due();
+        if !changed && !refresh {
+            return (false, 0, Vec::new(), settings.opacity);
+        }
         (true, state.mini_n, state.mini_image.clone(), settings.opacity)
     });
     if !enabled || size == 0 || image.len() != size * size * 4 {
