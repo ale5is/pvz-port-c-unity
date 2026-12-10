@@ -55,6 +55,10 @@ Esto es un control adaptativo del trabajo de subida por frame, no un límite de 
 
 0.7.8 añade reutilización del resultado del desenfoque, invalidación de caché y un segundo target de menor resolución en Android (aproximadamente un tercio de ancho y alto). Reduce trabajo y memoria de los menús; no demuestra una mejora del FPS dentro del mundo. El downscale afecta solo el efecto de menú, no la resolución del mundo.
 
+### 5. Late Sky en Android Vulkan
+
+Los tags 0.7.7 y 0.7.8 mantienen `late_sky_on: true`; no hay una regresión de valor predeterminado entre esos dos tags. El reporte A/B de una Mali-G57 MC2 en Starling 0.9.0 midió 19.3 FPS en Vulkan Auto y 21.2 FPS con Late Sky, con GPU time de 51.0 ms frente a 46.7 ms. Por eso se retiró de nuestro parche la heurística que apagaba Late Sky en cualquier GPU cuyo nombre contuviera "Mali": era demasiado amplia y contradecía esa medición. La rama conserva el valor upstream y no clasifica todos los modelos Mali como equivalentes.
+
 ### 5. Otras áreas tocadas
 
 El diff incluye cambios en `lod.rs`, `mesher.rs`, `streaming.rs`, `gfx.rs`, `android_runtime.rs`, `game.rs`, shaders y recursos. También incluye grandes cambios de launcher, login, documentos, skins, catálogo, controles táctiles y HUD. No se debe contar el total de commits/archivos como una regresión del motor. Cada modificación de render, meshing o streaming necesita una comparación localizada antes de atribuirle FPS.
