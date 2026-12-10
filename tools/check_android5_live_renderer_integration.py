@@ -1269,8 +1269,23 @@ for marker in (
     if marker not in terrain_renderer_h:
         blockers.append("GL terrain vertex ABI is missing " + marker)
 
-if "hud_ready: bool" not in native_build or "if !self.initialized && !self.hud_ready" not in native_build:
-    blockers.append("Native GLES2 runtime cannot present HUD-only launcher frames before terrain assets load")
+if "hud_ready: bool" not in native_build or "if !self.hud_ready" not in native_build:
+    blockers.append("Native GLES2 runtime must require a successfully drawn HUD for every presentation")
+present_start = native_build.find("pub(crate) fn present(")
+present_end = native_build.find("/// Draw the currently supported terrain", present_start)
+if present_start < 0 or present_end < 0:
+    blockers.append("Cannot isolate native GLES2 presentation state machine")
+else:
+    present_code = native_build[present_start:present_end]
+    ready_check = present_code.find("if !self.hud_ready")
+    consume_ready = present_code.find("self.hud_ready = false;")
+    egl_swap = present_code.find("self.egl.present()")
+    if ready_check < 0 or consume_ready < ready_check or egl_swap < consume_ready:
+        blockers.append("GLES2 present must consume the current frame-ready token before the fallible EGL swap")
+begin_start = native_build.find("pub(crate) fn begin_frame(")
+begin_end = native_build.find("pub(crate) fn upload_horizon_section(", begin_start)
+if begin_start < 0 or begin_end < 0 or "self.hud_ready = false;" not in native_build[begin_start:begin_end]:
+    blockers.append("Starting a new GLES2 world frame must invalidate the previous HUD-ready token")
 if "self.hud_ready = true" not in native_build:
     blockers.append("Native GLES2 HUD submission does not unlock EGL presentation")
 if "self.hud_ready = false;\n        // EGL back buffers are undefined" not in native_build:
