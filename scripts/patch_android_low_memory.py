@@ -42,6 +42,7 @@ OLD_CULL_PARSER = '''                "caveCulling" => {
                 }'''
 NEW_CULL_PARSER = '''                "caveCulling" => g.cave_culling = flag(g.cave_culling),
                 "entityCulling" => g.entity_culling = flag(g.entity_culling),
+'''
 
 
 def patch_graphics(source: str) -> str:
