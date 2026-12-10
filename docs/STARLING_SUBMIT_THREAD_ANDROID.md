@@ -28,3 +28,22 @@ A successful ARM64 build proves that the adapted source compiles and packages; i
 For an A/B test, keep the same phone, world, camera path, resource packs, resolution, render distance and VSync mode. Warm the device to a stable thermal state, record at least three minutes with Submit Thread on, then repeat with it off and restart between runs. Compare average and p95/p99 frame time, CPU/GPU time, slow-frame events, memory pressure and thermal status. Do not combine the upstream 5% result with PavoHorizon measurements or claim sustained 60 FPS without device data.
 
 The pinned Horizon source already contains an opt-in local Android performance recorder at `crates/horizon-client/src/android/performance.rs`. It writes bounded JSONL reports locally (up to 30 minutes and 8 MiB, retaining the latest three); its timing notes warn that GPU timestamps may be unavailable and that nested CPU spans must not be summed.
+
+## Additional quality-preserving Android optimizations
+
+The staged Android build also applies two reviewed patches from the isolated Android optimization branch:
+
+### Low-memory safeguards
+
+- Reads `/proc/meminfo` once and classifies devices with at most 3 GiB RAM (or unavailable memory information) as low-memory.
+- Uses sequential resource preparation on those devices to reduce peak memory during loading; this can increase loading time but does not lower in-game quality.
+- Enables Android entity visibility culling by default on new installs while respecting an explicitly saved player preference.
+- Enables Android performance hints (ADPF) by default; detailed GPU profiling remains off unless requested.
+- On Android memory warnings, clears decoded audio samples and releases optional render targets such as menu blur, post effects, OIT, frame scaling and opaque output. Those targets are lazily recreated when the corresponding feature is used again.
+- Does not clamp render distance, simulation distance, FPS, or resolution scale.
+
+### Indirect terrain multi-draw
+
+Horizon 0.7.8 disabled Android indirect terrain multi-draw. The port restores the earlier 0.7.7 path only when the player enables GPU batching and the adapter/device advertise both `INDIRECT_FIRST_INSTANCE` and `INDIRECT_EXECUTION`. Unsupported devices retain direct draws. The default Late Sky setting is unchanged.
+
+These are separate from Submit Thread: memory safeguards are automatic on low-memory Android devices, while multi-draw remains opt-in and capability-gated.
