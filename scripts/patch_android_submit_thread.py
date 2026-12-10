@@ -117,7 +117,7 @@ def patch_graphics(path):
         "static REPORTED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];\nstatic SUBMIT_THREAD: AtomicBool = AtomicBool::new(cfg!(target_os = \"android\"));\n\npub fn submit_thread_wanted() -> bool { SUBMIT_THREAD.load(Ordering::Relaxed) }",
         "submit-thread state")
     s = replace_once(s,
-        "    pub shadow_cache: bool,\n    /// The graphics API (Windows only; see GraphicsApi).",
+        "    pub shadow_cache: bool,\n    /// The graphics API (Windows only; see `GraphicsApi`).",
         "    pub shadow_cache: bool,\n    /// Finish and submit eligible Android frames on a separate thread. Next start.\n    pub submit_thread: bool,\n    /// The graphics API (Windows only; see GraphicsApi).",
         "Graphics field")
     s = replace_once(s, "            shadow_cache: false,\n            api: GraphicsApi::Auto,",
@@ -137,8 +137,8 @@ def patch_graphics(path):
 def patch_ui(path):
     s = path.read_text(encoding="utf-8")
     s = replace_once(s, "    BatteryMode,\n    ShadowCache,", "    BatteryMode,\n    ShadowCache,\n    SubmitThread,", "UI enum")
-    s = replace_once(s, '            H::ShadowCache => labelled("Shadow Cache", on_off(g.shadow_cache)),',
-        '            H::ShadowCache => labelled("Shadow Cache", on_off(g.shadow_cache)),\n            H::SubmitThread => labelled("Submit Thread", on_off(g.submit_thread)),', "UI label")
+    s = replace_once(s, '            H::ResolutionScale => labelled("Resolution Scale", format!("{}%", g.resolution_scale)),',
+        '            H::SubmitThread => labelled("Submit Thread", on_off(g.submit_thread)),\n            H::ResolutionScale => labelled("Resolution Scale", format!("{}%", g.resolution_scale)),', "UI label")
     s = replace_once(s, "            H::ShadowCache => g.shadow_cache = !g.shadow_cache,",
         "            H::ShadowCache => g.shadow_cache = !g.shadow_cache,\n            H::SubmitThread => g.submit_thread = !g.submit_thread,", "UI toggle")
     s = replace_once(s, "            Item::Horizon(H::ShadowCache) => g.shadow_cache,",
