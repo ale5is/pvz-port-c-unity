@@ -40,7 +40,8 @@ Detailed GPU pass profiling remains off by default because collecting extra per-
 - The automatic caps run only on Android devices with at most 3 GiB of physical RAM; desktop and larger Android devices retain their normal settings.
 - Existing options.txt and horizon-graphics.txt values are loaded first. On low-memory devices, values above the caps are lowered and saved through the launcher's existing settings flow; values already below a cap are preserved.
 - Fast Chunk Upload remains an explicit opt-in. When enabled, its 4 MiB upload allowance is retained; otherwise the low-memory profile caps uploads at 2 MiB per frame.
-- The 75% limit applies to the world's internal render target, not the touch UI/HUD surface. High-resolution resource packs and shader packs can still exceed the memory/performance budget; test them separately.
+- Resource bundle loading is sequential on low-memory devices to reduce peak RAM while the UI atlas and world tables are prepared. This can lengthen startup; the two chunk workers remain available once the world is running.
+- The 75% limit applies to the world's internal render target, not the touch UI/HUD surface. High-resolution block textures are downscaled to fit the 96 MiB atlas budget rather than dropping texture layers; shader packs and PBR maps still need separate testing.
 
 ## Android memory-pressure response
 
