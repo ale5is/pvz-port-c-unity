@@ -40,8 +40,8 @@ OLD_OPEN_DEVICE = '''async fn open_device(
         },
     }
 }
-/// \`open_device\`, taking an adapter of the CPU type (software rendering) only
-/// when \`allow_cpu\`.
+/// \x60open_device\x60, taking an adapter of the CPU type (software rendering) only
+/// when \x60allow_cpu\x60.
 '''
 NEW_OPEN_DEVICE = '''async fn open_device(
     window: &Arc<Window>,
@@ -103,8 +103,8 @@ async fn vulkan_gpu_name(window: &Arc<Window>) -> Option<String> {
 fn rogue_vulkan_crashes(gpu: &str) -> bool {
     gpu.contains("PowerVR Rogue")
 }
-/// \`open_device\`, taking an adapter of the CPU type (software rendering) only
-/// when \`allow_cpu\`.
+/// \x60open_device\x60, taking an adapter of the CPU type (software rendering) only
+/// when \x60allow_cpu\x60.
 '''
 
 OLD_GRAPHICS_MARKER = 'pub const HDR_MARKER: &str = "horizon-hdr-pending";'
@@ -177,10 +177,10 @@ mod inter_stage_tests;
 mod weather;'''
 
 OLD_RENDERER_FIELD = '''    /// The marker file of an HDR output that has not presented a frame yet
-    /// (\`graphics::HDR_MARKER\`).
+    /// (\x60graphics::HDR_MARKER\x60).
     hdr_marker: Option<std::path::PathBuf>,'''
 NEW_RENDERER_FIELD = '''    /// The marker file of an HDR output that has not presented a frame yet
-    /// (\`graphics::HDR_MARKER\`).
+    /// (\x60graphics::HDR_MARKER\x60).
     hdr_marker: Option<std::path::PathBuf>,
     /// The marker of a renderer start that has not presented a frame yet.
     start_marker: Option<std::path::PathBuf>,'''
@@ -214,7 +214,8 @@ NEW_FIRST_FRAME = '''            if self.hdr.is_some()
             }
             if reconfigure {'''
 
-OLD_GFX_TEST = "    fn auto_tries_vulkan_then_directx_12_then_opengl() {"
+OLD_GFX_TEST = '''    #[test]
+    fn auto_tries_vulkan_then_directx_12_then_opengl() {'''
 NEW_GFX_TEST = '''    #[test]
     fn auto_leaves_vulkan_on_powervr_rogue_only() {
         use super::rogue_vulkan_crashes;
@@ -234,7 +235,7 @@ NEW_GAME_PREPARED = '''    let prepared = Some(prepared.unwrap_or_else(|| prepar
     #[cfg(target_os = "android")]
     let start_marker = previous.is_none().then(|| {
         let marker = Game::options_path().with_file_name(horizon_client::graphics::RENDERER_MARKER);
-        let _ = std::fs::write(&marker, "the renderer was starting\\\\n");
+        let _ = std::fs::write(&marker, "the renderer was starting\\n");
         marker
     });
     let mut renderer = pollster::block_on(Renderer::new('''
@@ -295,11 +296,9 @@ def patch_entity_shader(source: str) -> str:
 
 
 def patch_cloud_shader(source: str) -> str:
-    if "in.spherical" in source:
-        source = source.replace("in.spherical", "in.fog_distance.x")
-    if "in.spherical" in source:
-        raise SystemExit("oit_clouds.wgsl: legacy spherical varying remains")
-    return source
+    return replace_once(
+        source, "in.spherical", "in.fog_distance.x", "cloud fog-distance varying"
+    )
 
 
 def patch_tree(root: Path) -> None:
@@ -356,7 +355,7 @@ def self_test() -> None:
     assert after_driver_crash("Vulkan") == "OpenGl"
     assert after_driver_crash("OpenGl") == "OpenGl"
     assert after_driver_crash("Dx12") == "Dx12"
-    sample = OLD_ENTITY_FIELDS + "\\n    out.spherical = 1.0;\\n    out.cylindrical = 2.0;\\n    let f = in.spherical + in.cylindrical;"
+    sample = OLD_ENTITY_FIELDS + "\n    out.spherical = 1.0;\\n    out.cylindrical = 2.0;\\n    let f = in.spherical + in.cylindrical;"
     patched = patch_entity_shader(sample)
     assert "fog_distance: vec2<f32>" in patched
     assert "out.fog_distance.x" in patched and "out.fog_distance.y" in patched
@@ -364,7 +363,7 @@ def self_test() -> None:
     assert patch_entity_shader(patched) == patched
     template = Path(__file__).with_name("inter_stage_tests.rs.template").read_text(encoding="utf-8")
     assert "static_entity.wgsl" not in template
-    assert "MAX_INTER_STAGE_VARS" in template
+    assert "const LIMIT" in template
     print("Android PowerVR compatibility patch self-test passed; Rogue fallback and BXM shader packing are ready.")
 
 
