@@ -137,6 +137,33 @@ def patch_catalog(source: str) -> str:
         "automatic Android low-memory settings",
     )
 
+def patch_world_loading(source: str) -> str:
+    original = """    let worker_threads = if cfg!(target_os = "android") && !options.execution_role.is_client() {
+        (res.threads() / 2).max(2)
+    } else if cfg!(target_os = "android") {
+        res.threads().min(4)
+    } else {
+        res.threads()
+    };"""
+    patched = """    let worker_threads = if cfg!(target_os = "android")
+        && horizon_client::android_runtime::low_memory_device()
+    {
+        2
+    } else if cfg!(target_os = "android") && !options.execution_role.is_client() {
+        (res.threads() / 2).max(2)
+    } else if cfg!(target_os = "android") {
+        res.threads().min(4)
+    } else {
+        res.threads()
+    };"""
+    return replace_idempotent(
+        source,
+        original,
+        patched,
+        "2 GiB Android chunk worker ceiling",
+    )
+
+
 def patch_device_preferences(source: str) -> str:
     source = replace_idempotent(
         source,
@@ -321,7 +348,8 @@ def patch_tree(root: Path) -> None:
     audio = root / "crates/horizon-client-render/src/audio.rs"
     gfx = root / "crates/horizon-client-render/src/gfx.rs"
     game = root / "crates/horizon-client/src/game.rs"
-    required = (settings, graphics, runtime, catalog, device_preferences, audio, gfx, game)
+    world_loading = root / "crates/horizon-client/src/game/world_loading.rs"
+    required = (settings, graphics, runtime, catalog, device_preferences, audio, gfx, game, world_loading)
     if not all(path.is_file() for path in required):
         raise SystemExit(f"Staged Horizon Android/renderer sources not found under {root}")
     settings.write_text(patch_settings(settings.read_text(encoding="utf-8")), encoding="utf-8")
@@ -334,6 +362,9 @@ def patch_tree(root: Path) -> None:
     audio.write_text(patch_audio_memory(audio.read_text(encoding="utf-8")), encoding="utf-8")
     gfx.write_text(patch_renderer_memory(gfx.read_text(encoding="utf-8")), encoding="utf-8")
     game.write_text(patch_game_memory(game.read_text(encoding="utf-8")), encoding="utf-8")
+    world_loading.write_text(
+        patch_world_loading(world_loading.read_text(encoding="utf-8")), encoding="utf-8"
+    )
     print("Android low-memory profile applied on devices <=3 GiB: runtime caps for CPU/GPU load, 75% world resolution, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled, Fast Chunk Upload opt-in, and memory-warning cleanup.", flush=True)
 
 
@@ -417,6 +448,13 @@ mod tests {
     game = """impl ApplicationHandler for App {
 }
 """
+    world_loading = """    let worker_threads = if cfg!(target_os = "android") && !options.execution_role.is_client() {
+        (res.threads() / 2).max(2)
+    } else if cfg!(target_os = "android") {
+        res.threads().min(4)
+    } else {
+        res.threads()
+    };"""
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
     patched_runtime = patch_runtime(runtime)
@@ -425,6 +463,7 @@ mod tests {
     patched_audio = patch_audio_memory(audio)
     patched_gfx = patch_renderer_memory(gfx)
     patched_game = patch_game_memory(game)
+    patched_world_loading = patch_world_loading(world_loading)
     assert "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 }," in patched_settings
     assert "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 }," in patched_settings
     assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
@@ -452,6 +491,8 @@ mod tests {
     assert "fn memory_warning(&mut self, _event_loop: &ActiveEventLoop)" in patched_game
     assert "game.host.audio.trim_memory();" in patched_game and "game.host.renderer" in patched_game and "loading.prepared_renderer" in patched_game
     assert patch_game_memory(patched_game) == patched_game
+    assert "low_memory_device()" in patched_world_loading and "        2\n    } else if cfg!(target_os = \"android\")" in patched_world_loading
+    assert patch_world_loading(patched_world_loading) == patched_world_loading
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
     assert "pub fn low_memory_device() -> bool" in patched_runtime
