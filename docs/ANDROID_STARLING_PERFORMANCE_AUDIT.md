@@ -43,6 +43,10 @@ La razón para no activarlo por defecto es empírica: en una prueba de Mali-G57,
 
 El culling de entidades evita preparar/dibujar entidades que no son visibles; no cambia su simulación ni su interacción. Nuestro perfil conserva el comportamiento de 0.7.8 y lo deja activado en Android. No se fuerza culling agresivo de chunks ni se cambia lo que el jugador ve.
 
+### Culling de oclusión de chunks (no confundir con entidades)
+
+0.7.7 permitía el antiguo `gfx/cull.rs` en Android si se habilitaban sus capacidades; 0.7.8 añadió un veto Android tanto en `gfx/cull.rs` como en la solicitud de características. Ese culling usa consultas/lecturas de oclusión y puede costar más de lo que ahorra en GPU móvil: el A/B publicado en Mali-G57 cayó a 13 FPS frente a 18 con dibujos directos. No restauramos ese algoritmo. El `GPU Culling Auto` de Starling 0.9.1 es un sistema distinto, compute-based y medido por CPU/GPU.
+
 ### 3. Workers de chunks y LOD
 
 Los pools de muestreo y mallado de terreno lejano **ya existían en 0.7.7**; no son una novedad de 0.7.8. Las funciones de asignación de hilos se mantienen entre ambos tags:
@@ -74,6 +78,10 @@ Los dos tags ya tenían gestión/compactación de la arena de GPU. 0.7.8 añade 
 - **0.7.8:** prefiere Vulkan con `GraphicsApi::Auto`, conservando una ruta de fallback a GLES cuando no hay adaptador Vulkan.
 
 Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallback a GLES puede rendir distinto de Vulkan. No debemos forzar Vulkan en GPUs/controladores que se bloquean ni cambiar de backend sin registrar cuál se usó en la prueba.
+
+### Regresión de compatibilidad PowerVR en 0.7.8
+
+El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mientras 0.7.7 funcionaba. Starling lo corrigió en el PR #381: detecta PowerVR Rogue antes de crear el renderer y usa GLES en modo Auto; además deja un marcador hasta que se presenta el primer frame, de modo que un crash del driver cambia a GLES en el siguiente arranque. El mismo PR empaqueta dos distancias de niebla en un `vec2` para respetar el límite de variables inter-stage de GPUs PowerVR BXM. Es una corrección de compatibilidad, no una promesa de más FPS; queda como siguiente port prioritario para cubrir móviles antiguos.
 
 ### 8. Otras mejoras de 0.7.8 que sí conviene conservar
 
@@ -111,11 +119,12 @@ Starling no se limitó a cambiar presets: añadió caminos de render y medición
 
 | Optimización de Starling | Qué hace | Valor para nuestro port |
 |---|---|---|
-| Submit Thread | Termina, envía y presenta el frame en un hilo dedicado, dejando que el hilo de ventana prepare el siguiente frame. Starling informa alrededor de +5% en una prueba superflat con Adreno 740 (314 frente a 299 FPS). | Prioridad alta para medir en Android, pero el resultado no prueba una mejora en Mali/PowerVR ni en un teléfono de 2 GB. Starling permite apagarlo si produce tirones. |
+| Submit Thread | Termina, envía y presenta el frame en un hilo dedicado. Starling informa alrededor de +5% en una prueba superflat con Adreno 740 (314 frente a 299 FPS). | Solo se usa en condiciones concretas: superficie no-FIFO (normalmente VSync desactivado) u offscreen, y se excluye con readbacks/pases especiales. No extrapolar el +5% a Adreno 610 ni a Mali; puede causar tirones. |
+| Late Sky por GPU | El pase del cielo se dibuja después del terreno opaco para aprovechar el depth test; 0.7.7 y 0.7.8 ya tienen el pase y lo activan por defecto en todas las GPU Vulkan. Starling 0.9.1 cambia el valor predeterminado según el nombre de la GPU: normal/early sky en Mali y Late Sky en otras. | Mejora de orden de pases sin bajar resolución ni detalle. El test posterior de Starling con 144 Mali encontró el orden normal ~4% mejor en mediana y 8–11% en Mali-G57; en Adreno el resultado fue casi neutro, con una prueba del fork favorable a Late Sky en Adreno 710. Nuestra rama replica el default por GPU; el pase y la calidad visual se conservan. |
 | Culling asíncrono de entidades | Calcula visibilidad en workers y reutiliza resultados solo si cámara, límites y secciones siguen siendo válidos. Si el resultado está pendiente o viejo, deja la entidad visible. | Prioridad alta: puede bajar trabajo de CPU sin ocultar objetos por usar resultados obsoletos. |
 | Culling de partículas | Omite partículas fuera de vista, subpíxel u ocultas por terreno opaco; el modo asíncrono conserva partículas visibles mientras espera un resultado actual. | Prioridad alta/media; no debe cambiar la simulación de partículas. |
-| Caché de block entities | Mantiene modelos estáticos (por ejemplo, cofres cerrados, campanas y macetas) en buffers por sección; invalida solo la sección afectada. | Prioridad alta/media en bases con muchos cofres y estructuras. Vigilar VRAM y packs que requieren callbacks por frame. |
-| GPU Culling Auto | Un compute pass construye la lista de secciones a dibujar. Auto prueba solo cuando el CPU parece ser el cuello de botella y mantiene el cambio únicamente si la medición mejora. | Prioridad media; requiere compute y Vulkan con draw-indirect-count. Puede empeorar si la GPU ya es el límite; no forzarlo en todos los dispositivos. |
+| Caché de block entities | Mantiene modelos estáticos (por ejemplo, cofres cerrados, campanas y macetas) en buffers por sección; invalida solo la sección afectada. | Es nueva frente a 0.7.8, pero `CacheOptions` deja estos cachés apagados por defecto (la caché de texto de carteles es anterior). No activarlos todos en 2 GB: medir VRAM y compatibilidad de packs. |
+| GPU Culling Auto | Un compute pass construye la lista de secciones a dibujar. Auto prueba solo cuando el CPU parece ser el cuello de botella y mantiene el cambio únicamente si la medición mejora. | Requiere compute, `MULTI_DRAW_INDIRECT_COUNT` y buffers compatibles. No es el antiguo `gfx/cull.rs`; puede empeorar si la GPU ya es el límite. Portar solo con medición. |
 | Parallel Tick Auto | El código de Starling incluye el pool y el modo Auto para el servidor integrado. | **No está activo en Starling Fork 0.9.1**: `FORK_PARALLEL_TICK_ENABLED = false` por la integración del dispatch tipado de hooks. |
 | Translucent batching | Agrupa agua, vidrio, hielo y otras superficies translúcidas para reducir draw calls. | No portarlo aún a móviles de 2 GB: la documentación muestra +1–15% de VRAM a distancia 32 y +5–10% a 64; los FPS publicados son de RTX 4090, no de móviles. Requiere multi-draw indirecto. |
 | Frame pacing Efficient | Duerme en vez de mantener el hilo girando al final del frame y usa intervalos de presentación regulares. | Candidato de bajo riesgo: cambia el ritmo de CPU, no los píxeles. Medir latencia y frame pacing. |
@@ -126,13 +135,14 @@ Starling 0.9.0 también redujo trabajo de menús pausados, limitó la tasa de me
 
 ## Prioridad de implementación en nuestra rama
 
-1. **P0 — Multi-draw indirecto Android Vulkan:** corrección ya preparada en `scripts/patch_android_renderer.py`. Restaura el opt-in de 0.7.7; no se activa por defecto. Solo puede usarse si se habilita `GPU_BATCHING`, el adaptador anuncia `INDIRECT_FIRST_INSTANCE` y el renderer confirma `INDIRECT_EXECUTION`. En Mali-G57 la prueba publicada favoreció los dibujos directos.
-2. **P1 — Submit Thread:** portar de forma aislada, con switch de recuperación y pruebas de orden de cola/presentación. No afirmar +5% en nuestros dispositivos hasta medirlo.
-3. **P2 — Culling asíncrono de entidades y partículas:** resultados obsoletos nunca deben ocultar entidades/partículas; conservar simulación e interacción.
-4. **P3 — Cachés de block entities:** invalidación por sección y fallback para packs/mods que requieran renderizado dinámico.
-5. **P4 — GPU Culling Auto y Parallel Tick Auto:** portar solo después de confirmar capacidades y medición CPU/GPU en el dispositivo.
-6. **Posponer — Translucent batching:** primero medir memoria GPU en Adreno/Mali de gama baja.
-7. **No aplicar como preset obligatorio:** reducción de resolución, límite de chunks, reducción de texturas, desactivar efectos, recortar hojas o imponer un techo arbitrario de workers.
+1. **P0 — Multi-draw indirecto Android Vulkan:** restaurado como opt-in de 0.7.7 en `scripts/patch_android_renderer.py`; nunca se activa por defecto. Requiere `GPU_BATCHING`, `INDIRECT_FIRST_INSTANCE` y `INDIRECT_EXECUTION`; direct draws siguen siendo el default.
+2. **P0 — Late Sky por GPU:** la misma rama cambia el default a orden normal en Mali y Late Sky en otros adaptadores, siguiendo Starling 0.9.1. Es solo orden de pases, no calidad.
+3. **P1 — PowerVR Rogue/BXM:** portar el fallback Auto→GLES, el marcador de crash y el empaquetado de variables inter-stage del PR #381.
+4. **P2 — Submit Thread:** portar de forma aislada solo si la presentación no es FIFO; switch de recuperación y medición real.
+5. **P3 — Culling asíncrono de entidades y partículas:** resultados obsoletos nunca deben ocultar entidades/partículas; conservar simulación e interacción.
+6. **P4 — GPU Culling Auto:** portar solo después de confirmar `MULTI_DRAW_INDIRECT_COUNT`, compute y cuello de botella de CPU. No restaurar el antiguo `gfx/cull.rs`.
+7. **Posponer — Cachés de block entities y Translucent batching:** primero medir VRAM en 2 GB; caches estáticos quedan off por defecto y batching translúcido puede aumentar VRAM.
+8. **No aplicar como preset obligatorio:** reducción de resolución, límite de chunks, reducción de texturas, desactivar efectos, recortar hojas o imponer un techo arbitrario de workers.
 
 ## Cómo validar la afirmación de que 0.7.7 iba más rápido
 
@@ -150,4 +160,4 @@ El objetivo de 60 FPS exige que el frame se mantenga por debajo de 16,67 ms de f
 
 ## Estado de la rama
 
-Todo este trabajo corresponde a `optimization/android-2gb-60fps-journeymap`; la rama estable no se modifica. No se ha demostrado todavía 60 FPS en un dispositivo real. La compilación ARM64 del commit anterior `33f7c3f` sí terminó correctamente y produjo un APK verificable, pero la nueva corrección de multi-draw de esta auditoría necesita su propia ejecución de CI y pruebas en hardware.
+Todo este trabajo corresponde a `optimization/android-2gb-60fps-journeymap`; la rama estable no se modifica. No se ha demostrado todavía 60 FPS en un dispositivo real. La compilación ARM64 del commit `33f7c3f` terminó correctamente y produjo un APK verificable. Los cambios nuevos de multi-draw opt-in y default de Late Sky están en CI; hasta que termine la ejecución no los considero compilados ni verificados en APK.
