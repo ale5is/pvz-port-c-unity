@@ -114,6 +114,12 @@ for source, markers, label in (
     for marker in markers:
         if marker not in source:
             blockers.append("Game streaming migration no longer anchors to the pinned Horizon policy (" + label + "): " + marker)
+clear_retry = lod_stream_patcher.find("if self.pending_lod_clear {")
+queue_gate = lod_stream_patcher.find("if self.pending_lod_clear {\\n                    // Do not enqueue new far tiles")
+upload_gate = lod_stream_patcher.find('lod_upload_new = """if !self.pending_lod_clear')
+upload_call = lod_stream_patcher.find("GameRendererBackend::upload_lods(renderer")
+if min(clear_retry, queue_gate, upload_gate, upload_call) < 0 or not (clear_retry < queue_gate < upload_gate < upload_call):
+    blockers.append("LOD clear recovery must run before new queue work and pause uploads until the clear succeeds")
 launcher = read("crates/horizon-client/src/android/launcher.rs")
 launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
