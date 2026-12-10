@@ -110,6 +110,17 @@ if camera_with_declaration not in game_text:
     game_text = game_text.replace(camera_anchor, camera_with_declaration, 1)
 elif game_text.count(camera_with_declaration) != 1:
     raise SystemExit("Game camera declaration is duplicated or outside its streaming scope")
+# Dimension/world transitions clear the native terrain residency wholesale.
+# Any queued per-column evictions from the previous world are then obsolete.
+pending_clear_old = "        self.pending_uploads.clear();"
+pending_clear_new = pending_clear_old + "\\n        self.pending_column_evictions.clear();"
+if pending_clear_old in game_text:
+    if game_text.count(pending_clear_old) != 3:
+        raise SystemExit("Expected three world/dimension terrain queue resets")
+    game_text = game_text.replace(pending_clear_old, pending_clear_new)
+elif game_text.count("self.pending_column_evictions.clear();") != 3:
+    raise SystemExit("Could not reset deferred column evictions on every world transition")
+
 burst_old = """horizon_client::spans::time("upload", || {
                     for (key, mesh) in &uploads {
                         renderer.upload(*key, mesh);
