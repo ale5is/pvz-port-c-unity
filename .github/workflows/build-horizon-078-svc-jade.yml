@@ -106,6 +106,12 @@ jobs:
       - name: Test repeated Android ABI source patching
         run: python scripts/test_android_build_patch_idempotence.py
 
+      - name: Test Android low-memory profile patch
+        run: python scripts/patch_android_low_memory.py --self-test
+
+      - name: Test Android renderer multi-draw patch
+        run: python scripts/patch_android_renderer.py --self-test
+
       - name: Test Android Submit Thread patch
         run: python scripts/patch_android_submit_thread.py --self-test
 
