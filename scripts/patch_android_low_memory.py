@@ -70,6 +70,30 @@ def patch_graphics(source: str) -> str:
     return source
 
 
+def patch_catalog(source: str) -> str:
+    return replace_idempotent(
+        source,
+        '#[serde(default = "default_true")]\n    pub fast_chunk_upload: bool,',
+        '#[serde(default)]\n    pub fast_chunk_upload: bool,',
+        "2 GiB profile Fast Chunk Upload default",
+    )
+
+
+def patch_device_preferences(source: str) -> str:
+    source = replace_idempotent(
+        source,
+        "#[derive(Clone, Copy, Default, Serialize, Deserialize)]\n#[serde(default)]\npub struct Settings {\n    pub display_hz: u16,\n    pub performance_hints: bool,\n    pub gpu_profile: bool,\n}\n\nimpl Settings {",
+        "#[derive(Clone, Copy, Serialize, Deserialize)]\n#[serde(default)]\npub struct Settings {\n    pub display_hz: u16,\n    pub performance_hints: bool,\n    pub gpu_profile: bool,\n}\n\nimpl Default for Settings {\n    fn default() -> Self {\n        Self { display_hz: 0, performance_hints: true, gpu_profile: false }\n    }\n}\n\nimpl Settings {",
+        "Android ADPF default",
+    )
+    return replace_idempotent(
+        source,
+        'self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(false);',
+        'self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(true);',
+        "Android ADPF legacy preference fallback",
+    )
+
+
 def patch_runtime(source: str) -> str:
     replacements = [
         ("if mib == 0 { 80 } else {", "if mib == 0 { 50 } else {", "Android disposable cache budget"),
@@ -84,12 +108,19 @@ def patch_tree(root: Path) -> None:
     settings = root / "crates/horizon-client-render/src/settings.rs"
     graphics = root / "crates/horizon-client-render/src/graphics.rs"
     runtime = root / "crates/horizon-client-render/src/android_runtime.rs"
-    if not settings.is_file() or not graphics.is_file() or not runtime.is_file():
-        raise SystemExit(f"Staged Horizon renderer sources not found under {root}")
+    catalog = root / "crates/horizon-client/src/android/catalog.rs"
+    device_preferences = root / "crates/horizon-client/src/android/device_preferences.rs"
+    required = (settings, graphics, runtime, catalog, device_preferences)
+    if not all(path.is_file() for path in required):
+        raise SystemExit(f"Staged Horizon Android/renderer sources not found under {root}")
     settings.write_text(patch_settings(settings.read_text(encoding="utf-8")), encoding="utf-8")
     graphics.write_text(patch_graphics(graphics.read_text(encoding="utf-8")), encoding="utf-8")
     runtime.write_text(patch_runtime(runtime.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers.", flush=True)
+    catalog.write_text(patch_catalog(catalog.read_text(encoding="utf-8")), encoding="utf-8")
+    device_preferences.write_text(
+        patch_device_preferences(device_preferences.read_text(encoding="utf-8")), encoding="utf-8"
+    )
+    print("Android low-memory defaults applied: 6/4 chunks, 60 FPS cap, 75% render scale, 96 MiB texture budget, 50 MiB disposable caches, 2 chunk workers, ADPF enabled by default and Fast Chunk Upload opt-in.", flush=True)
 
 
 def self_test() -> None:
@@ -132,9 +163,30 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
                     g.texture_budget_mib = number(g.texture_budget_mib).min(16384);
                 }
 """
+    catalog = """#[serde(default = "default_true")]
+    pub zero_latency_touch: bool,
+    #[serde(default = "default_true")]
+    pub fast_chunk_upload: bool,"""
+    device_preferences = """#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub display_hz: u16,
+    pub performance_hints: bool,
+    pub gpu_profile: bool,
+}
+
+impl Settings {
+    pub fn migrate_missing(&mut self, client: &Value, touch: &Value) {
+        if client.get("performance_hints").is_none() {
+            self.performance_hints = touch["performance_hints"].as_bool().unwrap_or(false);
+        }
+    }
+}"""
     patched_settings = patch_settings(settings)
     patched_graphics = patch_graphics(graphics)
     patched_runtime = patch_runtime(runtime)
+    patched_catalog = patch_catalog(catalog)
+    patched_device_preferences = patch_device_preferences(device_preferences)
     assert "render_distance: if cfg!(target_os = \"android\") { 6 } else { 12 }," in patched_settings
     assert "max_fps: if cfg!(target_os = \"android\") { 60 } else { 120 }," in patched_settings
     assert 'graphics_preset: (if cfg!(target_os = \"android\") { "fast" } else { "fancy" }).into(),' in patched_settings
@@ -147,6 +199,12 @@ Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     assert "g.far_detail = if cfg!(target_os = \"android\") { FarDetail::Reduced } else { FarDetail::Full };" in patched_graphics
     assert "g.texture_budget_mib = if cfg!(target_os = \"android\") && budget == 0 { 96 } else { budget };" in patched_graphics
     assert patch_settings(patched_settings) == patched_settings
+    assert '#[serde(default)]\n    pub fast_chunk_upload: bool,' in patched_catalog
+    assert '#[serde(default = "default_true")]\n    pub zero_latency_touch: bool,' in patched_catalog
+    assert "performance_hints: true" in patched_device_preferences
+    assert 'touch["performance_hints"].as_bool().unwrap_or(true)' in patched_device_preferences
+    assert patch_catalog(patched_catalog) == patched_catalog
+    assert patch_device_preferences(patched_device_preferences) == patched_device_preferences
     assert "if mib == 0 { 50 } else {" in patched_runtime
     assert "(10 << 20, 40 << 20)" in patched_runtime
     assert patch_graphics(patched_graphics) == patched_graphics
