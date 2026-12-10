@@ -89,6 +89,7 @@ def self_test() -> None:
     assert "INDIRECT_FIRST_INSTANCE" in mobile_branch
     assert "MAPPABLE_PRIMARY_BUFFERS" not in mobile_branch
     assert "INDIRECT_EXECUTION" in patched
+    assert "late_sky_on: true," in patched
     assert 'let multi_draw = !cfg!(target_os = "android")' not in patched
     assert patch(patched) == patched
     print("Android renderer patch self-test passed; indirect draws remain opt-in and capability-gated; upstream Late Sky default is preserved.")
