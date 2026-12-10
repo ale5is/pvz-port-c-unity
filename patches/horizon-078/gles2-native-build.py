@@ -15,6 +15,7 @@ destination.mkdir(parents=True, exist_ok=True)
 for name in (
     "gles2_mesh_bounds.h",
     "gles2_lod_fade.h",
+    "gles2_glint_phase.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
     "gles2_hud_renderer.h",
@@ -183,6 +184,7 @@ fn main() {
     for file in [
         "gles2_mesh_bounds.h",
         "gles2_lod_fade.h",
+        "gles2_glint_phase.h",
         "gles2_terrain_renderer.h",
         "gles2_terrain_renderer.cpp",
         "gles2_hud_renderer.h",
