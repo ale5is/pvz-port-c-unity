@@ -81,7 +81,7 @@ Auto mejora compatibilidad, especialmente en teléfonos antiguos, pero un fallba
 
 ### Regresión de compatibilidad PowerVR en 0.7.8
 
-El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mientras 0.7.7 funcionaba. Starling lo corrigió en el PR #381: detecta PowerVR Rogue antes de crear el renderer y usa GLES en modo Auto; además deja un marcador hasta que se presenta el primer frame, de modo que un crash del driver cambia a GLES en el siguiente arranque. El mismo PR empaqueta dos distancias de niebla en un `vec2` para respetar el límite de variables inter-stage de GPUs PowerVR BXM. Es una corrección de compatibilidad, no una promesa de más FPS; queda como siguiente port prioritario para cubrir móviles antiguos.
+El issue #300 documenta cierres en Vulkan con PowerVR Rogue GE8320 en 0.7.8, mientras 0.7.7 funcionaba. Starling lo corrigió en el PR #381: detecta PowerVR Rogue antes de crear el renderer y usa GLES en modo Auto; además deja un marcador hasta que se presenta el primer frame, de modo que un crash del driver cambia a GLES en el siguiente arranque. El mismo PR empaqueta dos distancias de niebla en un `vec2` para respetar el límite de variables inter-stage de GPUs PowerVR BXM. Ya portamos esa estrategia a `scripts/patch_android_powervr.py`: fallback Auto→GLES, marcador de crash y shader BXM con test WGSL. Es una corrección de compatibilidad, no una promesa de más FPS; está pendiente de pasar la nueva compilación CI.
 
 ### 8. Otras mejoras de 0.7.8 que sí conviene conservar
 
@@ -137,7 +137,7 @@ Starling 0.9.0 también redujo trabajo de menús pausados, limitó la tasa de me
 
 1. **P0 — Multi-draw indirecto Android Vulkan:** restaurado como opt-in de 0.7.7 en `scripts/patch_android_renderer.py`; nunca se activa por defecto. Requiere `GPU_BATCHING`, `INDIRECT_FIRST_INSTANCE` y `INDIRECT_EXECUTION`; direct draws siguen siendo el default.
 2. **P0 — Late Sky por GPU:** la misma rama cambia el default a orden normal en Mali y Late Sky en otros adaptadores, siguiendo Starling 0.9.1. Es solo orden de pases, no calidad.
-3. **P1 — PowerVR Rogue/BXM:** portar el fallback Auto→GLES, el marcador de crash y el empaquetado de variables inter-stage del PR #381.
+3. **P1 — PowerVR Rogue/BXM:** portado en `scripts/patch_android_powervr.py`; falta confirmar que el parche aplique sobre el árbol real y compile en CI.
 4. **P2 — Submit Thread:** portar de forma aislada solo si la presentación no es FIFO; switch de recuperación y medición real.
 5. **P3 — Culling asíncrono de entidades y partículas:** resultados obsoletos nunca deben ocultar entidades/partículas; conservar simulación e interacción.
 6. **P4 — GPU Culling Auto:** portar solo después de confirmar `MULTI_DRAW_INDIRECT_COUNT`, compute y cuello de botella de CPU. No restaurar el antiguo `gfx/cull.rs`.
@@ -160,4 +160,4 @@ El objetivo de 60 FPS exige que el frame se mantenga por debajo de 16,67 ms de f
 
 ## Estado de la rama
 
-Todo este trabajo corresponde a `optimization/android-2gb-60fps-journeymap`; la rama estable no se modifica. No se ha demostrado todavía 60 FPS en un dispositivo real. La compilación ARM64 del commit `33f7c3f` terminó correctamente y produjo un APK verificable. Los cambios nuevos de multi-draw opt-in y default de Late Sky están en CI; hasta que termine la ejecución no los considero compilados ni verificados en APK.
+Todo este trabajo corresponde a `optimization/android-2gb-60fps-journeymap`; la rama estable no se modifica. No se ha demostrado todavía 60 FPS en un dispositivo real. La compilación ARM64 del commit `33f7c3f` terminó correctamente y produjo un APK verificable. Multi-draw opt-in, default de Late Sky por GPU y recuperación PowerVR/BXM están ahora en el árbol de trabajo; los runs `48548967279` (APK ARM64) y `48548967242` (perfil/type-check) están en curso. No considero esos cambios compilados ni verificados en APK hasta que ambos terminen. El workflow del APK ya tiene un grupo de concurrencia separado para que el chequeo de perfil no lo cancele.
