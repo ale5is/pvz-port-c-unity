@@ -115,7 +115,7 @@ for source, markers, label in (
         if marker not in source:
             blockers.append("Game streaming migration no longer anchors to the pinned Horizon policy (" + label + "): " + marker)
 clear_retry = lod_stream_patcher.find("if self.pending_lod_clear {")
-queue_gate = lod_stream_patcher.find("if self.pending_lod_clear {\\n                    // Do not enqueue new far tiles")
+queue_gate = lod_stream_patcher.find("if self.pending_lod_clear {\n                    // Do not enqueue new far tiles")
 upload_gate = lod_stream_patcher.find('lod_upload_new = """if !self.pending_lod_clear')
 upload_call = lod_stream_patcher.find("GameRendererBackend::upload_lods(renderer")
 if min(clear_retry, queue_gate, upload_gate, upload_call) < 0 or not (clear_retry < queue_gate < upload_gate < upload_call):
