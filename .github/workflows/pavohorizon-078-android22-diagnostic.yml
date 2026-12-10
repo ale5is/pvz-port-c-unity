@@ -28,7 +28,7 @@ permissions:
 
 concurrency:
   group: pavo-horizon-078-android22-diagnostic
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   armv7-api22:
