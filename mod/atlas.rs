@@ -8899,6 +8899,13 @@ mod tests {
     }
 
     #[test]
+    fn minimap_upload_due_requests_initial_upload_then_waits() {
+        let mut state = State::default();
+        assert!(state.mini_upload_due());
+        assert!(!state.mini_upload_due());
+    }
+
+    #[test]
     fn switching_worlds_discards_the_previous_minimap_frame() {
         let dir = std::env::temp_dir().join(format!("atlas-world-switch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
