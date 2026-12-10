@@ -33,7 +33,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
         key: horizon_render_api::SectionKey,
         mesh: &SectionMesh,
         _eye_in_section: [f32; 3],
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::TerrainStreamBackend::upload_section(self, key, mesh);
         Ok(())
     }
@@ -42,7 +42,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
         columns: &[(i32, i32)],
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::TerrainStreamBackend::evict_columns(self, columns);
         Ok(())
     }
@@ -52,7 +52,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
         _generation: horizon_render_api::WindowGeneration,
         camera: [f64; 3],
         distance: f32,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::TerrainStreamBackend::update_occlusion(self, camera, distance);
         Ok(())
     }
@@ -62,7 +62,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
         _generation: horizon_render_api::WindowGeneration,
         _min_y: i32,
         _sections: u32,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         Ok(())
     }
 
@@ -82,7 +82,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
         columns: Option<Vec<(i32, i32)>>,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::LodStreamBackend::queue_lods(
             self, Vec::new(), Vec::new(), columns,
         );
@@ -95,7 +95,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         _expected_detail_revision: u64,
         _key: (i32, i32, i32),
         _mesh: &SectionMesh,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         Err(horizon_render_api::RenderBackendError::new(
             "WGPU far meshes must use the queued LOD upload path",
         ))
@@ -107,7 +107,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         _expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: SectionMesh,
-    ) -> Result<(), (horizon_render_api::RenderBackendError, SectionMesh)> {
+    ) -> std::result::Result<(), (horizon_render_api::RenderBackendError, SectionMesh)> {
         let level = match u8::try_from(key.2) {
             Ok(level) => level,
             Err(_) => return Err((
@@ -128,7 +128,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
         key: (i32, i32, i32),
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         let level = u8::try_from(key.2)
             .map_err(|_| horizon_render_api::RenderBackendError::new("Invalid WGPU LOD level"))?;
         horizon_render_api::LodStreamBackend::queue_lods(
@@ -144,7 +144,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
         budget: std::time::Duration,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::LodStreamBackend::upload_lods(self, budget);
         Ok(())
     }
@@ -153,7 +153,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         key: (i32, i32, i32),
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(self, generation, key)?;
         horizon_render_api::LodStreamBackend::upload_lods(self, std::time::Duration::MAX);
         Ok(())
@@ -162,7 +162,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
     fn clear_native_lods(
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
-    ) -> Result<(), horizon_render_api::RenderBackendError> {
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::LodStreamBackend::clear_lods(self);
         Ok(())
     }
