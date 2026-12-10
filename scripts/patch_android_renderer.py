@@ -1,14 +1,49 @@
 #!/usr/bin/env python3
 """Enable capability-gated indirect terrain draws on Android.
 
-Horizon already checks both INDIRECT_FIRST_INSTANCE and the adapter's
-INDIRECT_EXECUTION downlevel flag. Android was additionally hard-disabled,
-forcing one CPU-issued draw per visible section even on devices that expose
-the complete supported path. Removing only that platform veto keeps the
-existing capability fallback intact.
+Horizon previously excluded Android twice: it did not request the
+INDIRECT_FIRST_INSTANCE device feature and it vetoed multi-draw after device
+creation. This patch removes only those two platform vetoes. The feature is
+requested only when the adapter advertises it, and the renderer still checks
+INDIRECT_EXECUTION before using indirect draws. Unsupported devices retain
+the existing direct-draw fallback.
 """
 from pathlib import Path
 import sys
+
+OLD_FEATURES = '''        | (adapter.features()
+            & (if compatibility || mobile {
+                wgpu::Features::empty()
+            } else {
+                wgpu::Features::INDIRECT_FIRST_INSTANCE
+                    | if mobile {
+                        wgpu::Features::empty()
+                    } else {
+                        wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
+                    }
+            } | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::RG11B10UFLOAT_RENDERABLE
+                | wgpu::Features::SUBGROUP
+                | wgpu::Features::VERTEX_WRITABLE_STORAGE
+                | wgpu::Features::CLEAR_TEXTURE
+                | wgpu::Features::TEXTURE_ATOMIC));'''
+NEW_FEATURES = '''        | (adapter.features()
+            & (if compatibility {
+                wgpu::Features::empty()
+            } else if mobile {
+                // Request indirect first-instance only when the Android GPU exposes it.
+                // Mobile still avoids mappable primary buffers and optional shader features.
+                wgpu::Features::INDIRECT_FIRST_INSTANCE
+            } else {
+                wgpu::Features::INDIRECT_FIRST_INSTANCE | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
+            } | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::RG11B10UFLOAT_RENDERABLE
+                | wgpu::Features::SUBGROUP
+                | wgpu::Features::VERTEX_WRITABLE_STORAGE
+                | wgpu::Features::CLEAR_TEXTURE
+                | wgpu::Features::TEXTURE_ATOMIC));'''
 
 OLD = '''        let multi_draw = !cfg!(target_os = "android")
             && device
@@ -26,26 +61,38 @@ NEW = '''        let multi_draw = device
                 .flags
                 .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);'''
 
-def patch(source: str) -> str:
-    old_count, new_count = source.count(OLD), source.count(NEW)
+
+def replace_once(source: str, old: str, new: str, label: str) -> str:
+    old_count, new_count = source.count(old), source.count(new)
     if old_count == 1 and new_count == 0:
-        return source.replace(OLD, NEW, 1)
+        return source.replace(old, new, 1)
     if old_count == 0 and new_count == 1:
         return source
     raise SystemExit(
-        f"Android indirect-draw patch: expected one original or patched block "
+        f"{label}: expected one original or patched block "
         f"(original={old_count}, patched={new_count})"
     )
 
+
+def patch(source: str) -> str:
+    source = replace_once(
+        source, OLD_FEATURES, NEW_FEATURES, "Android indirect-first-instance feature request"
+    )
+    return replace_once(source, OLD, NEW, "Android indirect terrain multi-draw")
+
+
 def self_test() -> None:
     sample = OLD + "\n"
-    patched = patch(sample)
+    patched = patch(sample.replace(OLD_FEATURES, NEW_FEATURES) if OLD_FEATURES in sample else OLD_FEATURES + "\n" + OLD)
+    assert NEW_FEATURES in patched
     assert NEW in patched
-    assert patch(patched) == patched
     assert "INDIRECT_FIRST_INSTANCE" in patched
     assert "INDIRECT_EXECUTION" in patched
-    assert "!cfg!(target_os = \"android\")" not in patched
-    print("Android indirect-draw patch self-test passed; capability checks and fallback preserved.")
+    assert "else if mobile" in patched
+    assert "MAPPABLE_PRIMARY_BUFFERS" not in patched
+    assert patch(patched) == patched
+    print("Android indirect-draw patch self-test passed; feature request is capability-gated and direct-draw fallback is preserved.")
+
 
 def main() -> None:
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
@@ -57,7 +104,8 @@ def main() -> None:
     if not path.is_file():
         raise SystemExit(f"Horizon renderer source not found: {path}")
     path.write_text(patch(path.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Android renderer: enabled indirect terrain multi-draw when the GPU/device explicitly supports it; unsupported devices retain the direct-draw fallback.")
+    print("Android renderer: capability-gated indirect terrain multi-draw enabled when supported; unsupported devices retain direct draws.")
+
 
 if __name__ == "__main__":
     main()
