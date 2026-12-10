@@ -73,8 +73,8 @@ def patch_graphics(source: str) -> str:
 def patch_catalog(source: str) -> str:
     source = replace_idempotent(
         source,
-        '#[serde(default = "default_true")]\\n    pub fast_chunk_upload: bool,',
-        '#[serde(default)]\\n    pub fast_chunk_upload: bool,',
+        '#[serde(default = "default_true")]\n    pub fast_chunk_upload: bool,',
+        '#[serde(default)]\n    pub fast_chunk_upload: bool,',
         "2 GiB profile Fast Chunk Upload default",
     )
     low_memory = """        if horizon_client::android_runtime::low_memory_device() {
@@ -190,7 +190,7 @@ pub fn low_memory_device() -> bool {
 mod low_memory_device_tests {
     #[test]
     fn reads_linux_memtotal_and_classifies_conservatively() {
-        assert_eq!(super::mem_total_kib("MemTotal:        2048000 kB\\nMemFree: 100 kB"), Some(2_048_000));
+        assert_eq!(super::mem_total_kib("MemTotal:        2048000 kB\nMemFree: 100 kB"), Some(2_048_000));
         assert!(super::is_low_memory_total(Some(2_048_000)));
         assert!(super::is_low_memory_total(Some(3 * 1024 * 1024)));
         assert!(!super::is_low_memory_total(Some(4 * 1024 * 1024)));
