@@ -76,7 +76,7 @@ eviction_start = m.find("self.pending_column_evictions.extend(unloaded.iter().ma
 eviction_success = m.find("self.pending_column_evictions.clear()", eviction_start)
 if eviction_start < 0 or eviction_success < eviction_start:
     raise SystemExit("FAIL: unloaded columns must remain queued until backend eviction succeeds")
-world_reset = "self.pending_uploads.clear();\\n        self.pending_column_evictions.clear();"
+world_reset = "self.pending_uploads.clear();\n        self.pending_column_evictions.clear();"
 if m.count(world_reset) != 3:
     raise SystemExit("FAIL: deferred terrain evictions must reset on all three world/dimension transitions")
 if 'horizon-render-api = { path = "../horizon-render-api" }' not in d:
