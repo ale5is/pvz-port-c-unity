@@ -1,15 +1,15 @@
 # Android low-memory profile (2 GiB RAM target)
 
-The Android build applies a conservative first-run profile to the staged Horizon source. It does not edit the pinned upstream checkout, the desktop build, or the stable branch. The patch is idempotent and has a dedicated self-test in CI.
+The Android build applies a conservative profile to the staged Horizon source. At game startup it reads `/proc/meminfo`; devices reporting at most 3 GiB of physical RAM receive runtime caps, while devices above that threshold keep their selected graphics settings. If the memory report cannot be read, the conservative profile is used. It does not edit the pinned upstream checkout, desktop build, or stable branch. The patch is idempotent and has a dedicated self-test in CI.
 
-## First-run defaults
+## Base defaults and automatic low-memory profile
 
 | Area | Android default |
 |---|---:|
 | Render distance | 6 chunks |
 | Simulation distance | 4 chunks |
 | Frame-rate cap | 60 FPS |
-| Internal render scale | 75% |
+| World internal render scale | 75% maximum on low-memory devices; UI/HUD surface remains at native scale |
 | Texture top-mip budget | 96 MiB |
 | Chunk worker threads | 2 |
 | Mesh uploads | 8 sections / 2 MiB per frame (subject to the engine's tighter adaptive frame budget) |
