@@ -198,7 +198,14 @@ if clear_old in m:
 elif "self.pending_lod_queue = None;\n        if let Some(renderer) = &mut self.renderer" not in m:
     raise SystemExit("Could not move pending LOD reset outside renderer-present guard")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
-lod_upload_new = """let lod_upload = horizon_client::spans::time("lod_upload", || {\n                    GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))\n                });\n                if let Err(error) = lod_upload {\n                    log::warn!("Horizon: LOD upload deferred after backend error: {error}");\n                }"""
+lod_upload_new = """if !self.pending_lod_clear {
+                    let lod_upload = horizon_client::spans::time("lod_upload", || {
+                        GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))
+                    });
+                    if let Err(error) = lod_upload {
+                        log::warn!("Horizon: LOD upload deferred after backend error: {error}");
+                    }
+                }"""
 if lod_upload_old in m:
     m = m.replace(lod_upload_old, lod_upload_new, 1)
 elif lod_upload_new not in m:
