@@ -27,7 +27,13 @@ The entity radar samples the world every 100 ms instead of 50 ms, caps visible m
 
 JourneyMap's Android cache limits are also lower without deleting saved exploration: region cache 32 (desktop 160), overview cache 1,024 (desktop 4,096), biome tiles 256 (512), visible map tiles 96 (180), region reads 3 per frame (8), and shared-map region cache 2 (8). Evicted regions remain persisted on disk and are loaded again when needed. The combined theoretical cache ceilings are roughly 173 MiB lower; actual savings depend on how much of each cache is occupied.
 
-These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. The existing Android mesh/sound cache is reduced to 50 MiB total (10 MiB mesh + 40 MiB sound) for this profile; these are disposable decoded-audio and empty-mesh caches, not the total RAM or VRAM budget.
+These settings reduce both GPU work and CPU-side chunk generation/meshing pressure. The engine's existing Android upload scheduler continues to apply its frame-time-aware 1–3 ms upload budget and 1–4 MiB hard cap; the profile adds a stricter 2 MiB default cap. Fast Chunk Upload is now opt-in for this low-memory build: its 4 MiB override is not enabled by default, but users can still turn it on if chunk-upload stutter is worse than the additional per-frame memory traffic. The existing Android mesh/sound cache is reduced to 50 MiB total (10 MiB mesh + 40 MiB sound) for this profile; these are disposable decoded-audio and empty-mesh caches, not the total RAM or VRAM budget.
+
+## Android scheduler hints and upload policy
+
+Android Performance Hint Manager (ADPF) is enabled by default for new installs. On Android 13+ devices that expose the API, the client reports actual main-thread frame work against a 60 FPS target so Android can schedule CPU work more appropriately. The API is dynamically loaded; unsupported Android versions/devices simply do not create a session. Existing explicit user opt-outs remain respected. ADPF is a scheduling hint, not a frame-rate guarantee, and it does not replace GPU profiling.
+
+Detailed GPU pass profiling remains off by default because collecting extra per-pass timings has overhead. The regular Android performance report remains available for measuring CPU/GPU frame times and memory/thermal behavior.
 
 ## Compatibility and user settings
 
