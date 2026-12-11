@@ -113,6 +113,9 @@ jobs:
       - name: Test Android low-memory profile patch
         run: python scripts/patch_android_low_memory.py --self-test
 
+      - name: Test Android maximum-performance preset patch
+        run: python scripts/patch_android_full_performance.py --self-test
+
       - name: Test Android renderer multi-draw patch
         run: python scripts/patch_android_renderer.py --self-test
 
