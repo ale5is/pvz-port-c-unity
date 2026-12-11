@@ -129,7 +129,7 @@ else:
     retry_steps = (
         "self.pending_column_evictions.iter().copied().collect()",
         "GameRendererBackend::evict_columns(renderer, &pending_columns)",
-        "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\\")",
+        "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
         "return;",
         "self.pending_column_evictions.clear()",
     )
@@ -145,7 +145,7 @@ else:
     unload_steps = (
         "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
         "GameRendererBackend::evict_columns(renderer, &pending_columns)",
-        "log::warn!(\"Horizon: terrain column eviction deferred after backend error: {error}\\")",
+        "log::warn!(\"Horizon: terrain column eviction deferred after backend error: {error}\")",
         "} else {",
         "self.pending_column_evictions.clear()",
     )
