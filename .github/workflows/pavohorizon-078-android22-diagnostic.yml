@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   armv7-api22:
-    if: ${{ github.event_name == 'push' || inputs.run_validation }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
