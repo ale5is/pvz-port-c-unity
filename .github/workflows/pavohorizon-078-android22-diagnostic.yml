@@ -377,12 +377,12 @@ jobs:
           PY
 
       - name: Prepare official game tables and resources
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk
         working-directory: ${{ runner.temp }}/horizon-078
         run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
 
       - name: Build API-22 ARMv7 diagnostic APK
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           set -euo pipefail
@@ -428,7 +428,7 @@ jobs:
           sha256sum "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-ARMv7-API22-diagnostic.apk" > "$GITHUB_WORKSPACE/dist/SHA256SUMS.txt"
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_apk)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk
         with:
           name: pavohorizon-078-armv7-api22-diagnostic
           path: dist/
