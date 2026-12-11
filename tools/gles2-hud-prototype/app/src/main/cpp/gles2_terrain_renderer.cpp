@@ -23,6 +23,23 @@ void clear_gl_errors() {
     }
 }
 
+bool has_gl_extension(const char* extensions, const char* extension) {
+    if (!extensions || !extension || extension[0] == '\\0' ||
+        std::strchr(extension, ' ') != nullptr) {
+        return false;
+    }
+    const std::size_t extension_length = std::strlen(extension);
+    const char* match = extensions;
+    while ((match = std::strstr(match, extension)) != nullptr) {
+        const bool left_boundary = match == extensions || match[-1] == ' ';
+        const char next = match[extension_length];
+        const bool right_boundary = next == '\\0' || next == ' ';
+        if (left_boundary && right_boundary) return true;
+        match += extension_length;
+    }
+    return false;
+}
+
 class TerrainDrawBindings {
 public:
     TerrainDrawBindings() {
@@ -723,8 +740,7 @@ bool Gles2TerrainRenderer::create_programs() {
                       extensions_error);
         return false;
     }
-    const bool derivatives = extensions &&
-        std::strstr(extensions, "GL_OES_standard_derivatives") != nullptr;
+    const bool derivatives = has_gl_extension(extensions, "GL_OES_standard_derivatives");
     const auto prepare_fragment = [derivatives](const char* source) {
         std::string prepared(source);
         const std::size_t version_end = prepared.find('\n');
