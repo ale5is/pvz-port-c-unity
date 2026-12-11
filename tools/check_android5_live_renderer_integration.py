@@ -1639,7 +1639,9 @@ else:
     partial_frame = native_build[partial_start:partial_end]
     rejected_frame_inputs = (
         "let unsupported = if frame.title",
-        "else if frame.end_sky",
+        "else if frame.end_sky || frame.end_sky_sprite.is_some()",
+        "else if frame.skybox || frame.sky_blocked || frame.dark_disc",
+        "else if frame.environment_fog.is_some() || frame.fog.is_some()",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty() || !frame.outline.is_empty()",
