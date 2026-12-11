@@ -150,7 +150,7 @@ impl Preset {
         }
     }
 }
-    match preset {
+        match preset {
             Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
     g.preset = preset;
     g.cave_culling = true;
