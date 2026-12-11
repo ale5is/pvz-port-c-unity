@@ -24,7 +24,7 @@ void clear_gl_errors() {
 }
 
 bool has_gl_extension(const char* extensions, const char* extension) {
-    if (!extensions || !extension || extension[0] == '\\0' ||
+    if (!extensions || !extension || extension[0] == '\0' ||
         std::strchr(extension, ' ') != nullptr) {
         return false;
     }
@@ -33,7 +33,7 @@ bool has_gl_extension(const char* extensions, const char* extension) {
     while ((match = std::strstr(match, extension)) != nullptr) {
         const bool left_boundary = match == extensions || match[-1] == ' ';
         const char next = match[extension_length];
-        const bool right_boundary = next == '\\0' || next == ' ';
+        const bool right_boundary = next == '\0' || next == ' ';
         if (left_boundary && right_boundary) return true;
         match += extension_length;
     }
