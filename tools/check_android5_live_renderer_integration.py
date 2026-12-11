@@ -108,7 +108,7 @@ lod_stream_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
 metrics_patcher = read_repo("patches/horizon-078/renderer-metrics-api.py")
 for source, markers, label in (
     (terrain_stream_patcher, ("renderer.upload(*key, mesh);", "renderer.upload(key, &mesh);", "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));", "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))", "self.pending_column_evictions.clear()"), "terrain streaming"),
-    (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)", "pending_lod_queue: Option<GameLodQueueFailure>", "pending_lod_queue: None,", "pending_lod_clear: bool", "pending_lod_clear: false,", "if self.pending_lod_clear", "if !self.pending_lod_clear", "self.pending_lod_clear = true;", "pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>", "pending_column_evictions: Default::default(),", "if let Some(pending) = self.pending_lod_queue.take()", "pending.meshes", "pending.removed", "self.pending_lod_queue = Some(failure)", "self.pending_lod_queue = None;\\n        self.pending_lod_clear = true;\\n        if let Some(renderer) = &mut self.renderer"), "LOD streaming"),
+    (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)", "pending_lod_queue: Option<GameLodQueueFailure>", "pending_lod_queue: None,", "pending_lod_clear: bool", "pending_lod_clear: false,", "if self.pending_lod_clear", "if !self.pending_lod_clear", "self.pending_lod_clear = true;", "pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>", "pending_column_evictions: Default::default(),", "if let Some(pending) = self.pending_lod_queue.take()", "pending.meshes", "pending.removed", "self.pending_lod_queue = Some(failure)", "self.pending_lod_queue = None;\n        self.pending_lod_clear = true;\n        if let Some(renderer) = &mut self.renderer"), "LOD streaming"),
     (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
 ):
     for marker in markers:
@@ -118,10 +118,12 @@ for source, markers, label in (
 # uploads. Otherwise a stale removal can delete a column that was reloaded
 # while EGL was unavailable. Verify both the early retry and the unload path.
 camera_decl_start = terrain_stream_patcher.find('camera_with_declaration = """')
-camera_decl_end = terrain_stream_patcher.find('"""', camera_decl_start + len('camera_with_declaration = """'))
+camera_decl_end = terrain_stream_patcher.find("if camera_with_declaration not in game_text", camera_decl_start)
 if camera_decl_start < 0 or camera_decl_end < 0:
     blockers.append("Cannot isolate the Game renderer streaming entry block")
 else:
+    # The patcher composes camera_with_declaration from two adjacent triple-
+    # quoted strings plus camera_declaration; inspect the complete expression.
     retry_block = terrain_stream_patcher[camera_decl_start:camera_decl_end]
     terrain_retry = retry_block.find("if !self.pending_column_evictions.is_empty()")
     if terrain_retry < 0:
