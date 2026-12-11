@@ -18,7 +18,6 @@ REPLACEMENTS = (
         """pub const ALL: [Preset; 5] = [
         Preset::Performance,""",
         """pub const ALL: [Preset; 6] = [
-        Preset::FullPerformance,
         Preset::Performance,""",
         "preset choices",
     ),
@@ -66,6 +65,34 @@ REPLACEMENTS = (
     g.weather = preset != Preset::FullPerformance;
     // Resolution scale is intentionally not assigned: this preset never changes it.""",
         "maximum-performance renderer settings",
+    ),
+    (
+        """#[cfg(test)]
+mod tests {
+    use super::*;
+""",
+        """#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maximum_performance_keeps_resolution_and_disables_costly_effects() {
+        let mut settings = crate::settings::Settings::default();
+        settings.horizon.resolution_scale = 137;
+        apply_preset(Preset::FullPerformance, &mut settings);
+        assert_eq!(settings.horizon.resolution_scale, 137);
+        assert_eq!(settings.render_distance, 2);
+        assert_eq!(settings.simulation_distance, 2);
+        assert_eq!(settings.particles, 2);
+        assert_eq!(settings.clouds, "false");
+        assert!(!settings.entity_shadows);
+        assert!(!settings.horizon.animated_textures);
+        assert!(!settings.horizon.weather);
+        assert_eq!(settings.horizon.chunk_updates, 4);
+        assert_eq!(settings.horizon.upload_budget_kib, 2048);
+    }
+""",
+        "maximum-performance regression test",
     ),
 )
 
@@ -124,6 +151,8 @@ impl Preset {
     g.weather = true;"""
     patched = patch(sample)
     assert "Preset::FullPerformance" in patched
+    assert "Preset::Performance,\\n        Preset::Balanced" in patched
+    assert "maximum_performance_keeps_resolution_and_disables_costly_effects" in patched
     assert "Maximum Performance" in patched
     assert "animated_textures = preset != Preset::FullPerformance" in patched
     assert "upload_budget_kib = if preset == Preset::FullPerformance { 2048 }" in patched
