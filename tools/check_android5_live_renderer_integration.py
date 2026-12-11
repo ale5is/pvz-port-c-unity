@@ -117,12 +117,15 @@ for source, markers, label in (
 # Deferred terrain-column evictions must be retried before any new section
 # uploads. Otherwise a stale removal can delete a column that was reloaded
 # while EGL was unavailable. Verify both the early retry and the unload path.
-terrain_retry = terrain_stream_patcher.find("if !self.pending_column_evictions.is_empty()")
-terrain_retry_end = terrain_stream_patcher.find("let (far_distance, far_reduced)", terrain_retry)
-if terrain_retry < 0 or terrain_retry_end < 0:
-    blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
+camera_decl_start = terrain_stream_patcher.find('camera_with_declaration = """')
+camera_decl_end = terrain_stream_patcher.find('"""', camera_decl_start + len('camera_with_declaration = """'))
+if camera_decl_start < 0 or camera_decl_end < 0:
+    blockers.append("Cannot isolate the Game renderer streaming entry block")
 else:
-    retry_block = terrain_stream_patcher[terrain_retry:terrain_retry_end]
+    retry_block = terrain_stream_patcher[camera_decl_start:camera_decl_end]
+    terrain_retry = retry_block.find("if !self.pending_column_evictions.is_empty()")
+    if terrain_retry < 0:
+        blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
     retry_steps = (
         "self.pending_column_evictions.iter().copied().collect()",
         "GameRendererBackend::evict_columns(renderer, &pending_columns)",
