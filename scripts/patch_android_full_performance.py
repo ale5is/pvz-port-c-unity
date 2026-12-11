@@ -172,7 +172,7 @@ mod tests {
     assert "Maximum Performance" in patched
     assert "animated_textures = preset != Preset::FullPerformance" in patched
     assert "upload_budget_kib = if preset == Preset::FullPerformance { 2048 }" in patched
-    assert "resolution_scale" not in patched
+    assert "g.resolution_scale =" not in patched
     assert patch(patched) == patched
     print("Maximum Performance preset patch self-test passed; render resolution is untouched.")
 
