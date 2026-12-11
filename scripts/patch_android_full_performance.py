@@ -84,8 +84,6 @@ mod tests {
 """,
         """#[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn maximum_performance_keeps_resolution_and_disables_costly_effects() {
         let mut settings = crate::settings::Settings::default();
@@ -103,6 +101,7 @@ mod tests {
         assert_eq!(settings.horizon.chunk_updates, 4);
         assert_eq!(settings.horizon.upload_budget_kib, 2048);
     }
+    use super::*;
 """,
         "maximum-performance regression test",
     ),
