@@ -9071,6 +9071,7 @@ def main():
     ])
     copy_prepared_data(source, stage)
     run([sys.executable, ROOT / "scripts/patch_android_low_memory.py", stage])
+    run([sys.executable, ROOT / "scripts/patch_android_full_performance.py", stage])
     run([sys.executable, ROOT / "scripts/patch_android_renderer.py", stage])
     run([sys.executable, ROOT / "scripts/patch_android_submit_thread.py", stage])
     run([sys.executable, ROOT / "scripts/patch_android_powervr.py", stage])
