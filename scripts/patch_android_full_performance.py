@@ -52,7 +52,7 @@ REPLACEMENTS = (
         """        match preset {
             Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),""",
         """        match preset {
-            Preset::FullPerformance => (2, 2, "false", 2, false, 0, 0, 0.25, false, 0),
+            Preset::FullPerformance => (2, 5, "false", 2, false, 0, 0, 0.25, false, 0),
             Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),""",
         "maximum-performance vanilla settings",
     ),
@@ -65,7 +65,14 @@ REPLACEMENTS = (
     g.sky = true;
     g.fog = true;
     g.weather = true;""",
-        """    g.preset = preset;
+        """    if preset == Preset::FullPerformance {
+        s.smooth_lighting = false;
+        s.chunk_fade = 0.0;
+        s.vignette = false;
+        s.improved_transparency = false;
+        s.menu_blur = 0;
+    }
+    g.preset = preset;
     g.cave_culling = true;
     g.entity_culling = preset == Preset::FullPerformance;
     g.animated_textures = preset != Preset::FullPerformance;
@@ -77,6 +84,10 @@ REPLACEMENTS = (
     g.sky = preset != Preset::FullPerformance;
     g.fog = preset != Preset::FullPerformance;
     g.weather = preset != Preset::FullPerformance;
+    g.dither_cutout_mips = false;
+    g.fxaa = false;
+    g.taa = false;
+    g.hdr = false;
     // Resolution scale is intentionally not assigned: this preset never changes it.""",
         "maximum-performance renderer settings",
     ),
@@ -96,15 +107,24 @@ mod tests {
         assert_eq!(settings.horizon.resolution_scale, 137);
         assert_eq!(settings.horizon.lod_distance, 0);
         assert_eq!(settings.render_distance, 2);
-        assert_eq!(settings.simulation_distance, 2);
+        assert_eq!(settings.simulation_distance, 5);
         assert_eq!(settings.particles, 2);
         assert_eq!(settings.clouds, "false");
+        assert!(!settings.smooth_lighting);
+        assert_eq!(settings.chunk_fade, 0.0);
+        assert!(!settings.vignette);
+        assert!(!settings.improved_transparency);
+        assert_eq!(settings.menu_blur, 0);
         assert!(!settings.entity_shadows);
         assert!(settings.horizon.entity_culling);
         assert!(!settings.horizon.animated_textures);
         assert!(!settings.horizon.sky);
         assert!(!settings.horizon.fog);
         assert!(!settings.horizon.weather);
+        assert!(!settings.horizon.dither_cutout_mips);
+        assert!(!settings.horizon.fxaa);
+        assert!(!settings.horizon.taa);
+        assert!(!settings.horizon.hdr);
         assert_eq!(settings.horizon.chunk_updates, 4);
         assert_eq!(settings.horizon.upload_budget_kib, 2048);
     }
@@ -179,6 +199,8 @@ mod tests {
     assert "Maximum Performance" in patched
     assert "animated_textures = preset != Preset::FullPerformance" in patched
     assert "upload_budget_kib = if preset == Preset::FullPerformance { 2048 }" in patched
+    assert "s.smooth_lighting = false" in patched
+    assert "g.taa = false" in patched
     assert "g.resolution_scale =" not in patched
     assert patch(patched) == patched
     print("Maximum Performance preset patch self-test passed; render resolution is untouched.")
