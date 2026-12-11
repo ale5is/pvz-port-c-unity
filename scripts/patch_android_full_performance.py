@@ -67,7 +67,7 @@ REPLACEMENTS = (
     g.weather = true;""",
         """    g.preset = preset;
     g.cave_culling = true;
-    g.entity_culling = true;
+    g.entity_culling = preset == Preset::FullPerformance;
     g.animated_textures = preset != Preset::FullPerformance;
     g.chunk_updates = if preset == Preset::FullPerformance { 4 } else { 0 };
     g.upload_budget_kib = if preset == Preset::FullPerformance { 2048 } else { 0 };
@@ -97,6 +97,7 @@ mod tests {
         assert_eq!(settings.particles, 2);
         assert_eq!(settings.clouds, "false");
         assert!(!settings.entity_shadows);
+        assert!(settings.horizon.entity_culling);
         assert!(!settings.horizon.animated_textures);
         assert!(!settings.horizon.weather);
         assert_eq!(settings.horizon.chunk_updates, 4);
@@ -166,7 +167,7 @@ mod tests {
 """
     patched = patch(sample)
     assert "Preset::FullPerformance" in patched
-    assert "Preset::Performance,\\n        Preset::Balanced" in patched
+    assert "Preset::Performance,\n        Preset::Balanced" in patched
     assert "maximum_performance_keeps_resolution_and_disables_costly_effects" in patched
     assert "Maximum Performance" in patched
     assert "animated_textures = preset != Preset::FullPerformance" in patched
