@@ -78,9 +78,6 @@ REPLACEMENTS = (
     }
     g.preset = preset;
     g.cave_culling = true;
-    if preset == Preset::FullPerformance {
-        g.entity_culling = true;
-    }
     g.animated_textures = preset != Preset::FullPerformance;
     g.chunk_updates = if preset == Preset::FullPerformance { 4 } else { 0 };
     g.upload_budget_kib = if preset == Preset::FullPerformance { 2048 } else { 0 };
@@ -129,6 +126,14 @@ mod tests {
         assert!(!settings.horizon.hdr);
         assert_eq!(settings.horizon.chunk_updates, 4);
         assert_eq!(settings.horizon.upload_budget_kib, 2048);
+    }
+
+    #[test]
+    fn maximum_performance_preserves_explicit_entity_culling_choice() {
+        let mut settings = crate::settings::Settings::default();
+        settings.horizon.entity_culling = false;
+        apply_preset(Preset::FullPerformance, &mut settings);
+        assert!(!settings.horizon.entity_culling);
     }
 
     #[test]
@@ -222,6 +227,7 @@ mod tests {
     assert "s.smooth_lighting = false" in patched
     assert "g.taa = false" in patched
     assert "standard_preset_preserves_user_effect_settings" in patched
+    assert "maximum_performance_preserves_explicit_entity_culling_choice" in patched
     assert "g.entity_culling = preset == Preset::FullPerformance" not in patched
     assert "g.resolution_scale =" not in patched
     assert patch(patched) == patched
