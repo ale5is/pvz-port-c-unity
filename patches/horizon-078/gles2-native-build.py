@@ -2043,8 +2043,12 @@ impl Runtime {
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
             Some("title panorama frames")
-        } else if frame.end_sky {
-            Some("the End skybox")
+        } else if frame.end_sky || frame.end_sky_sprite.is_some() {
+            Some("the End skybox or End sky sprite")
+        } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
+            Some("the vanilla sky dome, sky occlusion, or dark disc")
+        } else if frame.environment_fog.is_some() || frame.fog.is_some() {
+            Some("dimension-specific or camera-state fog")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if frame.entities.iter().any(|vertex| {
