@@ -167,6 +167,7 @@ mod tests {
     patched = patch(sample)
     assert "Preset::FullPerformance" in patched
     assert "Preset::Performance,\n        Preset::Balanced" in patched
+    assert "Preset::Quality,\n        Preset::FullPerformance,\n        Preset::Ultra" in patched
     assert "maximum_performance_keeps_resolution_and_disables_costly_effects" in patched
     assert "Maximum Performance" in patched
     assert "animated_textures = preset != Preset::FullPerformance" in patched
