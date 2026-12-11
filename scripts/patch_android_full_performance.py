@@ -16,9 +16,20 @@ REPLACEMENTS = (
     ),
     (
         """pub const ALL: [Preset; 5] = [
-        Preset::Performance,""",
+        Preset::Performance,
+        Preset::Balanced,
+        Preset::Quality,
+        Preset::Ultra,
+        Preset::Custom,
+    ];""",
         """pub const ALL: [Preset; 6] = [
-        Preset::Performance,""",
+        Preset::Performance,
+        Preset::Balanced,
+        Preset::Quality,
+        Preset::Ultra,
+        Preset::FullPerformance,
+        Preset::Custom,
+    ];""",
         "preset choices",
     ),
     (
@@ -148,7 +159,11 @@ impl Preset {
     g.upload_budget_kib = 0;
     g.sky = true;
     g.fog = true;
-    g.weather = true;"""
+    g.weather = true;
+#[cfg(test)]
+mod tests {
+    use super::*;
+"""
     patched = patch(sample)
     assert "Preset::FullPerformance" in patched
     assert "Preset::Performance,\\n        Preset::Balanced" in patched
