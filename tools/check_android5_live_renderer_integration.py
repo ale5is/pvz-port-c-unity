@@ -27,7 +27,10 @@ streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGR
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 
 diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
+validation_job_condition = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
+if diagnostic_workflow.count(validation_job_condition) != 1:
+    blockers.append("Android ARMv7 cross-compilation must wait for an explicit manual validation dispatch; source pushes must not start a non-playable build")
 if diagnostic_workflow.count(diagnostic_only_condition) != 3:
     blockers.append("Diagnostic APK preparation, packaging and upload must require an explicit manual diagnostic dispatch; pushes may only validate")
 for step_name in (
