@@ -71,6 +71,10 @@ REPLACEMENTS = (
         s.vignette = false;
         s.improved_transparency = false;
         s.menu_blur = 0;
+        g.dither_cutout_mips = false;
+        g.fxaa = false;
+        g.taa = false;
+        g.hdr = false;
     }
     g.preset = preset;
     g.cave_culling = true;
@@ -84,10 +88,6 @@ REPLACEMENTS = (
     g.sky = preset != Preset::FullPerformance;
     g.fog = preset != Preset::FullPerformance;
     g.weather = preset != Preset::FullPerformance;
-    g.dither_cutout_mips = false;
-    g.fxaa = false;
-    g.taa = false;
-    g.hdr = false;
     // Resolution scale is intentionally not assigned: this preset never changes it.""",
         "maximum-performance renderer settings",
     ),
