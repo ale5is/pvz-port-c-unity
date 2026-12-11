@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Add an explicit maximum-performance preset without touching render resolution."""
+from pathlib import Path
+import sys
+
+REPLACEMENTS = (
+    (
+        """pub enum Preset {
+    Performance,
+    Balanced,""",
+        """pub enum Preset {
+    FullPerformance,
+    Performance,
+    Balanced,""",
+        "preset enum",
+    ),
+    (
+        """pub const ALL: [Preset; 5] = [
+        Preset::Performance,""",
+        """pub const ALL: [Preset; 6] = [
+        Preset::FullPerformance,
+        Preset::Performance,""",
+        "preset choices",
+    ),
+    (
+        """        match self {
+            Preset::Performance => "performance",""",
+        """        match self {
+            Preset::FullPerformance => "full_performance",
+            Preset::Performance => "performance",""",
+        "preset serialization name",
+    ),
+    (
+        """        match self {
+            Preset::Performance => "Performance",""",
+        """        match self {
+            Preset::FullPerformance => "Maximum Performance",
+            Preset::Performance => "Performance",""",
+        "preset menu label",
+    ),
+    (
+        """        match preset {
+            Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),""",
+        """        match preset {
+            Preset::FullPerformance => (2, 2, "false", 2, false, 0, 0, 0.25, false, 0),
+            Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),""",
+        "maximum-performance vanilla settings",
+    ),
+    (
+        """    g.preset = preset;
+    g.cave_culling = true;
+    g.animated_textures = true;
+    g.chunk_updates = 0;
+    g.upload_budget_kib = 0;
+    g.sky = true;
+    g.fog = true;
+    g.weather = true;""",
+        """    g.preset = preset;
+    g.cave_culling = true;
+    g.entity_culling = true;
+    g.animated_textures = preset != Preset::FullPerformance;
+    g.chunk_updates = if preset == Preset::FullPerformance { 4 } else { 0 };
+    g.upload_budget_kib = if preset == Preset::FullPerformance { 2048 } else { 0 };
+    g.sky = true;
+    g.fog = true;
+    g.weather = preset != Preset::FullPerformance;
+    // Resolution scale is intentionally not assigned: this preset never changes it.""",
+        "maximum-performance renderer settings",
+    ),
+)
+
+def replace_once(source: str, old: str, new: str, label: str) -> str:
+    old_count, new_count = source.count(old), source.count(new)
+    if old_count == 1 and new_count == 0:
+        return source.replace(old, new, 1)
+    if old_count == 0 and new_count == 1:
+        return source
+    raise SystemExit(f"{label}: expected one original or patched block (original={old_count}, patched={new_count})")
+
+def patch(source: str) -> str:
+    for old, new, label in REPLACEMENTS:
+        source = replace_once(source, old, new, label)
+    return source
+
+def self_test() -> None:
+    sample = """pub enum Preset {
+    Performance,
+    Balanced,
+    Quality,
+    Ultra,
+    #[default]
+    Custom,
+}
+impl Preset {
+    pub const ALL: [Preset; 5] = [
+        Preset::Performance,
+        Preset::Balanced,
+        Preset::Quality,
+        Preset::Ultra,
+        Preset::Custom,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Performance => "performance",
+            Preset::Balanced => "balanced",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Preset::Performance => "Performance",
+            Preset::Balanced => "Balanced",
+        }
+    }
+}
+    match preset {
+            Preset::Performance => (8, 6, "false", 2, false, 0, 0, 0.5, false, 3),
+    g.preset = preset;
+    g.cave_culling = true;
+    g.animated_textures = true;
+    g.chunk_updates = 0;
+    g.upload_budget_kib = 0;
+    g.sky = true;
+    g.fog = true;
+    g.weather = true;"""
+    patched = patch(sample)
+    assert "Preset::FullPerformance" in patched
+    assert "Maximum Performance" in patched
+    assert "animated_textures = preset != Preset::FullPerformance" in patched
+    assert "upload_budget_kib = if preset == Preset::FullPerformance { 2048 }" in patched
+    assert "resolution_scale" not in patched
+    assert patch(patched) == patched
+    print("Maximum Performance preset patch self-test passed; render resolution is untouched.")
+
+def main() -> None:
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        self_test()
+        return
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: patch_android_full_performance.py HORIZON_STAGE | --self-test")
+    path = Path(sys.argv[1]).resolve() / "crates/horizon-client-render/src/graphics.rs"
+    if not path.is_file():
+        raise SystemExit(f"Graphics settings source not found: {path}")
+    original = path.read_text(encoding="utf-8")
+    patched = patch(original)
+    if patched != original:
+        path.write_text(patched, encoding="utf-8")
+    print("Maximum Performance preset added; resolution scale is preserved.")
+
+if __name__ == "__main__":
+    main()
