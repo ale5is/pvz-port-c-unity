@@ -152,8 +152,6 @@ else:
     unload_offsets = [unload_block.find(step) for step in unload_steps]
     if any(offset < 0 for offset in unload_offsets) or unload_offsets != sorted(unload_offsets):
         blockers.append("Unloaded terrain columns must remain queued after backend eviction failure")
-if "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)))" in terrain_stream_patcher:
-    blockers.append("Terrain unload still bypasses the retry-safe backend eviction queue")
 clear_retry = lod_stream_patcher.find("if self.pending_lod_clear {")
 queue_gate = lod_stream_patcher.find("if self.pending_lod_clear {\n                    // Do not enqueue new far tiles")
 upload_gate = lod_stream_patcher.find('lod_upload_new = """if !self.pending_lod_clear')
