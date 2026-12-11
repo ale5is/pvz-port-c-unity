@@ -279,8 +279,8 @@ def self_test() -> None:
     settings = "render_distance: 12,\\nsimulation_distance: 12,\\nmax_fps: 120,\\n"
     graphics = (
         "entity_culling: false,\n"
-        "chunk_updates: 0,\n"
-        "upload_budget_kib: 0,\n"
+        "            chunk_updates: 0,\n"
+        "            upload_budget_kib: 0,\n"
         + OLD_CULL_PARSER
         + "\\nresolution_scale: 100,\\n"
     )
