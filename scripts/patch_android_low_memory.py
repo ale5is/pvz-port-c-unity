@@ -57,15 +57,7 @@ def patch_graphics(source: str) -> str:
     source = replace_idempotent(
         source, OLD_CULL_PARSER, NEW_CULL_PARSER, "respect saved Android culling settings"
     )
-    # Bound mesh-upload bursts on Android without changing mesh detail, view distance or resolution.
-    return replace_idempotent(
-        source,
-        """            chunk_updates: 0,
-            upload_budget_kib: 0,""",
-        """            chunk_updates: if cfg!(target_os = "android") { 8 } else { 0 },
-            upload_budget_kib: if cfg!(target_os = "android") { 8192 } else { 0 },""",
-        "Android frame-local mesh upload budget",
-    )
+    return source
 
 
 def patch_catalog(source: str) -> str:
@@ -279,8 +271,6 @@ def self_test() -> None:
     settings = "render_distance: 12,\\nsimulation_distance: 12,\\nmax_fps: 120,\\n"
     graphics = (
         "entity_culling: false,\n"
-        "            chunk_updates: 0,\n"
-        "            upload_budget_kib: 0,\n"
         + OLD_CULL_PARSER
         + "\\nresolution_scale: 100,\\n"
     )
@@ -291,8 +281,6 @@ def self_test() -> None:
     assert NEW_CULL_PARSER in patched_graphics
     assert OLD_CULL_PARSER not in patched_graphics
     assert "resolution_scale: 100," in patched_graphics
-    assert 'chunk_updates: if cfg!(target_os = "android") { 8 } else { 0 }' in patched_graphics
-    assert 'upload_budget_kib: if cfg!(target_os = "android") { 8192 } else { 0 }' in patched_graphics
     assert patch_graphics(patched_graphics) == patched_graphics
     patched_runtime = patch_runtime(runtime)
     assert "pub fn low_memory_device() -> bool" in patched_runtime
