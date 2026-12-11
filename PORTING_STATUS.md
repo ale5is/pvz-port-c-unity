@@ -1,5 +1,13 @@
 # Port status — PavoHorizon Android
 
+## Android performance work
+- Goal: preserve the normal visual preset and improve CPU/GPU frame times without silently lowering render resolution.
+- A separate **Maximum Performance** preset is added by `scripts/patch_android_full_performance.py`: render/simulation distance 2, clouds/particles/entity shadows/weather radius/animated textures off or minimal, entity and cave culling on, 4 chunk uploads per frame and a 2 MiB upload budget. It deliberately does not assign `resolution_scale`, so the user's current resolution remains unchanged.
+- Existing Android optimizations retained: low-memory device detection, memory-pressure cleanup for decoded audio and optional render targets, Android entity culling defaults that respect saved choices, ADPF performance hints, capability-gated indirect terrain draws, PowerVR Rogue Vulkan fallback, and an opt-in submit worker guarded away from VSync/readback/diagnostic frames.
+- Starling's upstream performance notes were reviewed. They report that GPU occlusion culling did not improve the measured Adreno 740 case and could leave terrain missing, per-section indirect draws regressed an Adreno 710 result, and removing shader discard was not worth the broad rendering risk. Those paths are not enabled blindly.
+- Remaining high-value candidates from Starling: bounded remote chunk-packet processing (4 ms/frame), adaptive mesh-upload budgeting (2–8 ms and byte caps), far-terrain LOD rings and greedy meshing. The last two alter geometry/detail and require separate visual A/B checks; the packet/upload budgets need an API-80 port against the pinned 0.7.8 source before integration.
+- Do not lower resolution in either preset. Compare performance with the same world, route, camera, render distance, display refresh and build profile; capture frame time/1% lows, CPU/GPU times, chunk backlog, upload bytes and memory. Do not use a quick opt-level-1 check build as a performance benchmark.
+
 ## Simple Voice Chat
 - API-80 adapters for key, command, frame and native mod networking hooks.
 - Receives standard `voicechat:*` custom payloads from Java servers and sends raw serverbound payloads through the pinned Horizon 0.7.8 connection.
