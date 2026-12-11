@@ -60,8 +60,10 @@ def patch_graphics(source: str) -> str:
     # Bound mesh-upload bursts on Android without changing mesh detail, view distance or resolution.
     return replace_idempotent(
         source,
-        "            chunk_updates: 0,\\n            upload_budget_kib: 0,",
-        '            chunk_updates: if cfg!(target_os = "android") { 8 } else { 0 },\\n            upload_budget_kib: if cfg!(target_os = "android") { 8192 } else { 0 },',
+        """            chunk_updates: 0,
+            upload_budget_kib: 0,""",
+        """            chunk_updates: if cfg!(target_os = "android") { 8 } else { 0 },
+            upload_budget_kib: if cfg!(target_os = "android") { 8192 } else { 0 },""",
         "Android frame-local mesh upload budget",
     )
 
@@ -276,9 +278,9 @@ def patch_tree(root: Path) -> None:
 def self_test() -> None:
     settings = "render_distance: 12,\\nsimulation_distance: 12,\\nmax_fps: 120,\\n"
     graphics = (
-        "entity_culling: false,\\n"
-        "chunk_updates: 0,\\n"
-        "upload_budget_kib: 0,\\n"
+        "entity_culling: false,\n"
+        "chunk_updates: 0,\n"
+        "upload_budget_kib: 0,\n"
         + OLD_CULL_PARSER
         + "\\nresolution_scale: 100,\\n"
     )
