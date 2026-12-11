@@ -26,6 +26,21 @@ game = read("crates/horizon-client/src/game.rs")
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 
+diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
+diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
+if diagnostic_workflow.count(diagnostic_only_condition) != 3:
+    blockers.append("Diagnostic APK preparation, packaging and upload must require an explicit manual diagnostic dispatch; pushes may only validate")
+for step_name in (
+    "Prepare official game tables and resources",
+    "Build API-22 ARMv7 diagnostic APK",
+    "uses: actions/upload-artifact@v4",
+):
+    step_start = diagnostic_workflow.find(step_name)
+    if step_start < 0:
+        blockers.append("Diagnostic workflow is missing expected step: " + step_name)
+    elif diagnostic_workflow.find("if: github.event_name == 'push'", step_start, diagnostic_workflow.find("\n      - ", step_start + 1)) >= 0:
+        blockers.append("A source push can still package diagnostic output at step: " + step_name)
+
 native_build_lifecycle = read_repo("patches/horizon-078/gles2-native-build.py")
 egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp")
 native_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
