@@ -114,6 +114,43 @@ for source, markers, label in (
     for marker in markers:
         if marker not in source:
             blockers.append("Game streaming migration no longer anchors to the pinned Horizon policy (" + label + "): " + marker)
+# Deferred terrain-column evictions must be retried before any new section
+# uploads. Otherwise a stale removal can delete a column that was reloaded
+# while EGL was unavailable. Verify both the early retry and the unload path.
+terrain_retry = terrain_stream_patcher.find("if !self.pending_column_evictions.is_empty()")
+terrain_retry_end = terrain_stream_patcher.find("let (far_distance, far_reduced)", terrain_retry)
+if terrain_retry < 0 or terrain_retry_end < 0:
+    blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
+else:
+    retry_block = terrain_stream_patcher[terrain_retry:terrain_retry_end]
+    retry_steps = (
+        "self.pending_column_evictions.iter().copied().collect()",
+        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "log::warn!(\\"Horizon: terrain column eviction retry deferred: {error}\\")",
+        "return;",
+        "self.pending_column_evictions.clear()",
+    )
+    retry_offsets = [retry_block.find(step) for step in retry_steps]
+    if any(offset < 0 for offset in retry_offsets) or retry_offsets != sorted(retry_offsets):
+        blockers.append("Terrain eviction retry must retain failures, stop new uploads, and clear only after success")
+unload_start = terrain_stream_patcher.find('spent_new = """')
+unload_end = terrain_stream_patcher.find('"""', unload_start + len('spent_new = """'))
+if unload_start < 0 or unload_end < 0:
+    blockers.append("Cannot isolate deferred terrain-column unload handling")
+else:
+    unload_block = terrain_stream_patcher[unload_start:unload_end]
+    unload_steps = (
+        "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
+        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "log::warn!(\\"Horizon: terrain column eviction deferred after backend error: {error}\\")",
+        "} else {",
+        "self.pending_column_evictions.clear()",
+    )
+    unload_offsets = [unload_block.find(step) for step in unload_steps]
+    if any(offset < 0 for offset in unload_offsets) or unload_offsets != sorted(unload_offsets):
+        blockers.append("Unloaded terrain columns must remain queued after backend eviction failure")
+if "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)))" in terrain_stream_patcher:
+    blockers.append("Terrain unload still bypasses the retry-safe backend eviction queue")
 clear_retry = lod_stream_patcher.find("if self.pending_lod_clear {")
 queue_gate = lod_stream_patcher.find("if self.pending_lod_clear {\n                    // Do not enqueue new far tiles")
 upload_gate = lod_stream_patcher.find('lod_upload_new = """if !self.pending_lod_clear')
