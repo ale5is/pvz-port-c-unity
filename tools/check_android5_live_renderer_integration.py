@@ -1627,6 +1627,38 @@ required_passes = ("sky", "fog", "entities", "weather", "dynamic_lights", "cloud
 missing = [name for name in required_passes if name not in frame]
 if missing:
     blockers.append("Pinned Frame contract lacks expected pass inputs: " + ", ".join(missing))
+# The currently implemented GLES2 transaction is intentionally only a terrain/entity/HUD
+# subset. Every Frame input whose pass is absent must be rejected before the
+# framebuffer is cleared; otherwise a future caller could accidentally present
+# a plausible-looking but incomplete world and call it a playable frame.
+partial_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
+partial_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", partial_start)
+if partial_start < 0 or partial_end < 0:
+    blockers.append("Cannot isolate the partial GLES2 frame transaction")
+else:
+    partial_frame = native_build[partial_start:partial_end]
+    rejected_frame_inputs = (
+        "let unsupported = if frame.title",
+        "else if frame.end_sky",
+        "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "frame.entities.iter().any(|vertex|",
+        "!frame.glowing.is_empty() || !frame.outline.is_empty()",
+        "!frame.weather.is_empty() || frame.clouds.is_some()",
+        "!frame.hand.is_empty()",
+        "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
+        "frame.water_plane.is_some() || frame.underwater",
+        "!frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty()",
+        "frame.border.is_some()",
+        "if let Some(pass) = unsupported",
+        "return Err(format!(\"GLES2 partial frame cannot render {pass} yet\"))",
+    )
+    missing_rejections = [marker for marker in rejected_frame_inputs if marker not in partial_frame]
+    if missing_rejections:
+        blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
+    rejection_at = partial_frame.find("if let Some(pass) = unsupported")
+    clear_at = partial_frame.find("self.begin_frame(generation, clear)?")
+    if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
+        blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)
