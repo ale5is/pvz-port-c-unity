@@ -71,8 +71,11 @@ REPLACEMENTS = (
     g.animated_textures = preset != Preset::FullPerformance;
     g.chunk_updates = if preset == Preset::FullPerformance { 4 } else { 0 };
     g.upload_budget_kib = if preset == Preset::FullPerformance { 2048 } else { 0 };
-    g.sky = true;
-    g.fog = true;
+    if preset == Preset::FullPerformance {
+        g.lod_distance = 0;
+    }
+    g.sky = preset != Preset::FullPerformance;
+    g.fog = preset != Preset::FullPerformance;
     g.weather = preset != Preset::FullPerformance;
     // Resolution scale is intentionally not assigned: this preset never changes it.""",
         "maximum-performance renderer settings",
@@ -88,8 +91,10 @@ mod tests {
     fn maximum_performance_keeps_resolution_and_disables_costly_effects() {
         let mut settings = crate::settings::Settings::default();
         settings.horizon.resolution_scale = 137;
+        settings.horizon.lod_distance = 128;
         apply_preset(Preset::FullPerformance, &mut settings);
         assert_eq!(settings.horizon.resolution_scale, 137);
+        assert_eq!(settings.horizon.lod_distance, 0);
         assert_eq!(settings.render_distance, 2);
         assert_eq!(settings.simulation_distance, 2);
         assert_eq!(settings.particles, 2);
@@ -97,6 +102,8 @@ mod tests {
         assert!(!settings.entity_shadows);
         assert!(settings.horizon.entity_culling);
         assert!(!settings.horizon.animated_textures);
+        assert!(!settings.horizon.sky);
+        assert!(!settings.horizon.fog);
         assert!(!settings.horizon.weather);
         assert_eq!(settings.horizon.chunk_updates, 4);
         assert_eq!(settings.horizon.upload_budget_kib, 2048);
