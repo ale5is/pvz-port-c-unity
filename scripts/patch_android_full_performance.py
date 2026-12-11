@@ -78,7 +78,9 @@ REPLACEMENTS = (
     }
     g.preset = preset;
     g.cave_culling = true;
-    g.entity_culling = preset == Preset::FullPerformance;
+    if preset == Preset::FullPerformance {
+        g.entity_culling = true;
+    }
     g.animated_textures = preset != Preset::FullPerformance;
     g.chunk_updates = if preset == Preset::FullPerformance { 4 } else { 0 };
     g.upload_budget_kib = if preset == Preset::FullPerformance { 2048 } else { 0 };
@@ -127,6 +129,24 @@ mod tests {
         assert!(!settings.horizon.hdr);
         assert_eq!(settings.horizon.chunk_updates, 4);
         assert_eq!(settings.horizon.upload_budget_kib, 2048);
+    }
+
+    #[test]
+    fn standard_preset_preserves_user_effect_settings() {
+        let mut settings = crate::settings::Settings::default();
+        settings.horizon.entity_culling = true;
+        settings.horizon.fxaa = true;
+        settings.horizon.taa = true;
+        settings.horizon.hdr = true;
+        settings.horizon.dither_cutout_mips = true;
+        settings.horizon.resolution_scale = 137;
+        apply_preset(Preset::Performance, &mut settings);
+        assert!(settings.horizon.entity_culling);
+        assert!(settings.horizon.fxaa);
+        assert!(settings.horizon.taa);
+        assert!(settings.horizon.hdr);
+        assert!(settings.horizon.dither_cutout_mips);
+        assert_eq!(settings.horizon.resolution_scale, 137);
     }
     use super::*;
 """,
@@ -201,6 +221,8 @@ mod tests {
     assert "upload_budget_kib = if preset == Preset::FullPerformance { 2048 }" in patched
     assert "s.smooth_lighting = false" in patched
     assert "g.taa = false" in patched
+    assert "standard_preset_preserves_user_effect_settings" in patched
+    assert "g.entity_culling = preset == Preset::FullPerformance" not in patched
     assert "g.resolution_scale =" not in patched
     assert patch(patched) == patched
     print("Maximum Performance preset patch self-test passed; render resolution is untouched.")
