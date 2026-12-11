@@ -198,7 +198,7 @@ required_source = [
     "std::strchr(extension, ' ')",
     "match == extensions || match[-1] == ' '",
     "const bool right_boundary = next == '\\0' || next == ' ';",
-    "has_gl_extension(extensions, \\"GL_OES_standard_derivatives\\")",
+    "has_gl_extension(extensions, \"GL_OES_standard_derivatives\")",
     "#version 100",
     "glBindAttribLocation(program, 0, \"a_position\")",
     "glBindAttribLocation(program, 7, \"a_material\")",
