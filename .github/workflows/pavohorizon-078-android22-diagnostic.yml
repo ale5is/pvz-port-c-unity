@@ -251,6 +251,11 @@ jobs:
       - name: Route Android loading HUD and EGL lifecycle through native GLES2
         run: python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Move Game ownership to the object-safe renderer contract
+        run: |
+          python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
+
       - name: Verify loading HUD atlas replacement on the EGL owner thread
         run: python3 tools/check_android5_hud_atlas_replacement.py
 
