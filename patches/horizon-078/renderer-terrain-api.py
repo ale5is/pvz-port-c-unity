@@ -128,22 +128,31 @@ burst_old = """horizon_client::spans::time("upload", || {
                 });
                 self.streaming.free(uploads);"""
 burst_new = """let upload_result = horizon_client::spans::time("upload", || {
-                    for (key, mesh) in &uploads {
+                    let mut remaining_uploads = uploads.into_iter();
+                    let mut uploaded = Vec::new();
+                    while let Some((key, mesh)) = remaining_uploads.next() {
                         let eye_in_section = [
                             (camera.x - f64::from(key.0) * 16.0) as f32,
                             (camera.y - f64::from(key.1) * 16.0) as f32,
                             (camera.z - f64::from(key.2) * 16.0) as f32,
                         ];
-                        renderer.upload_section(*key, mesh, eye_in_section)?;
+                        if let Err(error) = renderer.upload_section(key, &mesh, eye_in_section) {
+                            // Release only meshes accepted by the backend. Keep the
+                            // failed mesh and untouched tail in their original order.
+                            self.streaming.free(uploaded);
+                            self.pending_uploads.push((key, mesh));
+                            self.pending_uploads.extend(remaining_uploads);
+                            return Err(error);
+                        }
+                        uploaded.push((key, mesh));
                     }
+                    self.streaming.free(uploaded);
                     Ok::<(), horizon_render_api::RenderBackendError>(())
                 });
                 if let Err(error) = upload_result {
-                    self.pending_uploads.extend(uploads);
                     log::warn!("Horizon: terrain upload deferred after backend error: {error}");
                     return;
-                }
-                self.streaming.free(uploads);"""
+                }"""
 if burst_old in game_text:
     game_text = game_text.replace(burst_old, burst_new, 1)
 elif burst_new not in game_text:
