@@ -412,6 +412,13 @@ pub unsafe fn validate_frame(
     fail(FrameError::Ok, 0)
 }}
 
+const _: () = {{
+    assert!(size_of::<NestedSliceRefV1>() == 8);
+    assert!(align_of::<NestedSliceRefV1>() == 4);
+    assert!(offset_of!(NestedSliceRefV1, offset) == 0);
+    assert!(offset_of!(NestedSliceRefV1, element_count) == 4);
+}};
+
 #[cfg(target_pointer_width = "32")]
 const _: () = {{
     assert!(size_of::<NestedSliceV1>() == 16);
