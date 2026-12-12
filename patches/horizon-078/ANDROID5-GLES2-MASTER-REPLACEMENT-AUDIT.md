@@ -3691,3 +3691,38 @@ Frame transaction. Do not skip ahead to Game handoff. This progress table
 supersedes earlier statements in this document that the descriptor types
 have not yet been created; it does not supersede the outstanding blockers in
 §§11, 14, 36 and 39.
+
+
+## 41. Frame v1 ABI foundation — verified CI evidence (2026-12-12)
+
+The Frame v1 foundation has advanced beyond the initial descriptor slice:
+
+- `NestedArenaBuilder` now appends aligned nested slices and length-prefixed
+  UTF-8 into a bounded per-field arena. It rejects mismatched element
+  count/stride lengths and checks the 8 MiB field cap.
+- `FrameArena` owns the aligned payload storage and 71 ordered field
+  descriptors for the lifetime of the borrowed Frame packet.
+- The Android native owner patcher now exposes
+  `Backend::validate_frame_v1`. It checks event-thread ownership, requires
+  the active `WindowGeneration`, and converts its u64 generation to the
+  ABI's u32 with checked conversion before calling
+  `pavo_gles2_validate_frame_v1`.
+- The native cdylib copy list and link checker now include
+  `horizon_gles2_frame_v1.h` and the Rust-to-C++ validation bridge.
+
+**Verified checks:**
+
+- [GLES2 native renderer checks — run 49037768430](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49037768430): success. The Android NDK ARMv7/API-22 native library configured and compiled; embedded GLSL ES 1.00 checks, native renderer checks, schema parity checker, Frame v1 C++ descriptor tests, HUD limits, terrain shader checks, glint tests and LOD fade tests all passed.
+- [Android 5 audit-closure checks — run 49037768484](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49037768484): success. The audit inventory, pinned Frame/WGSL source manifests, native ABI/schema parity, Rust patcher idempotence and overwrite-protection fixtures passed.
+
+**Still not verified:** the manual `armv7-api22` validation job was skipped
+because it requires an explicit `workflow_dispatch` with
+`run_validation=true`. Therefore the generated Rust ABI module, its Rust
+unit tests, the Rust-to-C++ FFI wrapper, full Horizon cdylib link, Game
+Frame submission, pass graph, gameplay parity and Philips/Mali-450 device
+behavior have not been compiled or demonstrated by these two successful
+runs. The diagnostic APK was not built.
+
+This closes the first native ABI foundation milestone only. It does not
+close the complete Android 5 GLES2 migration or authorize removing the
+fail-closed Game handoff guard.
