@@ -138,6 +138,8 @@ jobs:
 
       - name: Install Horizon terrain GLES2 CPU adapter
         run: python3 patches/horizon-078/gles2-terrain-adapter.py "$RUNNER_TEMP/horizon-078"
+      - name: Verify reusable GLES2 terrain animation buffers
+        run: python3 tools/check_android5_terrain_animation_buffers.py
 
       - name: Encapsulate renderer HUD backend setup
         run: python3 patches/horizon-078/renderer-hud-boundary.py "$RUNNER_TEMP/horizon-078"
