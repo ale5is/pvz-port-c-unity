@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
       - "patches/horizon-078/**"
+      - "tools/check_android5_audit_closure.py"
       - "tools/check_android5_*.py"
       - "tools/check_gles2_*.py"
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
@@ -31,6 +32,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  audit-closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify complete Android 5 GLES2 audit inventory (static only)
+        run: python3 tools/check_android5_audit_closure.py
+
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
     runs-on: ubuntu-24.04
