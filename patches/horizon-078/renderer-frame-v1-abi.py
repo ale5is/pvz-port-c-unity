@@ -242,7 +242,9 @@ impl FrameArena {{
             let expected_bytes = (payload.element_count as usize)
                 .checked_mul(FIELD_STRIDES[index] as usize)
                 .ok_or(FrameError::FieldTooLarge)?;
-            if expected_bytes > payload.bytes.len() ||
+            let composite = COMPOSITE_FIELD_IDS.contains(&id);
+            if (composite && expected_bytes > payload.bytes.len()) ||
+                (!composite && expected_bytes != payload.bytes.len()) ||
                 payload.bytes.len() as u64 > MAX_FIELD_BYTES {{
                 return Err(FrameError::FieldTooLarge);
             }}
@@ -304,6 +306,7 @@ impl FrameArena {{
 }}
 
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
+const COMPOSITE_FIELD_IDS: [u32; 6] = [35, 47, 48, 56, 58, 71];
 
 /// Validates borrowed ABI memory before any GL mutation. The caller must ensure
 /// the descriptor and its field array remain readable for this synchronous call.
@@ -363,7 +366,9 @@ pub unsafe fn validate_frame(
         if payload.element_count == 0 && payload.payload_bytes != 0 {{
             return fail(FrameError::InvalidCount, id);
         }}
-        if (payload.payload_bytes as u64) < bytes {{
+        let composite = COMPOSITE_FIELD_IDS.contains(&id);
+        if (composite && (payload.payload_bytes as u64) < bytes) ||
+            (!composite && (payload.payload_bytes as u64) != bytes) {{
             return fail(FrameError::InvalidStride, id);
         }}
         if payload.payload_bytes as u64 > MAX_FIELD_BYTES {{
@@ -464,6 +469,25 @@ mod tests {{
     }}
 
     #[test]
+    #[test]
+    fn only_composite_fields_may_extend_past_the_fixed_record() {{
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        payloads[0] = OwnedFrameField::new(
+            1, 1, vec![0u8; FIELD_STRIDES[0] as usize + 8]
+        ).unwrap();
+        assert_eq!(
+            FrameArena::new(7, 44, 320, 240, payloads).err(),
+            Some(FrameError::InvalidStride)
+        );
+    }}
+
     fn composite_field_extent_includes_nested_arena_bytes() {{
         let mut payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
