@@ -1719,3 +1719,84 @@ test must exercise the exact extension path selected at runtime.
 The existing workflow's terrain shader checks cover only the native terrain
 shader files. They do not establish coverage for entity, sky, HUD, weather,
 clouds, border, OIT, HDR, blur, screen, pack post or world-post modules.
+
+
+## 17. Current native shader and bridge coverage versus upstream
+
+Direct inspection of the branch's current native source confirms that the
+GLES2 terrain bridge is a narrow terrain submission API, not a Frame ABI.
+
+### 17.1 Current native terrain vertex contract
+
+`Gles2TerrainVertex` in
+`tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h`
+is 60 bytes with asserted offsets:
+
+| Offset | Field | Meaning |
+|---:|---|---|
+| 0 | `position[3]` | Local terrain position |
+| 12 | `uv[2]` | Sprite UV |
+| 20 | `atlas_origin[2]` | Atlas tile origin |
+| 28 | `atlas_scale[2]` | Atlas tile scale |
+| 36 | `color[4]` | Packed vertex colour |
+| 40 | `emission` | Emission scalar |
+| 41 | `material_flags` | Material flags |
+| 42 | `light[2]` | Packed light coordinates |
+| 44 | `opaque_layer` | Opaque/cutout classification |
+| 48 | `entity_tier` | Preserved tier metadata |
+| 52 | `glint_uv[2]` | Glint UV |
+
+The assertions establish the native struct's internal layout, but they do not
+establish equivalence to upstream `Vertex`, `SectionMesh`, the full Frame,
+or all ten entity material groups. The current bridge exports separate
+section/LOD upload calls and one terrain draw call; it has no frame descriptor,
+entity-span descriptor, sky/effect lists, screen-quad list or post-chain list.
+
+### 17.2 Current native terrain shader contract
+
+The current external GLSL ES 1.00 terrain files expose:
+
+- Vertex attributes: position, UV, atlas origin/scale, colour, light,
+  material and opaque classification.
+- Vertex uniforms: MVP, section origin and camera position.
+- Fragment uniforms: terrain atlas, lightmap, atlas size, sprite size,
+  fog colour and fog range.
+- Solid and translucent fragment variants sample atlas/lightmap, apply
+  emission and distance fog; solid additionally uses the opaque/cutout alpha
+  rule, translucent retains sampled alpha and discards near-zero alpha.
+
+The C++ renderer also declares runtime uniform locations for Nether lighting,
+direct UV, LOD fade, glint textures and glint phase. Those locations do not
+prove that every upstream entity, HUD, sky or post shader is implemented.
+The embedded native shader source and its program creation sites must be
+audited independently from the external terrain shader files.
+
+### 17.3 Existing bridge signatures do not carry the Frame
+
+The current bridge's terrain draw entry point is:
+
+```c
+int pavo_gles2_draw_sections(
+    PavoGles2Handle* handle,
+    const float mvp[16],
+    const float camera_position[3],
+    const float fog_color[4],
+    const float fog_range[2],
+    float max_distance, int draw_solid, int draw_translucent);
+```
+
+The API has no arguments for any of the following: sky/dimension state,
+hand projection, weather/time, lightning, cloud input, celestial/stars,
+entity material groups, glowing silhouettes, see-through text, debug lines,
+selection outline, dynamic/colored lights, emissive layers, water mirror,
+screen effects, shader pack inputs, world border, menu blur, post effects,
+64-bit ticks, section upload timestamp or cave visibility graph generation.
+This is direct ABI evidence for the blockers in §§12–14.
+
+### 17.4 Required native implementation boundary
+
+Do not extend `pavo_gles2_draw_sections` into a long positional argument list.
+Introduce the versioned `PavoGles2FrameV1` envelope and typed subdescriptors
+from §13, validate all slices before any GL state mutation, then dispatch
+through the frame graph. Keep the existing terrain call as an internal pass
+helper during migration, not as the public Game backend contract.
