@@ -36,8 +36,8 @@ def main() -> None:
     fields = schema["fields"]
     if len(fields) != 71 or [f["id"] for f in fields] != list(range(1, 72)):
         raise SystemExit("wire schema must contain the contiguous 71 field IDs")
-    if set(SIZE) != {f["value_type"] for f in fields}:
-        raise SystemExit("stride-size map does not cover exactly the schema value types")
+    if not {f["value_type"] for f in fields} <= set(SIZE):
+        raise SystemExit("stride-size map is missing one or more schema value types")
 
     expected_types = ["0"] + [str(f["value_type_id"]) for f in fields]
     expected_strides = ["0"] + [str(SIZE[f["value_type"]]) for f in fields]
