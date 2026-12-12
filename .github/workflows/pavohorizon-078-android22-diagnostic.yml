@@ -54,6 +54,11 @@ jobs:
       - name: Verify core WGSL uniform and vertex struct interfaces
         run: python3 tools/check_android5_wgsl_core_interface.py --upstream-root /tmp/pavo-horizon-upstream
 
+      - name: Verify native Frame v1 ABI metadata against wire schema
+        run: python3 tools/check_android5_frame_v1_abi.py
+      - name: Test Rust Frame v1 patcher idempotence and conflict handling
+        run: python3 tools/test_android5_frame_v1_abi_patcher.py
+
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
     runs-on: ubuntu-24.04
