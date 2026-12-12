@@ -220,10 +220,6 @@ impl FrameArena {{
     pub fn descriptor(&self) -> &PavoGles2FrameV1 {{ &self.descriptor }}
     pub fn fields(&self) -> &[PavoFrameFieldV1] {{ &self.fields }}
 
-    #[cfg(target_os = "android")]
-    pub fn validate_native(&self, expected_window_generation: u32) -> Result<(), (i32, u32)> {{
-        validate_native_descriptor(&self.descriptor, expected_window_generation)
-    }}
 }}
 
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
@@ -293,27 +289,6 @@ pub unsafe fn validate_frame(
         total_bytes = next_total;
     }}
     fail(FrameError::Ok, 0)
-}}
-
-#[cfg(target_os = "android")]
-unsafe extern "C" {{
-    fn pavo_gles2_validate_frame_v1(
-        frame: *const PavoGles2FrameV1,
-        expected_window_generation: u32,
-        error_field_id: *mut u32,
-    ) -> i32;
-}}
-
-#[cfg(target_os = "android")]
-pub fn validate_native_descriptor(
-    frame: &PavoGles2FrameV1,
-    expected_window_generation: u32,
-) -> Result<(), (i32, u32)> {{
-    let mut error_field_id = 0u32;
-    let code = unsafe {{
-        pavo_gles2_validate_frame_v1(frame, expected_window_generation, &mut error_field_id)
-    }};
-    if code == 0 {{ Ok(()) }} else {{ Err((code, error_field_id)) }}
 }}
 
 #[cfg(target_pointer_width = "32")]
