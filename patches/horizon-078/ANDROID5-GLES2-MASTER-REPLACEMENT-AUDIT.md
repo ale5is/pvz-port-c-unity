@@ -2395,7 +2395,7 @@ explicit little-endian scalar fields and bounded slices:
   BorderTransforms (color F32[4], model_offset F32[3], texture_offset F32),
   and bounded side indices U32. Reject initially.
 - Source vertex layouts carrying `#[repr(C)]` + `bytemuck::Pod` have these
-  exact sizes from their pinned field lists: `HudVertex` 28 bytes,
+  exact sizes from their pinned field lists: `HudVertex` 36 bytes,
   entity/item/effect `mesher::Vertex` 44 bytes, `TerrainVertex` 24 bytes,
   `weather::Vertex` 80 bytes, `weather::Time` 16 bytes and
   `ScreenVertex` 48 bytes. `BorderVertex` is the alias `[f32; 5]`
