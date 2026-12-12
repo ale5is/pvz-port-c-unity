@@ -217,7 +217,7 @@ def main() -> None:
     if module.exists() and MARKER not in module.read_text(encoding="utf-8"):
         raise SystemExit(f"refusing to overwrite unowned source file: {module}")
     if "pub mod gles2_frame_v1;" not in lib_text:
-        lib_text = lib_text.replace("pub mod frame;", "pub mod frame;\\npub mod gles2_frame_v1;", 1)
+        lib_text = lib_text.replace("pub mod frame;", "pub mod frame;\npub mod gles2_frame_v1;", 1)
         atomic_write(lib, lib_text)
     if not module.exists() or module.read_text(encoding="utf-8") != generated:
         atomic_write(module, generated)
