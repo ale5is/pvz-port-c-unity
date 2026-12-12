@@ -890,3 +890,167 @@ have been implemented, compiled or passed. The remaining work after this
 document is implementation against these fixed contracts, followed by the
 specified clean-checkout tests. Do not describe the migration as complete or
 the APK as playable until those tests and the target-device run succeed.
+
+
+## 11. Re-audit of the actual patcher chain and current source state (2026-12-12)
+
+This section records a second pass against the current branch head and the exact
+workflow order. It distinguishes an existing implementation, an adapter/API
+prototype, a static guard, and an unimplemented gameplay path. A patcher being
+present in the workflow is not evidence that it connects the native renderer
+to the live Game.
+
+### 11.1 Confirmed integration chain
+
+The current workflow applies these relevant stages in order:
+
+1. platform dependency split and native EGL/GLES2 build integration;
+2. CPU Frame extraction and frame-input extraction;
+3. backend-neutral frame/lifecycle API, terrain API, unified backend and frame-family API;
+4. Game frame dispatch and lifecycle call-site rewrites;
+5. metrics, capabilities, feature queries, block-entity visibility and LOD APIs;
+6. native terrain/LOD adapters and native composite backend contracts;
+7. frustum and opaque replacement-context contracts;
+8. launcher GLES2 UI, Loading GLES2 HUD/lifecycle, Game object wrapper;
+9. static live-renderer integration gate;
+10. native/shader checks and (only on an explicit manual validation dispatch) ARMv7 cargo checks and optional diagnostic APK packaging.
+
+The workflow's final integration gate is
+`tools/check_android5_live_renderer_integration.py`. It deliberately exits
+with status 2 while any live-frame or Loading-to-Game blocker remains. The
+workflow does not currently demonstrate a playable renderer. The APK path is
+explicitly labelled a diagnostic EGL/GLES2 surface probe.
+
+### 11.2 Patcher-by-patcher findings
+
+| Patcher / group | What the source actually changes | What it does not implement |
+|---|---|---|
+| `platform-dependency-split.py` | Separates target-specific GPU dependencies. | Does not supply a GLES2 Game renderer. |
+| `gles2-native-build.py` | Copies C++ EGL/terrain/HUD sources, links the native library, generates Rust Runtime and CPU-side helpers, including a partial Frame transaction. | Does not translate the complete Horizon Frame into a native frame ABI or draw every pass. |
+| `gles2-hud-adapter.py`, `gles2-terrain-adapter.py` | Extract CPU-side HUD and terrain data for native upload. | Do not create the complete world render graph. |
+| `renderer-frame-contract.py`, `renderer-frame-inputs.py` | Move CPU frame types and several input types out of WGPU implementation modules. | Do not prove that every Frame input is consumed by GLES2. |
+| `renderer-backend-api.py`, `renderer-terrain-api.py`, `renderer-lod-api.py`, `renderer-unified-backend.py`, `renderer-unified-lod-backend.py`, `renderer-frame-family-neutral.py` | Add neutral contracts and WGPU-side adapters for frame, lifecycle, terrain and LOD responsibilities. | Do not provide a complete Runtime implementation of the composed Game backend. |
+| `renderer-game-dispatch.py`, `renderer-game-lifecycle.py` | Rewrite selected Game/Launcher method calls through neutral trait methods. | The dispatch patcher explicitly requires Game to retain `Option<Renderer>` and Loading to retain a concrete WGPU renderer. This is not Android GLES2 selection. |
+| `renderer-native-game-backend.py` | Composes native-only terrain/LOD/frame trait contracts and adds WGPU implementations of the native streaming traits. | Does not implement those traits for `gles2_egl::Runtime`, nor transfer Runtime into Game. |
+| `renderer-opaque-context.py` | Makes WGPU replacement context opaque and backend-tagged. | Its payload is `Box<dyn Any + Send>`; it is not a legal transport for the deliberately `!Send + !Sync` EGL Runtime. Runtime must not cross this worker replacement context. |
+| `renderer-loading-gles2.py` | Adds GLES2 Loading HUD drawing, surface lifecycle and a fail-closed handoff. | It intentionally leaves world rendering on the WGPU fallback and refuses the incomplete native Game handoff. |
+| `renderer-game-object.py` | Adds an object-safe Game backend owner abstraction. | Object safety and a boxed WGPU owner are not proof that Runtime implements the complete contract or that all WGPU-only Game services are migrated. |
+
+### 11.3 Exact current hard blockers
+
+**A. No live Android Runtime-to-Game ownership transfer.**
+The Android Loading state can own `gles2_egl::Runtime` and draw its HUD.
+The current `Loading::finish` guard rejects the native path before consuming
+Loading state or handing a renderer to Game. There is no completed, tested
+same-event-thread transfer of that Runtime into a Game owner.
+
+**B. No complete Runtime implementation of the Game backend.**
+The native composite contract exists, and the WGPU renderer has adapters for
+some of its streaming traits. There is no verified implementation for
+`gles2_egl::Runtime` that covers the complete borrowed Frame, lifecycle,
+streaming, queries, capabilities, screenshots, HUD, resources and shutdown
+surface. The Game dispatch still depends on WGPU-only helpers and fields.
+
+**C. No complete Frame ABI.**
+The live native section draw bridge remains a narrow parameter API
+(`mvp`, camera position, fog colour/range, maximum distance and solid/
+translucent flags). It is not a versioned descriptor carrying the complete
+Frame. Section meshes, atlas/lightmap data and HUD data cross separate
+interfaces. The proposed `PavoGles2FrameV1` envelope in §10 is a design
+target, not an existing complete ABI. Before implementation, each variable
+length family needs a defined element layout, stride, alignment, count,
+ownership, lifetime, generation, null/empty semantics and checked byte-size
+rule. The descriptor must not contain Rust references, `Vec`, `String`,
+trait objects, or pointer-sized assumptions that differ on ARMv7.
+
+**D. The pass graph is not implemented.**
+Current native code provides terrain-section and HUD drawing primitives.
+There is no complete sequence for sky/dimension, terrain material phases,
+water, entities and block entities, weather/particles, clouds/lightning,
+first-person hand, outlines, screen/post effects, menu blur, and final HUD
+with one authoritative present. Unsupported inputs are rejected before clear
+by the partial-frame transaction; that is correct safety behavior, not parity.
+
+**E. Streaming policy is not connected to Runtime.**
+The native section/LOD adapters and bounded native queue are staged, but Game
+still owns the WGPU streaming policy and its WGPU metadata assumptions. The
+Game adapter must preserve pending replacement, loaded-chunk filtering,
+nearest-first ordering, frame byte/time limits, `Streaming::free` ownership,
+column eviction, dimension layout, complete-column coverage, detail revision,
+cutout semantics and the existing 2 ms LOD upload slice. Runtime currently
+reports cutout-column support as false. No native Game scheduling parity has
+been demonstrated.
+
+**F. Visibility and section fade remain separate blockers.**
+Directional visible-face ranges are not Horizon cave-occlusion graph parity.
+LOD tile fade is not per-section `Frame::chunk_fade`. The current native
+transaction rejects `cave_culling` and active `chunk_fade`; the bridge lacks
+the complete visibility graph edits/worker results and per-section upload
+timestamp/transition data. Keep both rejections.
+
+**G. Game services still tied to WGPU.**
+The call-site inventory identifies direct and aliased reads for renderer
+configuration, device, HUD, screenshot, adapter info, GPU timings, wait
+timing, drawn section counts, menu blur, occlusion and resource replacement.
+A method-dispatch trait alone does not remove these dependencies. Each must
+be moved behind a neutral snapshot/capability/resource contract or remain in
+an explicitly non-Android branch. No fake GPU timing or WGPU device may be
+introduced.
+
+**H. Shader/material parity is incomplete.**
+Terrain ES 1.00 shaders and entity/HUD primitives exist, with static shader
+checks. Entity HDR framebuffer alpha marking/resolve, all ten entity material
+groups, overlay-specific glint/armour glint, OIT semantics, pack entity spans,
+fluids, sky variants, particles, hand, outlines and post effects are not
+complete as an end-to-end GLES2 pass set. Unsupported overlays/features must
+remain explicit capability failures.
+
+**I. Memory target is not device-validated.**
+The code has bounded queue/cache policies and checked arithmetic in selected
+paths. Those bounds do not yet establish a total peak memory budget for
+decoded resources, CPU conversion scratch, retained recovery meshes, GPU
+buffers, HUD atlases, textures, shader/program objects, Java/native overhead
+and Android process memory. The 1 GiB physical RAM / low application heap
+target needs measured peak values on the Philips QM152E or a representative
+Mali-450/API-22 device. No such measurement is recorded.
+
+### 11.4 Missing acceptance artifacts for a genuinely complete audit-to-implementation handoff
+
+The nine §10.9 checker names are a required future suite, not all existing
+files. The repository currently has useful checkers for API shape, frame
+extraction, backend ownership, shader compilation, EGL lifetime, terrain and
+LOD queue contracts. It does not yet have the complete independent suite
+specified in §10.9 for: full Game backend completeness, Frame ABI layout,
+full pass-graph coverage, cave visibility parity, per-section chunk fade,
+entity material parity, single-owner handoff, aggregate memory budget and
+feature-capability rejection. Existing marker checks must not be counted as
+numeric ABI/layout or render-reference tests.
+
+Before the implementation can be integrated in one clean run, the handoff
+must contain:
+
+- a source-level call-site ledger for every WGPU field/method/helper read from
+  Game, Loading, Android Launcher and replacement/worker code, with its
+  chosen neutral API or explicit non-Android cfg;
+- exact Rust and C++ declarations for every Frame slice and resource descriptor,
+  with ABI version, fixed-width integer types, alignment/stride assertions and
+  ARMv7 tests;
+- an explicit ordered pass graph whose inputs map to the pinned upstream
+  Frame fields and whose failure path rejects before clear/present;
+- concrete Runtime implementations for every required trait method, not just
+  trait declarations or WGPU adapters;
+- deterministic patchers with pristine/already-patched/ambiguous-source
+  behavior, and clean-checkout idempotence tests;
+- positive and negative fixtures for every checker, plus numeric/reference
+  tests for ABI, fade, visibility, material blending and memory accounting;
+- a measured aggregate memory budget and a target-device validation plan.
+
+### 11.5 Correct completion statement
+
+The source audit and replacement specification now identify the current
+patcher behavior, concrete integration blockers, missing ABI/pass/streaming
+contracts and the acceptance evidence still required. The implementation is
+not complete, and this branch must remain fail-closed. Do not enable Android
+world-renderer selection, remove the Loading handoff guard, or label a
+diagnostic APK as playable until every §11.3 blocker is resolved and the
+§11.4 evidence passes on a clean checkout of the pinned upstream revision.
