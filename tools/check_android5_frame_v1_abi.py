@@ -95,7 +95,15 @@ def main() -> None:
     expected_enum = [(pascal(f["name"]), str(f["id"])) for f in fields]
     if actual_enum != expected_enum:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
-    for marker in ("class FrameViewV1", "FrameValidation bind(", "read_scalar(", "read_array(", "read_composite(", "read_nested_span("):
+    for marker in (
+        "class FrameViewV1", "FrameValidation bind(", "read_scalar(", "read_array(",
+        "read_composite(", "read_nested_span(", "struct NestedSliceRefV1",
+        "struct HudBatchV1", "struct CloudsInputV1", "struct LightningInputV1",
+        "struct ScreenQuadV1", "struct BorderDrawV1", "struct PostRequestV1",
+        "sizeof(HudBatchV1) == 84", "sizeof(CloudsInputV1) == 88",
+        "sizeof(LightningInputV1) == 16", "sizeof(ScreenQuadV1) == 200",
+        "sizeof(BorderDrawV1) == 364", "sizeof(PostRequestV1) == 52",
+    ):
         if marker not in header:
             raise SystemExit(f"native Frame view is missing {marker}")
 
