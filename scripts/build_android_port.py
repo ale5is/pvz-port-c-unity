@@ -287,6 +287,7 @@ def main():
     source = args.horizon_source.expanduser().resolve()
     stage = args.out.expanduser().resolve()
     verify_source(source)
+    expose_pinned_jade_hooks(source)
     if args.jade_source is not None:
         verify_jade_compatibility(args.jade_source.expanduser().resolve())
     if args.sdk is None or not args.sdk.is_dir():
