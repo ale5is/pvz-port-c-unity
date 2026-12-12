@@ -59,10 +59,10 @@ def main() -> None:
     def pascal(name: str) -> str:
         return "".join(part[:1].upper() + part[1:] for part in name.split("_"))
 
-    enum_match = re.search(r"enum class FrameFieldId[^\\{]*\\{([^}]*)\\}", header, re.S)
+    enum_match = re.search(r"enum class FrameFieldId[^{]*\{([^}]*)\}", header, re.S)
     if not enum_match:
         raise SystemExit("missing FrameFieldId enum")
-    actual_enum = re.findall(r"([A-Z][A-Za-z0-9]*)\\s*=\\s*(\\d+)", enum_match.group(1))
+    actual_enum = re.findall(r"([A-Z][A-Za-z0-9]*)\s*=\s*(\d+)", enum_match.group(1))
     expected_enum = [(pascal(f["name"]), str(f["id"])) for f in fields]
     if actual_enum != expected_enum:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
