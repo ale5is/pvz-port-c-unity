@@ -1,0 +1,369 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "starling-client/starling",
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "source_path": "crates/horizon-client-render/src/gfx.rs",
+  "source_declaration": "pub struct Frame<'a>",
+  "source_lines": [
+    451,
+    601
+  ],
+  "field_count": 71,
+  "fields": [
+    {
+      "id": 1,
+      "name": "camera",
+      "rust_type": "DVec3"
+    },
+    {
+      "id": 2,
+      "name": "yaw",
+      "rust_type": "f32"
+    },
+    {
+      "id": 3,
+      "name": "pitch",
+      "rust_type": "f32"
+    },
+    {
+      "id": 4,
+      "name": "fov_degrees",
+      "rust_type": "f32"
+    },
+    {
+      "id": 5,
+      "name": "eye",
+      "rust_type": "DVec3"
+    },
+    {
+      "id": 6,
+      "name": "eye_rotation",
+      "rust_type": "[f32; 2]"
+    },
+    {
+      "id": 7,
+      "name": "first_person",
+      "rust_type": "bool"
+    },
+    {
+      "id": 8,
+      "name": "bob",
+      "rust_type": "Mat4"
+    },
+    {
+      "id": 9,
+      "name": "spin",
+      "rust_type": "Mat4"
+    },
+    {
+      "id": 10,
+      "name": "sky",
+      "rust_type": "Sky"
+    },
+    {
+      "id": 11,
+      "name": "shadow_scene_revision",
+      "rust_type": "(u64, u64)"
+    },
+    {
+      "id": 12,
+      "name": "shadow_cache",
+      "rust_type": "bool"
+    },
+    {
+      "id": 13,
+      "name": "distance",
+      "rust_type": "f32"
+    },
+    {
+      "id": 14,
+      "name": "detail_distance",
+      "rust_type": "f32"
+    },
+    {
+      "id": 15,
+      "name": "distant_terrain",
+      "rust_type": "bool"
+    },
+    {
+      "id": 16,
+      "name": "depth_far",
+      "rust_type": "f32"
+    },
+    {
+      "id": 17,
+      "name": "underwater",
+      "rust_type": "bool"
+    },
+    {
+      "id": 18,
+      "name": "water_plane",
+      "rust_type": "Option<f32>"
+    },
+    {
+      "id": 19,
+      "name": "cave_culling",
+      "rust_type": "bool"
+    },
+    {
+      "id": 20,
+      "name": "title",
+      "rust_type": "bool"
+    },
+    {
+      "id": 21,
+      "name": "sky_blocked",
+      "rust_type": "bool"
+    },
+    {
+      "id": 22,
+      "name": "skybox",
+      "rust_type": "bool"
+    },
+    {
+      "id": 23,
+      "name": "end_sky",
+      "rust_type": "bool"
+    },
+    {
+      "id": 24,
+      "name": "end_sky_sprite",
+      "rust_type": "Option<[f32; 4]>"
+    },
+    {
+      "id": 25,
+      "name": "environment_fog",
+      "rust_type": "Option<(f32, f32)>"
+    },
+    {
+      "id": 26,
+      "name": "water_fog",
+      "rust_type": "[f32; 3]"
+    },
+    {
+      "id": 27,
+      "name": "fog",
+      "rust_type": "Option<crate::fog::FogData>"
+    },
+    {
+      "id": 28,
+      "name": "dark_disc",
+      "rust_type": "bool"
+    },
+    {
+      "id": 29,
+      "name": "outline",
+      "rust_type": "Vec<[f64; 6]>"
+    },
+    {
+      "id": 30,
+      "name": "outline_after_terrain",
+      "rust_type": "bool"
+    },
+    {
+      "id": 31,
+      "name": "outline_high_contrast",
+      "rust_type": "bool"
+    },
+    {
+      "id": 32,
+      "name": "debug_lines",
+      "rust_type": "&'a [[f32; 8]]"
+    },
+    {
+      "id": 33,
+      "name": "debug_lines_on_top",
+      "rust_type": "&'a [[f32; 8]]"
+    },
+    {
+      "id": 34,
+      "name": "debug_crosshair",
+      "rust_type": "&'a [[f32; 8]]"
+    },
+    {
+      "id": 35,
+      "name": "hud",
+      "rust_type": "&'a HudBatch"
+    },
+    {
+      "id": 36,
+      "name": "glint_alpha",
+      "rust_type": "f32"
+    },
+    {
+      "id": 37,
+      "name": "glint_ticks",
+      "rust_type": "f32"
+    },
+    {
+      "id": 38,
+      "name": "nether_lighting",
+      "rust_type": "bool"
+    },
+    {
+      "id": 39,
+      "name": "entities",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 40,
+      "name": "glowing",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 41,
+      "name": "entity_spans",
+      "rust_type": "&'a [pack_draw::EntitySpan]"
+    },
+    {
+      "id": 42,
+      "name": "weather",
+      "rust_type": "&'a [crate::weather::Vertex]"
+    },
+    {
+      "id": 43,
+      "name": "weather_time",
+      "rust_type": "crate::weather::Time"
+    },
+    {
+      "id": 44,
+      "name": "dynamic_lights",
+      "rust_type": "&'a [[f32; 4]]"
+    },
+    {
+      "id": 45,
+      "name": "colored_lights",
+      "rust_type": "&'a [crate::dynamic_light::Colored]"
+    },
+    {
+      "id": 46,
+      "name": "emissive_layers",
+      "rust_type": "&'a [[u32; 4]]"
+    },
+    {
+      "id": 47,
+      "name": "clouds",
+      "rust_type": "Option<crate::clouds::Input<'a>>"
+    },
+    {
+      "id": 48,
+      "name": "lightning",
+      "rust_type": "lightning::Input<'a>"
+    },
+    {
+      "id": 49,
+      "name": "additive",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 50,
+      "name": "see_through",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 51,
+      "name": "shadow_only",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 52,
+      "name": "celestial",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 53,
+      "name": "stars",
+      "rust_type": "Option<(Mat4, f32)>"
+    },
+    {
+      "id": 54,
+      "name": "hand",
+      "rust_type": "&'a [Vertex]"
+    },
+    {
+      "id": 55,
+      "name": "hand_fov_degrees",
+      "rust_type": "f32"
+    },
+    {
+      "id": 56,
+      "name": "screen",
+      "rust_type": "&'a [crate::screen_effects::ScreenQuad]"
+    },
+    {
+      "id": 57,
+      "name": "pack",
+      "rust_type": "pack_uniforms::PackInputs"
+    },
+    {
+      "id": 58,
+      "name": "border",
+      "rust_type": "Option<BorderDraw>"
+    },
+    {
+      "id": 59,
+      "name": "game_time",
+      "rust_type": "f32"
+    },
+    {
+      "id": 60,
+      "name": "shader_game_time",
+      "rust_type": "f32"
+    },
+    {
+      "id": 61,
+      "name": "end_portal_sprites",
+      "rust_type": "[[f32; 4]; 2]"
+    },
+    {
+      "id": 62,
+      "name": "crumbling_sprite",
+      "rust_type": "[f32; 4]"
+    },
+    {
+      "id": 63,
+      "name": "ticks",
+      "rust_type": "u64"
+    },
+    {
+      "id": 64,
+      "name": "darkness",
+      "rust_type": "(f32, f32)"
+    },
+    {
+      "id": 65,
+      "name": "night_vision",
+      "rust_type": "f32"
+    },
+    {
+      "id": 66,
+      "name": "block_flicker",
+      "rust_type": "f32"
+    },
+    {
+      "id": 67,
+      "name": "boss_darken",
+      "rust_type": "f32"
+    },
+    {
+      "id": 68,
+      "name": "menu_blur",
+      "rust_type": "Option<f32>"
+    },
+    {
+      "id": 69,
+      "name": "menu_blur_cache",
+      "rust_type": "bool"
+    },
+    {
+      "id": 70,
+      "name": "chunk_fade",
+      "rust_type": "f32"
+    },
+    {
+      "id": 71,
+      "name": "post_effects",
+      "rust_type": "crate::post_chain::Request<'a>"
+    }
+  ]
+}
