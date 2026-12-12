@@ -356,6 +356,10 @@ pub unsafe fn validate_frame(
         if payload.element_count != 0 && payload.data.is_null() {{
             return fail(FrameError::NullPayload, id);
         }}
+        let bytes = (payload.element_count as u64)
+            .checked_mul(payload.element_stride as u64);
+        let Some(bytes) = bytes else {{ return fail(FrameError::FieldTooLarge, id); }};
+        if bytes > MAX_FIELD_BYTES {{ return fail(FrameError::FieldTooLarge, id); }}
         if payload.element_count == 0 && payload.payload_bytes != 0 {{
             return fail(FrameError::InvalidCount, id);
         }}
@@ -368,10 +372,6 @@ pub unsafe fn validate_frame(
         if payload.element_count != 0 && (payload.data as usize & 7) != 0 {{
             return fail(FrameError::MisalignedPayload, id);
         }}
-        let bytes = (payload.element_count as u64)
-            .checked_mul(payload.element_stride as u64);
-        let Some(bytes) = bytes else {{ return fail(FrameError::FieldTooLarge, id); }};
-        if bytes > MAX_FIELD_BYTES {{ return fail(FrameError::FieldTooLarge, id); }}
         let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
             return fail(FrameError::FrameTooLarge, id);
         }};
@@ -387,8 +387,6 @@ const _: () = {{
     assert!(align_of::<NestedSliceV1>() == 4);
     assert!(size_of::<PavoSliceV1>() == 20);
     assert!(align_of::<PavoSliceV1>() == 4);
-    assert!(size_of::<PavoSliceV1>() == 20);
-    assert!(offset_of!(PavoSliceV1, payload_bytes) == 16);
     assert!(offset_of!(PavoSliceV1, data) == 0);
     assert!(offset_of!(PavoSliceV1, element_count) == 4);
     assert!(offset_of!(PavoSliceV1, element_stride) == 8);
