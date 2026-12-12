@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static closure check for the Android 5 / GLES2 source audit.
+"""Static integrity check for the Android 5 / GLES2 audit inventory; not a migration-ready declaration.
 
 This is documentation/inventory validation only. It never builds Rust, C++,
 Gradle, an APK, or a diagnostic probe.
@@ -26,8 +26,8 @@ REQUIRED_SECTIONS = [
     "## 22. HUD, atlas, animation and resource-pack lifecycle",
     "## 23. EGL ownership, API-22 lifecycle and device acceptance",
     "## 24. Final audit-to-implementation handoff checklist",
-    "## 25. Closed interface decisions: ABI, Frame dispatch and shader ownership",
-    "## 26. External acceptance evidence (not source-audit gaps)",
+    "## 25. Proposed interface decisions: ABI, Frame dispatch and shader ownership",
+    "## 26. External acceptance evidence after source readiness",
     "## 27. Audit closure declaration — migration readiness is NOT yet met",
     "## 28. One-shot migration readiness checklist",
     "## 29. Exact one-shot source replacement map",
@@ -84,7 +84,6 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-frame-v1-source-schema.json",
     "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_wgsl_source_inventory.py",
-    "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_frame_contract.py",
     "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
     "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
@@ -96,7 +95,7 @@ REQUIRED_FILES = [
 ]
 
 def fail(message: str) -> None:
-    raise SystemExit(f"Android 5 GLES2 audit closure: FAIL: {message}")
+    raise SystemExit(f"Android 5 GLES2 audit inventory integrity: FAIL: {message}")
 
 def main() -> None:
     if not AUDIT.is_file():
