@@ -248,7 +248,7 @@ public:
         if (!output || !byte_count) return false;
         const auto numeric_id = static_cast<std::uint32_t>(id);
         const bool composite = numeric_id == 35u || numeric_id == 47u ||
-            numeric_id == 48u || numeric_id == 56u || numeric_id == 58u ||
+            numeric_id == 48u || numeric_id == 58u ||
             numeric_id == 71u;
         const auto* value = field(id);
         if (!composite || !value || value->value_type != expected_value_type ||
