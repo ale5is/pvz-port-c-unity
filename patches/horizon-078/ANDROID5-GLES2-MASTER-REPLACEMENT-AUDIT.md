@@ -2639,8 +2639,10 @@ specific file, source anchor, exact replacement contract and automated check:
   dimension change and upload retry share one bounded owner and queue policy.
 - [ ] Resources: atlases, animation, fonts, HUD, lightmap, resource packs and
   context recovery have exact data contracts and bounded rollback semantics.
-- [ ] Feature matrix: ordinary vanilla play is supported end-to-end or each
-  excluded feature is explicitly scoped out of the release claim.
+- [x] Feature scope matrix: required vanilla features and optional excluded
+  shader-pack/post features are explicitly classified with current blockers.
+- [ ] Gameplay acceptance: every Required row has a native implementation and
+  passes fixtures on the Philips QM152E.
 - [ ] Patch sequence: clean pinned checkout applies deterministically and all
   static checks pass without building an APK.
 - [ ] Desktop WGPU path remains source-identical or has an explicit regression
