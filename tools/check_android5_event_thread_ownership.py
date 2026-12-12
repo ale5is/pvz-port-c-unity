@@ -61,7 +61,7 @@ if "pub(crate) struct Runtime" not in egl or "renderer: super::gles2_native::Bac
 
 if "game.renderer = Some(Box::new(renderer));" not in finish:
     blockers.append("Loading-to-Game WGPU fallback must transfer ownership through the object-safe backend slot")
-game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game)
+game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate Game renderer owner for event-thread affinity audit")
 else:
