@@ -15,7 +15,7 @@ def run(command, cwd=None):
     print("+", " ".join(map(str, command)), flush=True)
     subprocess.run([str(x) for x in command], cwd=cwd, check=True)
 
-def install_mixins():
+def install_mixins(mixins_source=None):
     cargo = shutil.which("cargo")
     if not cargo:
         raise SystemExit("Rust/Cargo is required. Install Rust first.")
@@ -23,6 +23,26 @@ def install_mixins():
     executable = root / "bin" / ("horizon-mixins.exe" if os.name == "nt" else "horizon-mixins")
     marker = root / ".pinned-revision"
     if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
+        return executable
+    if mixins_source is not None:
+        mixins_source = mixins_source.expanduser().resolve()
+        manifest = mixins_source / "Cargo.toml"
+        git = shutil.which("git")
+        if not manifest.is_file() or not git:
+            raise SystemExit(f"Local horizon-mixins checkout is incomplete: {mixins_source}")
+        revision = subprocess.check_output(
+            [git, "rev-parse", "HEAD"], cwd=mixins_source, text=True
+        ).strip()
+        if revision != MIXINS_REV:
+            raise SystemExit(
+                f"Wrong horizon-mixins revision: {revision}. Expected {MIXINS_REV}."
+            )
+        root.mkdir(parents=True, exist_ok=True)
+        run([cargo, "install", "--locked", "--path", mixins_source,
+             "--root", root, "--force"])
+        if not executable.is_file():
+            raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
+        marker.write_text(MIXINS_REV + "\\n", encoding="utf-8")
         return executable
     rustup = shutil.which("rustup")
     if rustup:
@@ -241,6 +261,7 @@ def verify_no_starlight_in_apk(apk):
 def main():
     parser = argparse.ArgumentParser(description="Apply the API-80 voice-chat mixin and build a Horizon Android APK.")
     parser.add_argument("--horizon-source", type=Path, required=True, help="Clean Horizon v0.7.8 source checkout")
+    parser.add_argument("--mixins-source", type=Path, help="Verified local checkout of the pinned horizon-mixins revision")
     parser.add_argument("--out", type=Path, default=ROOT / ".build/horizon-078-android")
     parser.add_argument("--abi", choices=["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], default="arm64-v8a")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["ANDROID_HOME"]) if os.environ.get("ANDROID_HOME") else Path(os.environ["ANDROID_SDK_ROOT"]) if os.environ.get("ANDROID_SDK_ROOT") else None)
@@ -267,7 +288,7 @@ def main():
     if not args.trust_native_code:
         raise SystemExit("This build executes native mod code and build scripts. Review the source and pass --trust-native-code.")
 
-    mixins = install_mixins()
+    mixins = install_mixins(args.mixins_source)
     stage.parent.mkdir(parents=True, exist_ok=True)
     mods_root = stage.parent / "mod-bundles"
     bundle = mods_root / "simple-voice-chat"
