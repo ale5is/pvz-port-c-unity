@@ -113,6 +113,18 @@ private:
         bool lod_dying = false;
     };
 
+    // Reused per-frame visibility records. Entries only borrow map nodes while
+    // draw_sections is active; clear before rebuilding after every frame.
+    struct VisibleSection {
+        float distance_squared;
+        const SectionBuffers* buffers;
+        float origin[3];
+        std::array<std::int32_t, 3> key;
+        std::uint32_t fade_code;
+        std::uint32_t fade_level;
+        bool is_lod;
+    };
+
     struct UniformLocations {
         GLint mvp = -1;
         GLint section_origin = -1;
@@ -171,6 +183,8 @@ private:
     GLsizei translucent_count_ = 0;
     std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_;
     std::map<std::array<std::int32_t, 3>, SectionBuffers> lods_;
+    // Capacity is retained across frames to avoid repeated visible-list heap churn.
+    std::vector<VisibleSection> visible_scratch_;
     std::size_t resident_bytes_ = 0;
     int atlas_width_ = 0;
     int atlas_height_ = 0;
