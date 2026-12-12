@@ -2233,7 +2233,7 @@ ABI code, backend code, shader ports, patcher suite, target-device evidence and
 the live integration gate remain explicit work items.
 
 
-## 25. Closed interface decisions: ABI, Frame dispatch and shader ownership
+## 25. Proposed interface decisions: ABI, Frame dispatch and shader ownership
 
 This section closes architecture choices that were previously left to
 implementation time. It is a source-level contract, not a claim that the ABI
@@ -2523,10 +2523,10 @@ This is the target profile, not proof of current implementation. A playable
 release requires all mandatory vanilla terrain, entities, HUD, transitions
 and lifecycle tests to pass.
 
-## 26. External acceptance evidence (not source-audit gaps)
+## 26. External acceptance evidence after source readiness
 
-The source-level design decisions are now explicit. The following cannot be
-closed by editing documentation and must remain clearly marked as execution
+After all source-level audit gaps in §§27–30 are closed, the following
+additional evidence must still be gathered through execution and hardware
 acceptance:
 1. Clean-checkout execution of all patchers and checkers against the pinned
    upstream revision, with command logs and commit IDs.
