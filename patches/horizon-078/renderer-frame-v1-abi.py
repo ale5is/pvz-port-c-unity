@@ -50,6 +50,7 @@ pub struct PavoSliceV1 {{
     pub element_count: u32,
     pub element_stride: u32,
     pub element_type: u32,
+    pub payload_bytes: u32,
 }}
 
 #[repr(C)]
@@ -111,7 +112,7 @@ impl OwnedFrameField {{
         let expected = (element_count as usize)
             .checked_mul(FIELD_STRIDES[index] as usize)
             .ok_or(FrameError::FieldTooLarge)?;
-        if bytes.len() != expected || bytes.len() as u64 > MAX_FIELD_BYTES {{
+        if bytes.len() < expected || bytes.len() as u64 > MAX_FIELD_BYTES {{
             return Err(FrameError::FieldTooLarge);
         }}
         Ok(Self {{
@@ -241,7 +242,7 @@ impl FrameArena {{
             let expected_bytes = (payload.element_count as usize)
                 .checked_mul(FIELD_STRIDES[index] as usize)
                 .ok_or(FrameError::FieldTooLarge)?;
-            if expected_bytes != payload.bytes.len() ||
+            if expected_bytes > payload.bytes.len() ||
                 payload.bytes.len() as u64 > MAX_FIELD_BYTES {{
                 return Err(FrameError::FieldTooLarge);
             }}
@@ -276,6 +277,7 @@ impl FrameArena {{
                     element_count: payload.element_count,
                     element_stride: FIELD_STRIDES[index],
                     element_type: payload.value_type,
+                    payload_bytes: u32::try_from(payload.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?,
                 }},
             }});
         }}
@@ -354,6 +356,15 @@ pub unsafe fn validate_frame(
         if payload.element_count != 0 && payload.data.is_null() {{
             return fail(FrameError::NullPayload, id);
         }}
+        if payload.element_count == 0 && payload.payload_bytes != 0 {{
+            return fail(FrameError::InvalidCount, id);
+        }}
+        if payload.payload_bytes as u64 < bytes {{
+            return fail(FrameError::InvalidStride, id);
+        }}
+        if payload.payload_bytes as u64 > MAX_FIELD_BYTES {{
+            return fail(FrameError::FieldTooLarge, id);
+        }}
         if payload.element_count != 0 && (payload.data as usize & 7) != 0 {{
             return fail(FrameError::MisalignedPayload, id);
         }}
@@ -361,7 +372,7 @@ pub unsafe fn validate_frame(
             .checked_mul(payload.element_stride as u64);
         let Some(bytes) = bytes else {{ return fail(FrameError::FieldTooLarge, id); }};
         if bytes > MAX_FIELD_BYTES {{ return fail(FrameError::FieldTooLarge, id); }}
-        let Some(next_total) = total_bytes.checked_add(bytes) else {{
+        let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
             return fail(FrameError::FrameTooLarge, id);
         }};
         if next_total > MAX_FRAME_BYTES {{ return fail(FrameError::FrameTooLarge, id); }}
@@ -374,13 +385,16 @@ pub unsafe fn validate_frame(
 const _: () = {{
     assert!(size_of::<NestedSliceV1>() == 16);
     assert!(align_of::<NestedSliceV1>() == 4);
-    assert!(size_of::<PavoSliceV1>() == 16);
+    assert!(size_of::<PavoSliceV1>() == 20);
     assert!(align_of::<PavoSliceV1>() == 4);
+    assert!(size_of::<PavoSliceV1>() == 20);
+    assert!(offset_of!(PavoSliceV1, payload_bytes) == 16);
     assert!(offset_of!(PavoSliceV1, data) == 0);
     assert!(offset_of!(PavoSliceV1, element_count) == 4);
     assert!(offset_of!(PavoSliceV1, element_stride) == 8);
     assert!(offset_of!(PavoSliceV1, element_type) == 12);
-    assert!(size_of::<PavoFrameFieldV1>() == 24);
+    assert!(offset_of!(PavoSliceV1, payload_bytes) == 16);
+    assert!(size_of::<PavoFrameFieldV1>() == 28);
     assert!(align_of::<PavoFrameFieldV1>() == 4);
     assert!(offset_of!(PavoFrameFieldV1, field_id) == 0);
     assert!(offset_of!(PavoFrameFieldV1, value_type) == 4);
@@ -406,6 +420,10 @@ mod tests {{
     fn frame_descriptor_layout_is_stable() {{
         assert_eq!(size_of::<NestedSliceV1>(), 16);
         assert_eq!(align_of::<NestedSliceV1>(), 4);
+        assert_eq!(size_of::<PavoSliceV1>(), 20);
+        assert_eq!(size_of::<PavoFrameFieldV1>(), 28);
+        assert_eq!(size_of::<PavoSliceV1>(), 20);
+        assert_eq!(size_of::<PavoFrameFieldV1>(), 28);
         assert_eq!(size_of::<PavoGles2FrameV1>(), 48);
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
         assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
