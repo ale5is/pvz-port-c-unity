@@ -1,0 +1,497 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "starling-client/starling",
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "modules": [
+    {
+      "path": "crates/horizon-client-render/src/border.wgsl",
+      "structs": [
+        {
+          "name": "Globals",
+          "line": 4,
+          "fields": [
+            {
+              "name": "view_proj",
+              "type": "mat4x4<f32>",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "name": "Border",
+          "line": 7,
+          "fields": [
+            {
+              "name": "color",
+              "type": "vec4<f32>",
+              "line": 8
+            },
+            {
+              "name": "offset",
+              "type": "vec4<f32>",
+              "line": 10
+            }
+          ]
+        },
+        {
+          "name": "Out",
+          "line": 16,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/entity.wgsl",
+      "structs": [
+        {
+          "name": "Globals",
+          "line": 3,
+          "fields": [
+            {
+              "name": "view_proj",
+              "type": "mat4x4<f32>",
+              "line": 4
+            },
+            {
+              "name": "fog_color",
+              "type": "vec4<f32>",
+              "line": 5
+            },
+            {
+              "name": "fog",
+              "type": "vec4<f32>",
+              "line": 6
+            },
+            {
+              "name": "sky_color",
+              "type": "vec4<f32>",
+              "line": 7
+            },
+            {
+              "name": "misc",
+              "type": "vec4<f32>",
+              "line": 8
+            },
+            {
+              "name": "inverse_view",
+              "type": "mat4x4<f32>",
+              "line": 9
+            },
+            {
+              "name": "sunrise",
+              "type": "vec4<f32>",
+              "line": 10
+            },
+            {
+              "name": "sun",
+              "type": "vec4<f32>",
+              "line": 11
+            },
+            {
+              "name": "fog_ends",
+              "type": "vec4<f32>",
+              "line": 13
+            },
+            {
+              "name": "end_portal_sprites",
+              "type": "array<vec4<f32>, 2>",
+              "line": 15
+            },
+            {
+              "name": "time",
+              "type": "vec4<f32>",
+              "line": 19
+            },
+            {
+              "name": "crumbling_sprite",
+              "type": "vec4<f32>",
+              "line": 20
+            },
+            {
+              "name": "outline_params",
+              "type": "vec4<f32>",
+              "line": 22
+            },
+            {
+              "name": "dynamic_lights",
+              "type": "array<vec4<f32>, 16>",
+              "line": 24
+            },
+            {
+              "name": "colored_lights",
+              "type": "array<array<vec4<f32>, 2>, 16>",
+              "line": 25
+            },
+            {
+              "name": "colored_count",
+              "type": "vec4<u32>",
+              "line": 26
+            },
+            {
+              "name": "emissive_layers",
+              "type": "array<vec4<u32>, 32>",
+              "line": 27
+            },
+            {
+              "name": "emissive_count",
+              "type": "vec4<u32>",
+              "line": 28
+            },
+            {
+              "name": "sunrise_fan",
+              "type": "array<vec4<f32>, 32>",
+              "line": 29
+            },
+            {
+              "name": "filtering",
+              "type": "vec4<f32>",
+              "line": 30
+            }
+          ]
+        },
+        {
+          "name": "Out",
+          "line": 43,
+          "fields": []
+        },
+        {
+          "name": "CloudInfo",
+          "line": 173,
+          "fields": [
+            {
+              "name": "offset",
+              "type": "vec4<f32>",
+              "line": 174
+            },
+            {
+              "name": "colors",
+              "type": "array<vec4<f32>, 4>",
+              "line": 175
+            }
+          ]
+        },
+        {
+          "name": "WeatherTime",
+          "line": 489,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hud.wgsl",
+      "structs": [
+        {
+          "name": "Hud",
+          "line": 1,
+          "fields": [
+            {
+              "name": "size",
+              "type": "vec4<f32>",
+              "line": 2
+            },
+            {
+              "name": "end_portal",
+              "type": "array<vec4<f32>, 3>",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "name": "Out",
+          "line": 13,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/screen.wgsl",
+      "structs": [
+        {
+          "name": "Out",
+          "line": 18,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/terrain.wgsl",
+      "structs": [
+        {
+          "name": "Globals",
+          "line": 3,
+          "fields": [
+            {
+              "name": "view_proj",
+              "type": "mat4x4<f32>",
+              "line": 4
+            },
+            {
+              "name": "fog_color",
+              "type": "vec4<f32>",
+              "line": 5
+            },
+            {
+              "name": "fog",
+              "type": "vec4<f32>",
+              "line": 7
+            },
+            {
+              "name": "sky_color",
+              "type": "vec4<f32>",
+              "line": 8
+            },
+            {
+              "name": "misc",
+              "type": "vec4<f32>",
+              "line": 10
+            },
+            {
+              "name": "inverse_view",
+              "type": "mat4x4<f32>",
+              "line": 11
+            },
+            {
+              "name": "sunrise",
+              "type": "vec4<f32>",
+              "line": 12
+            },
+            {
+              "name": "sun",
+              "type": "vec4<f32>",
+              "line": 14
+            },
+            {
+              "name": "fog_ends",
+              "type": "vec4<f32>",
+              "line": 16
+            },
+            {
+              "name": "end_portal_sprites",
+              "type": "array<vec4<f32>, 2>",
+              "line": 18
+            },
+            {
+              "name": "time",
+              "type": "vec4<f32>",
+              "line": 21
+            },
+            {
+              "name": "crumbling_sprite",
+              "type": "vec4<f32>",
+              "line": 23
+            },
+            {
+              "name": "outline_params",
+              "type": "vec4<f32>",
+              "line": 24
+            },
+            {
+              "name": "dynamic_lights",
+              "type": "array<vec4<f32>, 16>",
+              "line": 26
+            },
+            {
+              "name": "colored_lights",
+              "type": "array<array<vec4<f32>, 2>, 16>",
+              "line": 27
+            },
+            {
+              "name": "colored_count",
+              "type": "vec4<u32>",
+              "line": 28
+            },
+            {
+              "name": "emissive_layers",
+              "type": "array<vec4<u32>, 32>",
+              "line": 29
+            },
+            {
+              "name": "emissive_count",
+              "type": "vec4<u32>",
+              "line": 30
+            },
+            {
+              "name": "sunrise_fan",
+              "type": "array<vec4<f32>, 32>",
+              "line": 33
+            },
+            {
+              "name": "filtering",
+              "type": "vec4<f32>",
+              "line": 36
+            }
+          ]
+        },
+        {
+          "name": "TerrainOut",
+          "line": 156,
+          "fields": []
+        },
+        {
+          "name": "SkyOut",
+          "line": 479,
+          "fields": []
+        },
+        {
+          "name": "LineOut",
+          "line": 623,
+          "fields": []
+        },
+        {
+          "name": "DebugLineOut",
+          "line": 646,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/world_post.wgsl",
+      "structs": [
+        {
+          "name": "PostOut",
+          "line": 7,
+          "fields": []
+        },
+        {
+          "name": "Taa",
+          "line": 62,
+          "fields": [
+            {
+              "name": "reproject",
+              "type": "mat4x4<f32>",
+              "line": 63
+            },
+            {
+              "name": "jitter",
+              "type": "vec4<f32>",
+              "line": 65
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/stars.wgsl",
+      "structs": [
+        {
+          "name": "Stars",
+          "line": 2,
+          "fields": [
+            {
+              "name": "clip_from_sky",
+              "type": "mat4x4<f32>",
+              "line": 4
+            },
+            {
+              "name": "color",
+              "type": "vec4<f32>",
+              "line": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hdr.wgsl",
+      "structs": [
+        {
+          "name": "Params",
+          "line": 8,
+          "fields": [
+            {
+              "name": "paper",
+              "type": "f32",
+              "line": 10
+            },
+            {
+              "name": "peak",
+              "type": "f32",
+              "line": 12
+            },
+            {
+              "name": "world",
+              "type": "f32",
+              "line": 14
+            },
+            {
+              "name": "debug",
+              "type": "f32",
+              "line": 16
+            },
+            {
+              "name": "pq",
+              "type": "f32",
+              "line": 18
+            },
+            {
+              "name": "black",
+              "type": "f32",
+              "line": 20
+            },
+            {
+              "name": "ui",
+              "type": "f32",
+              "line": 22
+            },
+            {
+              "name": "share",
+              "type": "vec4<f32>",
+              "line": 26
+            },
+            {
+              "name": "start",
+              "type": "vec4<f32>",
+              "line": 27
+            },
+            {
+              "name": "full",
+              "type": "vec4<f32>",
+              "line": 28
+            },
+            {
+              "name": "calibration",
+              "type": "vec4<f32>",
+              "line": 32
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/menu_blur.wgsl",
+      "structs": [
+        {
+          "name": "Blur",
+          "line": 3,
+          "fields": [
+            {
+              "name": "size_dir",
+              "type": "vec4<f32>",
+              "line": 5
+            },
+            {
+              "name": "radius",
+              "type": "vec4<f32>",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "name": "Out",
+          "line": 12,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/post_chain.wgsl",
+      "structs": [
+        {
+          "name": "Out",
+          "line": 18,
+          "fields": []
+        }
+      ]
+    }
+  ]
+}
