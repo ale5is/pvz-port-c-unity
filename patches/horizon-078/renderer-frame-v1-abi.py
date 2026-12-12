@@ -380,6 +380,39 @@ mod tests {{
             Some(FrameError::FieldOrder)
         );
     }}
+
+    #[test]
+    fn arena_rejects_scalar_absence_and_multiple_optional_values() {{
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        payloads[4].element_count = 0;
+        payloads[4].bytes.clear();
+        assert_eq!(
+            FrameArena::new(1, 1, 320, 240, payloads).err(),
+            Some(FrameError::NullPayload)
+        );
+
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        payloads[17].element_count = 2;
+        payloads[17].bytes = vec![0u8; 2 * FIELD_STRIDES[17] as usize];
+        assert_eq!(
+            FrameArena::new(1, 1, 320, 240, payloads).err(),
+            Some(FrameError::InvalidCount)
+        );
+    }}
 }}
 '''
 
