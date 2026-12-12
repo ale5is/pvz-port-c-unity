@@ -481,18 +481,19 @@ for item in [
 ]:
     if item not in sections_body:
         raise SystemExit(f"FAIL: renderer visible-list allocation guard missing {item}")
-solid_loop = sections_body.find("for (const auto& section : visible)")
-sort_call = sections_body.find("std::sort(visible.begin()")
-blend_enable = sections_body.find("glEnable(GL_BLEND)", sort_call)
-blend_func = sections_body.find("glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)", sort_call)
-depth_disable = sections_body.find("glDepthMask(GL_FALSE)", sort_call)
+initial_lod_sort = sections_body.find("std::sort(visible.begin()")
+solid_loop = sections_body.find("for (const auto& section : visible)", initial_lod_sort)
+translucent_sort = sections_body.find("std::sort(visible.begin()", initial_lod_sort + 1)
+blend_enable = sections_body.find("glEnable(GL_BLEND)", translucent_sort)
+blend_func = sections_body.find("glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)", blend_enable)
+depth_disable = sections_body.find("glDepthMask(GL_FALSE)", blend_enable)
 translucent_loop = sections_body.find("for (const auto& section : visible)", solid_loop + 1)
 depth_restore = sections_body.find("glDepthMask(GL_TRUE)", translucent_loop)
 blend_disable = sections_body.find("glDisable(GL_BLEND)", depth_restore)
-if min(solid_loop, sort_call, blend_enable, blend_func, depth_disable, translucent_loop, depth_restore, blend_disable) < 0:
-    raise SystemExit("FAIL: renderer: incomplete solid/translucent pass state sequence")
-if not (solid_loop < sort_call < blend_enable < blend_func < depth_disable < translucent_loop < depth_restore < blend_disable):
-    raise SystemExit("FAIL: renderer: opaque pass must precede sorted translucent blending with depth writes restored")
+if min(initial_lod_sort, solid_loop, translucent_sort, blend_enable, blend_func, depth_disable, translucent_loop, depth_restore, blend_disable) < 0:
+    raise SystemExit("FAIL: renderer: incomplete LOD/opaque/translucent pass state sequence")
+if not (initial_lod_sort < solid_loop < translucent_sort < blend_enable < blend_func < depth_disable < translucent_loop < depth_restore < blend_disable):
+    raise SystemExit("FAIL: renderer: LOD ordering must precede opaque drawing; translucent sections must then be sorted back-to-front, blended without depth writes, and restore depth/blend state")
 if "return a.distance_squared > b.distance_squared;" not in sections_body:
     raise SystemExit("FAIL: renderer: translucent sections must be sorted far-to-near")
 if "return a.key < b.key;" not in sections_body:
