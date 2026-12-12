@@ -259,14 +259,27 @@ def patch_gfx(source: str) -> str:
     return source
 
 
+def patch_graphics_load(source: str) -> str:
+    marker = "if fs::remove_file(dir.join(RENDERER_MARKER)).is_ok()"
+    if marker in source:
+        return source
+    start = source.find("    pub fn load(dir: &Path) -> Self {")
+    end = source.find("    pub fn parse(text: &str) -> Self {", start)
+    if start < 0 or end < 0:
+        raise SystemExit("graphics.rs: could not locate Graphics::load boundary")
+    body = source[start:end]
+    close = body.rfind("    }")
+    if close < 0:
+        raise SystemExit("graphics.rs: Graphics::load closing brace is missing")
+    body = body[:close] + NEW_GRAPHICS_LOAD.split("        if fs::remove_file",1)[1].split("        g\n",1)[0].join(["        if fs::remove_file",""]) + body[close:]
+    return source[:start] + body + source[end:]
+
+
 def patch_graphics(source: str) -> str:
-    for old, new, label in (
-        (OLD_GRAPHICS_MARKER, NEW_GRAPHICS_MARKER, "renderer marker constant"),
-        (OLD_BOOL_TEXT, NEW_BOOL_TEXT, "driver-crash API fallback and marker helper"),
-        (OLD_GRAPHICS_LOAD, NEW_GRAPHICS_LOAD, "driver-crash marker handling"),
-        (OLD_GRAPHICS_TESTS, NEW_GRAPHICS_TESTS, "driver-crash fallback test"),
-    ):
-        source = replace_once(source, old, new, label)
+    source = replace_once(source, OLD_GRAPHICS_MARKER, NEW_GRAPHICS_MARKER, "renderer marker constant")
+    source = replace_once(source, OLD_BOOL_TEXT, NEW_BOOL_TEXT, "driver-crash API fallback and marker helper")
+    source = patch_graphics_load(source)
+    source = replace_once(source, OLD_GRAPHICS_TESTS, NEW_GRAPHICS_TESTS, "driver-crash fallback test")
     return source
 
 
