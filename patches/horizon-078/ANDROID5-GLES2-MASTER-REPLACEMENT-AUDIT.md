@@ -2781,3 +2781,141 @@ The source inventory deliberately does not claim binding semantics, texture
 formats, uniform offsets, precision qualifiers, blend/depth state or framebuffer
 lifetimes are already translated. Those exact contracts and per-entrypoint
 fixtures remain mandatory items in §28 before the one-shot migration is ready.
+
+
+## 31. Core WGSL uniform and vertex interface schema
+
+The machine-readable manifest
+`patches/horizon-078/android5-wgsl-core-interface.json` records the exact
+field types, IO locations, interpolation attributes and source lines for the
+core terrain/entity/HUD/screen/border/post interfaces. The checker
+`tools/check_android5_wgsl_core_interface.py` compares those declarations
+against the pinned source. This is the source interface contract; it does not
+claim that a GLSL ES 1.00 program or GL uniform uploader exists.
+
+### 31.1 Uniform record layouts
+
+Offsets below follow WGSL host-shareable uniform layout rules (16-byte
+alignment for vec4/matrices/arrays). They must be independently confirmed by
+Naga/reflection fixtures before the C++ uploader is written.
+
+**Terrain and entity `Globals`** are identical, 2,160 bytes total
+(135 vec4 slots, 16-byte alignment):
+
+| Field | Type | Byte offset | Size |
+|---|---|---:|---:|
+| view_proj | mat4x4<f32> | 0 | 64 |
+| fog_color | vec4<f32> | 64 | 16 |
+| fog | vec4<f32> | 80 | 16 |
+| sky_color | vec4<f32> | 96 | 16 |
+| misc | vec4<f32> | 112 | 16 |
+| inverse_view | mat4x4<f32> | 128 | 64 |
+| sunrise | vec4<f32> | 192 | 16 |
+| sun | vec4<f32> | 208 | 16 |
+| fog_ends | vec4<f32> | 224 | 16 |
+| end_portal_sprites | array<vec4<f32>, 2> | 240 | 32 |
+| time | vec4<f32> | 272 | 16 |
+| crumbling_sprite | vec4<f32> | 288 | 16 |
+| outline_params | vec4<f32> | 304 | 16 |
+| dynamic_lights | array<vec4<f32>, 16> | 320 | 256 |
+| colored_lights | array<array<vec4<f32>, 2>, 16> | 576 | 512 |
+| colored_count | vec4<u32> | 1088 | 16 |
+| emissive_layers | array<vec4<u32>, 32> | 1104 | 512 |
+| emissive_count | vec4<u32> | 1616 | 16 |
+| sunrise_fan | array<vec4<f32>, 32> | 1632 | 512 |
+| filtering | vec4<f32> | 2144 | 16 |
+
+Other uniform records:
+
+| WGSL record | Fields / offsets | Total size |
+|---|---|---:|
+| border Globals | view_proj mat4x4 at 0 | 64 |
+| Border | color vec4 at 0; offset vec4 at 16 | 32 |
+| Hud | size vec4 at 0; end_portal array<vec4,3> at 16 | 64 |
+| CloudInfo | offset vec4 at 0; colors array<vec4,4> at 16 | 80 |
+| WeatherTime | values vec4 at 0 | 16 |
+| Stars | clip_from_sky mat4x4 at 0; color vec4 at 64 | 80 |
+| HDR Params | seven f32 at 0,4,8,12,16,20,24; share/start/full/calibration vec4 at 32/48/64/80 | 96 |
+| Taa | reproject mat4x4 at 0; jitter vec4 at 64 | 80 |
+| Blur | size_dir vec4 at 0; radius vec4 at 16 | 32 |
+
+The 2,160-byte Globals must not be uploaded as one monolithic GLES2 uniform
+record. GLES2 minimum vertex/fragment uniform-vector limits are lower than
+the source record's 135 vec4 slots, and fragment limits are particularly
+small. Split by pass/stage into only the active uniforms; keep dynamic/
+colored lights, emissive layers and sunrise-fan data in bounded textures or
+CPU-expanded draw data if the queried hardware limits require it. Query
+`GL_MAX_VERTEX_UNIFORM_VECTORS`, `GL_MAX_FRAGMENT_UNIFORM_VECTORS`,
+`GL_MAX_VARYING_VECTORS`, `GL_MAX_VERTEX_ATTRIBS`,
+`GL_MAX_TEXTURE_SIZE` and fragment highp support at Runtime creation.
+No limit may be assumed from a desktop driver.
+
+### 31.2 Vertex attribute contracts
+
+| Pipeline entry point | Attribute locations and source types |
+|---|---|
+| terrain `vs_terrain` | 0 position vec3<f32>; 1 uv vec2<u32>; 2 layer u32; 3 color vec4<f32>; 4 light vec2<u32>; 5 section origin vec4<f32> |
+| terrain `vs_terrain_flat` | builtin vertex_index plus locations 0–4 above; section slot/origin comes from storage arrays in the WGSL path |
+| entity `vs_entity` / `vs_entity_sky` | 0 position vec3<f32>; 1 uv vec2<f32>; 2 packed overlay u32; 3 color vec4<f32>; 4 light vec4<u32>; 5 normal vec4<f32>; 6 glint_uv vec2<f32> |
+| lightning `vs_lightning` | entity locations 0–5 plus 7 bolt offset vec3<f32> |
+| clouds `vs_cloud` | entity locations 0–5 plus CloudInfo uniform |
+| weather `vs_weather` | 0 position vec3<f32>; 1 uv vec2<f32>; 2 rect vec4<f32>; 3 animation vec4<f32>; 4 bases vec4<u32>; 5 color vec4<f32>; 6 light vec4<u32>; 7 snow u32 |
+| HUD `vs_main` | 0 pos vec2<f32>; 1 uv vec2<f32>; 2 color vec4<f32>; 3 depth f32; 4 glint_uv vec2<f32> |
+| screen `vs_screen` | 0 pos vec2<f32>; 1 uv vec2<f32>; 2 rect vec4<f32>; 3 color vec4<f32> |
+| sky `vs_sky` | builtin vertex_index; no vertex buffer attributes |
+
+GLES2 has no integer vertex attribute API in GLSL ES 1.00. Convert all
+integer attributes to explicitly normalized or non-normalized float
+attributes in the CPU adapter; define exact scale/rounding and validate the
+round trip. Do not reinterpret u16/u32 as float bits.
+
+### 31.3 Varying limits and flat interpolation
+
+The source interface has more varyings than GLES2's minimum guarantees:
+`TerrainOut` has locations 0–10 (11 varyings), and entity `Out` has
+locations 0–13 (14 varyings). HUD and screen each have four; border has one.
+WGSL `@interpolate(flat)` appears on terrain layer/emission/fade/emissive
+layer and entity overlay/wrap/weather_rect/cull/tier fields. GLSL ES 1.00
+has neither integer varyings nor `flat` interpolation qualifiers.
+
+Required translation:
+- Split entity entry points into material-specific shader variants so each
+  uses only its actual varyings; do not carry weather, cloud, outline, shadow
+  and normal fields through every material.
+- Split terrain solid/cutout/opaque/sky/debug variants and pack related
+  scalar values into a minimal set of vec4 varyings.
+- Convert small integer IDs to highp float only when every vertex of the
+  primitive receives the same value and the integer is exactly representable;
+  otherwise use a per-draw uniform or a texture lookup.
+- Prove no interpolation seam across every quad and no precision loss for
+  layer, overlay, emission, fade, cull and HDR tier values.
+- Query actual varying and attribute limits before creating programs; reject
+  unsupported hardware before clearing the first frame.
+
+### 31.4 Resource binding conversion
+
+- Terrain group 0 bindings 0–12 include Globals, sprite texture array and
+  sampler, lightmap and sampler, seven additional sprite arrays and emission
+  thresholds. GLES2 has no 2D texture arrays: convert sprite layers to the
+  bounded 2D atlas and per-sprite rectangle/layer mapping; the additional
+  arrays require an explicit CPU atlas packing decision.
+- Terrain group 1 bindings 0–1 are storage arrays for flat-section slots and
+  origins. GLES2 cannot bind storage buffers; use the non-flat per-section
+  draw path or CPU-expanded origin attributes. Do not emulate with an
+  unbounded uniform array.
+- Entity group 0 bindings 0–7 are Globals, atlas/sampler, lightmap/sampler,
+  item glint/sampler and armour glint texture. Group 1 bindings 0–1 are
+  CloudInfo and WeatherTime. Each native pass binds only the resources it
+  actually consumes.
+- HUD bindings 0–4 are Hud uniform, atlas/sampler and glint texture/sampler.
+- Screen uses group 0 bindings 1, 2 and 4 (atlas, nearest sampler, linear
+  sampler); the omitted binding numbers are intentional, not missing entries.
+- Border uses Globals, forcefield texture/sampler and Border uniform.
+- World post uses world texture/sampler, history texture, depth texture and
+  TAA uniform. History/depth targets are required only if TAA is enabled.
+
+The WGSL source inventory and core-interface manifest are machine-checked.
+The following are still required before one-shot readiness: reflected uniform
+offset fixtures, GLES2 per-variant varying/attribute budgets, precision
+analysis, actual GLSL ES 1.00 programs and runtime link tests on the target
+driver. Do not equate a source interface inventory with a working shader port.
