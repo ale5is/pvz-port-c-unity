@@ -283,7 +283,25 @@ def patch_graphics(source: str) -> str:
     source = replace_once(source, OLD_GRAPHICS_MARKER, NEW_GRAPHICS_MARKER, "renderer marker constant")
     source = replace_once(source, OLD_BOOL_TEXT, NEW_BOOL_TEXT, "driver-crash API fallback and marker helper")
     source = patch_graphics_load(source)
-    source = replace_once(source, OLD_GRAPHICS_TESTS, NEW_GRAPHICS_TESTS, "driver-crash fallback test")
+
+    # Horizon 0.7.8 has no `mod tests` block in graphics.rs. Keep this test
+    # self-contained instead of assuming a module that only exists in other
+    # upstream revisions.
+    test_module = """\n\n#[cfg(test)]
+mod pavo_renderer_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn a_driver_crash_at_start_leaves_vulkan_for_opengl() {
+        assert_eq!(after_driver_crash(GraphicsApi::Auto), GraphicsApi::OpenGl);
+        assert_eq!(after_driver_crash(GraphicsApi::Vulkan), GraphicsApi::OpenGl);
+        assert_eq!(after_driver_crash(GraphicsApi::OpenGl), GraphicsApi::OpenGl);
+        assert_eq!(after_driver_crash(GraphicsApi::Dx12), GraphicsApi::Dx12);
+    }
+}
+"""
+    if "mod pavo_renderer_recovery_tests {" not in source:
+        source = source.rstrip() + test_module
     return source
 
 
