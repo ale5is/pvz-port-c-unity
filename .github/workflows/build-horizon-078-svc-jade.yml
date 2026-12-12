@@ -110,11 +110,11 @@ jobs:
           path = Path("horizon-source/tools/android_prepare.py")
           source = path.read_text(encoding="utf-8")
           old = """    for artifact in lab.client_library_artifacts(manifest):
-                  files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"""
+        files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"""
           new = """    for library in manifest['libraries']:
-                  artifact = library.get('downloads', {}).get('artifact')
-                  if artifact is not None:
-                      files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"""
+        artifact = library.get('downloads', {}).get('artifact')
+        if artifact is not None:
+            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"""
           if source.count(old) != 1:
               raise SystemExit("Could not uniquely locate the platform-filtered Minecraft library download loop.")
           path.write_text(source.replace(old, new, 1), encoding="utf-8")
