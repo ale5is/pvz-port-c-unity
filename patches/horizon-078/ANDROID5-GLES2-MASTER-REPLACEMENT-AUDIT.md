@@ -1570,3 +1570,73 @@ and must remain hard blockers:
 The live integration gate must continue to reject Game handoff and playable APK
 packaging until each blocker has a concrete implementation and a positive and
 negative test. The surface-probe artifact remains diagnostic only.
+
+
+## 15. Concrete Game and Android Launcher WGPU escape-hatch inventory
+
+Source: pinned upstream revision
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+The following direct consumers explain why the existing Game field cannot
+honestly be replaced by a GLES2 Runtime merely because `render_frame` and
+surface lifecycle calls were routed through traits.
+
+### 15.1 Game direct renderer consumers
+
+| Upstream line(s) | Direct dependency | Required neutral replacement |
+|---|---|---|
+| 7,742; 9,715; 9,743; 9,776; 10,242; 14,356; 14,825; 16,604; 17,538; 17,562; 17,572; 17,706; 17,713; 20,762 | `renderer.config.width/height` for HUD batches, GUI layout, resize and window sizing | Backend-neutral `surface_size()` query returning validated physical/logical dimensions; no concrete config access. |
+| 10,570 | `native_shadow()` | Explicit `supports_native_shadow()` capability and pack shadow contract; false unless the full shadow path exists. |
+| 10,679 | `visible_block_entities(chunk_fade)` | Frame-owned visible block-entity extraction result, or a backend-neutral visibility contract that preserves chunk-fade and cave visibility. |
+| 11,827; 11,931; 12,157 | `clear_sections(world.layout())` | Terrain backend operation with world-layout generation and retry-safe failure semantics. |
+| 14,669; 14,672; 14,681 | `drawn_sections`, `screenshot`, concrete `ScreenshotRequest` mutation | Backend metrics query plus typed screenshot request API; screenshot support must be capability-gated. |
+| 14,697 | `display_changed()` | Neutral surface-change signal tied to EGL/window generation. |
+| 14,711; 14,758; 14,795; 14,810 | Loading HUD dimensions and direct `render(loading_frame)` | Loading and Game must submit through the same event-thread backend owner; no independent WGPU Loading renderer. |
+| 14,856; 14,864 | `invalidate_menu_blur()`, `has_cached_menu_blur()` | Explicit blur-cache capability and cache-generation API; reject cache requests if GLES2 has no equivalent target. |
+| 14,913 | `start_occlusion(camera, radius)` | Backend-neutral occlusion graph update; native implementation must match the upstream face graph and conservative fallback. |
+| 15,231 | `camera_frustum(fov, yaw, pitch, bob * spin)` | Shared CPU camera/frustum implementation with parity tests; do not query a WGPU renderer for camera math. |
+| 15,347 | `wants_water_plane()` | Capability-driven water mirror query, with mirror rendering and mirrored frustum implemented together. |
+| 15,478–15,479 | `set_pass_timing()` and `render(&frame)` | Frame submission and timing through the same backend trait; no mixed direct WGPU render path. |
+| 15,939; 16,156 | `renderer.info` used for LOD distance capping | Backend-neutral capabilities and explicit maximum supported LOD distance; do not expose WGPU adapter metadata as the GLES2 limit. |
+| 15,959 | `clear_lods()` | Neutral LOD queue clear with deferred retry on backend failure. |
+| 16,085; 16,145 | `upload(section, mesh)` | Native terrain upload with mesh format, atlas generation, world generation and typed failure. |
+| 16,123 | `last_wait` | Backend-neutral CPU wait metric; GPU wait must not be reported as if GLES2 supplied WGPU timing. |
+| 16,153 | `remove_columns()` | Generation-safe native column eviction; keep pending evictions until confirmed. |
+| 16,162 | `lod_detail_revision()` | Backend-neutral detail revision tied to world generation. |
+| 16,185; 16,189 | `queue_lods()`, `upload_lods(2 ms)` | Bounded LOD queue API with explicit per-frame budget and event-thread upload. |
+| 16,211; 16,224; 16,229; 16,234; 17,110; 17,250 | Suspend, resize and recreate calls | Event-thread-only EGL lifecycle with generation invalidation and context-loss recovery. |
+| 18,045–18,046; 20,729; 20,755; 20,775 | `info.name/backend` serialized into diagnostics | Backend-neutral diagnostic identity; do not leak WGPU-specific enum or claim a GL backend is native GLES2. |
+| 18,138–18,191 | `last_wait`, `gpu_times`, timing history and reset | Capability-aware timing API; unsupported GPU timers return unavailable, not fabricated numbers. |
+| 18,304 | `set_detailed_gpu_timing()` | Optional backend timing request with explicit unsupported result. |
+| 18,339 | `suspended` field | Neutral lifecycle state / surface generation query. |
+| 19,989–20,019; 20,054–20,079 | Renderer construction, HUD sprite animation and `renderer.device` text shader | Replace worker-created WGPU renderer with one EGL-thread Runtime; CPU assets are staged separately and uploaded on owner thread. |
+| 20,507 | `device.poll(wait_indefinitely())` | Remove WGPU polling; EGL/GL synchronization must be explicit and bounded. |
+| 20,525; 20,530 | Loading renderer recreate/resize | Same Runtime lifecycle owner as Game; no parallel Loading renderer. |
+| 20,660 | `set_loading_ui(atlas, panorama)` | GLES2 loading UI resource upload and panorama capability; atlas generation and ownership explicit. |
+| 20,834–20,868 | Sprite animation, text shader, sprite-layout match, world assets and text shader creation | Backend-neutral asset descriptors plus event-thread upload; WGPU device references must not escape into Game. |
+| 20,872; 20,960 | Release/suspend renderer surface | Ordered shutdown/suspend on the EGL owner thread. |
+| 21,031 | `info.backend == wgpu::Backend::Gl` | Remove WGPU-GL detection; native GLES2 must be identified by its own backend capability, not wgpu's GL adapter. |
+
+The line ranges are source anchors for the pinned revision, not claims that the
+current patchers already replace these usages. In particular, the existence
+of a neutral API for some methods does not remove direct field reads such as
+`config`, `info`, `device`, `gpu_times`, `suspended` and `screenshot`.
+
+### 15.2 Android Launcher direct renderer consumers
+
+| Upstream line(s) | Direct dependency | Required neutral replacement |
+|---|---|---|
+| 329; 333; 724 | Concrete resize dimensions | Shared backend-neutral surface size and resize contract. |
+| 331 | Concrete `recreate_surface()` | Same event-thread EGL generation/recovery contract as Game. |
+| 372 | `set_loading_ui(atlas, panorama)` | Shared GLES2 loading HUD resource contract; no second renderer instance. |
+| 699 | `suspend_surface()` | Shared lifecycle owner and idempotent suspend. |
+
+### 15.3 Consequence for Game ownership
+
+The current dispatch patcher intentionally retains
+`renderer: Option<Renderer>` in Game and retains a concrete WGPU renderer in
+Loading. This is a correct fail-closed interim state, not a completed backend
+switch. Before changing those fields, the implementation must migrate every
+consumer above, plus the agent/diagnostics/pack consumers, into neutral APIs
+and prove that the native Runtime implements every required method. The
+integration checker must enumerate actual field accesses, not just method
+call markers.
