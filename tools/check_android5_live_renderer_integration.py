@@ -1452,9 +1452,9 @@ if game_struct_start < 0 or game_struct_end < 0:
 else:
     game_struct = game[game_struct_start:game_struct_end]
     if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_struct:
-        blockers.append("Game must retain concrete WGPU state until every renderer-specific call site is migrated")
+        blockers.append("Game must own the object-safe backend slot while the GLES2 Frame graph is still incomplete")
     if "renderer: Option<Renderer>" in game_struct or "GameBackendHandle<" in game_struct:
-        blockers.append("Game renderer was erased behind a partial trait object before the full API migration")
+        blockers.append("Game renderer still uses an obsolete concrete or generic backend handle")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
 if "self.renderer = Some(Box::new(r));" not in game or "game.renderer = Some(Box::new(renderer));" not in game:
@@ -1615,9 +1615,9 @@ game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
 elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2):
-    blockers.append("Game does not retain the concrete WGPU renderer state required by existing client call sites")
+    blockers.append("Game does not retain the object-safe GameRendererBackend owner slot")
 if "game.renderer = Some(Box::new(renderer));" not in game:
-    blockers.append("The WGPU fallback handoff is not concrete")
+    blockers.append("The WGPU fallback is not transferred through the Game backend object slot")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
