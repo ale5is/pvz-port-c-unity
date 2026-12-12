@@ -74,7 +74,7 @@ def main() -> None:
         name = item["name"]
         kind = item["kind"]
         if kind == "struct":
-            pattern = re.compile(r"^\\s*pub\\s+struct\\s+" + re.escape(name) + r"(?:<[^>]*>)?\\s*\\{")
+            pattern = re.compile(r"^\s*pub\s+struct\s+" + re.escape(name) + r"(?:<[^>]*>)?\s*\{")
             start = next((i for i, line in enumerate(nested_lines) if pattern.match(line)), None)
             if start is None:
                 fail(f"missing nested struct {name} in {item['source_path']}")
@@ -84,7 +84,7 @@ def main() -> None:
                 line = nested_lines[line_no]
                 depth += line.count("{") - line.count("}")
                 if line_no > start and depth == 1:
-                    match = re.match(r"^\\s*pub(?:\\([^)]*\\))?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*(.+),\\s*$", line)
+                    match = re.match(r"^\s*pub(?:\([^)]*\))?\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+),\s*$", line)
                     if match:
                         actual_fields.append((match.group(1), match.group(2).strip()))
                 if line_no > start and depth == 0:
@@ -93,7 +93,7 @@ def main() -> None:
             if actual_fields != expected_fields:
                 fail(f"nested {name} fields mismatch in {item['source_path']}: actual={actual_fields!r}, expected={expected_fields!r}")
         elif kind == "enum":
-            pattern = re.compile(r"^\\s*pub\\s+enum\\s+" + re.escape(name) + r"(?:<[^>]*>)?\\s*\\{")
+            pattern = re.compile(r"^\s*pub\s+enum\s+" + re.escape(name) + r"(?:<[^>]*>)?\s*\{")
             start = next((i for i, line in enumerate(nested_lines) if pattern.match(line)), None)
             if start is None:
                 fail(f"missing nested enum {name} in {item['source_path']}")
@@ -103,7 +103,7 @@ def main() -> None:
                 line = nested_lines[line_no]
                 depth += line.count("{") - line.count("}")
                 if line_no > start and depth == 1:
-                    match = re.match(r"^\\s*([A-Z][A-Za-z0-9_]*(?:\\([^)]*\\))?)\\s*,?\\s*$", line)
+                    match = re.match(r"^\s*([A-Z][A-Za-z0-9_]*(?:\([^)]*\))?)\s*,?\s*$", line)
                     if match:
                         actual_variants.append(match.group(1))
                 if line_no > start and depth == 0:
@@ -111,7 +111,7 @@ def main() -> None:
             if actual_variants != item["variants"]:
                 fail(f"nested {name} variants mismatch in {item['source_path']}: actual={actual_variants!r}, expected={item['variants']!r}")
         elif kind == "type":
-            pattern = re.compile(r"^\\s*pub\\s+type\\s+" + re.escape(name) + r"\\s*=\\s*(.+);\\s*$")
+            pattern = re.compile(r"^\s*pub\s+type\s+" + re.escape(name) + r"\s*=\s*(.+);\s*$")
             match = next((pattern.match(line) for line in nested_lines if pattern.match(line)), None)
             if not match or match.group(1).strip() != item["type"]:
                 fail(f"nested type alias {name} mismatch in {item['source_path']}")
