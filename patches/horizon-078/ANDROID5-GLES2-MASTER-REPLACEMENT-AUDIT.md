@@ -3144,12 +3144,25 @@ payload-arena rule. It distinguishes the 44-byte upstream entity Vertex from
 the 60-byte converted GLES2 entity record and records the exact offsets for
 both.
 
-The wire schema is a source-level design decision. It is not yet implemented:
-the next implementation must generate the C header and Rust serializer from
-this file, add Rust `size_of!/offset_of!` assertions and C++ `static_assert`
-checks for ARMv7, then run round-trip fixtures for every field and nested
-record. Until those checks exist, ABI v1 must be treated as proposed rather
-than compiled/frozen.
+The wire schema remains the authoritative source contract. Its first
+implementation slice is now present in this branch: the native C++ descriptor
+and validator live in
+`tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`;
+the bridge exposes descriptor validation; the schema-parity checker covers
+all 71 field tags, strides, names and optional flags; and the native test
+covers valid and malformed descriptors. The patcher
+`patches/horizon-078/renderer-frame-v1-abi.py` installs Rust `repr(C)`
+descriptors, schema tables, a bounded aligned `FrameArena` payload packer,
+validation and ARMv7 layout assertions into the pinned render crate. Its
+fixture verifies installation, idempotence and refusal to overwrite
+unowned source.
+
+This is ABI foundation work, not a frozen end-to-end ABI. The Rust patcher
+has not yet been run by the manual ARMv7 validation job; field-specific
+encoders for all nested records, Rust/C++ round-trip fixtures for every
+payload, and the actual Game-to-native Frame submission are still open.
+Do not remove fail-closed behavior or call ABI v1 frozen until ARMv7 layout
+assertions and cross-language fixtures pass.
 
 Hard caps in the schema are provisional fail-closed limits: 16 MiB total
 Frame payload, 8 MiB per field, 32 effect IDs of at most 128 UTF-8 bytes and
@@ -3650,3 +3663,31 @@ interfaces, ordering, rejection behavior and required evidence are specified.
 The code units and tests listed above are still implementation work. This
 document is therefore a closed one-pass implementation specification, not a
 claim that migration, APK build, memory target or device gameplay is complete.
+
+
+## 40. Implementation progress — Frame v1 ABI foundation (2026-12-12)
+
+The first migration unit is now partially implemented on this branch:
+
+| Artifact | Current state | Evidence / remaining gate |
+|---|---|---|
+| C++ Frame descriptor structs | Added to native prototype and included by the bridge | Android NDK native compile/test is running through `pavohorizon-gles2-native-checks`; full ARMv7 offset set is now asserted |
+| C++ descriptor validator | Added; checks ABI version, generation, dimensions, ordered 71 IDs, tags, exact strides, null/empty rules, alignment and bounded byte totals | Validation-only API; it does not submit or draw a Frame |
+| C++ bridge validation entry | Exposed as `pavo_gles2_validate_frame_v1` | Not yet connected to a Game frame submission |
+| Schema parity checker | Added for all 71 field names, value tags, strides and optional flags | Runs in the native checks and audit workflow |
+| Rust ABI patcher | Added; installs `repr(C)` descriptors, tables, validator, ARMv7 layout assertions and bounded aligned `FrameArena` packing | Patcher fixture passed the audit-closure job; full Rust module compilation is reserved for the manual ARMv7 validation job |
+| Rust patcher safety tests | Added for idempotence and refusing unowned destination files | Runs in audit-closure |
+| Rust payload round trips | Not implemented | Need fixtures for every field and nested arena record |
+| Game-to-native Frame call | Not implemented | Must be wired only after pass graph and Runtime are complete |
+
+The C++ descriptor foundation and Rust arena packer do not render a frame.
+No sky, terrain, entity, weather or HUD pass has been submitted through this
+ABI yet. The current native terrain/HUD prototype remains a diagnostic
+subsystem. The Loading-to-Game owner handoff guard must remain in place.
+
+**Next implementation dependency:** finish the per-field and nested-record
+encoders/round-trip tests, then connect the validated packet to a native
+Frame transaction. Do not skip ahead to Game handoff. This progress table
+supersedes earlier statements in this document that the descriptor types
+have not yet been created; it does not supersede the outstanding blockers in
+§§11, 14, 36 and 39.
