@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
+#include "horizon_gles2_frame_v1.h"
 
 using PavoHorizonTerrainVertex = pavo::HorizonTerrainVertex;
 using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
@@ -17,6 +18,10 @@ extern "C" {
 
 typedef struct PavoGles2Handle PavoGles2Handle;
 
+int pavo_gles2_validate_frame_v1(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id);
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);
 void pavo_gles2_abandon(PavoGles2Handle* handle);
