@@ -110,18 +110,32 @@ jobs:
           path = Path("horizon-source/tools/android_prepare.py")
           source = path.read_text(encoding="utf-8")
 
-          old_manifest = "    entry = next((v for v in fetch_json(MANIFEST)['versions'] if v['id'] == version), None)\\n    if entry is None:\\n        raise ValueError(f\"Mojang does not list Minecraft {version}\")\\n    # Mojang metadata may be republished: lab.download checks the catalog SHA-1,\\n    # and client/server jar hashes are checked against the engine pins below.\\n    versions = directory / 'versions' / version\\n    manifest_path = versions / f'{version}.json'\\n    lab.download(entry['url'], manifest_path, entry['sha1'])"
-          new_manifest = "    pinned_manifest = ROOT / '.local/minecraft' / version / 'manifest.json'\\n    if not pinned_manifest.is_file():\\n        raise FileNotFoundError(f\"Missing pinned Mojang manifest: {pinned_manifest}\")\\n    versions = directory / 'versions' / version\\n    manifest_path = versions / f'{version}.json'\\n    manifest_path.parent.mkdir(parents=True, exist_ok=True)\\n    shutil.copy2(pinned_manifest, manifest_path)"
+          manifest_start = source.find("    entry = next(")
+          manifest_end = source.find("    manifest = json.loads(manifest_path.read_text())", manifest_start)
+          if manifest_start < 0 or manifest_end < 0:
+              raise SystemExit("Could not locate the upstream manifest download section.")
+          manifest_block = (
+              "    pinned_manifest = ROOT / '.local/minecraft' / version / 'manifest.json'\\n"
+              "    if not pinned_manifest.is_file():\\n"
+              "        raise FileNotFoundError(f\"Missing pinned Mojang manifest: {pinned_manifest}\")\\n"
+              "    versions = directory / 'versions' / version\\n"
+              "    manifest_path = versions / f'{version}.json'\\n"
+              "    manifest_path.parent.mkdir(parents=True, exist_ok=True)\\n"
+              "    shutil.copy2(pinned_manifest, manifest_path)\\n"
+          )
+          source = source[:manifest_start] + manifest_block + source[manifest_end:]
 
-          old_libraries = "    for artifact in lab.client_library_artifacts(manifest):\\n        files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"
-          new_libraries = "    for library in manifest['libraries']:\\n        artifact = library.get('downloads', {}).get('artifact')\\n        if artifact is not None:\\n            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))"
-
-          if source.count(old_manifest) != 1:
-              raise SystemExit("Could not uniquely locate the upstream Mojang manifest download block.")
-          if source.count(old_libraries) != 1:
-              raise SystemExit("Could not uniquely locate the platform-filtered Minecraft library download loop.")
-          source = source.replace(old_manifest, new_manifest, 1)
-          source = source.replace(old_libraries, new_libraries, 1)
+          library_start = source.find("    for artifact in lab.client_library_artifacts(manifest):")
+          library_end = source.find("    index = manifest['assetIndex']", library_start)
+          if library_start < 0 or library_end < 0:
+              raise SystemExit("Could not locate the upstream library download section.")
+          library_block = (
+              "    for library in manifest['libraries']:\\n"
+              "        artifact = library.get('downloads', {}).get('artifact')\\n"
+              "        if artifact is not None:\\n"
+              "            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))\\n"
+          )
+          source = source[:library_start] + library_block + source[library_end:]
           path.write_text(source, encoding="utf-8")
           print("Horizon prepare will use the pinned 26.3 manifest and download all its checksum-verified library artifacts.")
           PY
