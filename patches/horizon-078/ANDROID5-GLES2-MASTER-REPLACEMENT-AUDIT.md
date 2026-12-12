@@ -1800,3 +1800,83 @@ Introduce the versioned `PavoGles2FrameV1` envelope and typed subdescriptors
 from §13, validate all slices before any GL state mutation, then dispatch
 through the frame graph. Keep the existing terrain call as an internal pass
 helper during migration, not as the public Game backend contract.
+
+
+## 18. One-GiB memory audit: measured constants, caps and missing budget owner
+
+This section distinguishes upstream constants from a proposed low-memory profile.
+It does not treat a cap as proof that total process memory fits in 1 GiB.
+
+### 18.1 Pinned upstream memory facts
+
+| Resource | Pinned source evidence | Current value / implication |
+|---|---|---|
+| Block sprite top-mip budget | `sprites.rs::DEFAULT_TEXTURE_BUDGET` | 256 MiB default; resource-pack layers are downsampled to fit the configured cap. |
+| LabPBR map budget | `sprites.rs::MAX_MAP_BYTES` | One quarter of the default sprite budget (64 MiB) per map; only loaded when a native shader pack requests maps. |
+| Block sprite pixels in the source comment | `game.rs::load_core` | About 32 MB for the render resource set cited there; this is an example, not a guaranteed maximum. |
+| Face visibility data | `game.rs::load_core` | About 19 MB; loaded for meshing and block-entity visibility. |
+| UI atlas and panorama | `game.rs::load_resources` | Full bundle cited as 144 MB; server/headless mode omits pixels, but normal client UI does not. |
+| Android disposable caches | `android_runtime.rs::cache_budgets` | Default 80 MiB total: 16 MiB mesh cache + 64 MiB decoded sound cache. |
+| Android cache override | `android_runtime.rs::configure_cache_budget` | Launcher passes `cache_budget_mib`; 0 means default 80 MiB; nonzero total is capped at 1,024 MiB and split 20% mesh / 80% sound. |
+| Android worker count | `graphics.rs::requested_worker_threads` + `android_runtime.rs::limit_workers` | Automatic count is `cores - 2`, clamped to 1–4; launcher may impose a further `worker_limit`. |
+| Upload pressure | `gfx/upload_budget.rs` | Android uploads are bounded to 8 MiB default, then 1–4 MiB and 1–3 ms depending on frame state and batching. |
+| Terrain arena | `gfx/arena.rs` | Grows in pages, may move pages to host-visible system memory when video memory is full; not a total-RAM cap. |
+| Atlas side limit | `android_runtime.rs::ATLAS_LIMIT` | Defaults to 16,384 unless configured; this is a dimension cap, not a byte budget. |
+
+### 18.2 Known live memory subtotal (not a total process estimate)
+
+The explicit source figures of 32 MB sprite pixels, 19 MB face visibility,
+144 MB UI atlas/panorama and 80 MiB Android caches already total about 275 MiB
+before world meshes, Java/ART, native libraries, audio/device buffers, frame
+targets, driver allocations and allocator fragmentation. Optional LabPBR maps
+can add up to two 64 MiB map budgets, depending on the selected pack. The
+256 MiB sprite budget is a cap, not an additional allocation to add on top of
+the cited 32 MB example.
+
+Therefore a 1-GiB device cannot be considered safe from these constants alone.
+The project has no evidence in this branch of a whole-process peak-RSS /
+PSS budget measured on the target Philips device while loading a world,
+joining a server, changing dimensions and opening the inventory.
+
+### 18.3 Candidate low-memory profile to implement and validate
+
+The first profile candidate for a 1-GiB Android device is:
+
+| Setting / owner | Candidate | Reason |
+|---|---:|---|
+| Launcher `worker_limit` | 1 | Prevent concurrent chunk decode/mesh peaks on the small heap. |
+| Launcher `cache_budget_mib` | 16 | 3.2 MiB mesh cache + 12.8 MiB sound cache under current 20/80 split. |
+| Horizon `texture_budget_mib` | 64 | Caps top-mip block sprite layers; packs are downsampled instead of allocating the 256 MiB default. |
+| LabPBR maps | Off | They are only useful to a native pack and can consume up to two additional 64 MiB map budgets. |
+| LOD distance | 0 | Avoid far-terrain meshes and extra GPU residency until a measured budget permits them. |
+| Menu blur / TAA / HDR / OIT / shader packs | Off or unsupported | Avoid additional render targets and multi-pass allocations on GLES2. |
+| Animated texture compute | CPU patch path with a bounded upload budget | GLES2 has no compute stage; do not allocate compute-only resources. |
+| Render scale | 50–67% initial test range | Reduce framebuffer and depth/colour target bytes; exact setting depends on device resolution. |
+| Chunk upload | 1 MiB / 1 ms while frame time exceeds 22 ms; otherwise no more than 2 MiB / 2 ms initially | Avoid upload spikes; must be tuned by measured frame pacing. |
+
+This is a candidate configuration, not a verified final profile. The actual
+limits must be selected from measured peak PSS/RSS and GPU allocation results.
+The launcher configuration needs an explicit named “1 GiB / GLES2” profile,
+and the Game graphics settings need to inherit that profile without silently
+resetting it on resource reload or world change.
+
+### 18.4 Required memory acceptance test
+
+Measure and record at least:
+
+1. Cold launch to title screen, including peak during resource decode.
+2. New world creation and first chunk radius.
+3. Sustained movement through new chunks with the worker queue full.
+4. Dimension change and old-section eviction.
+5. Join a server with no resource pack, then with a resource pack enabled
+   before join, then with a pack enabled after join.
+6. HUD atlas updates, skin/map changes and animated textures.
+7. Pause/menu open and close with all blur/post features disabled.
+8. Background/resume and EGL context recreation.
+9. Repeated world entry/exit to detect retained cache growth.
+
+Record Java heap, native heap, total PSS, peak RSS, GL texture bytes where
+available, terrain VBO bytes, atlas bytes, cache bytes, worker queue depth,
+allocation failures and frame-time percentiles. Acceptance requires no OOM,
+no texture corruption, no stale EGL objects, no unbounded growth after repeated
+world transitions, and enough reserved headroom for Android system services.
