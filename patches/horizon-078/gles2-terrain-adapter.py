@@ -36,30 +36,39 @@ pub const SPRITE_LAYER_MASK: u16 = !OPAQUE_LAYER_BIT;
 /// Hard cap for pending section updates, independent of their vertex byte size.
 pub const MAX_PENDING_SECTIONS: usize = 512;
 
-pub fn blend_animation_rgba(
+pub fn blend_animation_rgba_into(
+    output: &mut Vec<u8>,
     current: &[u8],
     next: &[u8],
     interpolation_millis: u32,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<(), &'static str> {
     if current.is_empty() || current.len() != next.len() || current.len() % 4 != 0 {
         return Err("animated sprite frames must have equal non-empty RGBA byte lengths");
     }
     if interpolation_millis > 1000 {
         return Err("animated sprite interpolation must be between 0 and 1000");
     }
-    let mut output = Vec::new();
-    output.try_reserve_exact(current.len())
+    output.clear();
+    output.try_reserve(current.len().saturating_sub(output.capacity()))
         .map_err(|_| "not enough memory to blend animated terrain sprite frames")?;
     if interpolation_millis == 0 {
         output.extend_from_slice(current);
-        return Ok(output);
+        return Ok(());
     }
-    for (&a, &b) in current.iter().zip(next) {
-        output.push(
-            ((u32::from(a) * (1000 - interpolation_millis)
-                + u32::from(b) * interpolation_millis + 500) / 1000) as u8
-        );
-    }
+    output.extend(current.iter().zip(next).map(|(&a, &b)| {
+        ((u32::from(a) * (1000 - interpolation_millis)
+            + u32::from(b) * interpolation_millis + 500) / 1000) as u8
+    }));
+    Ok(())
+}
+
+pub fn blend_animation_rgba(
+    current: &[u8],
+    next: &[u8],
+    interpolation_millis: u32,
+) -> Result<Vec<u8>, &'static str> {
+    let mut output = Vec::new();
+    blend_animation_rgba_into(&mut output, current, next, interpolation_millis)?;
     Ok(output)
 }
 
@@ -71,18 +80,26 @@ pub struct AnimatedSpriteUpdate {
     pub pixels: Vec<u8>,
 }
 
+pub fn animated_sprite_update_into(
+    update: &mut AnimatedSpriteUpdate,
+    animation: &SpriteAnimation,
+    tick: u64,
+) -> Result<(), &'static str> {
+    let blend = animation.blend(tick);
+    let current = animation.pixels(blend.frame);
+    let next = animation.pixels(blend.next);
+    blend_animation_rgba_into(&mut update.pixels, current, next, blend.millis)?;
+    update.layer = animation.layer;
+    Ok(())
+}
+
 pub fn animated_sprite_update(
     animation: &SpriteAnimation,
     tick: u64,
 ) -> Result<AnimatedSpriteUpdate, &'static str> {
-    let blend = animation.blend(tick);
-    let current = animation.pixels(blend.frame);
-    let next = animation.pixels(blend.next);
-    let pixels = blend_animation_rgba(current, next, blend.millis)?;
-    Ok(AnimatedSpriteUpdate {
-        layer: animation.layer,
-        pixels,
-    })
+    let mut update = AnimatedSpriteUpdate { layer: animation.layer, pixels: Vec::new() };
+    animated_sprite_update_into(&mut update, animation, tick)?;
+    Ok(update)
 }
 
 /// Tracks Horizon's animation clock and emits only atlas layers whose displayed
@@ -114,32 +131,33 @@ impl Gles2SpriteAnimationTracker {
         tick: u64,
         output: &mut Vec<AnimatedSpriteUpdate>,
     ) -> Result<(), &'static str> {
-        output.clear();
         if self.pending_commit {
             return Err("previous GLES2 animation updates must be committed or aborted first");
         }
         self.pending_blends.clear();
         self.pending_blends.try_reserve(animations.len())
             .map_err(|_| "not enough memory to track GLES2 sprite animation frames")?;
-        output.try_reserve(animations.len())
+        output.try_reserve(animations.len().saturating_sub(output.len()))
             .map_err(|_| "not enough memory to collect GLES2 sprite animation updates")?;
         self.last_blends.try_reserve(animations.len())
             .map_err(|_| "not enough memory to retain GLES2 sprite animation state")?;
 
+        let mut changed_count = 0usize;
         for animation in animations {
             let blend = animation.blend(tick);
             self.pending_blends.push((animation.layer, blend));
             if animation_blend_changed(self.last_blends.get(&animation.layer), &blend) {
-                match animated_sprite_update(animation, tick) {
-                    Ok(update) => output.push(update),
-                    Err(error) => {
-                        output.clear();
-                        self.pending_blends.clear();
-                        return Err(error);
-                    }
+                if changed_count == output.len() {
+                    output.push(AnimatedSpriteUpdate { layer: animation.layer, pixels: Vec::new() });
                 }
+                if let Err(error) = animated_sprite_update_into(&mut output[changed_count], animation, tick) {
+                    self.pending_blends.clear();
+                    return Err(error);
+                }
+                changed_count += 1;
             }
         }
+        output.truncate(changed_count);
         self.pending_commit = true;
         Ok(())
     }
@@ -862,6 +880,27 @@ mod tests {
     use super::*;
     use crate::mesher::TerrainVertex;
 
+
+    #[test]
+    fn animation_blend_output_reuses_capacity_and_preserves_rounding() {
+        let current = [0u8, 10, 100, 255];
+        let next = [255u8, 110, 0, 0];
+        let mut output = Vec::with_capacity(32);
+        let capacity = output.capacity();
+        blend_animation_rgba_into(&mut output, &current, &next, 500).unwrap();
+        assert_eq!(output, vec![128, 60, 50, 128]);
+        assert_eq!(output.capacity(), capacity);
+        blend_animation_rgba_into(&mut output, &current, &next, 0).unwrap();
+        assert_eq!(output, current);
+        assert_eq!(output.capacity(), capacity);
+    }
+
+    #[test]
+    fn animation_blend_output_rejects_invalid_frames_without_panicking() {
+        let mut output = Vec::new();
+        assert!(blend_animation_rgba_into(&mut output, &[1, 2, 3], &[1, 2, 3], 0).is_err());
+        assert!(blend_animation_rgba_into(&mut output, &[1, 2, 3, 4], &[1, 2, 3, 4], 1001).is_err());
+    }
 
     #[test]
     fn animation_blend_change_detection_covers_first_upload_and_all_fields() {
