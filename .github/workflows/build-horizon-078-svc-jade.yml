@@ -91,19 +91,8 @@ jobs:
             sleep $((attempt * 10))
           done
 
-      - name: Seed Horizon with Mojang's exact pinned 26.3 manifest
-        run: |
-          mkdir -p horizon-source/.local/minecraft/26.3
-          curl --fail --location --retry 5 \
-            https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json \
-            --output horizon-source/.local/minecraft/26.3/manifest.json
-          echo "11f1aefe473eefba0af62e3286c33b692807b2eb  horizon-source/.local/minecraft/26.3/manifest.json" | sha1sum --check
-
-      - name: Seed all pinned Minecraft library artifacts for Horizon prepare
-        run: |
-          python scripts/download_minecraft_libraries.py \
-            horizon-source/.local/minecraft/26.3/manifest.json \
-            horizon-source/.local/android/minecraft/libraries
+      # android_prepare.py downloads the pinned Mojang manifest, game libraries,
+      # assets and Java runtime itself, verifying every artifact against its hash.
 
       - name: Prepare pinned Minecraft 26.3 engine tables
         run: |
