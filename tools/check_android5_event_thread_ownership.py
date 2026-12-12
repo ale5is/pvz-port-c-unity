@@ -59,12 +59,22 @@ if "fn check_owner(&self)" not in native or "thread::current().id() != self.owne
 if "pub(crate) struct Runtime" not in egl or "renderer: super::gles2_native::Backend" not in egl:
     blockers.append("EGL Runtime no longer owns the thread-affine native backend")
 
-if "game.renderer = Some(renderer);" not in finish:
-    blockers.append("Loading-to-Game WGPU fallback handoff point changed; re-audit owner transfer")
-if "renderer: Option<Renderer>" not in game:
-    blockers.append("Game must retain concrete WGPU state until the complete GLES2 Game backend is implemented")
-if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game:
-    blockers.append("Partial renderer trait object would hide WGPU-specific state still used by Game")
+if "game.renderer = Some(Box::new(renderer));" not in finish:
+    blockers.append("Loading-to-Game WGPU fallback must transfer ownership through the object-safe backend slot")
+game_owner = re.search(r"(?ms)(^struct Game<'a> \\{\\n)(.*?)(^\\})", game)
+if not game_owner:
+    blockers.append("Cannot isolate Game renderer owner for event-thread affinity audit")
+else:
+    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2):
+        blockers.append("Game must own the object-safe GameRendererBackend slot")
+    if "renderer: Option<Renderer>" in game_owner.group(2):
+        blockers.append("Game still owns concrete WGPU renderer state instead of the backend object slot")
+loading_owner = section(game, "struct Loading {", "impl Loading", "Loading owner")
+if "renderer: Option<Renderer>" not in loading_owner:
+    blockers.append("Loading must retain its separate concrete WGPU fallback renderer")
+if "gles2: Option<super::gles2_egl::Runtime>" not in loading_owner:
+    blockers.append("Loading must retain the thread-affine GLES2 Runtime until a complete Game handoff")
+
 if "Game still lacks the complete native Frame pass graph and event-thread backend handoff" not in finish:
     blockers.append("Loading::finish no longer fails closed while GLES2 Game rendering is incomplete")
 if "GameRendererBackend + Send" in game:
