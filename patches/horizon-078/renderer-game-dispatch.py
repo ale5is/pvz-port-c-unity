@@ -85,11 +85,11 @@ loading_end = game_text.find("\n}", loading_start)
 if loading_start < 0 or loading_end < 0 or "renderer: Option<Renderer>" not in game_text[loading_start:loading_end]:
     raise SystemExit("Loading must retain its concrete WGPU fallback renderer")
 
-game.write_text(game_text, encoding="utf-8")
 none_old = 'None => Err("renderer".into()),'
 none_new = 'None => Err(Box::new(horizon_render_api::RenderBackendError::new("renderer")) as Box<dyn std::error::Error>),'
 if game_text.count(none_old) != 1:
     raise SystemExit(f"Expected one missing-renderer error branch, got {game_text.count(none_old)}")
 game_text = game_text.replace(none_old, none_new)
+# Commit the staged source only after every anchor and postcondition has passed.
 game.write_text(game_text, encoding="utf-8")
 print("Migrated all 2 normal and 5 loading Game frame submissions and normalized Game error types.")
