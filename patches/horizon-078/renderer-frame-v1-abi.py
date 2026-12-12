@@ -152,6 +152,13 @@ impl FrameArena {{
             if payload.value_type != FIELD_VALUE_TYPES[index] {{
                 return Err(FrameError::WrongValueType);
             }}
+            let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
+            if FIELD_OPTIONAL[index] && payload.element_count > 1 {{
+                return Err(FrameError::InvalidCount);
+            }}
+            if !FIELD_OPTIONAL[index] && !is_collection && payload.element_count != 1 {{
+                return Err(if payload.element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
+            }}
             let expected_bytes = (payload.element_count as usize)
                 .checked_mul(FIELD_STRIDES[index] as usize)
                 .ok_or(FrameError::FieldTooLarge)?;
