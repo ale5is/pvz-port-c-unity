@@ -37,7 +37,14 @@ for label, path in files.items():
             source = source.replace(old, new)
             changed += count
     if changed == 0:
-        raise SystemExit(f"No lifecycle call sites migrated in {label}")
+        migrated_markers = (
+            "horizon_render_api::RenderBackend::suspend_surface(",
+            "horizon_render_api::RenderBackend::recreate_surface(",
+            "horizon_render_api::RenderBackend::resize(",
+            "horizon_render_api::RenderBackend::release_surface(",
+        )
+        if not all(marker in source for marker in migrated_markers):
+            raise SystemExit(f"No lifecycle call sites migrated or verified in {label}")
     for stale in ("renderer.suspend_surface();", "renderer.recreate_surface()", "renderer.resize(", "renderer.release_surface();", "r.resize(", "r.suspend_surface();"):
         if stale in source:
             raise SystemExit(f"{label} retains concrete lifecycle call: {stale}")
@@ -54,9 +61,12 @@ for label, path in files.items():
                     break
                 end = source.find("}", start)
                 segment = source[start:end]
-                if lifecycle_error not in segment:
+                boxed_error = "self.error = Some(Box::new(error));"
+                if lifecycle_error in segment:
+                    segment = segment.replace(lifecycle_error, boxed_error)
+                elif boxed_error not in segment:
                     raise SystemExit("Surface recreation error branch changed unexpectedly")
-                source = source[:start] + segment.replace(lifecycle_error, "self.error = Some(Box::new(error));") + source[end:]
+                source = source[:start] + segment + source[end:]
                 start += len(segment)
     staged[label] = source
     print(f"Validated {changed} lifecycle call sites in {label}.")
