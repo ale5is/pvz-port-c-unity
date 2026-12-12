@@ -1,4 +1,5 @@
 #include "horizon_gles2_frame_v1.h"
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -42,6 +43,14 @@ int main() {
     assert(decoded_yaw == expected_yaw);
     const auto* empty_outline = view.field(FrameFieldId::Outline);
     assert(empty_outline && empty_outline->payload.element_count == 0u);
+    const std::array<double, 6>* outline_data = nullptr;
+    std::uint32_t outline_count = 99u;
+    assert(view.read_array(FrameFieldId::Outline, &outline_data, &outline_count));
+    assert(outline_count == 0u && outline_data == nullptr);
+    const std::array<float, 8>* debug_lines = nullptr;
+    std::uint32_t debug_line_count = 0u;
+    assert(view.read_array(FrameFieldId::DebugLines, &debug_lines, &debug_line_count));
+    assert(debug_line_count == 1u && debug_lines != nullptr);
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
