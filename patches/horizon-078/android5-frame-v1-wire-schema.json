@@ -135,7 +135,8 @@
       "rust_type": "DVec3",
       "value_type": "F64X3",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 12
     },
     {
       "id": 2,
@@ -143,7 +144,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 3,
@@ -151,7 +153,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 4,
@@ -159,7 +162,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 5,
@@ -167,7 +171,8 @@
       "rust_type": "DVec3",
       "value_type": "F64X3",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 12
     },
     {
       "id": 6,
@@ -175,7 +180,8 @@
       "rust_type": "[f32; 2]",
       "value_type": "F32X2",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 7
     },
     {
       "id": 7,
@@ -183,7 +189,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 8,
@@ -191,7 +198,8 @@
       "rust_type": "Mat4",
       "value_type": "MAT4_F32_COL_MAJOR",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 14
     },
     {
       "id": 9,
@@ -199,7 +207,8 @@
       "rust_type": "Mat4",
       "value_type": "MAT4_F32_COL_MAJOR",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 14
     },
     {
       "id": 10,
@@ -207,7 +216,8 @@
       "rust_type": "Sky",
       "value_type": "SKY_F32X32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 15
     },
     {
       "id": 11,
@@ -215,7 +225,8 @@
       "rust_type": "(u64, u64)",
       "value_type": "U64X2",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 13
     },
     {
       "id": 12,
@@ -223,7 +234,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 13,
@@ -231,7 +243,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 14,
@@ -239,7 +252,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 15,
@@ -247,7 +261,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 16,
@@ -255,7 +270,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 17,
@@ -263,7 +279,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 18,
@@ -271,7 +288,8 @@
       "rust_type": "Option<f32>",
       "value_type": "OPTIONAL_F32",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 16
     },
     {
       "id": 19,
@@ -279,7 +297,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 20,
@@ -287,7 +306,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 21,
@@ -295,7 +315,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 22,
@@ -303,7 +324,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 23,
@@ -311,7 +333,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 24,
@@ -319,7 +342,8 @@
       "rust_type": "Option<[f32; 4]>",
       "value_type": "OPTIONAL_F32X4",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 18
     },
     {
       "id": 25,
@@ -327,7 +351,8 @@
       "rust_type": "Option<(f32, f32)>",
       "value_type": "OPTIONAL_F32X2",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 17
     },
     {
       "id": 26,
@@ -335,7 +360,8 @@
       "rust_type": "[f32; 3]",
       "value_type": "F32X3",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 8
     },
     {
       "id": 27,
@@ -343,7 +369,8 @@
       "rust_type": "Option<crate::fog::FogData>",
       "value_type": "OPTIONAL_FOGDATA_V1",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 19
     },
     {
       "id": 28,
@@ -351,7 +378,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 29,
@@ -359,7 +387,8 @@
       "rust_type": "Vec<[f64; 6]>",
       "value_type": "SLICE_F64X6",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 20
     },
     {
       "id": 30,
@@ -367,7 +396,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 31,
@@ -375,7 +405,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 32,
@@ -383,7 +414,8 @@
       "rust_type": "&'a [[f32; 8]]",
       "value_type": "SLICE_F32X8",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 21
     },
     {
       "id": 33,
@@ -391,7 +423,8 @@
       "rust_type": "&'a [[f32; 8]]",
       "value_type": "SLICE_F32X8",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 21
     },
     {
       "id": 34,
@@ -399,7 +432,8 @@
       "rust_type": "&'a [[f32; 8]]",
       "value_type": "SLICE_F32X8",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 21
     },
     {
       "id": 35,
@@ -407,7 +441,8 @@
       "rust_type": "&'a HudBatch",
       "value_type": "HUD_BATCH_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 22
     },
     {
       "id": 36,
@@ -415,7 +450,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 37,
@@ -423,7 +459,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 38,
@@ -431,7 +468,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 39,
@@ -439,7 +477,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 40,
@@ -447,7 +486,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 41,
@@ -455,7 +495,8 @@
       "rust_type": "&'a [pack_draw::EntitySpan]",
       "value_type": "SLICE_ENTITY_SPAN_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 24
     },
     {
       "id": 42,
@@ -463,7 +504,8 @@
       "rust_type": "&'a [crate::weather::Vertex]",
       "value_type": "SLICE_WEATHER_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 25
     },
     {
       "id": 43,
@@ -471,7 +513,8 @@
       "rust_type": "crate::weather::Time",
       "value_type": "WEATHER_TIME_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 26
     },
     {
       "id": 44,
@@ -479,7 +522,8 @@
       "rust_type": "&'a [[f32; 4]]",
       "value_type": "SLICE_F32X4",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 27
     },
     {
       "id": 45,
@@ -487,7 +531,8 @@
       "rust_type": "&'a [crate::dynamic_light::Colored]",
       "value_type": "SLICE_COLORED_LIGHT_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 28
     },
     {
       "id": 46,
@@ -495,7 +540,8 @@
       "rust_type": "&'a [[u32; 4]]",
       "value_type": "SLICE_U32X4",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 29
     },
     {
       "id": 47,
@@ -503,7 +549,8 @@
       "rust_type": "Option<crate::clouds::Input<'a>>",
       "value_type": "OPTIONAL_CLOUDS_INPUT_V1",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 30
     },
     {
       "id": 48,
@@ -511,7 +558,8 @@
       "rust_type": "lightning::Input<'a>",
       "value_type": "LIGHTNING_INPUT_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 31
     },
     {
       "id": 49,
@@ -519,7 +567,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 50,
@@ -527,7 +576,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 51,
@@ -535,7 +585,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 52,
@@ -543,7 +594,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 53,
@@ -551,7 +603,8 @@
       "rust_type": "Option<(Mat4, f32)>",
       "value_type": "OPTIONAL_STARS_V1",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 32
     },
     {
       "id": 54,
@@ -559,7 +612,8 @@
       "rust_type": "&'a [Vertex]",
       "value_type": "SLICE_ENTITY_VERTEX_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 23
     },
     {
       "id": 55,
@@ -567,7 +621,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 56,
@@ -575,7 +630,8 @@
       "rust_type": "&'a [crate::screen_effects::ScreenQuad]",
       "value_type": "SLICE_SCREEN_QUAD_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 33
     },
     {
       "id": 57,
@@ -583,7 +639,8 @@
       "rust_type": "pack_uniforms::PackInputs",
       "value_type": "PACK_INPUTS_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 34
     },
     {
       "id": 58,
@@ -591,7 +648,8 @@
       "rust_type": "Option<BorderDraw>",
       "value_type": "OPTIONAL_BORDER_DRAW_V1",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 35
     },
     {
       "id": 59,
@@ -599,7 +657,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 60,
@@ -607,7 +666,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 61,
@@ -615,7 +675,8 @@
       "rust_type": "[[f32; 4]; 2]",
       "value_type": "F32X8",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 10
     },
     {
       "id": 62,
@@ -623,7 +684,8 @@
       "rust_type": "[f32; 4]",
       "value_type": "F32X4",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 9
     },
     {
       "id": 63,
@@ -631,7 +693,8 @@
       "rust_type": "u64",
       "value_type": "U64",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 5
     },
     {
       "id": 64,
@@ -639,7 +702,8 @@
       "rust_type": "(f32, f32)",
       "value_type": "F32X2",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 7
     },
     {
       "id": 65,
@@ -647,7 +711,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 66,
@@ -655,7 +720,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 67,
@@ -663,7 +729,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 68,
@@ -671,7 +738,8 @@
       "rust_type": "Option<f32>",
       "value_type": "OPTIONAL_F32",
       "optional": true,
-      "empty_count_means_none": true
+      "empty_count_means_none": true,
+      "value_type_id": 16
     },
     {
       "id": 69,
@@ -679,7 +747,8 @@
       "rust_type": "bool",
       "value_type": "BOOL32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 6
     },
     {
       "id": 70,
@@ -687,7 +756,8 @@
       "rust_type": "f32",
       "value_type": "F32",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 1
     },
     {
       "id": 71,
@@ -695,7 +765,8 @@
       "rust_type": "crate::post_chain::Request<'a>",
       "value_type": "POST_REQUEST_V1",
       "optional": false,
-      "empty_count_means_none": false
+      "empty_count_means_none": false,
+      "value_type_id": 36
     }
   ],
   "records": [
@@ -850,6 +921,994 @@
       "name": "PostRequestV1",
       "source": "post_chain::Request",
       "encoding": "effects UTF-8 string slice, root token U32, menu_blur_radius F32, PostGlobalsV1"
+    }
+  ],
+  "value_type_ids": {
+    "F32": 1,
+    "F64": 2,
+    "U32": 3,
+    "I32": 4,
+    "U64": 5,
+    "BOOL32": 6,
+    "F32X2": 7,
+    "F32X3": 8,
+    "F32X4": 9,
+    "F32X8": 10,
+    "F32X16": 11,
+    "F64X3": 12,
+    "U64X2": 13,
+    "MAT4_F32_COL_MAJOR": 14,
+    "SKY_F32X32": 15,
+    "OPTIONAL_F32": 16,
+    "OPTIONAL_F32X2": 17,
+    "OPTIONAL_F32X4": 18,
+    "OPTIONAL_FOGDATA_V1": 19,
+    "SLICE_F64X6": 20,
+    "SLICE_F32X8": 21,
+    "HUD_BATCH_V1": 22,
+    "SLICE_ENTITY_VERTEX_V1": 23,
+    "SLICE_ENTITY_SPAN_V1": 24,
+    "SLICE_WEATHER_VERTEX_V1": 25,
+    "WEATHER_TIME_V1": 26,
+    "SLICE_F32X4": 27,
+    "SLICE_COLORED_LIGHT_V1": 28,
+    "SLICE_U32X4": 29,
+    "OPTIONAL_CLOUDS_INPUT_V1": 30,
+    "LIGHTNING_INPUT_V1": 31,
+    "OPTIONAL_STARS_V1": 32,
+    "SLICE_SCREEN_QUAD_V1": 33,
+    "PACK_INPUTS_V1": 34,
+    "OPTIONAL_BORDER_DRAW_V1": 35,
+    "POST_REQUEST_V1": 36
+  },
+  "arena_rules": {
+    "alignment_bytes": 8,
+    "composite_payload": "one fixed-size header record followed by aligned nested arrays/byte strings; every nested offset is a u32 byte offset from the beginning of that field's arena; no nested raw pointers",
+    "nested_slice": "offset u32, element_count u32, fixed_stride u32, element_type u32",
+    "optional": "for OPTIONAL_* values, element_count=0 means None and element_count=1 means Some; no separate presence byte",
+    "strings": "u32 byte length followed by UTF-8 bytes; nested arrays store offsets/counts, never pointers",
+    "limits_applied_before_copy": true
+  },
+  "record_layouts": [
+    {
+      "name": "SkyV1",
+      "size": 128,
+      "align": 4,
+      "fields": [
+        [
+          "sky_color",
+          0,
+          12
+        ],
+        [
+          "fog_color",
+          12,
+          12
+        ],
+        [
+          "sky_light_factor",
+          24,
+          4
+        ],
+        [
+          "sky_light_color",
+          28,
+          12
+        ],
+        [
+          "block_light_tint",
+          40,
+          12
+        ],
+        [
+          "ambient_light_color",
+          52,
+          12
+        ],
+        [
+          "sun_angle",
+          64,
+          4
+        ],
+        [
+          "moon_angle",
+          68,
+          4
+        ],
+        [
+          "star_angle",
+          72,
+          4
+        ],
+        [
+          "star_brightness",
+          76,
+          4
+        ],
+        [
+          "sunrise_color",
+          80,
+          16
+        ],
+        [
+          "cloud_color",
+          96,
+          16
+        ],
+        [
+          "sky_light_level",
+          112,
+          4
+        ],
+        [
+          "fog_start",
+          116,
+          4
+        ],
+        [
+          "fog_end",
+          120,
+          4
+        ],
+        [
+          "cloud_fog_end",
+          124,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "FogDataV1",
+      "size": 40,
+      "align": 4,
+      "fields": [
+        [
+          "color",
+          0,
+          16
+        ],
+        [
+          "environmental_start",
+          16,
+          4
+        ],
+        [
+          "environmental_end",
+          20,
+          4
+        ],
+        [
+          "render_distance_start",
+          24,
+          4
+        ],
+        [
+          "render_distance_end",
+          28,
+          4
+        ],
+        [
+          "sky_end",
+          32,
+          4
+        ],
+        [
+          "cloud_end",
+          36,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "HudVertexV1",
+      "size": 36,
+      "align": 4,
+      "fields": [
+        [
+          "pos",
+          0,
+          8
+        ],
+        [
+          "uv",
+          8,
+          8
+        ],
+        [
+          "color",
+          16,
+          4
+        ],
+        [
+          "depth",
+          20,
+          4
+        ],
+        [
+          "glint_uv",
+          24,
+          8
+        ],
+        [
+          "text",
+          32,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "FontPatchV1",
+      "size": 24,
+      "align": 4,
+      "fields": [
+        [
+          "x",
+          0,
+          4
+        ],
+        [
+          "y",
+          4,
+          4
+        ],
+        [
+          "width",
+          8,
+          4
+        ],
+        [
+          "height",
+          12,
+          4
+        ],
+        [
+          "rgba_offset",
+          16,
+          4
+        ],
+        [
+          "rgba_count",
+          20,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "HudBlendRunV1",
+      "size": 28,
+      "align": 4,
+      "fields": [
+        [
+          "start",
+          0,
+          4
+        ],
+        [
+          "end",
+          4,
+          4
+        ],
+        [
+          "tag",
+          8,
+          4
+        ],
+        [
+          "scissor",
+          12,
+          16
+        ]
+      ]
+    },
+    {
+      "name": "EndPortalFillV1",
+      "size": 36,
+      "align": 4,
+      "fields": [
+        [
+          "sprites",
+          0,
+          32
+        ],
+        [
+          "game_time",
+          32,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "HudBatchV1",
+      "size": 84,
+      "align": 4,
+      "fields": [
+        [
+          "vertices_offset",
+          0,
+          4
+        ],
+        [
+          "vertices_count",
+          4,
+          4
+        ],
+        [
+          "scale",
+          8,
+          4
+        ],
+        [
+          "width",
+          12,
+          4
+        ],
+        [
+          "height",
+          16,
+          4
+        ],
+        [
+          "patches_offset",
+          20,
+          4
+        ],
+        [
+          "patches_count",
+          24,
+          4
+        ],
+        [
+          "blends_offset",
+          28,
+          4
+        ],
+        [
+          "blends_count",
+          32,
+          4
+        ],
+        [
+          "end_portal",
+          36,
+          36
+        ],
+        [
+          "glint_alpha",
+          72,
+          4
+        ],
+        [
+          "game_time",
+          76,
+          4
+        ],
+        [
+          "blur_at",
+          80,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "EntityVertexV1",
+      "size": 44,
+      "align": 4,
+      "fields": [
+        [
+          "pos",
+          0,
+          12
+        ],
+        [
+          "uv",
+          12,
+          8
+        ],
+        [
+          "layer",
+          20,
+          4
+        ],
+        [
+          "color",
+          24,
+          4
+        ],
+        [
+          "light",
+          28,
+          4
+        ],
+        [
+          "normal",
+          32,
+          4
+        ],
+        [
+          "glint_uv",
+          36,
+          8
+        ]
+      ]
+    },
+    {
+      "name": "Gles2EntityVertexV1",
+      "size": 60,
+      "align": 4,
+      "fields": [
+        [
+          "position",
+          0,
+          12
+        ],
+        [
+          "uv",
+          12,
+          8
+        ],
+        [
+          "atlas_origin",
+          20,
+          8
+        ],
+        [
+          "atlas_scale",
+          28,
+          8
+        ],
+        [
+          "color",
+          36,
+          4
+        ],
+        [
+          "emission",
+          40,
+          1
+        ],
+        [
+          "material_flags",
+          41,
+          1
+        ],
+        [
+          "light",
+          42,
+          2
+        ],
+        [
+          "opaque_layer",
+          44,
+          4
+        ],
+        [
+          "entity_tier",
+          48,
+          4
+        ],
+        [
+          "glint_uv",
+          52,
+          8
+        ]
+      ]
+    },
+    {
+      "name": "EntitySpanV1",
+      "size": 28,
+      "align": 4,
+      "fields": [
+        [
+          "start",
+          0,
+          4
+        ],
+        [
+          "stage",
+          4,
+          4
+        ],
+        [
+          "id",
+          8,
+          4
+        ],
+        [
+          "translucent",
+          12,
+          4
+        ],
+        [
+          "hidden",
+          16,
+          4
+        ],
+        [
+          "player",
+          20,
+          4
+        ],
+        [
+          "emissive",
+          24,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "TerrainVertexV1",
+      "size": 24,
+      "align": 4,
+      "fields": [
+        [
+          "pos",
+          0,
+          12
+        ],
+        [
+          "uv",
+          12,
+          4
+        ],
+        [
+          "layer",
+          16,
+          2
+        ],
+        [
+          "light",
+          18,
+          2
+        ],
+        [
+          "color",
+          20,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "WeatherVertexV1",
+      "size": 80,
+      "align": 4,
+      "fields": [
+        [
+          "pos",
+          0,
+          12
+        ],
+        [
+          "uv",
+          12,
+          8
+        ],
+        [
+          "rect",
+          20,
+          16
+        ],
+        [
+          "animation",
+          36,
+          16
+        ],
+        [
+          "bases",
+          52,
+          16
+        ],
+        [
+          "color",
+          68,
+          4
+        ],
+        [
+          "light",
+          72,
+          4
+        ],
+        [
+          "snow",
+          76,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "WeatherTimeV1",
+      "size": 16,
+      "align": 4,
+      "fields": [
+        [
+          "values",
+          0,
+          16
+        ]
+      ]
+    },
+    {
+      "name": "CloudsInputV1",
+      "size": 88,
+      "align": 8,
+      "fields": [
+        [
+          "texture_width",
+          0,
+          4
+        ],
+        [
+          "texture_height",
+          4,
+          4
+        ],
+        [
+          "bitmap_offset",
+          8,
+          4
+        ],
+        [
+          "bitmap_count",
+          12,
+          4
+        ],
+        [
+          "uv",
+          16,
+          8
+        ],
+        [
+          "camera",
+          24,
+          24
+        ],
+        [
+          "time",
+          48,
+          8
+        ],
+        [
+          "partial_tick",
+          56,
+          8
+        ],
+        [
+          "range",
+          64,
+          4
+        ],
+        [
+          "fast",
+          68,
+          4
+        ],
+        [
+          "color",
+          72,
+          16
+        ]
+      ]
+    },
+    {
+      "name": "LightningBoltV1",
+      "size": 32,
+      "align": 8,
+      "fields": [
+        [
+          "at",
+          0,
+          24
+        ],
+        [
+          "seed",
+          24,
+          8
+        ]
+      ]
+    },
+    {
+      "name": "LightningInputV1",
+      "size": 16,
+      "align": 4,
+      "fields": [
+        [
+          "bolts_offset",
+          0,
+          4
+        ],
+        [
+          "bolts_count",
+          4,
+          4
+        ],
+        [
+          "uv",
+          8,
+          8
+        ]
+      ]
+    },
+    {
+      "name": "ColoredLightV1",
+      "size": 32,
+      "align": 4,
+      "fields": [
+        [
+          "values",
+          0,
+          32
+        ]
+      ]
+    },
+    {
+      "name": "ScreenVertexV1",
+      "size": 48,
+      "align": 4,
+      "fields": [
+        [
+          "pos",
+          0,
+          8
+        ],
+        [
+          "uv",
+          8,
+          8
+        ],
+        [
+          "rect",
+          16,
+          16
+        ],
+        [
+          "color",
+          32,
+          16
+        ]
+      ]
+    },
+    {
+      "name": "ScreenQuadV1",
+      "size": 200,
+      "align": 4,
+      "fields": [
+        [
+          "vertices",
+          0,
+          192
+        ],
+        [
+          "blend",
+          192,
+          4
+        ],
+        [
+          "sampling",
+          196,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "PackInputsV1",
+      "size": 208,
+      "align": 8,
+      "fields": [
+        [
+          "day_time",
+          0,
+          8
+        ],
+        [
+          "rain",
+          8,
+          4
+        ],
+        [
+          "thunder",
+          12,
+          4
+        ],
+        [
+          "eye_in",
+          16,
+          4
+        ],
+        [
+          "blindness",
+          20,
+          4
+        ],
+        [
+          "eye_light",
+          24,
+          8
+        ],
+        [
+          "hide_gui",
+          32,
+          4
+        ],
+        [
+          "brightness",
+          36,
+          4
+        ],
+        [
+          "biome",
+          40,
+          4
+        ],
+        [
+          "biome_category",
+          44,
+          4
+        ],
+        [
+          "biome_precipitation",
+          48,
+          4
+        ],
+        [
+          "temperature",
+          52,
+          4
+        ],
+        [
+          "rainfall",
+          56,
+          4
+        ],
+        [
+          "biome_known",
+          60,
+          4
+        ],
+        [
+          "held_items",
+          64,
+          8
+        ],
+        [
+          "held_light",
+          72,
+          8
+        ],
+        [
+          "mod_params",
+          80,
+          128
+        ]
+      ]
+    },
+    {
+      "name": "BorderVertexV1",
+      "size": 20,
+      "align": 4,
+      "fields": [
+        [
+          "values",
+          0,
+          20
+        ]
+      ]
+    },
+    {
+      "name": "BorderTransformsV1",
+      "size": 32,
+      "align": 4,
+      "fields": [
+        [
+          "color",
+          0,
+          16
+        ],
+        [
+          "model_offset",
+          16,
+          12
+        ],
+        [
+          "texture_offset",
+          28,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "BorderDrawV1",
+      "size": 364,
+      "align": 4,
+      "fields": [
+        [
+          "vertices",
+          0,
+          320
+        ],
+        [
+          "rebuilt",
+          320,
+          4
+        ],
+        [
+          "transforms",
+          324,
+          32
+        ],
+        [
+          "sides_offset",
+          356,
+          4
+        ],
+        [
+          "sides_count",
+          360,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "PostGlobalsV1",
+      "size": 36,
+      "align": 4,
+      "fields": [
+        [
+          "camera_block_pos",
+          0,
+          12
+        ],
+        [
+          "glint_alpha",
+          12,
+          4
+        ],
+        [
+          "camera_offset",
+          16,
+          12
+        ],
+        [
+          "game_time",
+          28,
+          4
+        ],
+        [
+          "use_rgss",
+          32,
+          4
+        ]
+      ]
+    },
+    {
+      "name": "PostRequestV1",
+      "size": 52,
+      "align": 4,
+      "fields": [
+        [
+          "effects_offset",
+          0,
+          4
+        ],
+        [
+          "effects_count",
+          4,
+          4
+        ],
+        [
+          "root_token",
+          8,
+          4
+        ],
+        [
+          "menu_blur_radius",
+          12,
+          4
+        ],
+        [
+          "globals",
+          16,
+          36
+        ]
+      ]
     }
   ]
 }
