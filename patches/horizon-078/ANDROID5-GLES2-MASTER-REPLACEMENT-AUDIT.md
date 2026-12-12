@@ -2606,7 +2606,8 @@ shader/link tests, gameplay, context-loss testing and measured PSS/RSS.
 The audit may be marked READY only when every item below is backed by a
 specific file, source anchor, exact replacement contract and automated check:
 
-- [x] Frame source schema: all 71 field names/types and nested payload declarations are captured in the pinned-source manifest and verified by CI.
+- [x] Frame source schema: all 71 field names/types and 24 nested payload declarations are captured in the pinned-source manifest and verified by CI.
+- [x] Source vertex stride inventory: repr(C)/Pod sizes for HUD, entity, terrain, weather and screen vertices are computed from the exact pinned field types and checked by CI.
 - [ ] Frame wire schema: canonical encoding, enum tags, option markers, slice bounds and nested layout assertions are implemented and verified.
 - [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
   alignment, sizes, strides, optional representation and paired asserts.
@@ -2629,8 +2630,9 @@ specific file, source anchor, exact replacement contract and automated check:
   contract and checker.
 
 Current state: the 71-field Frame source manifest and nested payload manifest
-are recorded; CI verifies them against the pinned source. This is source-type
-inventory only, not an implemented ABI. The remaining boxes above are not
+are recorded; CI verifies them against the pinned source. This is source-type and source-stride
+inventory only, not an implemented ABI; paired Rust/C++ assertions and
+runtime serializer validation are still pending. The remaining boxes above are not
 certified complete.
 Do not describe the audit as finished or start the one-shot implementation
 until every source-level box is checked. Do not run an APK build during this
