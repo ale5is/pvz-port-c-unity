@@ -15,26 +15,54 @@ def run(command, cwd=None):
     print("+", " ".join(map(str, command)), flush=True)
     subprocess.run([str(x) for x in command], cwd=cwd, check=True)
 
-def install_mixins():
+def install_mixins(mixins_source=None):
     cargo = shutil.which("cargo")
     if not cargo:
         raise SystemExit("Rust/Cargo is required. Install Rust first.")
+
     root = ROOT / ".build/horizon-mixins"
     executable = root / "bin" / ("horizon-mixins.exe" if os.name == "nt" else "horizon-mixins")
     marker = root / ".pinned-revision"
-    if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
+    local_manifest = None
+
+    if mixins_source is not None:
+        mixins_source = mixins_source.expanduser().resolve()
+        local_manifest = mixins_source / "crates/horizon-mixins-cli/Cargo.toml"
+        git = shutil.which("git")
+        if not local_manifest.is_file() or not git:
+            raise SystemExit(f"Local horizon-mixins checkout is incomplete: {mixins_source}")
+        revision = subprocess.check_output(
+            [git, "rev-parse", "HEAD"], cwd=mixins_source, text=True
+        ).strip()
+        if revision != MIXINS_REV:
+            raise SystemExit(
+                f"Wrong horizon-mixins revision: {revision}. Expected {MIXINS_REV}."
+            )
+
+    if (
+        executable.is_file()
+        and marker.is_file()
+        and marker.read_text(encoding="utf-8").strip() == MIXINS_REV
+    ):
         return executable
+
     rustup = shutil.which("rustup")
     if rustup:
         run([rustup, "toolchain", "install", "1.95.0"])
         cargo_command = [cargo, "+1.95.0"]
     else:
         cargo_command = [cargo]
-    run([*cargo_command, "install", "--locked", "--git", MIXINS_REPO, "--rev", MIXINS_REV,
-         "--root", root, "--force", "horizon-mixins-cli"])
+
+    root.mkdir(parents=True, exist_ok=True)
+    if local_manifest is not None:
+        run([*cargo_command, "install", "--locked", "--path", local_manifest.parent,
+             "--root", root, "--force"])
+    else:
+        run([*cargo_command, "install", "--locked", "--git", MIXINS_REPO, "--rev", MIXINS_REV,
+             "--root", root, "--force", "horizon-mixins-cli"])
+
     if not executable.is_file():
         raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
-    root.mkdir(parents=True, exist_ok=True)
     marker.write_text(MIXINS_REV + "\n", encoding="utf-8")
     return executable
 
@@ -182,7 +210,17 @@ def patch_android_identity(stage):
     new_app_id = "applicationId providers.gradleProperty('appId').getOrElse('com.ale5is.pavohorizon')"
     if old_app_id not in gradle_text:
         raise SystemExit("Could not locate the default Android application ID.")
-    gradle.write_text(gradle_text.replace(old_app_id, new_app_id, 1), encoding="utf-8")
+    gradle_text = gradle_text.replace(old_app_id, new_app_id, 1)
+
+    old_version_code = "versionCode providers.gradleProperty('devVersionCode').getOrElse('30').toInteger()"
+    new_version_code = "versionCode providers.gradleProperty('pavoVersionCode').getOrElse('30').toInteger()"
+    old_version_name = "versionName '0.7.8' + (providers.gradleProperty('devVersionCode').isPresent() ? '-dev.' + providers.gradleProperty('devBuild').get() : '')"
+    new_version_name = "versionName providers.gradleProperty('pavoVersionName').getOrElse('0.7.8')"
+    if old_version_code not in gradle_text or old_version_name not in gradle_text:
+        raise SystemExit("Could not locate both upstream Android version defaults.")
+    gradle_text = gradle_text.replace(old_version_code, new_version_code, 1)
+    gradle_text = gradle_text.replace(old_version_name, new_version_name, 1)
+    gradle.write_text(gradle_text, encoding="utf-8")
 
     android_build = stage / "tools/android_build.py"
     build_text = android_build.read_text(encoding="utf-8")
@@ -241,6 +279,7 @@ def verify_no_starlight_in_apk(apk):
 def main():
     parser = argparse.ArgumentParser(description="Apply the API-80 voice-chat mixin and build a Horizon Android APK.")
     parser.add_argument("--horizon-source", type=Path, required=True, help="Clean Horizon v0.7.8 source checkout")
+    parser.add_argument("--mixins-source", type=Path, help="Verified local checkout of the pinned horizon-mixins revision")
     parser.add_argument("--out", type=Path, default=ROOT / ".build/horizon-078-android")
     parser.add_argument("--abi", choices=["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], default="arm64-v8a")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["ANDROID_HOME"]) if os.environ.get("ANDROID_HOME") else Path(os.environ["ANDROID_SDK_ROOT"]) if os.environ.get("ANDROID_SDK_ROOT") else None)
@@ -258,6 +297,7 @@ def main():
     source = args.horizon_source.expanduser().resolve()
     stage = args.out.expanduser().resolve()
     verify_source(source)
+    expose_pinned_jade_hooks(source)
     if args.jade_source is not None:
         verify_jade_compatibility(args.jade_source.expanduser().resolve())
     if args.sdk is None or not args.sdk.is_dir():
@@ -267,7 +307,7 @@ def main():
     if not args.trust_native_code:
         raise SystemExit("This build executes native mod code and build scripts. Review the source and pass --trust-native-code.")
 
-    mixins = install_mixins()
+    mixins = install_mixins(args.mixins_source)
     stage.parent.mkdir(parents=True, exist_ok=True)
     mods_root = stage.parent / "mod-bundles"
     bundle = mods_root / "simple-voice-chat"
