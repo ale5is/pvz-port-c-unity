@@ -2254,8 +2254,8 @@ The frozen descriptor packet is:
 - PavoGles2FrameV1: struct_size u32, abi_version u32,
   window_generation u32, frame_id u64, drawable_width u32,
   drawable_height u32, field_count u32, frame_flags u32,
-  fields pointer. ARMv7 offsets 0/4/8/16/20/24/28/32/36,
-  size 40, alignment 8.
+  fields pointer. ARMv7 offsets 0/4/8/16/24/28/32/36/40,
+  size 48, alignment 8.
 - ABI version is exactly 1. Fields are sorted by field_id. Duplicate IDs,
   unknown required IDs, invalid types, stale generations, zero dimensions,
   misaligned pointers, missing required fields, overflow in count*stride,
@@ -2269,8 +2269,11 @@ The frozen descriptor packet is:
 This packet is chosen over a monolithic struct with dozens of pointer members:
 it permits additive optional fields while preserving stable field identity.
 Field IDs and value types are frozen for ABI v1; a semantic/layout change
-requires ABI v2. The exact upstream Rust source type for each field must be
-emitted into a generated manifest before the live gate is opened.
+requires ABI v2. The exact upstream Rust source type for each field is recorded in
+`patches/horizon-078/android5-frame-v1-source-schema.json`;
+`tools/check_android5_frame_source_schema.py` verifies all 71 names and types
+against the pinned upstream checkout. Nested payload schemas still require
+layout assertions before ABI v1 can be frozen.
 
 ### 25.2 Exact pinned Frame source schema and dispatch (71 fields)
 
@@ -2371,7 +2374,7 @@ explicit little-endian scalar fields and bounded slices:
 - `EntitySpan` (gfx/pack_draw.rs): start u32, stage u32, id i32,
   translucent/hidden/player/emissive BOOL32. Packs remain rejected initially.
 - Entity `Vertex` (mesher.rs): pos F32[3], uv F32[2], layer u32,
-  color u32, light u32, normal i8[4], glint_uv F32[2]. Exact 60-byte
+  color u32, light u32, normal i8[4], glint_uv F32[2]. Exact 44-byte
   source layout must be asserted, not confused with 24-byte TerrainVertex.
 - `weather::Vertex`: pos F32[3], uv F32[2], rect F32[4],
   animation F32[4], bases U32[4], color/light/snow U32; Time is F32[4].
@@ -2395,10 +2398,19 @@ explicit little-endian scalar fields and bounded slices:
   the Rust side. Globals: camera_block_pos I32[3], glint_alpha F32,
   camera_offset F32[3], game_time F32, use_rgss BOOL32. Reject non-empty
   effect chains initially.
-- `Sky`, `Blend`, `BorderTransforms`, `HudVertex` and
-  `TerrainVertex` must have their exact variants/field layouts copied from
-  the pinned source declarations and separately asserted by generated
-  schema tests before ABI v1 is considered frozen.
+- `Sky` (environment.rs) is a 16-field record, not an enum: sky_color
+  F32[3], fog_color F32[3], sky_light_factor F32, sky_light_color F32[3],
+  block_light_tint F32[3], ambient_light_color F32[3], sun_angle,
+  moon_angle, star_angle, star_brightness F32, sunrise_color/cloud_color
+  F32[4], sky_light_level, fog_start, fog_end, cloud_fog_end F32.
+- `HudVertex` (hud.rs): pos F32[2], uv F32[2], color U32, depth F32,
+  glint_uv F32[2], text U32. `hud::Blend` tags Alpha=0, Invert=1,
+  Additive=2, Depth=3 + scissor U32[4], Vignette=4, EndPortal=5.
+- `BorderTransforms`: color F32[4], model_offset F32[3], texture_offset F32;
+  `BorderVertex` is F32[5]. `TerrainVertex` is pos F32[3], uv U16[2],
+  layer U16, light U16, color U32 (24 bytes).
+- These exact layouts and enum discriminants must be asserted by generated
+  schema tests against the pinned source before ABI v1 is frozen.
 
 The field IDs are the row numbers 1–71 in this table and value tags are the
 wire names shown above. Optional values use a one-byte presence marker
