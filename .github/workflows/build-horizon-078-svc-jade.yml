@@ -31,6 +31,13 @@ jobs:
           ref: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
           path: horizon-source
 
+      - name: Checkout pinned Horizon Mixins source
+        uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon-mixins
+          ref: a2af5c0dd4117d51ecd70066ba7a00b4a2c10dab
+          path: horizon-mixins
+
 
       - name: Install Rust 1.95.0 and Android target
         uses: dtolnay/rust-toolchain@master
@@ -158,6 +165,7 @@ jobs:
         run: |
           python scripts/build_android_port.py \
             --horizon-source horizon-source \
+            --mixins-source horizon-mixins \
             --abi arm64-v8a \
             --sdk "$ANDROID_HOME" \
             --java-home "$JAVA_HOME" \
