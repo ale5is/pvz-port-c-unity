@@ -973,7 +973,16 @@
     "optional": "for OPTIONAL_* values, element_count=0 means None and element_count=1 means Some; no separate presence byte",
     "strings": "u32 byte length followed by UTF-8 bytes; nested arrays store offsets/counts, never pointers",
     "limits_applied_before_copy": true,
-    "payload_extent": "PavoSliceV1.payload_bytes is the complete readable allocation extent; it must be >= element_count*element_stride and <= MAX_FIELD_BYTES; zero-count fields must have zero payload_bytes"
+    "payload_extent": "PavoSliceV1.payload_bytes is the complete readable allocation extent; it must be >= element_count*element_stride and <= MAX_FIELD_BYTES; zero-count fields must have zero payload_bytes",
+    "composite_field_ids": [
+      35,
+      47,
+      48,
+      56,
+      58,
+      71
+    ],
+    "composite_extent": "Only composite field IDs may have payload_bytes larger than element_count*element_stride; all scalar and flat-array fields require exact equality"
   },
   "record_layouts": [
     {
