@@ -2526,12 +2526,93 @@ A missing device, unavailable runtime or failed build must be reported as
 pending/failed, never replaced by a synthetic pass. The 1-GiB profile remains
 a candidate until measured on the target device.
 
-## 27. Audit closure declaration
+## 27. Audit closure declaration — migration readiness is NOT yet met
 
-The source audit is closed when every Frame field has a dispatch policy,
-every pass and shader has an owner, all backend call families have a
-replacement owner, terrain/entity data losses are recorded, EGL and memory
-constraints are specified, and unsupported features are rejected rather than
-silently omitted. Sections 25 and 26 provide the final decision and evidence
-boundary. This closes source investigation; it does not assert implementation
-or Philips QM152E acceptance.
+The previous documentary closure statement was too broad. A field inventory,
+a shader-owner list and an architectural backend matrix do not by themselves
+make the migration executable in one pass.
+
+At this revision the audit is **not yet one-shot-migration-ready**. The exact
+Frame source types are now independently checked against the pinned upstream
+commit, but the following source-level deliverables are still required before
+the migration can be handed to implementation without further investigation:
+
+1. Freeze the complete nested wire schema: every nested record, enum
+   discriminant, optional encoding, array bound, ownership rule and exact
+   byte/stride contract. The Frame packet layout is a proposal, not an
+   implemented/compiled Rust/C++ ABI. Add paired Rust and C++ layout asserts
+   and a schema test for every nested type before calling ABI v1 frozen.
+2. Complete the 24-module shader migration ledger with each entry point,
+   binding group, resource binding, uniform offset/type, vertex attribute,
+   texture format/filter/wrap, precision requirement, blend equation, depth
+   test/write, culling, target format, pass order, GLES2 extension and exact
+   positive/negative fixture. The current shader table assigns owners and
+   reject policies; it is not yet a complete shader replacement specification.
+3. Complete the pass-by-pass implementation contract for the required vanilla
+   profile: exact inputs, output target, GL state, ordering, clear behavior,
+   resource lifetime, failure behavior and fixture for terrain, sky, fog,
+   entities, items, particles, weather, clouds, HUD, text, screen overlays,
+   block entities and dimension transitions. A profile that rejects ordinary
+   Overworld sky/fog or common vanilla entity/HUD inputs is not playable.
+4. Finish the exact Game/Loading/Launcher call-site replacement map. It must
+   identify every upstream function/field read, the exact patcher or new source
+   file that replaces it, the backend method signature, the event-thread
+   owner, the error/rollback path and the checker that proves the replacement.
+   Existing patchers currently establish seams and retain fail-closed guards;
+   they do not yet supply a complete Game renderer.
+5. Finish the Game streaming adapter contract against the actual upstream
+   pending upload, column eviction, LOD, cutout, block-entity and dimension
+   flows. Specify one queue owner, exact ownership transfer/free behavior,
+   generation/revision invalidation, nearest-first order and the total
+   CPU/GPU temporary memory peak.
+6. Complete the resource/atlas contract: block and GUI atlas construction,
+   gutters, mip levels, animation frame updates, server pack enable/disable,
+   pack replacement, atlas generation, font patches, lightmap updates and
+   context-loss replay. Every operation needs an owner, byte cap and failure
+   rollback.
+7. Define the final supported-feature matrix for the first playable profile.
+   For each vanilla feature, choose implement-and-test or explicit exclusion
+   with the exact user-visible consequence. Do not call an exclusion a
+   playable general-purpose Minecraft world if it prevents ordinary play.
+8. Add a clean-checkout dry-run that applies the complete patcher sequence to
+   the pinned source and runs all static source checkers, without compiling or
+   packaging. The report must list every changed upstream file and every
+   checker result. Resolve all patcher ordering/anchor failures before
+   implementation begins.
+
+These are audit gaps, not hardware-only acceptance. They must be researched
+and documented before a one-shot migration starts. Hardware-only acceptance
+remains separate: ARMv7/API-22 compilation, actual Philips QM152E GLES2
+shader/link tests, gameplay, context-loss testing and measured PSS/RSS.
+
+## 28. One-shot migration readiness checklist
+
+The audit may be marked READY only when every item below is backed by a
+specific file, source anchor, exact replacement contract and automated check:
+
+- [ ] Frame v1 schema: all 71 fields plus every nested payload type and enum.
+- [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
+  alignment, sizes, strides, optional representation and paired asserts.
+- [ ] Shader ledger: all 24 runtime modules fully described and each required
+  shader has a GLSL ES 1.00 implementation contract and compile/link fixture.
+- [ ] Render graph: every mandatory vanilla pass has exact GL state,
+  framebuffer/texture lifetime, ordering, inputs, outputs and failure path.
+- [ ] Call-site map: every Game, Loading and Launcher WGPU dependency is
+  mapped to an exact replacement method or a deliberately retained desktop
+  path, with no unexplained direct access on Android.
+- [ ] Streaming: terrain, cutout, translucent, LOD, block entities, eviction,
+  dimension change and upload retry share one bounded owner and queue policy.
+- [ ] Resources: atlases, animation, fonts, HUD, lightmap, resource packs and
+  context recovery have exact data contracts and bounded rollback semantics.
+- [ ] Feature matrix: ordinary vanilla play is supported end-to-end or each
+  excluded feature is explicitly scoped out of the release claim.
+- [ ] Patch sequence: clean pinned checkout applies deterministically and all
+  static checks pass without building an APK.
+- [ ] Desktop WGPU path remains source-identical or has an explicit regression
+  contract and checker.
+
+Current state: the 71-field Frame source manifest and its pinned-source
+checker are complete. The remaining boxes above are not certified complete.
+Do not describe the audit as finished or start the one-shot implementation
+until every source-level box is checked. Do not run an APK build during this
+audit phase.
