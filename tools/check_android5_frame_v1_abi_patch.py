@@ -33,7 +33,7 @@ for marker in (
     "pub struct PavoGles2FrameV1", "pub struct NestedSliceV1", "pub unsafe fn validate_frame", "pub struct OwnedFrameField", "pub struct FrameArena", "pub struct NestedArenaBuilder", "pub fn append_slice(", "pub fn append_utf8(", "nested_arena_aligns_slices_and_length_prefixed_utf8", "pub fn descriptor(&self)",
     "FIELD_VALUE_TYPES: [u32; FIELD_COUNT]", "FIELD_STRIDES: [u32; FIELD_COUNT]",
     "FIELD_OPTIONAL: [bool; FIELD_COUNT]",
-    "const COMPOSITE_FIELD_IDS: [u32; 6] = [35, 47, 48, 56, 58, 71];",
+    "const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];",
     "offset_of!(PavoSliceV1, data)", "offset_of!(PavoSliceV1, element_count)",
     "offset_of!(PavoSliceV1, element_stride)", "offset_of!(PavoSliceV1, element_type)", "offset_of!(PavoSliceV1, payload_bytes)",
     "offset_of!(PavoFrameFieldV1, field_id)", "offset_of!(PavoFrameFieldV1, value_type)",
