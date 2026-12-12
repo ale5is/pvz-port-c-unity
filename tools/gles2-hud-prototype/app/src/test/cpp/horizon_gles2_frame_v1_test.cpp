@@ -42,8 +42,8 @@ int main() {
     assert(decoded_yaw == expected_yaw);
     const auto* empty_outline = view.field(FrameFieldId::Outline);
     assert(empty_outline && empty_outline->payload.element_count == 0u);
-    const float wrong_output = 0.0f;
-    assert(!view.read_scalar(FrameFieldId::Outline, const_cast<float*>(&wrong_output)));
+    float wrong_output = 0.0f;
+    assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
     frame.struct_size += 4u;
     assert(validate_frame(&frame, 9u).error == FrameError::BadStructSize);
