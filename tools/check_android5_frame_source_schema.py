@@ -118,7 +118,61 @@ def main() -> None:
         else:
             fail(f"unknown nested schema kind {kind!r} for {name}")
 
-    print(f"PASS: {len(actual)} Frame fields, nested payload records and exact Rust types match pinned upstream {expected_commit}")
+    # Verify the byte strides of the #[repr(C)] POD vertex records that are
+    # copied into native GLES2 buffers. This computes sizes from source fields;
+    # the later Rust/C++ compile must still add paired sizeof/offsetof asserts.
+    nested_by_key = {(item["source_path"], item["name"]): item for item in manifest.get("nested_types", [])}
+
+    def scalar_size(type_name: str) -> int:
+        primitive = {"u8": 1, "i8": 1, "u16": 2, "i16": 2,
+                     "u32": 4, "i32": 4, "f32": 4, "u64": 8,
+                     "i64": 8, "f64": 8}
+        if type_name in primitive:
+            return primitive[type_name]
+        array = re.fullmatch(r"\\[(.+);\\s*(\\d+)\\]", type_name)
+        if array:
+            return scalar_size(array.group(1).strip()) * int(array.group(2))
+        fail(f"unsupported type in POD stride calculation: {type_name}")
+
+    for layout in manifest.get("layout_assertions", []):
+        key = (layout["source_path"], layout["name"])
+        item = nested_by_key.get(key)
+        if not item:
+            fail(f"layout assertion has no nested source schema: {key}")
+        if item["kind"] == "type":
+            actual_size = scalar_size(item["type"])
+            nested_lines = (args.upstream_root / layout["source_path"]).read_text(encoding="utf-8").splitlines()
+            alias = re.compile(r"^\\s*pub\\s+type\\s+" + re.escape(layout["name"]) + r"\\s*=\\s*(.+);\\s*$")
+            found = next((alias.match(line) for line in nested_lines if alias.match(line)), None)
+            if not found:
+                fail(f"missing source type alias {layout['name']}")
+        else:
+            actual_size = sum(scalar_size(field["type"]) for field in item["fields"])
+            nested_lines = (args.upstream_root / layout["source_path"]).read_text(encoding="utf-8").splitlines()
+            declaration = re.compile(r"^\\s*pub\\s+struct\\s+" + re.escape(layout["name"]) + r"(?:<[^>]*>)?\\s*\\{")
+            start_line = next((i for i, line in enumerate(nested_lines) if declaration.match(line)), None)
+            if start_line is None:
+                fail(f"missing layout struct {layout['name']}")
+            prefix = nested_lines[max(0, start_line - 3):start_line]
+            has_repr_c = any("#[repr(C)]" in line for line in prefix)
+            has_pod = any("bytemuck::Pod" in line for line in prefix)
+            if has_repr_c != layout["repr_c"] or has_pod != layout["pod"]:
+                fail(f"{layout['name']} repr/Pod attributes mismatch: repr_c={has_repr_c}, pod={has_pod}")
+        if actual_size != layout["expected_size"]:
+            fail(f"{layout['name']} stride mismatch: calculated {actual_size}, expected {layout['expected_size']}")
+
+    # Inline player profiles are CPU metadata: Game resolves them before the
+    # batch reaches any renderer. Preserve this ordering; do not marshal JSON.
+    game_source = (args.upstream_root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+    hud_start = game_source.find("fn hud(&mut self, size: [u32; 2]) -> HudBatch")
+    hud_end = game_source.find("\\n    fn ", hud_start + 1)
+    hud_body = game_source[hud_start:hud_end] if hud_start >= 0 and hud_end >= 0 else ""
+    profile_at = hud_body.find("self.resolve_inline_profiles(&batch.inline_profiles);")
+    return_at = hud_body.rfind("batch")
+    if profile_at < 0 or return_at < 0 or profile_at > return_at:
+        fail("Game::hud must resolve inline player profiles before returning HudBatch")
+
+    print(f"PASS: {len(actual)} Frame fields, nested payload records, POD strides and exact Rust types match pinned upstream {expected_commit}")
 
 
 if __name__ == "__main__":
