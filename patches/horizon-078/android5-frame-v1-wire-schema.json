@@ -121,7 +121,8 @@
     "usize": "convert to u32 with checked range; never expose native usize",
     "path": "never pass Rust Path or pointer; use a Rust-owned root token",
     "ownership": "all payload pointers are borrowed synchronously; payload_bytes bounds nested offsets and records; native code copies retained data into bounded owned memory and never frees Rust pointers",
-    "validation": "reject unknown required field IDs, duplicate/out-of-order IDs, bad tags, bad stride/alignment, stale generation, invalid dimensions, overflow, missing required fields and non-finite required values before clear or GL mutation"
+    "validation": "reject unknown required field IDs, duplicate/out-of-order IDs, bad tags, bad stride/alignment, stale generation, invalid dimensions, overflow, missing required fields and non-finite required values before clear or GL mutation",
+    "composite_offsets": "All nested offsets are byte offsets from the beginning of the parent field arena. Composite headers use 8-byte NestedSliceRefV1 (offset,count); element stride and type are fixed by the parent record. Every nonempty nested payload begins at an 8-byte aligned offset."
   },
   "limits": {
     "status": "proposed hard caps; validate against representative gameplay before playable release",
@@ -1925,5 +1926,406 @@
         ]
       ]
     }
-  ]
+  ],
+  "nested_slice_layout": {
+    "name": "NestedSliceRefV1",
+    "size_armv7": 8,
+    "align_armv7": 4,
+    "fields": [
+      [
+        "offset",
+        "u32",
+        0
+      ],
+      [
+        "element_count",
+        "u32",
+        4
+      ]
+    ],
+    "notes": "Composite headers embed only offset and count. Stride and element encoding are fixed by the parent record schema; NestedSliceV1 (16 bytes) is an internal Rust builder value, not embedded wire data."
+  },
+  "composite_record_layouts": {
+    "HudBatchV1": {
+      "bytes": 84,
+      "fields": [
+        [
+          "vertices",
+          "NestedSliceRefV1",
+          0,
+          8,
+          "HudVertexV1"
+        ],
+        [
+          "scale",
+          "f32",
+          8,
+          4
+        ],
+        [
+          "width",
+          "f32",
+          12,
+          4
+        ],
+        [
+          "height",
+          "f32",
+          16,
+          4
+        ],
+        [
+          "patches",
+          "NestedSliceRefV1",
+          20,
+          8,
+          "FontPatchV1"
+        ],
+        [
+          "blend_runs",
+          "NestedSliceRefV1",
+          28,
+          8,
+          "HudBlendRunV1"
+        ],
+        [
+          "end_portal",
+          "EndPortalFillV1",
+          36,
+          36
+        ],
+        [
+          "glint_alpha",
+          "f32",
+          72,
+          4
+        ],
+        [
+          "game_time",
+          "f32",
+          76,
+          4
+        ],
+        [
+          "blur_at",
+          "u32",
+          80,
+          4
+        ]
+      ]
+    },
+    "CloudsInputV1": {
+      "bytes": 88,
+      "fields": [
+        [
+          "texture_width",
+          "u32",
+          0,
+          4
+        ],
+        [
+          "texture_height",
+          "u32",
+          4,
+          4
+        ],
+        [
+          "bitmap",
+          "NestedSliceRefV1",
+          8,
+          8,
+          "u8"
+        ],
+        [
+          "uv",
+          "f32[2]",
+          16,
+          8
+        ],
+        [
+          "camera",
+          "f64[3]",
+          24,
+          24
+        ],
+        [
+          "time",
+          "i64",
+          48,
+          8
+        ],
+        [
+          "partial_tick",
+          "f64",
+          56,
+          8
+        ],
+        [
+          "range",
+          "i32",
+          64,
+          4
+        ],
+        [
+          "fast",
+          "bool32",
+          68,
+          4
+        ],
+        [
+          "color",
+          "f32[4]",
+          72,
+          16
+        ]
+      ]
+    },
+    "LightningInputV1": {
+      "bytes": 16,
+      "fields": [
+        [
+          "bolts",
+          "NestedSliceRefV1",
+          0,
+          8,
+          "LightningBoltV1"
+        ],
+        [
+          "uv",
+          "f32[2]",
+          8,
+          8
+        ]
+      ]
+    },
+    "BorderDrawV1": {
+      "bytes": 364,
+      "fields": [
+        [
+          "vertices",
+          "BorderVertexV1[16]",
+          0,
+          320
+        ],
+        [
+          "rebuilt",
+          "bool32",
+          320,
+          4
+        ],
+        [
+          "transforms",
+          "BorderTransformsV1",
+          324,
+          32
+        ],
+        [
+          "sides",
+          "NestedSliceRefV1",
+          356,
+          8,
+          "u32"
+        ]
+      ]
+    },
+    "PostRequestV1": {
+      "bytes": 52,
+      "fields": [
+        [
+          "effects",
+          "NestedSliceRefV1",
+          0,
+          8,
+          "Utf8RefV1"
+        ],
+        [
+          "root_token",
+          "u32",
+          8,
+          4
+        ],
+        [
+          "menu_blur_radius",
+          "f32",
+          12,
+          4
+        ],
+        [
+          "globals",
+          "PostGlobalsV1",
+          16,
+          36
+        ]
+      ]
+    },
+    "ScreenQuadV1": {
+      "bytes": 200,
+      "fields": [
+        [
+          "vertices",
+          "ScreenVertexV1[4]",
+          0,
+          192
+        ],
+        [
+          "blend_tag",
+          "u32",
+          192,
+          4
+        ],
+        [
+          "sampling",
+          "u32",
+          196,
+          4
+        ]
+      ]
+    },
+    "FontPatchV1": {
+      "bytes": 24,
+      "fields": [
+        [
+          "x",
+          "u32",
+          0,
+          4
+        ],
+        [
+          "y",
+          "u32",
+          4,
+          4
+        ],
+        [
+          "width",
+          "u32",
+          8,
+          4
+        ],
+        [
+          "height",
+          "u32",
+          12,
+          4
+        ],
+        [
+          "rgba",
+          "NestedSliceRefV1",
+          16,
+          8,
+          "u8"
+        ]
+      ]
+    },
+    "HudBlendRunV1": {
+      "bytes": 28,
+      "fields": [
+        [
+          "start",
+          "u32",
+          0,
+          4
+        ],
+        [
+          "end",
+          "u32",
+          4,
+          4
+        ],
+        [
+          "blend",
+          "HudBlendV1",
+          8,
+          20
+        ]
+      ]
+    },
+    "HudBlendV1": {
+      "bytes": 20,
+      "fields": [
+        [
+          "tag",
+          "u32",
+          0,
+          4
+        ],
+        [
+          "depth_scissor",
+          "u32[4]",
+          4,
+          16,
+          "present only for tag 3"
+        ]
+      ]
+    },
+    "LightningBoltV1": {
+      "bytes": 32,
+      "fields": [
+        [
+          "at",
+          "f64[3]",
+          0,
+          24
+        ],
+        [
+          "seed",
+          "i64",
+          24,
+          8
+        ]
+      ]
+    },
+    "Utf8RefV1": {
+      "bytes": 8,
+      "fields": [
+        [
+          "offset",
+          "u32",
+          0,
+          4
+        ],
+        [
+          "byte_length",
+          "u32",
+          4,
+          4
+        ]
+      ]
+    },
+    "PostGlobalsV1": {
+      "bytes": 36,
+      "fields": [
+        [
+          "camera_block_pos",
+          "i32[3]",
+          0,
+          12
+        ],
+        [
+          "glint_alpha",
+          "f32",
+          12,
+          4
+        ],
+        [
+          "camera_offset",
+          "f32[3]",
+          16,
+          12
+        ],
+        [
+          "game_time",
+          "f32",
+          28,
+          4
+        ],
+        [
+          "use_rgss",
+          "bool32",
+          32,
+          4
+        ]
+      ]
+    }
+  }
 }
