@@ -2293,7 +2293,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 7 | first_person | bool | BOOL32 | Camera mode |
 | 8 | bob | Mat4 | F32[16], column-major | World projection transform; serialize matrix columns explicitly |
 | 9 | spin | Mat4 | F32[16], column-major | World projection transform; excluded from hand projection |
-| 10 | sky | Sky | ENUM32 + variant payload | Sky pass; exact variants from pinned Sky declaration |
+| 10 | sky | Sky | SKY_V1 record | Environment sky record: sky_color[3], fog_color[3], sky_light_factor, sky_light_color[3], block_light_tint[3], ambient_light_color[3], sun_angle, moon_angle, star_angle, star_brightness, sunrise_color[4], cloud_color[4], sky_light_level, fog_start, fog_end, cloud_fog_end (all F32) |
 | 11 | shadow_scene_revision | (u64, u64) | U64[2] | Shadow cache invalidation key |
 | 12 | shadow_cache | bool | BOOL32 | Reject true until equivalent cache exists |
 | 13 | distance | f32 | F32 | Fog/render distance |
