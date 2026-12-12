@@ -2394,6 +2394,21 @@ explicit little-endian scalar fields and bounded slices:
 - `BorderDraw`: 16 BorderVertex values (each F32[5]), rebuilt BOOL32,
   BorderTransforms (color F32[4], model_offset F32[3], texture_offset F32),
   and bounded side indices U32. Reject initially.
+- Source vertex layouts carrying `#[repr(C)]` + `bytemuck::Pod` have these
+  exact sizes from their pinned field lists: `HudVertex` 28 bytes,
+  entity/item/effect `mesher::Vertex` 44 bytes, `TerrainVertex` 24 bytes,
+  `weather::Vertex` 80 bytes, `weather::Time` 16 bytes and
+  `ScreenVertex` 48 bytes. `BorderVertex` is the alias `[f32; 5]`
+  (20 bytes). C++ static_asserts and Rust size/offset tests must independently
+  verify every copied layout; never infer entity stride from terrain stride.
+- `Sky` is 32 F32 scalars/vectors (128 serialized bytes) and `FogData`
+  is 10 F32 values (40 serialized bytes); both are serialized field-by-field,
+  not copied as Rust struct memory.
+- `HudBatch.inline_profiles` is CPU/UI metadata, not a renderer buffer:
+  upstream `Game::build_hud` calls `resolve_inline_profiles` before returning
+  the batch. Keep that resolution on the Rust/Game side and do not send profile
+  JSON across the native ABI. This is verified at
+  `crates/horizon-client/src/game.rs` around the batch return.
 - `post_chain::Request`: ordered effect identifiers and menu blur radius;
   filesystem Path is never passed as a raw pointer. Resolve a root token on
   the Rust side. Globals: camera_block_pos I32[3], glint_alpha F32,
