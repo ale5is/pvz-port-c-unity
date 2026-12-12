@@ -69,7 +69,7 @@ def main() -> None:
                     "line": index + 1,
                 })
         features = [feature for feature in FEATURES if feature in source]
-        source_line_count = len(source.split("\\n"))
+        source_line_count = len(source.split("\n"))
         if source_line_count != module["line_count"]:
             fail(f"{path}: line count changed ({source_line_count} != {module['line_count']})")
         if entries != module["entry_points"]:
