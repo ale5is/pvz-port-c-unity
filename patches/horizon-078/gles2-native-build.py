@@ -2251,6 +2251,9 @@ impl Runtime {
     pub(crate) fn update_lightmap(&mut self, generation: WindowGeneration, rgba: &[u8]) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
+        // Detect and recover a lost EGL context before considering the cached
+        // lightmap equal; the old GL texture may no longer exist after resume.
+        self.ensure_context_current()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         let assets = self.cached_assets.as_ref()
             .ok_or_else(|| "GLES2 asset recovery data is unavailable".to_owned())?;
@@ -2260,6 +2263,11 @@ impl Runtime {
             .ok_or_else(|| "Updated GLES2 lightmap dimensions overflow".to_owned())?
         {
             return Err("Updated GLES2 lightmap must match the initialized width × height × 4 RGBA dimensions".to_owned());
+        }
+        // Lightmap pixels often remain identical across adjacent frames. Avoid
+        // a 1 KiB recovery-cache allocation and redundant GL texture upload.
+        if assets.lightmap.as_ref() == rgba {
+            return Ok(());
         }
         let next_asset_bytes = asset_recovery_bytes(assets)
             .and_then(|used| used.checked_sub(assets.lightmap.len()))
@@ -2276,7 +2284,6 @@ impl Runtime {
             .map_err(|_| "Not enough memory to retain updated GLES2 lightmap".to_owned())?;
         replacement.extend_from_slice(rgba);
         let replacement = Arc::from(replacement);
-        self.ensure_context_current()?;
         self.renderer.update_lightmap(rgba)?;
         if let Some(assets) = self.cached_assets.as_mut() {
             assets.lightmap = replacement;
