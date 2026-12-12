@@ -569,3 +569,324 @@ The requested single-pass delivery means these batches are completed in order
 on the same branch before handing off the result. It does not mean skipping
 intermediate verification or claiming device compatibility without a device
 run.
+
+
+## 10. Resolved source-to-source replacement specification
+
+This is the implementation specification, not another discovery checklist.
+Every row names the existing source boundary, the exact replacement surface,
+the required data flow, and its prerequisite. The upstream revision is fixed
+to `starling-client/starling@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+Do not substitute a newer upstream revision without regenerating all anchors.
+
+### 10.1 Ownership and dispatch — exact replacements
+
+| Existing source | Replace / extend | Concrete target behavior | Must run after |
+|---|---|---|---|
+| `crates/horizon-client/src/game.rs::Game.renderer` | Existing `Option<Box<dyn GameRendererBackend + 'a>>` field installed by `renderer-game-object.py` | Keep this as the sole Game renderer owner. Extend the trait with every operation listed in §10.2; implement it for WGPU `Renderer` and GLES2 `Runtime`. The WGPU impl delegates to existing methods; Runtime delegates to its event-thread native backend. Do not add a second renderer field. | backend API, frame family, native backend composition |
+| `game.rs::build_renderer` / `loading_renderer` | Existing construction sites currently construct concrete WGPU `Renderer` | Split construction by `GraphicsApi`: desktop path remains exactly the current WGPU constructor; Android GLES2 path constructs `Runtime` on the window event thread after EGL is current. Build the atlas/pack CPU assets before selecting the GPU owner. | Runtime constructor and CPU asset conversion |
+| `game.rs::Loading` renderer and transition to `Game` | `renderer-loading-gles2.py` loading owner and transition block | Store the GLES2 Runtime in a single-use handoff slot. At transition, move—not recreate—the owner into Game. Keep WGPU fallback handoff only for non-Android. Reject duplicate transfer and mismatched `WindowGeneration`. | Game backend trait + Runtime owner |
+| `game.rs::ApplicationHandler for Game` | Existing normal frame call, five loading-frame calls, lifecycle calls, direct renderer services | Route live Game frame only through `render_game_frame`; route lifecycle, metrics, queries, screenshots, section/LOD streaming and capabilities through trait methods. Keep Loading-only rendering on its own HUD operation. | trait method inventory and all API adapters |
+| `crates/horizon-client/src/android/launcher.rs::Launcher.renderer` | Existing WGPU-specific Launcher field and `open/resumed/suspended/exiting` calls | Keep launcher UI on its GLES2 loading/HUD Runtime path, with explicit ownership and no GL work on worker threads. Release/abandon before EGL destruction. | Runtime lifecycle |
+| `renderer-gles2-event-thread.py` / `renderer-native-game-backend.py` | Existing thread marker and WGPU stream adapters | Add Runtime implementation for all native traits. All GL calls assert owner thread and active generation. Worker jobs return CPU-owned meshes only; workers never retain a Runtime or GL handle. | backend API, terrain API, LOD API |
+
+### 10.2 Backend trait — complete method inventory
+
+The Game backend trait is not complete until it exposes every Game-facing
+renderer operation below. Use these method families; do not expose WGPU types
+in the shared trait.
+
+| Method family | Required methods / values | GLES2 implementation |
+|---|---|---|
+| Frame | `render_game_frame(frame, hud, atlas, framebuffer_size) -> Result<FrameOutcome, RenderBackendError>` | Full validation and ordered pass graph, draw HUD, present exactly once; no `bool` that conflates skipped and presented frames. |
+| Surface | `window_generation`, `resize`, `suspend_surface`, `recreate_surface`, `release_surface` | Forward to Runtime/EGL owner; generation increments on window replacement; context generation increments on EGL context recreation. |
+| Terrain streaming | `upload_section(generation,key,mesh,eye_in_section)`, `evict_columns`, `clear_sections(layout)`, `update_occlusion(camera,distance)` | Copy/convert validated CPU mesh data to native retained buffers. Failed eviction remains queued; no stale-generation upload accepted. |
+| LOD | `section_lod_revision`, `lod_detail_columns`, `queue_lods`, `upload_lods(budget)`, `clear_lods`, `lod_distance_capped` | Retain failed work and retry; nearest-first; respect upload time/byte budget; detail revision rejects stale async jobs. |
+| HUD/assets | `configure_hud`, `update_hud`, `upload_atlas_patches`, `update_lightmap`, `update_animated_layers` | CPU asset source survives EGL loss; GPU upload occurs on owner thread; commit animation/patch state only after successful upload. |
+| Queries/capabilities | `capabilities`, `supports_feature`, `query_section`, `query_visibility` | Return real GLES2 limits and explicit unsupported feature results; never claim WGPU/shader-pack support by default. |
+| Diagnostics | `metrics`, `last_error`, `request_screenshot` | Real timings/counters and readback only when implemented; unsupported screenshot mode returns typed error, not an empty success. |
+| Lifetime | `abandon_context`, `recover_context`, `shutdown` | Abandon GL names without deleting in a lost context; release normally while context current; destroy EGL last. |
+
+Use a typed frame outcome:
+`Presented { context_generation, frame_index }` or
+`Skipped { reason }`. A failed frame is `Err`; it must not be reported as
+presented. Preserve existing WGPU behavior behind the same trait.
+
+### 10.3 Full Frame conversion — field-to-native ownership map
+
+The upstream `gfx::Frame<'_>` is borrowed CPU data. The bridge must copy only
+what must outlive the Rust call and must never retain Rust slice pointers.
+Introduce a versioned, C-compatible frame descriptor with fixed-width scalar
+fields, explicit pointer/count pairs, and a context generation. The descriptor
+is valid only for the duration of one synchronous native call.
+
+| Upstream `Frame` fields | Native replacement component | Conversion / validation |
+|---|---|---|
+| `camera,yaw,pitch,fov_degrees,eye,eye_rotation,first_person,bob,spin,hand_fov_degrees` | `Gles2CameraState` + camera matrices | Convert f64 world positions to camera-relative f32 only after origin subtraction; reject non-finite values; preserve separate world and hand projection. |
+| `sky,title,sky_blocked,skybox,end_sky,end_sky_sprite,dark_disc,celestial,stars` | `Gles2SkyPass` | Explicit sky mode enum; panorama faces and End sprite UVs; star and celestial buffers; apply blocked/dimension clear rules before terrain. |
+| `distance,detail_distance,distant_terrain,depth_far,underwater,water_plane,water_fog,environment_fog,fog` | `Gles2FogState` + fluid pass state | Convert each optional fog source with the same precedence as upstream; validate start/end and far plane; water plane remains optional and dimension-aware. |
+| `cave_culling,chunk_fade` + uploaded `SectionMesh.visibility` | `Gles2VisibilityState` stored per section | Keep current fail-closed checks until the graph and section timestamps are ported; then pass per-section mask and upload timestamp to C++/shader. |
+| `outline,outline_after_terrain,outline_high_contrast,debug_lines,debug_lines_on_top,debug_crosshair,border` | `Gles2OverlayPass` | Preserve world/camera-relative coordinate convention, width, depth-test mode, ordering and border rebuild revision. |
+| `entities,glowing,entity_spans,weather,dynamic_lights,colored_lights,emissive_layers,clouds,lightning,additive,see_through,shadow_only,hand` | `Gles2EntityPass`, `Gles2WeatherPass`, `Gles2CloudPass`, `Gles2LightningPass`, `Gles2HandPass` | Use explicit vertex layouts and counts; preserve material runs and ordering; retain separate dynamic-light and emissive data; do not flatten semantically different buffers into one blend mode. |
+| `glint_alpha,glint_ticks,nether_lighting` | Entity/terrain material uniforms | Match upstream time modulo/phase and item/armour glint textures; restore texture-unit and blend state after each pass. |
+| `hud,screen,menu_blur,menu_blur_cache,post_effects,end_portal_sprites,crumbling_sprite` | `Gles2HudPass`, `Gles2ScreenPass`, `Gles2PostPass` | Screen quads and portal/crumbling UVs remain distinct from HUD; unsupported post chains are rejected before clear/present. |
+| `pack` | `Gles2PackCapabilities` and pack-input descriptor | Never reinterpret WGPU pipeline objects as GLES2 programs. Accept only an explicitly implemented ES2 pack subset; reject all other active pack requirements before beginning the frame. |
+| `game_time,shader_game_time,ticks,weather_time,darkness,night_vision,block_flicker,boss_darken` | `Gles2FrameClock` + lightmap inputs | Keep integer ticks and fractional clocks separate; calculate lightmap with upstream equations; use frame ticks for HUD/entity animation. |
+| `end_portal_sprites,crumbling_sprite` | Portal/crumbling material inputs | Preserve exact UV rectangles and repeat semantics; do not infer from atlas defaults. |
+
+### 10.4 Native ABI replacement — concrete descriptor contract
+
+Replace the current scalar-only terrain draw entry point
+`pavo_gles2_draw_sections(handle,mvp,camera,fog,...)` as the sole Game frame
+entry with a versioned frame entry point. Existing specialized upload APIs can
+remain for incremental streaming, but the live frame is submitted atomically.
+
+C header contract (fixed-width types; all pointers borrowed for this call):
+
+```c
+typedef struct PavoGles2Slice {
+    const void* data;
+    uint32_t count;
+    uint32_t stride;
+} PavoGles2Slice;
+
+typedef struct PavoGles2FrameV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;       /* 1 */
+    uint64_t window_generation;
+    uint64_t context_generation;
+    uint64_t frame_index;
+    uint32_t flags;
+    uint32_t sky_mode;
+    float camera[3];
+    float yaw_pitch_fov[3];
+    float eye[3];
+    float eye_rotation[2];
+    float depth_far;
+    float fog_color[4];
+    float fog_range[2];
+    float water_fog[3];
+    float distance;
+    float detail_distance;
+    float chunk_fade_seconds;
+    float glint_alpha;
+    float glint_ticks;
+    float game_time;
+    float shader_game_time;
+    uint64_t ticks;
+    PavoGles2Slice terrain_solid;
+    PavoGles2Slice terrain_cutout;
+    PavoGles2Slice terrain_translucent;
+    PavoGles2Slice entities;
+    PavoGles2Slice glowing;
+    PavoGles2Slice additive;
+    PavoGles2Slice see_through;
+    PavoGles2Slice shadow_only;
+    PavoGles2Slice hand;
+    PavoGles2Slice weather;
+    PavoGles2Slice lightning;
+    PavoGles2Slice clouds;
+    PavoGles2Slice debug_lines;
+    PavoGles2Slice debug_lines_on_top;
+    PavoGles2Slice debug_crosshair;
+    PavoGles2Slice outline;
+    PavoGles2Slice entity_spans;
+    PavoGles2Slice dynamic_lights;
+    PavoGles2Slice colored_lights;
+    PavoGles2Slice emissive_layers;
+    PavoGles2Slice screen_quads;
+} PavoGles2FrameV1;
+
+int pavo_gles2_render_frame(
+    PavoGles2Handle* handle,
+    const PavoGles2FrameV1* frame,
+    const PavoGles2HudFrame* hud,
+    PavoGles2FrameResult* result);
+```
+
+The descriptor above is the top-level envelope, not permission to treat all
+slice elements as the same vertex type. Each slice has a documented exact
+stride/type in the ABI header; the bridge rejects wrong stride, overflow,
+misalignment, null with nonzero count, count above configured cap, stale
+generation, unknown flags and non-finite scalar values. Optional/complex data
+(sky panorama faces, pack inputs, border transforms, post-chain graph and
+sprite animation patches) use separately versioned typed descriptors referenced
+by the frame envelope; no Rust enum, `Vec`, `Option`, trait object, bool layout
+or Rust pointer ownership crosses the ABI.
+
+The native call is transactional:
+1. Validate the complete descriptor and capabilities without clearing.
+2. Stage/copy transient CPU data into bounded reusable scratch.
+3. Ensure EGL context and matching generations.
+4. Begin frame and clear using the resolved sky/fog policy.
+5. Execute pass graph in upstream order.
+6. Draw HUD and overlays.
+7. Present once; set `Presented` only after successful EGL swap.
+8. On any error, invalidate the frame-ready token and preserve retryable CPU
+   source; never present a partial frame.
+
+### 10.5 Pass graph — exact order and state ownership
+
+The native renderer must implement these ordered passes, not one generic
+terrain/entity draw. Each pass owns and restores every GL state it changes
+(program, active texture/bindings, array buffers, blend equation/function,
+depth test/function/mask, cull, scissor, polygon offset, colour mask, viewport).
+
+1. Frame validation, context/generation and resource readiness.
+2. Clear / dimension background / title panorama / End sky.
+3. Sky dome, dark disc, stars, celestial.
+4. Opaque solid terrain and cutout terrain; preserve section visibility and
+   front-to-back policy.
+5. Late sky where upstream's dimension/material ordering requires it.
+6. Translucent terrain back-to-front, then water/fluid plane and water fog.
+7. Block entities and world entities, split by upstream material groups.
+8. Lightning, weather, clouds, particles and additive geometry in their
+   specified relative order.
+9. World border, outlines, glowing silhouettes and debug lines.
+10. First-person hand/held item with its own FOV and depth clear.
+11. Screen effects, portal/crumbling overlays and supported post effects.
+12. HUD, text and GUI overlays.
+13. Single EGL swap.
+
+Do not merge steps just because they share a shader or vertex structure.
+`gfx/entity_batch.rs` establishes ten material groups (ordinary, polygon-offset
+text, breaking, translucent breaking, water mask, energy swirl, shadow,
+translucent particles, translucent items, OIT entities). The native renderer
+must preserve that material classification and order; it must not route every
+entity through the existing single `draw_entity_batch` blend path.
+
+### 10.6 Cave culling and chunk fade — exact end-to-end replacements
+
+**Cave graph.** Upstream `Renderer::upload` calls
+`occlusion.set(key, mesh.visibility)`; `start_occlusion(camera,distance)`
+updates the asynchronous worker; `Occlusion::update` collects finished
+searches, propagates edits and invalidates a graph whose origin cannot see the
+new camera. Port the following data and transitions:
+- section visibility is a u64 face-connectivity mask, keyed by section key;
+- column clear/unload updates every section to `ALL_VISIBLE` and invalidates
+  old graph membership;
+- camera section/radius changes start a worker search without blocking the
+  render thread;
+- changed and changed-late section keys propagate into an in-flight graph;
+- no usable graph means frustum-only rendering, never hide all sections;
+- a worker result from an old world/layout generation is discarded.
+Native replacements: `CachedSection.visibility_mask`,
+`Runtime::update_occlusion`, `Runtime::upload_section`,
+`Runtime::evict_columns`, a CPU `OcclusionGraph` module, and a per-section
+visibility uniform/branch in both terrain shaders. Keep the fail-closed guard
+until parity tests cover open-face connectivity, edits during worker search,
+camera relocation, column unload and dimension change.
+
+**Chunk fade.** Upstream `Renderer::upload` inserts first-upload time in
+`section_uploaded` only for a new section without an existing LOD fade.
+At draw, `fade_millis(frame.chunk_fade)` and
+`chunk_visibility(now - uploaded_at, fade_ms)` produce the per-section
+visibility multiplier; replacement/remesh must preserve the original timestamp.
+Native replacements: `CachedSection.uploaded_at`,
+`Runtime::upload_section` preserving it for resident keys,
+`Runtime::clear_sections/evict_columns` removing it, frame duration in the
+ABI, and a shader uniform that multiplies section alpha/visibility without
+changing LOD fade. Test zero duration, first upload, remesh, eviction/reload,
+world-generation reset and elapsed time beyond duration. Keep the guard until
+Rust/C++/shader values agree with upstream golden cases.
+
+### 10.7 Memory and 32-bit constraints — replacement policy
+
+For ARMv7/1 GB, every persistent allocation has an owner and a hard cap:
+- terrain recovery CPU copy: retain the existing 32 MiB cap; count Vec capacity,
+  not len; evict oldest/farthest recoverable sections before accepting new data;
+- texture/atlas recovery CPU copy: retain the existing 32 MiB cap; atlas
+  dimensions must be clamped before allocation and checked with overflow-safe
+  multiplication;
+- per-frame entity/weather/debug scratch: reuse capacity, cap vertex counts,
+  reject over-cap frames before clear;
+- GPU VBOs: grow geometrically only up to per-buffer and total configured caps;
+  on allocation failure, keep prior valid buffers and return typed failure;
+- upload queue: nearest-first, bounded bytes and a 2 ms default per-frame slice;
+  preserve failed/unaccepted meshes for retry without duplicate ownership;
+- all `size_t` to GLsizei/int conversions use checked conversion; no truncation;
+- no allocation uses a product of untrusted width/height/count without
+  checked multiplication.
+Acceptance requires an instrumented stress test for exploration, dimension
+switch, repeated atlas animation, repeated EGL context loss and maximum legal
+frame input. Record peak CPU recovery bytes, GPU buffer bytes, queue bytes and
+largest single allocation.
+
+### 10.8 Shader and feature capability matrix
+
+| Feature family | GLES2 path | Rule until validated |
+|---|---|---|
+| Terrain solid/cutout/translucent | Existing ES 1.00 terrain shaders; extend for section visibility/fade | Keep current shader checks; add parity scenes for atlas animation, fog, lighting and blend order. |
+| Sky/panorama/End/celestial | New dedicated ES 1.00 shaders and retained textures | Reject active modes until all required textures and geometry are resident. |
+| Entity material groups/glint | Extend native entity renderer and split shader variants | Reject unknown overlays, HDR tiers, OIT and pack spans; never drop them. |
+| Water/fluid | Dedicated fluid draw state and water plane/fog inputs | Reject frame requiring water until both depth and blend order match. |
+| Weather/cloud/lightning/particles | Dedicated bounded buffers and ES2 shaders | Reject non-empty inputs until each pass is implemented. |
+| Hand/held item | Dedicated hand projection/depth pass | Reject non-empty hand until its own FOV and ordering are implemented. |
+| Outline/debug/border | Dedicated line/outline/border buffers | Reject non-empty geometry until depth and high-contrast semantics are implemented. |
+| Screen/post/menu blur | Dedicated screen quad path; only explicitly supported effects | Reject any unsupported chain/cache request before clear. |
+| Shader packs | Only a separately declared ES2 subset | WGPU pack pipelines are never assumed compatible. |
+
+### 10.9 Verifier suite — exact new checks to add
+
+The existing `check_android5_live_renderer_integration.py` remains the final
+fail-closed gate; extend it rather than replacing it with a weaker marker scan.
+Add the following independent checks and run them before ARMv7 compilation:
+
+| New checker | Exact files/contracts it verifies | Required negative test |
+|---|---|---|
+| `check_android5_game_backend_complete.py` | Game trait method inventory; WGPU and Runtime impls; no Android Game WGPU concrete access; Loading-to-Game single-owner handoff | Remove one trait impl or insert direct `Renderer::` Game call; checker fails. |
+| `check_android5_frame_abi.py` | Rust `repr(C)` and C header field order/types; ABI version/size; slice stride/count; no Rust-owned type crossing | Wrong stride, null+count, overflow, stale generation and non-finite field each fail. |
+| `check_android5_frame_pass_graph.py` | Pass enum/order and one call per non-empty Frame family; validation before clear; one present | Delete a pass or present twice; checker fails. |
+| `check_android5_cave_visibility.py` | `SectionMesh.visibility` upload, worker graph, edit propagation, generation invalidation and shader mask | Stale worker result and missing face connection are rejected. |
+| `check_android5_chunk_fade.py` | first upload timestamp, remesh preservation, eviction reset, Frame duration ABI and shader multiplier | Remesh resets timestamp or old generation reuses it; test fails. |
+| `check_android5_entity_materials.py` | Ten upstream entity material classes, per-class draw state/order, glint textures, overlays and OIT rejection | Unknown overlay or tier is silently routed to ordinary material; test fails. |
+| `check_android5_egl_single_owner.py` | Runtime identity through Loading/Game, owner thread, window/context generations, abandon/drop ordering | Second EGL owner or GL call from worker thread; test fails. |
+| `check_android5_memory_budget.py` | CPU/GPU caps, 32-bit checked conversions, queue and scratch reuse | Overflow, over-cap upload or duplicate retry ownership; test fails. |
+| `check_android5_feature_capabilities.py` | Frame feature-to-capability mapping and reject-before-clear behavior | Unsupported post effect/entity overlay is silently skipped; test fails. |
+
+Each checker must have positive fixtures and at least one mutation/negative
+fixture. A source-marker checker alone is insufficient for ABI layout, numeric
+visibility/fade behavior, rendering order or memory accounting; those require
+Rust/C++ unit tests and reference-value comparisons.
+
+### 10.10 Dependency DAG and clean-checkout integration order
+
+```text
+Pinned upstream + platform API22 split
+  -> EGL owner + native bridge lifetime
+  -> Runtime owner/thread/generation contract
+  -> render-api + frame family + backend capabilities
+  -> GameRendererBackend complete method surface
+  -> WGPU adapter (desktop regression baseline)
+  -> Runtime adapter (Android)
+  -> Loading -> Game single-owner handoff
+  -> Frame ABI + CPU conversion + descriptor validation
+  -> terrain/atlas/lightmap/HUD resource transaction
+  -> section/LOD streaming + bounded retries
+  -> cave visibility + section fade
+  -> sky + terrain/fluid + entity materials
+  -> weather/cloud/lightning/particles + hand + outlines
+  -> screen/post + HUD + single present
+  -> complete feature capability matrix
+  -> all static checkers + Rust/C++/shader tests
+  -> ARMv7/API22 cargo check + native link
+  -> playable APK packaging and target-device validation
+```
+
+No downstream patcher may run against a partially patched source tree after
+an upstream anchor changes. The integration test must always start from a
+fresh checkout of the pinned commit, apply patchers in workflow order, then run
+the complete checker/test set. Desktop regression tests must verify that
+non-Android `rendering_api(settings)`, WGPU construction, shader packs,
+screenshots and surface lifecycle remain unchanged.
+
+### 10.11 Completion state
+
+The original audit and this specification now resolve the design choices,
+source boundaries, ABI envelope, per-frame field ownership, pass order,
+visibility/fade algorithms, memory policy, feature policy, dependency DAG and
+required verifier suite. They do **not** claim that the replacement patchers
+have been implemented, compiled or passed. The remaining work after this
+document is implementation against these fixed contracts, followed by the
+specified clean-checkout tests. Do not describe the migration as complete or
+the APK as playable until those tests and the target-device run succeed.
