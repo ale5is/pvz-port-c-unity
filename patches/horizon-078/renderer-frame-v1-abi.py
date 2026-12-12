@@ -85,7 +85,7 @@ pub enum FrameError {{
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge,
+    FieldTooLarge, FrameTooLarge, InvalidCount,
 }}
 
 #[repr(C)]
@@ -254,9 +254,15 @@ pub unsafe fn validate_frame(
         if payload.element_stride != FIELD_STRIDES[index] {{
             return fail(FrameError::InvalidStride, id);
         }}
+        if payload.element_type != field.value_type {{
+            return fail(FrameError::WrongValueType, id);
+        }}
         let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
-        if payload.element_count == 0 && !FIELD_OPTIONAL[index] && !is_collection {{
-            return fail(FrameError::NullPayload, id);
+        if FIELD_OPTIONAL[index] && payload.element_count > 1 {{
+            return fail(FrameError::InvalidCount, id);
+        }}
+        if !FIELD_OPTIONAL[index] && !is_collection && payload.element_count != 1 {{
+            return fail(if payload.element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }}, id);
         }}
         if payload.element_count != 0 && payload.data.is_null() {{
             return fail(FrameError::NullPayload, id);
