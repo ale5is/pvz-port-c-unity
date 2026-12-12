@@ -115,3 +115,156 @@ These components still require full call-site integration and feature parity. Ex
 - Do not move EGL/GL objects to workers or make Runtime `Send`/`Sync`.
 - Do not claim FPS, RAM or playable status without measured evidence.
 - Do not compile or package an APK during this audit phase.
+
+
+## Deep source-level map — exact pinned files and call sites
+
+This section was checked against the complete pinned upstream files at
+`starling-client/starling@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+Line numbers below refer to that exact upstream revision, not to generated
+post-patch files. The repository stores patchers and validation scripts; the
+workflow fetches the upstream source into `$RUNNER_TEMP/horizon-078` and
+applies them. Therefore these are the actual files that the patchers must
+rewrite, not Rust source files currently checked into this repository.
+
+### 1. Game owner and construction
+
+| Upstream file / lines | Exact current code responsibility | Required migration |
+|---|---|---|
+| `crates/horizon-client/src/game.rs:873+` | `Game` type and its state | Keep simulation/state ownership in Game; replace only its graphics owner and renderer-coupled helpers. |
+| `game.rs:2274` | `window: Option<Arc<Window>>`, `renderer: Option<Renderer>` | Replace renderer with one event-thread-owned backend owner/handle. Window lifetime must remain coordinated with EGL owner. |
+| `game.rs:2620+` | `pending_uploads: Vec<((i32,i32,i32), SectionMesh)>`, frustum/culler and pack entity state | Preserve this CPU-owned state. Extract scheduling policy and keep meshes owned until backend accepts upload or returns them on failure. |
+| `game.rs:19968+` | `build_renderer(... previous: Option<&Renderer> ... api) -> Result<Renderer>` | Split CPU asset preparation from backend-specific resource installation. Replace `previous: &Renderer` reuse with a backend-neutral prepared-resource/reuse description; GLES2 uploads on event thread. |
+| `game.rs:20025+` | `loading_renderer(... previous: Option<&Renderer> ... api) -> Result<Renderer>` | Replace with Android Loading backend creation/initialization using the same EGL owner later transferred to Game. Keep WGPU loading factory on desktop. |
+| `game.rs` render/update call sites | render, resize, suspend/resume, world asset replacement, screenshot, HUD, metrics, blur, occlusion and streaming | Route every graphics operation through backend methods or neutral snapshots. Do not migrate only `render()`. |
+
+### 2. Android launcher ownership
+
+| Upstream file / lines | Exact current code responsibility | Required migration |
+|---|---|---|
+| `crates/horizon-client/src/android/launcher.rs:37-45` | `Launcher` owns `window: Option<Arc<Window>>` and `renderer: Option<Renderer>` | Replace concrete WGPU owner with the Android backend owner, created on this event thread. |
+| `launcher.rs:320+` | `open()` creates/reuses window and loading renderer | Initialize EGL against the acquired native window; set native visual before EGL surface; no separate EGL context when Loading transitions to Game. |
+| `launcher.rs:682+` | `resumed()` | Resume EGL surface, advance window generation, restore viewport; distinguish surface recreation from context loss. |
+| `launcher.rs:692+` | `suspended()` | Stop submissions and detach/suspend surface without deleting GL names if context survives. |
+| `launcher.rs:1003+` | `exiting()` | Destroy Game/renderer GL resources before EGL context/display and release acquired native window last. |
+
+### 3. Renderer implementation and full frame
+
+| Upstream file / lines | Exact current code responsibility | Required migration |
+|---|---|---|
+| `crates/horizon-client-render/src/gfx.rs:451+` | `Frame<'a>` begins; borrowed full-frame input | Preserve every field and lifetime in CPU-only contract. Audit all fields against draw passes before considering Frame complete. |
+| `gfx.rs:650+` | `Renderer` owns WGPU instance/adapter/surface/device/queue and graphics state | Keep this WGPU implementation for desktop. Add a separate GLES2 backend implementation; never make EGL handles masquerade as WGPU objects. |
+| `gfx.rs:1744+` / `1784+` | renderer construction paths | WGPU factory stays desktop. Android factory constructs/initializes GLES2 Runtime from the existing EGL owner and CPU-prepared resources. |
+| `gfx.rs:3893+` | outline drawing helpers | Port selection/debug outlines with matching camera/depth/line semantics. |
+| `gfx.rs:3949-3999` | replacement activation, surface release/suspend/recreate | Separate WGPU lifecycle from EGL lifecycle; implement event-thread/generation-checked EGL lifecycle. |
+| `gfx.rs:4048+` | `set_loading_ui` | Implement actual Loading UI on GLES2 or keep Loading from claiming GLES2 readiness until its HUD, panorama and atlas are uploaded. |
+| `gfx.rs:4255+` | `set_world_assets` | Replace with transactional CPU asset preparation + event-thread upload + atomic resource swap. |
+| `gfx.rs:4709-5170` | occlusion, section upload/draw/residency/release, block entity visibility, LOD revisions, column removal | This entire group needs GLES2 counterparts. Preserve section keys, visible ranges, cutout and complete-column semantics, not just raw vertex uploads. |
+| `gfx.rs:5216-5588` | HDR, display, post, shader packs, pack inputs and GPU timing | Add capability-gated GLES2 behavior. Unsupported features must return explicit capability errors. |
+| `gfx.rs:5744+` | `update_lightmap` | Port exact 16x16 RGBA formula and dirty detection; upload only changed pixels on EGL owner thread. |
+| `gfx.rs:5809+` | `animate` | Preserve tick and active-layer culling; route changed animation pixels to GLES2 atlas upload. |
+| `gfx.rs:5821+` | `render` | Implement top-level GLES2 frame submission, upload patch handling and frame error propagation. |
+| `gfx.rs:5916+` | `draw_frame` begins full render graph | This is the principal pass-parity source. Build explicit GLES2 pass sequence; do not replace with a blank clear or terrain-only draw. |
+| `gfx.rs:8933+` | WGPU readback/screenshot pipeline | Add GLES2 framebuffer readback only where supported; otherwise expose unsupported screenshot capability and safe caller fallback. |
+
+### 4. Streaming, animation and HUD source functions
+
+| Upstream file / lines | Exact current code responsibility | Required migration |
+|---|---|---|
+| `crates/horizon-client-render/src/streaming.rs:625+` | Streaming owner construction | Keep generation/meshing and worker scheduling CPU-side; no GL Runtime in worker state. |
+| `streaming.rs:961-1014` | free, forget, submit and requeue mesh ownership | Preserve allocation lifetime and retry semantics when GLES2 rejects or cannot allocate an upload. |
+| `streaming.rs:1952-2400` | range, priority, distance bands, queue ordering | Preserve vanilla/mobile policy and nearest-first upload order; GLES2 upload budget must be independent of fake WGPU wait times. |
+| `crates/horizon-client-render/src/sprites.rs:13-66` | `SpriteAnimation`, `blend(tick)`, `pixels(frame)` | Use these exact animation inputs; don't build a parallel animation clock. |
+| `crates/horizon-client-render/src/hud.rs:2021+` | text shader and animated sprite setup | Move shader setup behind HUD backend capabilities; retain animation state. |
+| `hud.rs:2030+` | `animate_sprites(... tick)` | Port animation selection/interpolation and dirty rectangles to GLES2 atlas uploads. |
+| `hud.rs:2084+` | `upload_patches` | Upload glyph/font/skin/UI atlas patches with bounds checks and generation validation. |
+| `hud.rs:2117+` | `prepare` | Separate CPU batch preparation from GLES2 buffer/texture uploads. |
+| `hud.rs:2164+` / `2182+` | HUD draw and range draw | Implement ordered blend/depth/scissor runs, not only a simple quad renderer. |
+
+### 5. Critical integration contracts that must exist before switching Android
+
+The following are the concrete interfaces the implementation needs to connect.
+Names are proposed contract names, not claims that all are already implemented.
+
+1. **Backend factory and owner:** create one Android `Runtime` after the native
+   window exists; Loading owns it initially; Loading's finish transfers that
+   same object directly to Game on the same event thread. Desktop continues
+   constructing WGPU `Renderer`.
+2. **Frame backend:** `render_frame(&Frame)`, `resize`, `suspend`,
+   `resume/recreate`, `shutdown`, `window_generation`, and explicit
+   `capabilities/metrics`. The frame family must preserve borrowed references.
+3. **Resource transaction:** CPU-prepared block atlas, HUD atlas, panorama,
+   glint, PBR inputs, lightmap, font patches and pack assets are uploaded on the
+   EGL owner thread. Replace old resources only after all mandatory new
+   resources are ready.
+4. **Terrain streaming:** upload real `SectionMesh` by section key with
+   eye-in-section and expected generation; return ownership/error on failure;
+   evict columns; clear old world; expose resident sections and detail revision.
+5. **LOD:** set dimension min-Y/section count; compute complete detail columns;
+   queue/remove/upload LOD with expected revision; preserve cutout-column
+   coverage and incremental time budget.
+6. **Frame passes:** camera/depth; dimension sky; fog; opaque terrain; cutout;
+   translucent terrain/fluid; entities/block entities; weather/particles;
+   clouds/lightning; hand/item; outlines; screen effects; HUD; present.
+   Preserve the upstream ordering and all frame inputs.
+7. **Recovery:** retain bounded CPU source data for mandatory textures and
+   meshes; invalidate all old GL names after context loss; recreate and replay
+   resources before reporting Ready.
+8. **Memory policy:** one bounded queue for each ownership stage, hard byte
+   caps before allocation, reuse CPU buffers, avoid duplicate full atlas copies,
+   and never retain a second copy of every section mesh in addition to the
+   streaming pool and Runtime recovery cache.
+
+### 6. Workflow reality and validation gaps
+
+The current branch contains patchers/checkers/docs and the separate native
+prototype; it does not contain the fetched Horizon Rust source tree. The
+workflow `.github/workflows/pavohorizon-078-android22-diagnostic.yml`
+downloads the pinned upstream source and applies patchers to a temporary
+checkout. Consequently, a code change must update the correct patcher(s),
+their ordering in that workflow, and the static/runtime checks together.
+
+The workflow's existing diagnostic path deliberately is not a playable APK.
+The current branch head `3cbc6821a4948fd2dde50196821b9fa0670b6272`
+contains only the master audit document relative to its parent; it did not
+change renderer implementation. Do not interpret passing native GLES2 checks
+as Game integration.
+
+### 7. Implementation sequence with exact dependency order
+
+A. Correct the patch pipeline and contracts first:
+- make backend selection happen before Loading renderer creation;
+- create a single Runtime owner on the Android event thread;
+- remove the asynchronous renderer-preparation path's ability to own EGL;
+- transfer the same owner Loading -> Game;
+- preserve WGPU factory under non-Android cfg.
+
+B. Complete the actual data contracts:
+- remove WGPU implementation-module types from the shared Frame contract;
+- move HUD batches/atlas patches, post requests, material and pack inputs to
+  CPU-only contracts;
+- replace direct Game reads of `device`, `hud`, `info`, `gpu_times`,
+  `config`, `last_wait`, `screenshot`, `drawn_sections` with explicit
+  backend methods/snapshots.
+
+C. Connect real streamed world data:
+- adapt the existing pending-upload policy;
+- connect real `SectionMesh` uploads/removals;
+- connect dimension layout and LOD coverage/revision;
+- connect block entity visibility and culling;
+- test stale generation and upload retry paths.
+
+D. Connect all frame resources and passes:
+- block/HUD atlases, glyph patches, sprite animations and lightmap;
+- camera/sky/fog/terrain/fluid;
+- entity and block entity materials/animations;
+- weather/particles/clouds/lightning;
+- hand/items/outlines/effects/HUD;
+- screenshots and supported shader-pack subset.
+
+E. Only after A-D:
+- remove the fail-closed Loading -> Game blocker;
+- add an integration gate that constructs the real Game backend and submits a
+  fully populated real Frame;
+- run ARMv7/API22 validation and then a playable device test. No diagnostic
+  APK is a substitute for that test.
