@@ -1499,6 +1499,11 @@ has a GLES2 renderer yet.
   Android Launcher source texts before writing either file. Previously it
   wrote each file inside the validation loop, so a later Launcher failure
   could leave Game modified and Launcher untouched.
+- Made both dispatch and lifecycle patchers accept their fully migrated
+  output as an idempotent input. The dispatch patcher now recognizes exactly
+  one pristine or migrated missing-renderer branch; the lifecycle patcher
+  recognizes already-routed lifecycle calls and the already-boxed recreation
+  error path rather than failing on a second application.
 
 These changes improve fail-before-write behavior; they do not yet provide a
 filesystem-wide atomic transaction if the operating system fails during the
