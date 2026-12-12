@@ -1054,3 +1054,155 @@ not complete, and this branch must remain fail-closed. Do not enable Android
 world-renderer selection, remove the Loading handoff guard, or label a
 diagnostic APK as playable until every §11.3 blocker is resolved and the
 §11.4 evidence passes on a clean checkout of the pinned upstream revision.
+
+
+## 12. Field-level replacement ledger against the pinned upstream Frame
+
+Source of truth: `starling-client/starling` revision
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, file
+`crates/horizon-client-render/src/gfx.rs`, the complete `pub struct Frame<'a>`
+definition. This ledger names the original field, its required GLES2 consumer,
+and the acceptance condition. “Target” names are implementation destinations
+to be created/extended; they are not claims that the consumer exists today.
+
+### 12.1 Camera, projection and dimension
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `camera`, `yaw`, `pitch`, `fov_degrees` | Rust frame conversion + GLES2 frame globals | Camera-relative view/projection matches upstream for perspective and camera movement; finite/range checks. |
+| `eye`, `eye_rotation`, `first_person` | Camera/hand pass input | Eye position and rotation differ correctly in third-person; first-person-only passes are gated identically. |
+| `bob`, `spin` | Matrix builder in GLES2 frame encoder | World projection receives bob and spin; hand projection excludes world-only spin as upstream does. |
+| `sky`, `nether_lighting` | Sky/environment uniform encoder | Dimension lighting and sky selection match the original dimension state. |
+| `title` | Panorama/title pass selector | Title draws panorama plus HUD, not ordinary world sky/terrain. |
+
+### 12.2 Terrain distance, fog, sky and visibility
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `shadow_scene_revision`, `shadow_cache` | Shader-pack shadow capability/cache key | Revision invalidates cached shadow data; unsupported shadow cache must be explicitly rejected. |
+| `distance`, `detail_distance`, `distant_terrain`, `depth_far` | Frustum/fog and LOD selection | Same full-detail radius, far-tile range and depth plane; no integer overflow. |
+| `underwater`, `water_plane`, `water_fog` | Fluid/fog state + optional mirror pass | Underwater fog and water-plane consumers agree; mirror is capability-gated, never silently omitted. |
+| `cave_culling` | CPU occlusion graph + section visibility ranges | Must reproduce graph traversal, invalidation, camera updates and conservative fallback; keep rejected until then. |
+| `sky_blocked`, `skybox`, `end_sky`, `end_sky_sprite`, `dark_disc` | Sky clear + skybox/End/dark-disc passes | Correct clear colour and pass suppression for Nether, End, fluids and blocked-sky effects. |
+| `environment_fog`, `fog` | Fog uniform encoder and terrain/entity fragment variants | Exact start/end, mode, colour and alpha; all affected materials consume same frame fog. |
+
+### 12.3 Selection, debug and HUD
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `outline`, `outline_after_terrain`, `outline_high_contrast` | Block selection line pass | Correct camera-relative vertices, width, depth and ordering; high-contrast underlay. |
+| `debug_lines`, `debug_lines_on_top`, `debug_crosshair` | Three distinct line/axis passes | Depth-tested and always-on-top sets remain separate; crosshair projection excludes bob/fog as specified upstream. |
+| `hud` | Existing GLES2 HUD atlas/page renderer | Glyph, skin, map and atlas patches upload even when a world frame is skipped; UI order and clipping match. |
+| `glint_alpha`, `glint_ticks` | Entity/item glint uniforms | Accessibility strength and animation phase match; do not derive them from the most recently drawn HUD. |
+
+### 12.4 Entities, weather and dynamic lighting
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `entities` | Entity material batch renderer | Preserve vertex layout, atlas UVs, per-quad material grouping and draw ordering. |
+| `glowing` | Entity outline target/pass | Team-colour silhouette visible through walls and drawn after hand as upstream. |
+| `entity_spans` | Shader-pack entity span dispatcher | Span offsets/counts remain in bounds and map to the exact entity slice. |
+| `weather`, `weather_time` | Weather/particle vertex and time uniforms | Weather geometry, animation and fog are preserved; no unsupported format reinterpretation. |
+| `dynamic_lights`, `colored_lights`, `emissive_layers` | Bounded GLES2 light/emissive uniform or texture buffers | Preserve nearest-first ordering, fixed maxima, count validation and camera-relative positions. |
+| `clouds` | Cloud mesh cache + GLES2 cloud pass | Retained mesh invalidates on input change; correct fog, blend and depth policy. |
+| `lightning` | Lightning geometry and additive/HDR-equivalent pass | Bolt lifetime, geometry and additive order preserved; HDR fallback explicitly specified. |
+| `additive`, `see_through`, `shadow_only` | Separate additive, no-depth name-tag, and shadow-only passes | Blend/depth semantics and pack-only shadow usage preserved independently. |
+| `celestial`, `stars` | Sun/moon/End flash and star passes | Camera-relative geometry, rotation and brightness preserved; draw order behind world as required. |
+| `hand`, `hand_fov_degrees` | First-person hand/item pass | Separate hand projection/FOV and depth clear; must not inherit world bob/spin incorrectly. |
+
+### 12.5 Screen effects, shader packs and world border
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `screen` | Full-screen effect quad pass | Per-quad blend mode, sampling mode, order and vignette semantics preserved. |
+| `pack` | Shader-pack compatibility layer | Every PackInputs field is consumed or capability rejected before clear; no silent vanilla fallback. |
+| `border` | World-border geometry/uniform cache | Rebuild only when flagged, validate side indices, preserve transforms and nearest-first ordering. |
+| `menu_blur`, `menu_blur_cache` | Low-resolution blur target/cache | Radius, cache invalidation and paused-menu reuse preserved; if unavailable, feature must be rejected or deliberately disabled by capability before gameplay. |
+| `post_effects` | Ordered post-chain interpreter or capability rejection | Chain ordering, inputs, sampling and target lifetime preserved; arbitrary pack effects cannot be declared supported by a marker. |
+
+### 12.6 Time, lightmap and chunk fade
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `game_time`, `shader_game_time`, `ticks` | Frame time uniform block | Distinct game/shader clocks and integer ticks preserved without precision/overflow surprises. |
+| `end_portal_sprites`, `crumbling_sprite` | Atlas-rect uniform encoder | UV rectangles retain origin/size semantics and are checked against atlas dimensions. |
+| `darkness`, `night_vision`, `block_flicker`, `boss_darken` | CPU lightmap generator + GLES2 lightmap texture upload | Pixel-for-pixel comparison against upstream 16×16 RGBA output across edge cases. |
+| `chunk_fade` | Per-section upload timestamp + visibility attribute | Fade begins at first accepted upload, survives replacement correctly and matches the upstream duration; LOD fade is not a substitute. |
+
+### 12.7 Concrete native destinations and required expansions
+
+The current native source set has terrain and HUD renderers plus EGL ownership.
+The following expansions are required; the table is the target decomposition
+for the implementation patchers:
+
+| New/expanded native unit | Owns | Must not own |
+|---|---|---|
+| `gles2_frame_abi.h/.cpp` | Versioned fixed-width frame descriptor, slices, bounds validation, ABI assertions | Rust references, STL containers in exported ABI, renderer state |
+| `gles2_frame_encoder.rs` (generated/installed into Horizon render crate) | Borrowed Frame validation, conversion to ABI slices, generation/lifetime token | EGL calls or C++ object ownership |
+| `gles2_frame_state.h/.cpp` | Camera, projection, fog, time and dimension uniforms | Resource streaming policy |
+| `gles2_sky_renderer.h/.cpp` | Vanilla sky, End sky, dark disc, celestial and stars | Shader-pack arbitrary post effects |
+| `gles2_entity_renderer.h/.cpp` | Entity batches, material groups, glowing outline, hand, additive and see-through | Game entity simulation |
+| `gles2_effect_renderer.h/.cpp` | Weather, lightning, clouds, selection/debug lines, screen quads, border | World/chunk residency |
+| `gles2_post_renderer.h/.cpp` | Supported fixed post effects and menu blur | Claiming arbitrary shader-pack compatibility |
+| `gles2_occlusion.h/.cpp` | CPU cave graph and visible section ranges | LOD upload queue |
+| `gles2_section_fade.h/.cpp` | Per-section upload time and fade factor | LOD tile fade clock |
+| `gles2_resource_cache.h/.cpp` | Texture/program/buffer budget, context-generation invalidation | Game streaming decisions |
+| `gles2_frame_graph.h/.cpp` | Ordered pass scheduling and one final present | Creating a second EGL owner |
+
+The ABI must use explicit `uint32_t`/`int32_t`/`uint64_t` and IEEE
+`float` fields, explicit version/size, and pointer+count+stride slices.
+Every slice must validate null/count combinations, multiplication overflow,
+alignment, maximum count, generation and byte range before dereference. The
+exported structs need compile-time `sizeof`/`offsetof` assertions in C++ and
+matching Rust layout tests for `armv7-linux-androideabi`. Any pointer is valid
+only for the duration of the synchronous draw call; native code must not retain
+borrowed Rust pointers after return.
+
+### 12.8 GLES2 feature decision matrix
+
+| Feature family | Android GLES2 policy until implementation and reference tests exist |
+|---|---|
+| Vanilla terrain solid/cutout/translucent | Implement first; preserve depth, culling, alpha cutoff, translucent sorting and fog. |
+| Vanilla HUD and loading HUD | Keep supported only for the exact tested atlas/page formats. |
+| Vanilla entities and hand | Unsupported until every material group and hand pass has a reference test. |
+| Sky, End, stars, weather, clouds, lightning | Unsupported individually until pass and shader coverage exists. |
+| Dynamic/colored lights and emissive layers | Capability false until bounded storage and shader paths are tested. |
+| Water mirror, HDR, OIT, PBR maps, shader-pack post chains | Capability false unless a GLES2 implementation with explicit fallback semantics is verified. |
+| Cave culling and chunk fade | Capability false / reject active Frame request until parity is implemented. |
+| Screenshots, menu blur, readback, GPU timers | Must return explicit unsupported/capability result; never return fabricated data. |
+
+### 12.9 Pass order required for the frame graph
+
+The implementation must derive exact conditional branches from the pinned
+`Renderer::draw_frame` and its helpers, then encode the following dependency
+order (conditional passes may be skipped only when their Frame input says so):
+
+1. Validate frame version, generation, every slice and every required capability.
+2. Process atlas/lightmap/resource updates and pending section uploads.
+3. Prepare camera matrices, frame globals, fog and dimension clear.
+4. Render optional shadow/pack preparation only when supported.
+5. Render sky background: title panorama OR vanilla sky/End sky/dark disc and celestial/stars.
+6. Render optional water mirror before the main world if the selected pack requests it.
+7. Render terrain solid/cutout and required material subpasses.
+8. Render translucent terrain in the upstream ordering/sort policy.
+9. Render clouds/weather/lightning and additive world effects at their upstream relative positions.
+10. Render opaque/translucent entity material groups, block entities and pack entity spans.
+11. Render selection/debug geometry at its specified depth/order.
+12. Clear/prepare hand depth and render first-person hand/item with its own FOV.
+13. Render glowing entity outlines and full-screen camera effects in their specified order.
+14. Render HUD and screen UI last.
+15. Submit once and present once; advance frame generation only after successful ownership-safe completion.
+
+This is the required dependency graph, not a claim that native code currently
+implements it. Exact upstream order must be checked against `draw_frame`
+before a pass is marked complete; the ordered list above is a decomposition
+guide, not permission to approximate order-sensitive effects.
+
+### 12.10 Audit closure rule for every field
+
+No Frame field is considered audited-to-implementation-ready until its row has:
+(a) exact upstream producer/callsite, (b) exact native ABI representation,
+(c) exact GLES2 consumer and shader, (d) explicit unsupported policy if not
+implemented, (e) positive and negative tests, and (f) a reference comparison
+or documented reason why a pixel comparison is not applicable. A checker that
+only searches for a symbol name is insufficient evidence.
