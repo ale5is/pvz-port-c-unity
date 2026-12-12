@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Keep the native Frame v1 ABI tables synchronized with the authoritative wire schema."""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
+HEADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
+
+SIZE = {
+    "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
+    "F32X2": 8, "F32X3": 12, "F32X4": 16, "F32X8": 32, "F32X16": 64,
+    "F64X3": 24, "U64X2": 16, "MAT4_F32_COL_MAJOR": 64, "SKY_F32X32": 128,
+    "OPTIONAL_F32": 4, "OPTIONAL_F32X2": 8, "OPTIONAL_F32X4": 16,
+    "OPTIONAL_FOGDATA_V1": 40, "SLICE_F64X6": 48, "SLICE_F32X8": 32,
+    "HUD_BATCH_V1": 84, "SLICE_ENTITY_VERTEX_V1": 44, "SLICE_ENTITY_SPAN_V1": 28,
+    "SLICE_WEATHER_VERTEX_V1": 80, "WEATHER_TIME_V1": 16, "SLICE_F32X4": 16,
+    "SLICE_COLORED_LIGHT_V1": 32, "SLICE_U32X4": 16,
+    "OPTIONAL_CLOUDS_INPUT_V1": 88, "LIGHTNING_INPUT_V1": 16,
+    "OPTIONAL_STARS_V1": 68, "SLICE_SCREEN_QUAD_V1": 200,
+    "PACK_INPUTS_V1": 208, "OPTIONAL_BORDER_DRAW_V1": 364, "POST_REQUEST_V1": 52,
+}
+
+
+def array(name: str, source: str) -> list[str]:
+    match = re.search(rf"{name}\\s*\\[[^]]+\\]\\s*=\\s*\\{{([^}}]*)\\}}", source, re.S)
+    if not match:
+        raise SystemExit(f"missing ABI table {name}")
+    return [item.strip() for item in match.group(1).split(",") if item.strip()]
+
+
+def main() -> None:
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    header = HEADER.read_text(encoding="utf-8")
+    fields = schema["fields"]
+    if len(fields) != 71 or [f["id"] for f in fields] != list(range(1, 72)):
+        raise SystemExit("wire schema must contain the contiguous 71 field IDs")
+    if set(SIZE) != {f["value_type"] for f in fields}:
+        raise SystemExit("stride-size map does not cover exactly the schema value types")
+
+    expected_types = ["0"] + [str(f["value_type_id"]) for f in fields]
+    expected_strides = ["0"] + [str(SIZE[f["value_type"]]) for f in fields]
+    expected_optional = ["0"] + ["1" if f["optional"] else "0" for f in fields]
+    actual_types = array("kExpectedValueTypes", header)
+    actual_strides = array("kExpectedStrides", header)
+    actual_optional = array("kOptionalFields", header)
+    actual_names = array("kFieldNames", header)
+
+    def check(label: str, actual: list[str], expected: list[str]) -> None:
+        if actual != expected:
+            raise SystemExit(f"{label} differs from wire schema: expected {len(expected)} entries, got {len(actual)}")
+
+    check("value type IDs", actual_types, expected_types)
+    check("payload strides", actual_strides, expected_strides)
+    check("optional flags", actual_optional, expected_optional)
+    check("field names", actual_names, ["nullptr"] + [f'"{f["name"]}"' for f in fields])
+
+    for marker in (
+        "sizeof(PavoSliceV1) == 16", "sizeof(PavoFrameFieldV1) == 24",
+        "sizeof(PavoGles2FrameV1) == 48", "offsetof(PavoGles2FrameV1, frame_id) == 16",
+        "offsetof(PavoGles2FrameV1, fields) == 40",
+    ):
+        if marker not in header:
+            raise SystemExit(f"missing ARMv7 ABI assertion: {marker}")
+
+    bridge_h = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
+    bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+    if "pavo_gles2_validate_frame_v1" not in bridge_h or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
+        raise SystemExit("Frame v1 validator is not exposed through the native bridge")
+    print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
+
+
+if __name__ == "__main__":
+    main()
