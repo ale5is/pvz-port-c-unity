@@ -60,6 +60,8 @@ int main() {
     fields[4].payload.element_type++;
     assert(validate_frame(&frame, 9u).error == FrameError::WrongValueType);
     fields[4].payload.element_type = fields[4].value_type;
+    fields[4].payload.element_count = 0u;
+    assert(validate_frame(&frame, 9u).error == FrameError::NullPayload);
     fields[4].payload.element_count = 2u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     fields[4].payload.element_count = 1u;
