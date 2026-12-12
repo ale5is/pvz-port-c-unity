@@ -7,7 +7,7 @@
   "max_fields": 71,
   "descriptor_layout": {
     "PavoSliceV1": {
-      "size_armv7": 16,
+      "size_armv7": 20,
       "align_armv7": 4,
       "fields": [
         [
@@ -29,11 +29,16 @@
           "element_type",
           "u32",
           12
+        ],
+        [
+          "payload_bytes",
+          "u32",
+          16
         ]
       ]
     },
     "PavoFrameFieldV1": {
-      "size_armv7": 24,
+      "size_armv7": 28,
       "align_armv7": 4,
       "fields": [
         [
@@ -107,7 +112,7 @@
   },
   "encoding_rules": {
     "scalar": "one element; element_count=1; element_stride=natural wire size",
-    "slice": "element_count is element count; stride is fixed element size; total bytes checked with overflow-safe multiplication",
+    "slice": "element_count is the fixed-record count; stride is fixed record size; payload_bytes is the total readable arena byte length including nested arrays; total bytes are overflow-checked",
     "optional": "element_count=0 means None; element_count=1 means Some; optional slices may not contain more than one record",
     "bool": "u32 canonical 0 or 1",
     "float": "reject NaN and infinity for camera/projection/fog/geometry; preserve f64 world coordinates until camera-relative conversion",
@@ -115,7 +120,7 @@
     "strings": "UTF-8 length-prefixed bytes; no NUL termination",
     "usize": "convert to u32 with checked range; never expose native usize",
     "path": "never pass Rust Path or pointer; use a Rust-owned root token",
-    "ownership": "all payload pointers are borrowed synchronously for one call; native code copies retained data into bounded owned memory and never frees Rust pointers",
+    "ownership": "all payload pointers are borrowed synchronously; payload_bytes bounds nested offsets and records; native code copies retained data into bounded owned memory and never frees Rust pointers",
     "validation": "reject unknown required field IDs, duplicate/out-of-order IDs, bad tags, bad stride/alignment, stale generation, invalid dimensions, overflow, missing required fields and non-finite required values before clear or GL mutation"
   },
   "limits": {
@@ -963,11 +968,12 @@
   },
   "arena_rules": {
     "alignment_bytes": 8,
-    "composite_payload": "one fixed-size header record followed by aligned nested arrays/byte strings; every nested offset is a u32 byte offset from the beginning of that field's arena; no nested raw pointers",
+    "composite_payload": "one fixed-size header record followed by aligned nested arrays/byte strings; every nested offset is a u32 byte offset from the beginning of that field arena; payload_bytes is the arena extent and bounds every nested access",
     "nested_slice": "offset u32, element_count u32, fixed_stride u32, element_type u32",
     "optional": "for OPTIONAL_* values, element_count=0 means None and element_count=1 means Some; no separate presence byte",
     "strings": "u32 byte length followed by UTF-8 bytes; nested arrays store offsets/counts, never pointers",
-    "limits_applied_before_copy": true
+    "limits_applied_before_copy": true,
+    "payload_extent": "PavoSliceV1.payload_bytes is the complete readable allocation extent; it must be >= element_count*element_stride and <= MAX_FIELD_BYTES; zero-count fields must have zero payload_bytes"
   },
   "record_layouts": [
     {
