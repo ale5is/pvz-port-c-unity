@@ -129,6 +129,78 @@ pub struct FrameArena {{
     descriptor: PavoGles2FrameV1,
 }}
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NestedSliceV1 {{
+    pub offset: u32,
+    pub element_count: u32,
+    pub element_stride: u32,
+    pub element_type: u32,
+}}
+
+#[derive(Default)]
+pub struct NestedArenaBuilder {{
+    bytes: Vec<u8>,
+}}
+
+impl NestedArenaBuilder {{
+    pub fn with_header(header: &[u8]) -> Result<Self, FrameError> {{
+        if header.len() as u64 > MAX_FIELD_BYTES {{
+            return Err(FrameError::FieldTooLarge);
+        }}
+        Ok(Self {{ bytes: header.to_vec() }})
+    }}
+
+    pub fn append_slice(
+        &mut self,
+        bytes: &[u8],
+        element_count: u32,
+        element_stride: u32,
+        element_type: u32,
+    ) -> Result<NestedSliceV1, FrameError> {{
+        if element_stride == 0 {{ return Err(FrameError::InvalidStride); }}
+        let expected = (element_count as usize)
+            .checked_mul(element_stride as usize)
+            .ok_or(FrameError::FieldTooLarge)?;
+        if bytes.len() != expected {{ return Err(FrameError::InvalidStride); }}
+        if bytes.is_empty() {{
+            return Ok(NestedSliceV1 {{
+                offset: 0, element_count: 0, element_stride, element_type,
+            }});
+        }}
+        self.align_eight()?;
+        let offset = u32::try_from(self.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        self.extend_bounded(bytes)?;
+        Ok(NestedSliceV1 {{ offset, element_count, element_stride, element_type }})
+    }}
+
+    /// Appends a u32 little-endian byte length followed by UTF-8 bytes.
+    pub fn append_utf8(&mut self, value: &str) -> Result<u32, FrameError> {{
+        let length = u32::try_from(value.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        self.align_eight()?;
+        let offset = u32::try_from(self.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        self.extend_bounded(&length.to_le_bytes())?;
+        self.extend_bounded(value.as_bytes())?;
+        Ok(offset)
+    }}
+
+    pub fn finish(self) -> Vec<u8> {{ self.bytes }}
+
+    fn align_eight(&mut self) -> Result<(), FrameError> {{
+        let aligned = self.bytes.len().checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
+        if aligned as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        self.bytes.resize(aligned, 0);
+        Ok(())
+    }}
+
+    fn extend_bounded(&mut self, bytes: &[u8]) -> Result<(), FrameError> {{
+        let next = self.bytes.len().checked_add(bytes.len()).ok_or(FrameError::FieldTooLarge)?;
+        if next as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }}
+}}
+
 impl FrameArena {{
     pub fn new(
         window_generation: u32,
@@ -359,6 +431,29 @@ mod tests {{
                 assert_eq!((field.payload.data as usize) & 7, 0);
             }}
         }}
+    }}
+
+    #[test]
+    fn nested_arena_aligns_slices_and_length_prefixed_utf8() {{
+        let mut nested = NestedArenaBuilder::with_header(&[0u8; 8]).unwrap();
+        let slice = nested.append_slice(&[1u8; 16], 2, 8, 23).unwrap();
+        assert_eq!(slice.offset, 8);
+        assert_eq!(slice.element_count, 2);
+        assert_eq!(slice.element_stride, 8);
+        let string_offset = nested.append_utf8("pavo").unwrap();
+        assert_eq!(string_offset % 8, 0);
+        let bytes = nested.finish();
+        assert_eq!(&bytes[string_offset as usize..string_offset as usize + 4], &4u32.to_le_bytes());
+        assert_eq!(&bytes[string_offset as usize + 4..string_offset as usize + 8], b"pavo");
+    }}
+
+    #[test]
+    fn nested_arena_rejects_inconsistent_slice_layout() {{
+        let mut nested = NestedArenaBuilder::with_header(&[0u8; 8]).unwrap();
+        assert_eq!(
+            nested.append_slice(&[0u8; 7], 1, 8, 23).err(),
+            Some(FrameError::InvalidStride)
+        );
     }}
 
     #[test]
