@@ -2623,6 +2623,8 @@ specific file, source anchor, exact replacement contract and automated check:
   documented from the pinned source.
 - [x] Core texture/sampler inventory: source formats, dimensions, mip counts,
   filtering, wrapping and GLES2 capability gates are documented.
+- [x] Render-target lifetime map: first writer, last reader, resize keys,
+  generations, optional target gates and aliasing/rollback rules are documented.
 - [ ] Runtime target validation: actual extension report, FBO completeness,
   transactional resize/context-loss replay and measured peak allocations.
 - [ ] Render graph: every mandatory vanilla pass has exact GL state,
