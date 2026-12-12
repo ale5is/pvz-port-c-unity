@@ -363,7 +363,7 @@ pub unsafe fn validate_frame(
         if payload.element_count == 0 && payload.payload_bytes != 0 {{
             return fail(FrameError::InvalidCount, id);
         }}
-        if payload.payload_bytes as u64 < bytes {{
+        if (payload.payload_bytes as u64) < bytes {{
             return fail(FrameError::InvalidStride, id);
         }}
         if payload.payload_bytes as u64 > MAX_FIELD_BYTES {{
