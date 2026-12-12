@@ -16,11 +16,15 @@ int main() {
         fields[i].payload.element_count = 1u;
         fields[i].payload.element_stride = kExpectedStrides[i + 1u];
         fields[i].payload.element_type = fields[i].value_type;
+        fields[i].payload.payload_bytes = kExpectedStrides[i + 1u];
     }
     // Empty collection and absent optional payloads are legal and retain stride/type.
     fields[28].payload.element_count = 0u;
+    fields[28].payload.payload_bytes = 0u;
     fields[28].payload.data = nullptr;
     fields[17].payload.element_count = 0u;
+    fields[17].payload.payload_bytes = 0u;
+    fields[17].payload.payload_bytes = 0u;
     fields[17].payload.data = nullptr;
 
     PavoGles2FrameV1 frame{};
@@ -35,6 +39,9 @@ int main() {
     const float expected_yaw = 37.5f;
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(validate_frame(&frame, 9u));
+    fields[34].payload.payload_bytes = 4096u;
+    assert(validate_frame(&frame, 9u));
+    fields[34].payload.payload_bytes = kExpectedStrides[35u];
 
     FrameViewV1 view;
     assert(view.bind(&frame, 9u));
@@ -109,9 +116,11 @@ int main() {
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[4].payload.element_stride = kExpectedStrides[5u];
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u] + 1u;
+    fields[28].payload.payload_bytes = kMaxFieldBytes;
     fields[28].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FieldTooLarge);
     fields[28].payload.element_count = 0u;
+    fields[28].payload.payload_bytes = 0u;
     fields[28].payload.data = nullptr;
     fields[4].payload.data = reinterpret_cast<const void*>(
         reinterpret_cast<std::uintptr_t>(payload) + 4u);
@@ -121,16 +130,21 @@ int main() {
     fields[4].payload.data = payload;
 
     fields[17].payload.element_count = 2u;
+    fields[17].payload.payload_bytes = 8u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     fields[17].payload.element_count = 0u;
 
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u];
+    fields[28].payload.payload_bytes = kMaxFieldBytes;
     fields[31].payload.element_count = kMaxFieldBytes / kExpectedStrides[32u];
+    fields[31].payload.payload_bytes = kMaxFieldBytes;
     fields[28].payload.data = payload;
     fields[31].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FrameTooLarge);
     fields[28].payload.element_count = 0u;
+    fields[28].payload.payload_bytes = 0u;
     fields[31].payload.element_count = 1u;
+    fields[31].payload.payload_bytes = kExpectedStrides[32u];
     fields[28].payload.data = nullptr;
     return 0;
 }
