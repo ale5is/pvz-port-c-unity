@@ -1,11 +1,12 @@
 #include "horizon_gles2_frame_v1.h"
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 
 using namespace pavo::gles2::abi_v1;
 
 int main() {
-    alignas(8) static std::uint32_t payload[2] = {0, 0};
+    alignas(8) static std::uint8_t payload[512] = {0};
     PavoFrameFieldV1 fields[kFieldCount]{};
     for (std::uint32_t i = 0; i < kFieldCount; ++i) {
         fields[i].field_id = i + 1u;
@@ -30,7 +31,19 @@ int main() {
     frame.drawable_height = 240u;
     frame.field_count = kFieldCount;
     frame.fields = fields;
+    const float expected_yaw = 37.5f;
+    std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(validate_frame(&frame, 9u));
+
+    FrameViewV1 view;
+    assert(view.bind(&frame, 9u));
+    float decoded_yaw = 0.0f;
+    assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
+    assert(decoded_yaw == expected_yaw);
+    const auto* empty_outline = view.field(FrameFieldId::Outline);
+    assert(empty_outline && empty_outline->payload.element_count == 0u);
+    const float wrong_output = 0.0f;
+    assert(!view.read_scalar(FrameFieldId::Outline, const_cast<float*>(&wrong_output)));
 
     frame.struct_size += 4u;
     assert(validate_frame(&frame, 9u).error == FrameError::BadStructSize);
