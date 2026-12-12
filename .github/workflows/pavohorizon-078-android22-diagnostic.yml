@@ -262,6 +262,9 @@ jobs:
       - name: Verify animated HUD atlas patches preserve Horizon timing
         run: python3 tools/check_android5_hud_sprite_animation.py
 
+      - name: Verify GLES2 lightmap updates reuse unchanged recovery data
+        run: python3 tools/check_android5_lightmap_cache.py
+
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
