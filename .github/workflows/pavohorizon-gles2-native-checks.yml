@@ -63,6 +63,15 @@ jobs:
       - name: Check standalone terrain shader contract
         run: python3 tools/check_gles2_terrain_shaders.py
 
+      - name: Test Frame v1 ABI descriptor and fail-closed validation
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp \
+            -o "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+          "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+
       - name: Test native armor-glint scroll phases
         run: |
           set -euo pipefail
