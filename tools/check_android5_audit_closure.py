@@ -229,12 +229,21 @@ def main() -> None:
         if record["name"] in record_names:
             fail(f"duplicate Frame ABI record layout: {record['name']}")
         record_names.add(record["name"])
-        fields = sorted(record["fields"], key=lambda item: item["offset"])
+        # The authoritative wire schema stores record fields as compact
+        # [name, offset, size] tuples; accept object form only for forward
+        # compatibility with an expanded schema representation.
+        fields = sorted(
+            record["fields"],
+            key=lambda item: item[1] if isinstance(item, list) else item["offset"],
+        )
         cursor = 0
         for item in fields:
-            if item["offset"] < cursor:
-                fail(f"overlapping Frame ABI record field: {record['name']}.{item['name']}")
-            cursor = item["offset"] + item["size"]
+            name, offset, size = (item[0], item[1], item[2]) if isinstance(item, list) else (
+                item["name"], item["offset"], item["size"]
+            )
+            if offset < cursor:
+                fail(f"overlapping Frame ABI record field: {record['name']}.{name}")
+            cursor = offset + size
         if cursor != record["size"]:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # The audit must keep the distinction between completed source inventory
