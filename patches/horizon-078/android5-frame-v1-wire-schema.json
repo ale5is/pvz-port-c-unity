@@ -117,7 +117,7 @@
     "bool": "u32 canonical 0 or 1",
     "float": "reject NaN and infinity for camera/projection/fog/geometry; preserve f64 world coordinates until camera-relative conversion",
     "mat4": "16 f32 column-major values",
-    "strings": "UTF-8 length-prefixed bytes; no NUL termination",
+    "strings": "UTF-8 byte sequences are referenced by offset and byte_length; no NUL termination; validate UTF-8 before use",
     "usize": "convert to u32 with checked range; never expose native usize",
     "path": "never pass Rust Path or pointer; use a Rust-owned root token",
     "ownership": "all payload pointers are borrowed synchronously; payload_bytes bounds nested offsets and records; native code copies retained data into bounded owned memory and never frees Rust pointers",
@@ -979,11 +979,10 @@
       35,
       47,
       48,
-      56,
       58,
       71
     ],
-    "composite_extent": "Only composite field IDs may have payload_bytes larger than element_count*element_stride; all scalar and flat-array fields require exact equality"
+    "composite_extent": "Only fields 35,47,48,58,71 contain nested arena records; field 56 is a flat array of fixed 200-byte ScreenQuadV1 records and requires exact extent equality."
   },
   "record_layouts": [
     {
