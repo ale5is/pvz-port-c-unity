@@ -1640,3 +1640,82 @@ consumer above, plus the agent/diagnostics/pack consumers, into neutral APIs
 and prove that the native Runtime implements every required method. The
 integration checker must enumerate actual field accesses, not just method
 call markers.
+
+
+## 16. Pinned upstream shader inventory and GLES2 conversion policy
+
+A recursive tree inspection of the pinned upstream commit found 46 shader-like
+files across the whole repository: 42 WGSL files, two standalone GLSL fragment
+shaders and two standalone GLSL vertex shaders. Of those, 24 WGSL modules are
+the Horizon client-render runtime shader set. The remaining files include
+shader-pack templates/samples, Naga polyfills and wgpu-hal GLES presentation
+shaders; they must not be mistaken for Horizon's game shader coverage.
+
+### 16.1 Runtime shader module inventory
+
+| Upstream shader module | Size (lines) | Entry points / role | GLES2 disposition |
+|---|---:|---|---|
+| `border.wgsl` | 36 | Border vertex/fragment | Port border geometry and fog/blend explicitly; no native equivalent is counted yet. |
+| `entity.wgsl` | 514 | Entity, sky-celestial, lightning, cloud, weather, outline, shadow, HDR mark, energy swirl and water-mask entry points | Requires separate material/pass variants; cannot collapse to one terrain shader. |
+| `gfx/animate.wgsl` | 49 | Compute texture animation | No GLES2 compute; CPU patch upload or explicit unsupported capability. |
+| `gfx/cull.wgsl` | 115 | Occlusion box vertex/fragment with atomic result path | Replace with CPU occlusion or disable GPU query/cull optimization; do not silently skip visibility. |
+| `gfx/entity_outline.wgsl` | 61 | Quad, Sobel, blur X/Y and blit | Requires render targets and multiple passes; capability-gate if memory budget cannot hold them. |
+| `gfx/flatten.wgsl` | 77 | Compute flatten/compaction with atomics and runtime array length | No GLES2 compute/atomics; CPU implementation required or feature rejected. |
+| `gfx/frame_gen/interpolation.wgsl` | 804 | 12 compute entry points | Frame generation unsupported on GLES2; disable through capability before frame submission. |
+| `gfx/frame_gen/optical_flow.wgsl` | 538 | 7 compute entry points, workgroup barriers and atomics | Frame generation unsupported; do not attempt GLSL ES 1.00 translation. |
+| `gfx/pack_post.wgsl` | 64 | Fullscreen blit/copy/downsample | Only fixed copy/downsample subsets can be ported; arbitrary pack post remains unsupported. |
+| `gfx/panorama.wgsl` | 19 | Panorama cube | Port only if cube texture, sampler and rotation match; otherwise title panorama capability false. |
+| `gfx/stars.wgsl` | 20 | Stars | Port simple vertex/fragment path and compare sky rotation/brightness. |
+| `hdr.wgsl` | 206 | HDR clear-alpha and resolve | GLES2 fallback requires explicit LDR/tier policy; do not claim HDR parity. |
+| `hdr_stats.wgsl` | 74 | HDR statistics | Unsupported unless equivalent bounded readback/statistics path exists. |
+| `hud.wgsl` | 90 | HUD, crosshair and End portal | Existing native HUD adapter must prove all three semantics, not only atlas quads. |
+| `menu_blur.wgsl` | 33 | Menu blur | Multi-pass render-target cost; reject/cache-disabled unless memory and parity tests pass. |
+| `oit.wgsl` | 167 | OIT shared functions and storage | OIT unsupported without its full multi-target pipeline and blend semantics. |
+| `oit_border.wgsl` | 14 | OIT border bounds/transmittance/accumulate | Unsupported with OIT. |
+| `oit_clouds.wgsl` | 29 | OIT cloud bounds/transmittance/accumulate | Unsupported with OIT. |
+| `oit_features.wgsl` | 62 | Entity/shadow/weather/swirl/lightning OIT stages | Unsupported with OIT. |
+| `oit_world.wgsl` | 58 | OIT bounds/transmittance/accumulate/cull/composite | Unsupported with OIT. |
+| `post_chain.wgsl` | 135 | Invert, blit, bits, convolution, box blur and spiderclip | Only individually ported fixed effects may be enabled; unknown pack chain must fail closed. |
+| `screen.wgsl` | 70 | Camera screen effects, blur and vignette | Separate screen pass required; no terrain-shader substitution. |
+| `terrain.wgsl` | 677 | Terrain solid/cutout/translucent, mirror, sky, dark disc and debug lines | Highest priority port; includes derivative-based sampling and many distinct variants. |
+| `world_post.wgsl` | 134 | Copy, FXAA and TAA | FXAA may be a bounded GLES2 option; TAA needs history targets and invalidation, otherwise unsupported. |
+
+### 16.2 GLES2 hard incompatibilities
+
+The upstream shader set contains capabilities that GLSL ES 1.00 cannot
+directly reproduce:
+
+- Compute stages and workgroup execution: animation compute, flattening,
+  frame interpolation and optical flow require CPU alternatives or are
+  disabled.
+- Storage buffers, atomics, workgroup barriers and runtime array length:
+  flatten/culling/frame-generation paths need CPU replacements or removal
+  behind explicit capability checks.
+- OIT: multiple accumulation/transmittance/bounds passes and their blend
+  equations are not represented by ordinary alpha blending. Do not map OIT
+  materials to normal translucent blending and call it equivalent.
+- HDR: alpha marking, tiered output and resolve require a documented LDR
+  degradation path with tests, not just clamping shader values.
+- Texture gradients: terrain uses `textureSampleGrad`; GLES2 needs a verified
+  `EXT_shader_texture_lod`-class path or a deliberate non-gradient sampling
+  fallback. Runtime extension detection and visual tests on Mali-450 are
+  required; a shader that compiles on desktop is not proof of API-22 support.
+- Texture load/sample variants and render-target formats must be mapped to
+  GLES2 texture formats, filtering and framebuffer completeness rules.
+- Post chains, blur, Sobel and TAA require multiple targets; the memory budget
+  must include every simultaneously live target, not only terrain VBOs.
+
+### 16.3 Required shader migration matrix
+
+For each of the 24 runtime modules, implementation must record:
+source entry point, source bindings and resource type, vertex attributes,
+uniform layout, texture format/filter/wrap, blend equation, depth test/write,
+culling, target format, draw order, extension requirement, fallback policy,
+and at least one positive plus one negative test. Each translated shader
+must be compiled as GLSL ES 1.00 (or a separately detected extension variant)
+and run through a headless EGL/GLES2 compile/link test. The Mali-450 acceptance
+test must exercise the exact extension path selected at runtime.
+
+The existing workflow's terrain shader checks cover only the native terrain
+shader files. They do not establish coverage for entity, sky, HUD, weather,
+clouds, border, OIT, HDR, blur, screen, pack post or world-post modules.
