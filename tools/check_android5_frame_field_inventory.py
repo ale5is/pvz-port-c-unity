@@ -11,10 +11,10 @@ frame_path = Path(sys.argv[1]) / "crates/horizon-client-render/src/frame.rs"
 if not frame_path.is_file():
     raise SystemExit(f"Missing extracted Frame contract: {frame_path}")
 source = frame_path.read_text(encoding="utf-8")
-match = re.search(r"pub struct Frame<'a>\\s*\\{([\\s\\S]*?)^\\}", source, re.M)
+match = re.search(r"pub struct Frame<'a>\s*\{([\s\S]*?)^\}", source, re.M)
 if not match:
     raise SystemExit("Cannot isolate the complete Frame<'a> declaration")
-actual = re.findall(r"^\\s*pub\\s+([A-Za-z_]\\w*)\\s*:", match.group(1), re.M)
+actual = re.findall(r"^\s*pub\s+([A-Za-z_]\w*)\s*:", match.group(1), re.M)
 expected = [
     "camera",
     "yaw",
