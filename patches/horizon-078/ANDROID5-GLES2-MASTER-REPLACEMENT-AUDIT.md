@@ -3833,3 +3833,20 @@ Every scalar, flat array and fixed record must have exact
 `payload_bytes == element_count * element_stride`. Rust and native validators
 reject an oversized extent on a non-composite field. Rust and C++ tests cover
 both accepted nested HUD extents and rejected scalar over-allocation.
+
+
+## 46. Native nested-span reader
+
+`FrameViewV1::read_composite` exposes the full bounded byte extent only for
+the six composite field IDs. `FrameViewV1::read_nested_span` then resolves a
+nested offset/count/stride tuple with:
+- exact schema stride matching;
+- zero-count/zero-offset handling;
+- 8-byte offset alignment;
+- checked 64-bit count × stride multiplication;
+- checked offset + byte range against the parent field's `payload_bytes`.
+
+The C++ fixture exercises a HUD vertex span, rejects an unaligned offset and
+an out-of-bounds range, and verifies empty-slice behavior. This provides the
+safe primitive required by the future native HUD/cloud/lightning/screen/border/
+post decoders; it is not itself those decoders or a complete frame consumer.
