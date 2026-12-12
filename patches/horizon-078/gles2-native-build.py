@@ -23,6 +23,7 @@ for name in (
     "horizon_terrain_adapter.h",
     "horizon_terrain_adapter.cpp",
     "horizon_gles2_bridge.h",
+    "horizon_gles2_frame_v1.h",
     "horizon_gles2_bridge.cpp",
     "horizon_egl_owner.h",
     "horizon_egl_owner.cpp",
