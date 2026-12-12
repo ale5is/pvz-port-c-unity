@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Verify all 24 runtime WGSL source inventories against pinned upstream."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
+FEATURES = (
+    "textureSampleGrad", "textureLoad", "textureStore", "atomic",
+    "workgroupBarrier", "var<workgroup>", "@workgroup_size", "discard",
+    "texture_depth", "texture_storage",
+)
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"FAIL: {message}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--upstream-root", type=Path, required=True)
+    args = parser.parse_args()
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    pin = manifest["upstream_commit"]
+    actual_pin = subprocess.check_output(
+        ["git", "-C", str(args.upstream_root), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if actual_pin != pin:
+        fail(f"upstream HEAD {actual_pin} != pinned {pin}")
+    modules = manifest.get("modules", [])
+    if len(modules) != 24:
+        fail(f"expected 24 runtime WGSL modules, found {len(modules)}")
+    seen: set[str] = set()
+    entry_re = re.compile(r"@(vertex|fragment|compute)\b[\s\S]{0,180}?\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+    binding_re = re.compile(r"@group\((\d+)\).*?@binding\((\d+)\)")
+    variable_re = re.compile(r"var(?:<[^>]+>)?\s+([A-Za-z_]\w*)\s*:\s*([^;]+);")
+    for module in modules:
+        path = module["path"]
+        if path in seen:
+            fail(f"duplicate module path {path}")
+        seen.add(path)
+        source_path = args.upstream_root / path
+        if not source_path.is_file():
+            fail(f"missing WGSL module {path}")
+        source = source_path.read_text(encoding="utf-8")
+        lines = source.splitlines()
+        entries = [
+            {"stage": m.group(1), "name": m.group(2)}
+            for m in entry_re.finditer(source)
+        ]
+        bindings = []
+        for index, line in enumerate(lines):
+            if "@group(" not in line:
+                continue
+            joined = " ".join(lines[index:index + 5])
+            group_binding = binding_re.search(joined)
+            variable = variable_re.search(joined)
+            if group_binding:
+                bindings.append({
+                    "group": int(group_binding.group(1)),
+                    "binding": int(group_binding.group(2)),
+                    "name": variable.group(1) if variable else None,
+                    "type": variable.group(2).strip() if variable else None,
+                    "line": index + 1,
+                })
+        features = [feature for feature in FEATURES if feature in source]
+        if len(lines) != module["line_count"]:
+            fail(f"{path}: line count changed ({len(lines)} != {module['line_count']})")
+        if entries != module["entry_points"]:
+            fail(f"{path}: entry-point inventory mismatch: {entries!r}")
+        if bindings != module["bindings"]:
+            fail(f"{path}: binding inventory mismatch: {bindings!r}")
+        if features != module["features"]:
+            fail(f"{path}: GLES2 feature marker mismatch: {features!r}")
+    print(f"PASS: {len(modules)} runtime WGSL modules, entry points, bindings and GLES2 feature markers match pinned upstream {pin}")
+
+
+if __name__ == "__main__":
+    main()
