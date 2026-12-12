@@ -2611,8 +2611,12 @@ specific file, source anchor, exact replacement contract and automated check:
 - [ ] Frame wire schema: canonical encoding, enum tags, option markers, slice bounds and nested layout assertions are implemented and verified.
 - [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
   alignment, sizes, strides, optional representation and paired asserts.
-- [ ] Shader ledger: all 24 runtime modules fully described and each required
-  shader has a GLSL ES 1.00 implementation contract and compile/link fixture.
+- [x] Shader source inventory: all 24 runtime modules, 128 entry points,
+  139 group/binding declarations and GLES2 feature markers are recorded and
+  checked against the pinned upstream source.
+- [ ] Shader migration semantics: per-entrypoint bindings/uniform layouts,
+  texture formats, precision, blend/depth state, targets, pass order, GLSL ES
+  implementations and positive/negative compile/link fixtures.
 - [ ] Render graph: every mandatory vanilla pass has exact GL state,
   framebuffer/texture lifetime, ordering, inputs, outputs and failure path.
 - [ ] Call-site map: every Game, Loading and Launcher WGPU dependency is
