@@ -3055,3 +3055,69 @@ listed core passes. Full render-pass scheduling, framebuffer lifetime,
 OIT/post targets and all remaining material-specific pipelines still require
 their own pass fixtures before the one-shot migration readiness checklist can
 be marked complete.
+
+
+## 33. Texture, framebuffer and sampler format contract
+
+Pinned source: `crates/horizon-client-render/src/gfx.rs` around
+1916–1938, 2410–2527, 2588–2683, 3287–3319, 3916–3934,
+4465–4487 and 7594–7607.
+
+| Resource | Source format/dimensions | Usage/filtering | GLES2 replacement |
+|---|---|---|---|
+| Surface/offscreen frame | non-sRGB 8-bit BGRA8/RGBA8; current surface config dimensions; 1 mip/sample | render target; offscreen may also be sampled/copied | RGBA8 renderable target when extension permits; BGRA only with extension. Otherwise fail exact-color profile or explicitly scoped lower-precision fallback. |
+| World depth | Depth32Float, same dimensions as frame, 1 mip/sample | depth attachment + texture binding + copy source | Depth renderbuffer for base profile; sampled depth/post effects disabled. Query depth format extensions and precision; never claim Depth32Float parity. |
+| Block sprites | RGBA8Unorm D2Array layers, square sprite_size, prepared mip_levels; layers split by device limit | sampled; copy dst/src when required; sprite sampler | 2D atlas with per-layer UV rects, exact layer map, per-mip gutters and cutout-safe mip generation. |
+| Unused sprite fallback | 1x1 RGBA8Unorm D2Array | sampled | 1x1 RGBA8 fallback texture. |
+| Lightmap | 16x16 RGBA8Unorm | texture + copy dst; linear min/mag | 16x16 RGBA texture; linear filtering; exact 256-pixel update. |
+| Shared HUD atlas | atlas_width × atlas_height RGBA8Unorm, 1 mip, D2 | sampled + copy dst/src; dimensions checked against max texture size | One RGBA atlas; preserve source atlas coordinates, GUI scale and generation. |
+| Item/armor glint | independent RGBA8Unorm D2 textures, 1 mip | Repeat U/V, linear min/mag | Two separate repeat/linear textures; never merge their phase/UV domains. |
+| Forcefield | square RGBA8Unorm D2, prepared mip levels | Repeat U/V, linear min, nearest mag, linear mip filter | Mipmapped repeat texture; preserve mip chain and alpha. |
+| Water mirror | `config.format.remove_srgb_suffix()`, size from `native_post::reflection_size(world)`, 1 mip/sample | color render+sample; Depth32Float depth attachment | Disabled in first profile until a half-resolution FBO, reflected camera, clipping plane and context/resize lifecycle are implemented. |
+
+### 33.1 GLES2 capability gates
+
+The first profile must query, not assume:
+
+- `GL_OES_rgb8_rgba8` or equivalent renderable 8-bit RGBA support;
+- `GL_OES_depth_texture`, `GL_OES_depth24`,
+  `GL_OES_packed_depth_stencil` and the actual depth renderbuffer formats;
+- `GL_MAX_TEXTURE_SIZE`, `GL_MAX_RENDERBUFFER_SIZE`,
+  `GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS`, `GL_MAX_TEXTURE_IMAGE_UNITS`;
+- `GL_EXT_texture_filter_anisotropic` only if anisotropy is requested;
+- framebuffer completeness for every color/depth pair and each required
+  render-target resize/recreation.
+
+GLES2 core does not guarantee a renderable RGBA8 target or a 32-bit float
+depth attachment. The source's 8-bit non-sRGB color policy must not silently
+become RGBA4, and its Depth32Float reverse-Z buffer must not silently become
+a lower-precision buffer. If the device lacks the exact base-profile formats,
+the capability manager must either choose a separately tested fallback with
+an explicit quality/precision limitation or reject startup before the first
+frame. Depth sampling, mirror, TAA, HDR and post effects remain disabled
+until their exact target formats and read/write semantics are supported.
+
+### 33.2 Allocation and lifecycle contract
+
+- Every FBO owns its color/depth attachments and records width, height,
+  format, generation and estimated bytes. Check `glCheckFramebufferStatus`
+  immediately after creation and resize.
+- Resize is transactional: allocate and validate a complete replacement,
+  switch only after success, then delete old objects. On failure keep the last
+  valid target or return a typed render error; never bind an incomplete FBO.
+- Context loss invalidates every GL name. Recreate from bounded CPU source
+  pixels/metadata; do not reuse stale names.
+- Resource-pack replacement increments atlas generation and invalidates
+  all UV/texture references before the next draw. Upload atlas and all
+  dependent metadata as one transaction.
+- Each target has an explicit lifetime interval in the render graph. Reuse
+  storage only when lifetimes do not overlap; do not alias world depth with
+  HUD depth, mirror depth or post history.
+- Memory accounting includes color bytes, depth bytes, mip levels, atlas
+  staging, duplicate old/new allocations during transactional replacement,
+  FBO attachments and driver overhead. The 1-GiB candidate profile must
+  include the resize/reload peak, not only steady-state resident bytes.
+
+This closes source format/dimension/sampler inventory for the listed core
+resources. The target device extension report, FBO tests and measured memory
+peaks remain execution acceptance and are not available from source alone.
