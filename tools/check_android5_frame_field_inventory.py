@@ -91,10 +91,12 @@ expected = [
 missing = sorted(set(expected) - set(actual))
 extra = sorted(set(actual) - set(expected))
 duplicates = sorted({name for name in actual if actual.count(name) > 1})
-if missing or extra or duplicates or len(actual) != len(expected):
+order_mismatch = actual != expected
+if missing or extra or duplicates or len(actual) != len(expected) or order_mismatch:
     raise SystemExit(
         "Frame field inventory mismatch against pinned Horizon revision "
         f"(expected {len(expected)} fields, found {len(actual)}): "
-        f"missing={missing}, extra={extra}, duplicates={duplicates}"
+        f"missing={missing}, extra={extra}, duplicates={duplicates}, "
+        f"order_mismatch={order_mismatch}"
     )
 print(f"PASS: all {len(expected)} pinned Horizon Frame fields are present exactly once.")
