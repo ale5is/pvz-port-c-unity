@@ -39,6 +39,30 @@ def main() -> None:
         raise SystemExit("composite field IDs differ from the nested wire schema")
     if any(f"expected_id == {field_id}u" not in header for field_id in composite_ids):
         raise SystemExit("native composite payload extent policy differs from wire schema")
+    nested = schema.get("nested_slice_layout", {})
+    if nested.get("size_armv7") != 8 or nested.get("align_armv7") != 4:
+        raise SystemExit("NestedSliceRefV1 must be an 8-byte ARMv7 wire header")
+    layouts = schema.get("composite_record_layouts", {})
+    required_layouts = {
+        "HudBatchV1": 84, "CloudsInputV1": 88, "LightningInputV1": 16,
+        "BorderDrawV1": 364, "PostRequestV1": 52, "ScreenQuadV1": 200,
+        "FontPatchV1": 24, "HudBlendRunV1": 28, "HudBlendV1": 20,
+        "LightningBoltV1": 32, "Utf8RefV1": 8, "PostGlobalsV1": 36,
+    }
+    if {name: layouts.get(name, {}).get("bytes") for name in required_layouts} != required_layouts:
+        raise SystemExit("composite record byte sizes differ from the authoritative nested wire schema")
+    for name, record in layouts.items():
+        ranges = []
+        for field in record["fields"]:
+            if len(field) < 4:
+                raise SystemExit(f"{name}.{field[0]} has no explicit offset and byte size")
+            _, _, offset, size, *_ = field
+            if offset < 0 or size <= 0 or offset + size > record["bytes"]:
+                raise SystemExit(f"{name}.{field[0]} exceeds its record bounds")
+            ranges.append((offset, offset + size, field[0]))
+        for left, right in zip(sorted(ranges), sorted(ranges)[1:]):
+            if left[1] > right[0]:
+                raise SystemExit(f"{name} fields overlap: {left[2]} and {right[2]}")
     if len(fields) != 71 or [f["id"] for f in fields] != list(range(1, 72)):
         raise SystemExit("wire schema must contain the contiguous 71 field IDs")
     if not {f["value_type"] for f in fields} <= set(SIZE):
