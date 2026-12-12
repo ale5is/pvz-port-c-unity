@@ -700,6 +700,7 @@ unsafe extern "C" {
         glint_rgba: *const u8, glint_width: i32, glint_height: i32,
         glint_armor_rgba: *const u8, glint_armor_width: i32, glint_armor_height: i32,
     ) -> i32;
+    fn pavo_gles2_hud_release(handle: *mut c_void);
     fn pavo_gles2_draw_hud(
         handle: *mut c_void, gui_width: f32, gui_height: f32, scale: f32, glint_alpha: f32,
         end_portal: *const f32,
@@ -916,6 +917,17 @@ impl Backend {
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    /// Drop HUD GL objects when the loading atlas is replaced. The next draw
+    /// re-uploads the new atlas and glint textures on this EGL owner thread.
+    pub(crate) fn invalidate_hud(&mut self) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        if self.hud_initialized {
+            unsafe { pavo_gles2_hud_release(handle) };
+            self.hud_initialized = false;
+        }
+        Ok(())
     }
 
     pub(crate) fn ensure_hud_initialized(
@@ -1968,6 +1980,16 @@ impl Runtime {
         self.renderer.draw_hud(frame, framebuffer_size)?;
         self.hud_ready = true;
         Ok(())
+    }
+
+    /// Invalidate boot HUD textures when the real resource-pack UI atlas arrives.
+    /// Context restoration and GL deletion remain on the EGL owner thread.
+    pub(crate) fn invalidate_hud(&mut self, generation: WindowGeneration) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        self.hud_ready = false;
+        self.ensure_context_current()?;
+        self.renderer.invalidate_hud()
     }
 
     /// Render one launcher's or game's CPU-built HUD page through the native GLES2 path.
