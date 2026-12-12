@@ -134,6 +134,7 @@ int main() {
     fields[17].payload.payload_bytes = 8u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     fields[17].payload.element_count = 0u;
+    fields[17].payload.payload_bytes = 0u;
 
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u];
     fields[28].payload.payload_bytes = kMaxFieldBytes;
