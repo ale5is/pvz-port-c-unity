@@ -242,11 +242,13 @@ impl FrameArena {{
             let expected_bytes = (payload.element_count as usize)
                 .checked_mul(FIELD_STRIDES[index] as usize)
                 .ok_or(FrameError::FieldTooLarge)?;
+            if payload.bytes.len() as u64 > MAX_FIELD_BYTES {{
+                return Err(FrameError::FieldTooLarge);
+            }}
             let composite = COMPOSITE_FIELD_IDS.contains(&id);
             if (composite && expected_bytes > payload.bytes.len()) ||
-                (!composite && expected_bytes != payload.bytes.len()) ||
-                payload.bytes.len() as u64 > MAX_FIELD_BYTES {{
-                return Err(FrameError::FieldTooLarge);
+                (!composite && expected_bytes != payload.bytes.len()) {{
+                return Err(FrameError::InvalidStride);
             }}
             if payload.element_count == 0 &&
                 !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
