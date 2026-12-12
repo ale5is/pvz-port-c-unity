@@ -194,27 +194,55 @@ public:
         return &frame_->fields[value - 1u];
     }
 
+    // Typed reads require the schema value-type ID as well as the C++ size.
+    // Several unrelated ABI types share a byte stride (for example f32 and u32);
+    // stride-only decoding can therefore reinterpret a valid frame incorrectly.
     template <typename T>
-    bool read_scalar(FrameFieldId id, T* output) const noexcept {
+    bool read_scalar_typed(
+        FrameFieldId id, std::uint32_t expected_value_type, T* output) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "Frame scalar must be trivially copyable");
         if (!output) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
         const auto* value = field(id);
-        if (!value || value->payload.element_count != 1u ||
+        if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
+            kExpectedValueTypes[numeric_id] != expected_value_type ||
+            value->payload.element_count != 1u ||
             value->payload.element_stride != sizeof(T) || !value->payload.data) return false;
         std::memcpy(output, value->payload.data, sizeof(T));
         return true;
     }
 
     template <typename T>
-    bool read_array(FrameFieldId id, const T** output, std::uint32_t* count) const noexcept {
+    bool read_array_typed(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        const T** output, std::uint32_t* count) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
         if (!output || !count) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
         const auto* value = field(id);
-        if (!value || value->payload.element_stride != sizeof(T)) return false;
+        if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
+            kExpectedValueTypes[numeric_id] != expected_value_type ||
+            value->payload.element_stride != sizeof(T)) return false;
         if (value->payload.element_count != 0u && !value->payload.data) return false;
         *output = static_cast<const T*>(value->payload.data);
         *count = value->payload.element_count;
         return true;
+    }
+
+    // Legacy size-checked accessors remain for existing prototype callers.
+    // Production frame decoding must use the schema-typed variants above.
+    template <typename T>
+    bool read_scalar(FrameFieldId id, T* output) const noexcept {
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        return numeric_id > 0u && numeric_id <= kFieldCount &&
+            read_scalar_typed(id, kExpectedValueTypes[numeric_id], output);
+    }
+
+    template <typename T>
+    bool read_array(FrameFieldId id, const T** output, std::uint32_t* count) const noexcept {
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        return numeric_id > 0u && numeric_id <= kFieldCount &&
+            read_array_typed(id, kExpectedValueTypes[numeric_id], output, count);
     }
 
 private:
