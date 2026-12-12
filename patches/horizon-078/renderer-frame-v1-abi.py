@@ -202,6 +202,13 @@ impl NestedArenaBuilder {{
 }}
 
 impl FrameArena {{
+    /// Builds an ABI packet from already encoded field payloads.
+    ///
+    /// This validates descriptor shape, field order, strides, alignment and
+    /// memory bounds only. It does NOT convert `crate::gfx::Frame`, validate
+    /// nested offsets, or prove that payload bytes preserve source semantics.
+    /// Production callers must use the field-specific Frame encoder; tests
+    /// that provide zero-filled payloads are ABI-layout fixtures only.
     pub fn new(
         window_generation: u32,
         frame_id: u64,
@@ -415,7 +422,7 @@ mod tests {{
     }}
 
     #[test]
-    fn arena_owns_aligned_payloads_and_validates_complete_frame() {{
+    fn abi_fixture_owns_aligned_payloads_and_validates_descriptor_shape_only() {{
         let payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
             let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
