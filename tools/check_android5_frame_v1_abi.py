@@ -35,7 +35,7 @@ def main() -> None:
     header = HEADER.read_text(encoding="utf-8")
     fields = schema["fields"]
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
-    if composite_ids != [35, 47, 48, 56, 58, 71]:
+    if composite_ids != [35, 47, 48, 58, 71]:
         raise SystemExit("composite field IDs differ from the nested wire schema")
     if any(f"expected_id == {field_id}u" not in header for field_id in composite_ids):
         raise SystemExit("native composite payload extent policy differs from wire schema")
