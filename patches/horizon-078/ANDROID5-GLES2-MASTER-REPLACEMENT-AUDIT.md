@@ -1423,3 +1423,145 @@ Every patcher must support these modes in tests:
 The current patchers are a mixture of strict-anchor scripts and partial
 idempotent scripts. They must be normalized to these gates before being called
 a deterministic complete patcher set.
+
+
+### 12.11 Explicit rows for Frame fields previously grouped but not individually mapped
+
+The pinned upstream declaration contains exactly 71 public fields. The first
+draft grouped some fields in prose or in a combined row; that is not sufficient
+for an implementation handoff. These rows make the omitted individual names
+explicit. The inventory checker added to the workflow independently enforces
+the complete 71-field source declaration.
+
+| Original Frame field | Required replacement consumer | Acceptance condition |
+|---|---|---|
+| `yaw`, `pitch`, `fov_degrees` | Camera view/projection encoder | Match upstream camera yaw/pitch/FOV including aspect ratio and depth plane; reject NaN/Inf and invalid FOV. |
+| `eye_rotation`, `first_person` | Entity camera and hand-pass state | Preserve third-person entity eye rotation and first-person-only behavior; hand view must not infer this from camera position. |
+| `spin` | World projection pose | Apply to world and frustum projection only, not hand projection. |
+| `shadow_cache` | Pack shadow-cache key/validity | Reuse only on exact revision/key match; otherwise rebuild or return unsupported. |
+| `detail_distance`, `distant_terrain`, `depth_far` | Terrain radius, LOD policy and projection far plane | Preserve independent full-detail/far-tile/far-plane semantics and avoid integer conversion overflow. |
+| `water_plane` | Optional pack water mirror camera/pass | Preserve plane height and mirrored frustum; capability false if mirror pass is absent. |
+| `skybox`, `end_sky`, `end_sky_sprite` | Dimension-specific sky clear and End-sky texture pass | Nether clears to fog; End clears black and samples the correct resident sprite; absent sprite is handled explicitly. |
+| `water_fog`, `fog`, `dark_disc` | Fog state and sky suppression | Preserve fog mode, colour, environmental/render ranges, and dark-disc predicate. |
+| `outline_after_terrain`, `outline_high_contrast` | Block outline pass scheduler | Draw before/after translucent terrain exactly as requested; high-contrast underlay has separate width/depth behavior. |
+| `debug_lines_on_top`, `debug_crosshair` | Always-on-top line pass and independent crosshair projection | Keep depth-tested lines separate from overlay lines; crosshair uses hand projection without bob and without fog. |
+| `glint_ticks` | Entity/item glint phase uniform | Preserve the upstream glint scroll clock independently of HUD sprite animation. |
+| `nether_lighting` | Frame-global lighting mode | Match the Nether cardinal-lighting mode and do not conflate it with sky selection. |
+| `weather_time` | Weather animation clock | Preserve the typed weather time input and phase; frame game time is not an interchangeable substitute. |
+| `colored_lights`, `emissive_layers` | Bounded colored-light and emissive uniform/texture buffers | Preserve fixed maxima, nearest-first ordering where applicable, packed layer IDs and explicit overflow behavior. |
+| `see_through`, `shadow_only` | Separate name-tag and pack-shadow geometry batches | See-through text draws without depth; shadow-only geometry is consumed only by supported pack shadow passes. |
+| `stars` | Sky rotation/brightness pass | Preserve optional matrix and brightness; absent stars must not leave stale uniforms or buffers. |
+| `hand_fov_degrees` | Independent hand projection | Match HUD FOV and clear hand depth before drawing; never reuse world FOV blindly. |
+| `shader_game_time` | Pack/global shader clock | Preserve normalized shader time independently of raw game time and tick count. |
+| `crumbling_sprite` | Destroy-stage atlas rectangle | Preserve rectangle dimensions and repeat-from-origin UV semantics. |
+| `ticks` | 64-bit frame clock | Preserve full `u64` through Rust/C ABI; do not narrow to 32-bit or float for modulo-sensitive animation. |
+| `night_vision`, `block_flicker`, `boss_darken` | Lightmap CPU calculation and texture upload | Pixel-compare all three inputs and combinations against upstream 16×16 lightmap generation. |
+| `menu_blur_cache` | Paused-menu blur target/cache | Reuse only if radius, dimensions, scene generation and source target all match; otherwise redraw or reject before clear. |
+
+### 12.12 Complete pinned Frame field inventory
+
+The exact upstream `Frame<'a>` declaration at the pinned revision contains 71
+fields, in this order:
+
+```text
+camera, yaw, pitch, fov_degrees, eye, eye_rotation, first_person, bob, spin,
+sky, shadow_scene_revision, shadow_cache, distance, detail_distance,
+distant_terrain, depth_far, underwater, water_plane, cave_culling, title,
+sky_blocked, skybox, end_sky, end_sky_sprite, environment_fog, water_fog, fog,
+dark_disc, outline, outline_after_terrain, outline_high_contrast, debug_lines,
+debug_lines_on_top, debug_crosshair, hud, glint_alpha, glint_ticks,
+nether_lighting, entities, glowing, entity_spans, weather, weather_time,
+dynamic_lights, colored_lights, emissive_layers, clouds, lightning, additive,
+see_through, shadow_only, celestial, stars, hand, hand_fov_degrees, screen,
+pack, border, game_time, shader_game_time, end_portal_sprites,
+crumbling_sprite, ticks, darkness, night_vision, block_flicker, boss_darken,
+menu_blur, menu_blur_cache, chunk_fade, post_effects
+```
+
+The new workflow step `check_android5_frame_field_inventory.py` checks this
+exact set, rejects missing/extra/duplicate fields and runs immediately after
+the two Frame extraction patchers. This prevents a future upstream field from
+silently disappearing during extraction; it does not claim that every field
+has a GLES2 renderer yet.
+
+## 14. Verified patcher corrections and remaining integration blockers
+
+### 14.1 Corrections made in this branch
+
+- Added `tools/check_android5_frame_field_inventory.py`, pinned to the 71
+  upstream Frame fields, and wired it immediately after
+  `renderer-frame-inputs.py` and the existing Frame contract checker.
+- Changed `renderer-game-dispatch.py` to validate its final missing-renderer
+  error anchor before writing `game.rs`. Previously it wrote the transformed
+  file and only then checked that final anchor, allowing a failed patcher to
+  leave a partially modified source tree.
+- Changed `renderer-game-lifecycle.py` to stage and validate both Game and
+  Android Launcher source texts before writing either file. Previously it
+  wrote each file inside the validation loop, so a later Launcher failure
+  could leave Game modified and Launcher untouched.
+
+These changes improve fail-before-write behavior; they do not yet provide a
+filesystem-wide atomic transaction if the operating system fails during the
+final writes. The patcher suite still needs a shared atomic staging helper and
+pristine/already-patched/partial-anchor/idempotence tests.
+
+### 14.2 Verified upstream draw path facts
+
+Inspection of the pinned `gfx.rs` shows the live WGPU `draw_frame` path
+does substantially more than draw terrain:
+
+- It handles suspended/lost/outdated/suboptimal swapchain states and can skip
+  drawing while still uploading HUD atlas patches or section copies.
+- It chooses window, offscreen, scaled, screenshot and HDR targets; menu blur
+  cache has a separate fast path.
+- It updates animated textures and the 16×16 lightmap before frame globals.
+- It derives separate world, hand and debug-crosshair projections.
+- It computes fog from explicit fog data, underwater state or render distance.
+- It builds dynamic/colored-light and emissive uniform arrays with bounded
+  maxima.
+- It creates camera and optional water-mirror frusta, runs cave occlusion,
+  fog radius and visible-section collection, then separately collects shadow
+  visibility for shader packs.
+- It computes per-section upload fade separately from LOD fade.
+- It groups terrain draws, handles optional split opaque/cutout paths and GPU
+  occlusion-query phases, and sorts translucent work.
+- It has a distinct entity material batch with ten material groups, including
+  text depth-bias, breaking cracks, water mask, energy swirl, entity shadows,
+  translucent particles/items and optional OIT entities.
+- It separately schedules weather, lightning, additive geometry, clouds,
+  celestial bodies, hand, glowing outlines, screen effects, HUD, shader-pack
+  passes and post chains.
+
+A terrain-only GLES2 renderer is therefore not a compatible replacement for
+this draw path. Each listed stage must be implemented or explicitly rejected
+before any frame clear/present.
+
+### 14.3 Remaining source-to-source implementation blockers
+
+The following are still not implemented by the branch's current native Runtime
+and must remain hard blockers:
+
+1. Runtime does not implement the complete object-safe Game backend; current
+   native composite contracts and WGPU adapters are not a GLES2 implementation.
+2. No complete `PavoGles2FrameV1` C header/Rust encoder/C++ validator is
+   installed. §13 is the proposed contract, not compiled ABI evidence.
+3. The Game-to-Loading-to-Game handoff does not transfer a single !Send EGL
+   owner on the event thread.
+4. The native pass graph does not reproduce the WGPU draw ordering and all
+   alternate target paths (offscreen, screenshot, HDR, blur cache and pack).
+5. Cave occlusion graph parity is missing; native face-range culling is not a
+   substitute for `SectionOcclusionGraph`.
+6. Section first-upload fade is missing from the C ABI and native section
+   storage; existing LOD fade timestamps do not satisfy `chunk_fade`.
+7. All ten entity material groups, OIT, hand, see-through text, glowing
+   outlines and pack shadow-only geometry are not implemented as a full set.
+8. Sky/End, stars, clouds, weather, lightning, water mirror, screen effects,
+   world border, menu blur and post-chain parity remain incomplete.
+9. The native GLES2 shader/material inventory is not yet mapped one-to-one to
+   the pinned upstream WGSL and shader-pack inputs.
+10. No reference-scene pixel/behavior suite establishes parity for the above,
+    and no physical Mali-450/1-GB memory or context-loss acceptance run exists.
+
+The live integration gate must continue to reject Game handoff and playable APK
+packaging until each blocker has a concrete implementation and a positive and
+negative test. The surface-probe artifact remains diagnostic only.
