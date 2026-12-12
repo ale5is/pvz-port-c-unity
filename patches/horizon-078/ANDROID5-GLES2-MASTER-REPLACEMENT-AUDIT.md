@@ -2701,3 +2701,77 @@ as complete patchers/modules:
 Do not treat the preparatory patcher chain as a complete migration recipe
 until these seven implementation units have exact APIs, field mappings,
 state/order contracts and fixtures added to this audit.
+
+
+## 30. Exact pinned runtime WGSL entry-point and binding inventory
+
+A machine-readable source inventory now records all 24 runtime modules,
+entry-point stages/names, group/binding numbers, variable names/types,
+source line counts and GLES2-incompatible feature markers:
+`patches/horizon-078/android5-wgsl-source-inventory.json`.
+`tools/check_android5_wgsl_source_inventory.py` re-reads the pinned upstream
+checkout and compares this inventory in CI. This is source inventory, not a
+claim that these programs have been translated to GLSL ES.
+
+| Runtime WGSL module | Exact entry points (stage:name) | Binding declarations |
+|---|---|---:|
+| border.wgsl | vertex:vs_border, fragment:fs_border | 4 |
+| entity.wgsl | vertex:vs_entity, vertex:vs_entity_sky, vertex:vs_lightning, vertex:vs_cloud, fragment:fs_entity, fragment:fs_entity_shadow, fragment:fs_outline, fragment:fs_hdr_mark, fragment:fs_celestial, fragment:fs_sky_celestial, fragment:fs_energy_swirl, fragment:fs_water_mask, vertex:vs_weather, fragment:fs_weather | 10 |
+| gfx/animate.wgsl | compute:animate | 3 |
+| gfx/cull.wgsl | vertex:vs_box, fragment:fs_box | 7 |
+| gfx/entity_outline.wgsl | vertex:vs_quad, fragment:fs_sobel, fragment:fs_blur_x, fragment:fs_blur_y, fragment:fs_blit | 2 |
+| gfx/flatten.wgsl | compute:flatten, compute:flatten_seen | 5 |
+| gfx/frame_gen/interpolation.wgsl | compute:prepare_pass, setup_pass, reconstruct_previous_depth_pass, game_motion_vector_field_pass, game_field_pyramid_first_pass, game_field_pyramid_pass, optical_flow_vector_field_pass, disocclusion_mask_pass, interpolate_pass, inpainting_pyramid_first_pass, inpainting_pyramid_pass, inpainting_pass | 34 |
+| gfx/frame_gen/optical_flow.wgsl | compute:prepare_luma, luma_pyramid, scd_histogram_pass, scd_divergence_pass, search_pass, filter_flow, scale_pass | 11 |
+| gfx/pack_post.wgsl | vertex:vs_full, fragment:fs_blit, fragment:fs_blit_color, vertex:vs_uv, fragment:fs_copy, fragment:fs_down | 3 |
+| gfx/panorama.wgsl | vertex:vs_panorama, fragment:fs_panorama | 3 |
+| gfx/stars.wgsl | vertex:vs_stars, fragment:fs_stars | 1 |
+| hdr.wgsl | vertex:vs_hdr, fragment:fs_clear_alpha, fragment:fs_hdr | 4 |
+| hdr_stats.wgsl | vertex:vs_stats, fragment:fs_stats | 9 |
+| hud.wgsl | vertex:vs_main, fragment:fs_main, fragment:fs_crosshair, fragment:fs_end_portal | 5 |
+| menu_blur.wgsl | vertex:vs_main, fragment:fs_main | 3 |
+| oit.wgsl | shared functions; no entry point in this module | 5 |
+| oit_border.wgsl | fragment:fs_oit_border_bounds, fs_oit_border_transmittance, fs_oit_border_accumulate | 0 |
+| oit_clouds.wgsl | fragment:fs_oit_cloud_bounds, fs_oit_cloud_transmittance, fs_oit_cloud_accumulate | 0 |
+| oit_features.wgsl | fragment:fs_oit_entity_bounds, fs_oit_entity_transmittance, fs_oit_entity_accumulate, fs_oit_shadow_bounds, fs_oit_shadow_transmittance, fs_oit_shadow_accumulate, fs_oit_weather_bounds, fs_oit_weather_transmittance, fs_oit_weather_accumulate, fs_oit_swirl_bounds, fs_oit_swirl_transmittance, fs_oit_swirl_accumulate, fs_oit_lightning_bounds, fs_oit_lightning_transmittance, fs_oit_lightning_accumulate | 0 |
+| oit_world.wgsl | fragment:fs_oit_bounds, fs_oit_transmittance, fs_oit_accumulate, fs_oit_cull, fs_oit_composite | 0 |
+| post_chain.wgsl | vertex:vs_quad, vertex:vs_quad_gl, vertex:vs_rotscale, fragment:fs_invert, fs_blit, fs_bits, fs_color_convolve, fs_box_blur, fs_spiderclip | 7 |
+| screen.wgsl | vertex:vs_screen, fragment:fs_screen, fs_screen_blur, fs_vignette, fs_vignette_blur | 3 |
+| terrain.wgsl | vertex:vs_terrain, vs_terrain_flat, vs_terrain_opaque, vs_terrain_cutout, vs_terrain_flat_opaque, vs_terrain_flat_cutout; fragment:fs_solid, fs_solid_mirror, fs_cutout_static, fs_opaque, fs_translucent; vertex:vs_sky; fragment:fs_sky, fs_dark_disc; vertex:vs_line; fragment:fs_line; vertex:vs_debug_line; fragment:fs_debug_line | 15 |
+| world_post.wgsl | vertex:vs_post, fragment:fs_copy, fs_fxaa, fs_taa | 5 |
+
+The pinned inventory contains 128 declared entry points and 139 group/binding
+declarations across these modules. Some modules share helpers and have no
+entry point of their own (notably `oit.wgsl`); the entry points in the OIT
+feature modules still require the shared OIT equations and target graph.
+
+### 30.1 Exact initial profile shader decision
+
+The first playable profile cannot simply compile every listed shader. It must
+select and test a coherent subset:
+
+- Terrain: implement solid, cutout, sky, fog and the required dimension
+  clear behavior from `terrain.wgsl`; do not expose translucent terrain
+  until global sorting and depth-write semantics pass.
+- Entity: implement ordinary entities/items, required vanilla overlays,
+  first-person hand, particles and the weather/cloud/lightning passes from
+  the entity module with independent material variants and correct order.
+- HUD: implement `vs_main/fs_main`, `fs_crosshair` and
+  `fs_end_portal` if End portal HUD content is in scope; otherwise return
+  an explicit unsupported-feature result for that content.
+- Screen and border: implement screen overlay/vignette and border programs or
+  explicitly scope out those vanilla effects with a tested user-visible
+  fallback.
+- Stars/panorama: stars and title panorama are separate pipelines; the first
+  profile must state whether title screens and celestial sky are supported.
+- Compute animation, culling atomics, flattening, frame generation, HDR stats,
+  OIT, menu blur and arbitrary post chains remain unsupported until a CPU
+  replacement or complete GLES2 target graph is specified and tested.
+- `world_post.wgsl` copy/FXAA may be selected independently; TAA requires
+  history targets, invalidation and resize/context-loss behavior and remains
+  disabled until those are implemented.
+
+The source inventory deliberately does not claim binding semantics, texture
+formats, uniform offsets, precision qualifiers, blend/depth state or framebuffer
+lifetimes are already translated. Those exact contracts and per-entrypoint
+fixtures remain mandatory items in §28 before the one-shot migration is ready.
