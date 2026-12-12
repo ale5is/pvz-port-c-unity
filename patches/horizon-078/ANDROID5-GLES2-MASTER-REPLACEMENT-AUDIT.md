@@ -3244,3 +3244,124 @@ must fail closed with a user-visible capability message and must not allocate
 their target graphs. A first playable claim is prohibited until every
 Required row has source-to-native implementation fixtures and passes on the
 target device.
+
+## 37. Machine-checkable audit of the proposed Frame wire schema (2026-12-12)
+
+The companion file `patches/horizon-078/android5-frame-v1-wire-schema.json`
+was parsed and checked structurally against its own declarations during this
+audit pass. This is a schema consistency check only; it is not a Rust/C++ ABI
+implementation or an ARMv7 layout test.
+
+### 37.1 Results
+
+| Check | Observed result | Interpretation |
+|---|---:|---|
+| JSON parse | Pass | File is valid JSON. |
+| Frame fields | 71 | IDs cover 1 through 71. |
+| Unique field IDs | 71/71 | No duplicate IDs. |
+| Unique field names | 71/71 | No duplicate names. |
+| Field value-type references | 71/71 valid | Every field references one of the 36 declared value-type IDs. |
+| Record layouts | 25 | All declared record layouts were structurally traversable. |
+| Record field offsets | Monotonic and within declared record size | No overlap/out-of-bounds condition was found by the basic ordered-offset check. |
+| ARMv7 top-level Frame descriptor | 48 bytes, 8-byte alignment | Declared offsets end at byte 48; `frame_id` is aligned at 16 and `fields` is at 40. |
+
+### 37.2 What this check does not prove
+
+The structural check does not prove that the schema matches Rust `repr(C)`
+or C++ compiler layout, that nested arena offsets are correctly serialized,
+that every field's nested encoding is complete, or that the native consumer
+validates every descriptor before issuing GL commands. It also does not prove
+that 64-bit alignment is identical across the actual ARMv7 NDK toolchain.
+Those require generated declarations plus compile-time `sizeof`,
+`alignof`, and `offsetof` assertions in both languages and runtime
+round-trip/malformed-input tests.
+
+The proposed ABI therefore remains **unfrozen** until all of the following
+are implemented and pass on the exact Android NDK/ARMv7 target:
+
+1. Generate the C header and Rust wire structs from this JSON (or validate
+   checked-in generated files against it); do not hand-maintain divergent
+   layouts.
+2. Assert every top-level and nested record size, alignment and field offset
+   in Rust and C++.
+3. Add round-trip fixtures for all 71 fields, including empty/non-empty
+   slices, optional values, nested arrays, UTF-8 strings and maximum legal
+   payloads.
+4. Add malformed fixtures for duplicate/out-of-order IDs, unknown required
+   IDs, bad tags, bad stride/alignment, null pointer with nonzero count,
+   invalid nested offsets, overflow, stale window generation, invalid
+   dimensions and NaN/infinity.
+5. Verify that native code copies retained data into bounded owned storage
+   synchronously and never retains a Rust borrow beyond the call.
+6. Prove every rejection happens before framebuffer clear, resource mutation
+   or present.
+
+### 37.3 Schema issues to resolve before freezing
+
+- The schema currently labels the 48-byte top-level descriptor as ARMv7 with
+  8-byte alignment. The exact NDK ABI/compiler flags must be used to verify
+  `u64` alignment; if the C compiler lays it out differently, generate
+  explicit padding or a fixed-width byte wire representation rather than
+  relying on implicit compiler padding.
+- The descriptor's pointer-bearing outer envelope is valid only as a
+  same-process, same-call ABI. Nested payloads must continue to use arena
+  offsets and fixed-width counts; never serialize native pointers inside the
+  nested records.
+- The current hard limits are proposed caps, not device-derived maxima. They
+  must be tested against representative vanilla scenes and the 1-GiB peak
+  memory budget before they can become release constants.
+- A schema field being present is not proof of a renderer consumer. The
+  field-to-pass ledger in §§12, 25 and 36 remains authoritative for feature
+  coverage, and any unconsumed mandatory field must reject the frame.
+
+## 38. Final audit closure and exact handoff boundary
+
+This revision closes the source-level audit package as a design/handoff
+document: the pinned upstream revision, ownership seams, concrete Game and
+Launcher call-site groups, all 71 Frame inputs, native data contracts,
+shader/material inventory, core pipeline state, texture/FBO lifetimes,
+streaming/visibility/fade rules, memory policy, patcher ordering, and
+required verifier/acceptance suite are recorded in this file and its
+companion schema.
+
+It does **not** close implementation readiness. The following are still
+explicitly uncompleted engineering work, not missing prose to be guessed at:
+
+- Runtime must implement the complete Game backend and be transferred from
+  Loading to Game as the same event-thread-owned EGL instance.
+- The complete Frame ABI must be generated, compiled and validated on ARMv7.
+- Every mandatory vanilla pass and every required Frame field must be wired
+  to real GLES2 draws in the specified order.
+- Game streaming, section metadata, cave visibility and per-section fade
+  must be integrated without changing upstream ownership/retry semantics.
+- Required entity/material, HUD/font, resource-pack and context-recovery
+  paths must pass positive and negative fixtures.
+- Aggregate memory must be measured on the target Philips QM152E or a
+  representative Mali-450/API-22 device.
+- The final integration gate, Rust/C++/shader tests, ARMv7/API-22 link and
+  real-device gameplay acceptance must pass from a clean checkout.
+
+### 38.1 One-pass implementation rule
+
+The implementation handoff must begin from the pinned upstream commit and
+apply the exact workflow patch order in §§9, 10 and 11. It must implement
+complete dependency groups rather than stop after adding traits or adapters.
+Each group must add its positive/negative tests before the next dependent
+group is enabled. The final clean-checkout run must execute all gates in one
+workflow; a partial or diagnostic APK is never a substitute for the playable
+acceptance matrix.
+
+### 38.2 Scope protections
+
+- Keep desktop WGPU unchanged and prove its regression baseline.
+- Keep Android 5.1/API22/ARMv7/GLES2 isolated from ARM64, Android newer APIs,
+  Unity/PvZ work and unrelated JourneyMap changes.
+- Do not modify the hotbar design or substitute a prototype HUD for the
+  upstream in-game HUD.
+- Do not remove fail-closed guards to make a build appear successful.
+- Do not package or claim a playable APK until every required gate passes.
+
+**Final status:** source-level replacement audit and one-pass handoff
+specification are closed at this revision; implementation, ABI freeze,
+playable build and Philips-device validation remain open. This is the
+accurate completion boundary.
