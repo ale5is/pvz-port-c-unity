@@ -3125,3 +3125,53 @@ until their exact target formats and read/write semantics are supported.
 This closes source format/dimension/sampler inventory for the listed core
 resources. The target device extension report, FBO tests and measured memory
 peaks remain execution acceptance and are not available from source alone.
+
+
+## 34. Render-target lifetime and aliasing map
+
+This map connects the render graph in §20 to the resource formats in §33.
+It distinguishes the mandatory vanilla target set from optional graphs that
+must remain disabled until their complete target lifecycle is implemented.
+
+| Target/resource | First writer | Last reader | Lifetime / resize key | Initial profile |
+|---|---|---|---|---|
+| Surface/offscreen color | sky clear / first world pass | final world/HUD composite and present | drawable width/height + surface generation | Required |
+| World depth | first world depth clear | last world/entity/weather depth-tested pass; post depth reader only if enabled | drawable width/height + depth-format capability + context generation | Required |
+| HUD model depth | HUD model pass clear | end of HUD model pass | drawable width/height + HUD pipeline generation | Required only when model-depth HUD elements are submitted |
+| Block sprite atlas | resource-pack atlas upload | final terrain/entity draw using that atlas generation | pack generation + dimensions + mip layout | Required |
+| Shared HUD/font atlas | HUD atlas upload | final HUD/text/screen draw using atlas | GUI atlas generation + dimensions | Required |
+| Lightmap | CPU lightmap update/upload | last terrain/entity draw of frame | world/lightmap revision | Required |
+| Item glint / armor glint | texture creation/pack reload | last glint item/entity pass | resource-pack generation | Required when those material groups are supported |
+| Water mirror color/depth | mirrored world pass | terrain/entity material reflection sample | half-resolution world size + mirror plane + context generation | Disabled initially |
+| Shader-pack shadow map | shadow clear/pass | shader-pack material/entity passes | shadow resolution + pack generation | Disabled initially |
+| OIT bounds/transmittance/accumulation | OIT world/entity/cloud/particle passes | OIT composite | drawable size + OIT format capability + context generation | Disabled initially |
+| Entity outline mask/blur targets | glowing entity mask | outline sobel/blur/blit | drawable size + outline scale + context generation | Disabled initially |
+| HDR output/statistics | HDR resolve/statistics | final tone-map/present | drawable size + HDR format/capability | Disabled initially |
+| TAA history previous/next | TAA history update | next-frame reproject/interpolate | drawable size + camera/world/history generation | Disabled initially |
+| Menu blur/cache | menu background capture/blur | menu composite | drawable size + menu/world/pack generation | Disabled initially |
+| Screenshot/readback staging | explicit readback request | CPU consumer | requested dimensions/format/row pitch + request ID | Unsupported until readback ABI exists |
+
+### 34.1 Aliasing and transaction rules
+
+- Never alias world depth with HUD model depth, water mirror depth, shadow map,
+  TAA history or readback storage.
+- The only reusable transient color target may be aliased after the prior
+  pass's last reader has completed and its lifetime is proven disjoint.
+  Source/target aliasing inside one post effect is forbidden unless that
+  effect is explicitly in-place safe.
+- Every target has a monotonically increasing generation. A bind/sample
+  request with an old generation fails before issuing GL commands.
+- Allocate replacement attachments, attach, check completeness, set draw
+  buffers/viewport, clear-test and only then publish the new generation.
+  Keep old valid targets alive until the new set is complete.
+- On allocation failure, reduce resolution only through a declared fallback
+  tier; never leave half the target set updated. Record actual allocated bytes
+  and the old+new peak during resize.
+- Context loss invalidates all target names and all FBO attachments; recovery
+  rebuilds from the CPU resource registry and publishes a new generation.
+- The base profile must not allocate optional OIT/HDR/TAA/outline/mirror/blur
+  targets at all. Feature rejection occurs before allocation and before clear.
+
+The source pass graph and target lifetimes are documented; actual GLES2 FBO
+format combinations, completeness and resize/context-loss tests remain
+execution acceptance.
