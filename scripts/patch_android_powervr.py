@@ -134,22 +134,10 @@ pub(crate) fn renderer_start_marker(first_renderer: bool) -> Option<std::path::P
 }
 fn bool_text(v: bool) -> &'static str {'''
 
-OLD_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(HDR_MARKER)).is_ok() && g.hdr {
-            g.hdr = false;
-            g.save(dir);
-            log::warn!(
-                "the last start ended before HDR output showed a frame; HDR is off now (graphics option hdr, in {FILE})"
-            );
-        }
-        g'''
-NEW_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(HDR_MARKER)).is_ok() && g.hdr {
-            g.hdr = false;
-            g.save(dir);
-            log::warn!(
-                "the last start ended before HDR output showed a frame; HDR is off now (graphics option hdr, in {FILE})"
-            );
-        }
-        if fs::remove_file(dir.join(RENDERER_MARKER)).is_ok()
+OLD_GRAPHICS_LOAD = '''        g
+    }
+    pub fn parse(text: &str) -> Self {'''
+NEW_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(RENDERER_MARKER)).is_ok()
             && cfg!(target_os = "android")
             && after_driver_crash(g.api) != g.api
         {
@@ -162,7 +150,9 @@ NEW_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(HDR_MARKER)).is_ok() 
         }
         #[cfg(target_os = "android")]
         let _ = RENDERER_MARKER_DIR.set(dir.to_path_buf());
-        g'''
+        g
+    }
+    pub fn parse(text: &str) -> Self {'''
 
 OLD_GRAPHICS_TESTS = '''mod tests {
     use super::*;
