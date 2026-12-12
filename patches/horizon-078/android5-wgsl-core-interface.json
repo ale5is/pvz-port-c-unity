@@ -409,7 +409,14 @@
         {
           "name": "WeatherTime",
           "line": 489,
-          "fields": []
+          "fields": [
+            {
+              "name": "values",
+              "type": "vec4<f32>",
+              "line": 0,
+              "attributes": []
+            }
+          ]
         }
       ]
     },
