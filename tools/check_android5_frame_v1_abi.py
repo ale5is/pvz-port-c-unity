@@ -71,13 +71,14 @@ def main() -> None:
             raise SystemExit(f"native Frame view is missing {marker}")
 
     for marker in (
-        "sizeof(PavoSliceV1) == 16",
+        "sizeof(PavoSliceV1) == 20",
         "alignof(PavoSliceV1) == 4",
         "offsetof(PavoSliceV1, data) == 0",
         "offsetof(PavoSliceV1, element_count) == 4",
         "offsetof(PavoSliceV1, element_stride) == 8",
         "offsetof(PavoSliceV1, element_type) == 12",
-        "sizeof(PavoFrameFieldV1) == 24",
+        "offsetof(PavoSliceV1, payload_bytes) == 16",
+        "sizeof(PavoFrameFieldV1) == 28",
         "alignof(PavoFrameFieldV1) == 4",
         "offsetof(PavoFrameFieldV1, field_id) == 0",
         "offsetof(PavoFrameFieldV1, value_type) == 4",
