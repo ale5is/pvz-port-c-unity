@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
 FRAME_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-source-schema.json"
 WGSL_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
+WGSL_CORE_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-core-interface.json"
 PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
 
 REQUIRED_SECTIONS = [
@@ -32,6 +33,7 @@ REQUIRED_SECTIONS = [
     "## 28. One-shot migration readiness checklist",
     "## 29. Exact one-shot source replacement map",
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
+    "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -75,6 +77,9 @@ REQUIRED_EVIDENCE = [
     "139 group/binding",
     "terrain.wgsl",
     "entity.wgsl",
+    "android5-wgsl-core-interface.json",
+    "WeatherTime",
+    "WGSL uniform offsets",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
 ]
@@ -87,6 +92,8 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-frame-v1-source-schema.json",
     "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_wgsl_source_inventory.py",
+    "patches/horizon-078/android5-wgsl-core-interface.json",
+    "tools/check_android5_wgsl_core_interface.py",
     "tools/check_android5_frame_contract.py",
     "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
     "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
@@ -140,6 +147,16 @@ def main() -> None:
         fail("WGSL source inventory must contain 128 declared entry points")
     if sum(len(module.get("bindings", [])) for module in modules) != 139:
         fail("WGSL source inventory must contain 139 binding declarations")
+    if not WGSL_CORE_SCHEMA.is_file():
+        fail("missing core WGSL uniform/vertex interface manifest")
+    try:
+        core_wgsl = json.loads(WGSL_CORE_SCHEMA.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"invalid core WGSL interface manifest: {exc}")
+    if len(core_wgsl.get("modules", [])) != 10:
+        fail("core WGSL interface manifest must cover 10 core modules")
+    if sum(len(module.get("structs", [])) for module in core_wgsl["modules"]) != 22:
+        fail("core WGSL interface manifest must contain 22 struct layouts")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
@@ -151,7 +168,8 @@ def main() -> None:
         f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
         f"71 Frame fields + {len(schema['nested_types'])} nested types + "
         f"{len(schema['layout_assertions'])} vertex strides + "
-        f"{len(modules)} WGSL modules; pinned upstream {PIN}). "
+        f"{len(modules)} WGSL modules + {sum(len(m['structs']) for m in core_wgsl['modules'])} core WGSL structs; "
+        f"pinned upstream {PIN}). "
         "Migration readiness remains OPEN per section 28; no compilation performed."
     )
 
