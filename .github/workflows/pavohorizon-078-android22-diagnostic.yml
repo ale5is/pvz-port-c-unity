@@ -251,6 +251,9 @@ jobs:
       - name: Route Android loading HUD and EGL lifecycle through native GLES2
         run: python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Verify loading HUD atlas replacement on the EGL owner thread
+        run: python3 tools/check_android5_hud_atlas_replacement.py
+
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
