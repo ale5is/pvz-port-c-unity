@@ -27,7 +27,7 @@ for marker in (
     if marker not in source:
         raise SystemExit(f"Rust Frame v1 module is missing: {marker}")
 for name in ("FIELD_VALUE_TYPES", "FIELD_STRIDES", "FIELD_OPTIONAL", "FIELD_NAMES"):
-    match = re.search(rf"{name}: \\[[^]]+; FIELD_COUNT\\] = \\[(.*?)\\];", source, re.S)
+    match = re.search(rf"{name}: \[[^]]+; FIELD_COUNT\] = \[(.*?)\];", source, re.S)
     if not match or len([x for x in match.group(1).split(",") if x.strip()]) != 71:
         raise SystemExit(f"{name} must contain exactly 71 entries")
 print("PASS: Rust Frame v1 ABI module is installed with 71 schema entries and ARMv7 layout assertions.")
