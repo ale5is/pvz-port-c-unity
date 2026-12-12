@@ -38,7 +38,7 @@ REQUIRED_SECTIONS = [
     "## 32. Exact depth, blend, cull and target state contract",
     "## 33. Texture, framebuffer and sampler format contract",
     "## 34. Render-target lifetime and aliasing map",
-    "## 35. Frozen Frame ABI v1 wire schema",
+    "## 35. Proposed Frame ABI v1 wire schema",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
