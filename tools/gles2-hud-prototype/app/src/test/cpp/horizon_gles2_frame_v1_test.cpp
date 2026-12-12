@@ -40,6 +40,9 @@ int main() {
     assert(validate_frame(&frame, 9u));
     fields[34].payload.payload_bytes = kExpectedStrides[35u] + 64u;
     assert(validate_frame(&frame, 9u));
+    fields[1].payload.payload_bytes += 4u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
+    fields[1].payload.payload_bytes -= 4u;
     fields[34].payload.payload_bytes = kExpectedStrides[35u] - 1u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[34].payload.payload_bytes = kExpectedStrides[35u];
