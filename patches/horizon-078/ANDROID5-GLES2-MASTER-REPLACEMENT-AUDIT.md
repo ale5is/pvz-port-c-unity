@@ -2231,3 +2231,187 @@ The sections above complete the source-level render, material, HUD, resource
 lifecycle and EGL inventories. They do not close implementation acceptance:
 ABI code, backend code, shader ports, patcher suite, target-device evidence and
 the live integration gate remain explicit work items.
+
+
+## 25. Closed interface decisions: ABI, Frame dispatch and shader ownership
+
+This section closes architecture choices that were previously left to
+implementation time. It is a source-level contract, not a claim that the ABI
+or every pass is already implemented.
+
+### 25.1 Rust/C ABI v1
+
+Do not pass Rust references, Vec, String, trait objects, implicit-layout
+enums, bool, usize, closures or GPU handles through C. All frame data is
+borrowed only for one synchronous call; C++ must copy anything it retains.
+C++ never frees Rust pointers and never stores a pointer into Frame.
+
+The frozen descriptor packet is:
+- PavoSliceV1: data pointer, element_count u32, element_stride u32,
+  element_type u32. ARMv7 layout: size 16, align 4, offsets 0/4/8/12.
+- PavoFrameFieldV1: field_id u32, value_type u32, PavoSliceV1 payload.
+  ARMv7 layout: size 24, align 4, offsets 0/4/8/12/16/20.
+- PavoGles2FrameV1: struct_size u32, abi_version u32,
+  window_generation u32, frame_id u64, drawable_width u32,
+  drawable_height u32, field_count u32, frame_flags u32,
+  fields pointer. ARMv7 offsets 0/4/8/16/20/24/28/32/36,
+  size 40, alignment 8.
+- ABI version is exactly 1. Fields are sorted by field_id. Duplicate IDs,
+  unknown required IDs, invalid types, stale generations, zero dimensions,
+  misaligned pointers, missing required fields, overflow in count*stride,
+  and non-finite required floats reject before clear or GL mutation.
+- A zero-length slice carries no readable elements. A non-empty slice needs
+  non-null data, nonzero stride, and checked byte length within UINT32_MAX
+  and SIZE_MAX. C++ copies retained payloads into bounded owned memory.
+- Rust and C++ must independently assert sizeof, alignof and offsetof in the
+  ARMv7 build. The 32-bit target, not desktop x64, is authoritative.
+
+This packet is chosen over a monolithic struct with dozens of pointer members:
+it permits additive optional fields while preserving stable field identity.
+Field IDs and value types are frozen for ABI v1; a semantic/layout change
+requires ABI v2. The exact upstream Rust source type for each field must be
+emitted into a generated manifest before the live gate is opened.
+
+### 25.2 Complete Frame dispatch registry (all 71 fields)
+
+Every member is routed below. No Frame member may be silently discarded.
+Unsupported requests return a typed error naming the field and capability
+before the surface is cleared.
+
+| Frame members | Owner / type family | Decision |
+|---|---|---|
+| camera, eye | F32x3 | World camera and eye vectors |
+| yaw, pitch, fov_degrees, hand_fov_degrees | F32 | World projection; hand FOV rejected until hand pass |
+| eye_rotation | F32x4 | Camera quaternion; finite/normalization check |
+| first_person, underwater, sky_blocked, outline_after_terrain, outline_high_contrast, nether_lighting, boss_darken, menu_blur | U32 flags | Dedicated state; unsupported enabled values reject |
+| bob, spin | F32 matrix data | Camera transform |
+| sky, environment_fog, water_fog, fog, glint_alpha, darkness, night_vision, block_flicker | Typed float uniforms | Lighting/fog/material owners; no invented defaults |
+| shadow_scene_revision, game_time, shader_game_time, ticks, glint_ticks | U64/U32 clocks | Revision/time owner; defined wrap/monotonic rules |
+| shadow_cache, skybox, end_sky_sprite, dark_disc, outline, debug_lines, debug_lines_on_top, debug_crosshair, hud, entities, glowing, entity_spans, weather, dynamic_lights, colored_lights, emissive_layers, clouds, lightning, additive, see_through, shadow_only, celestial, stars, hand, screen, border, end_portal_sprites, crumbling_sprite | Typed slices/descriptors | Dedicated pass; reject non-empty until its pass exists |
+| distance, detail_distance, depth_far | F32 | Terrain/LOD/fog; finite positive checks |
+| distant_terrain, cave_culling, chunk_fade | Flags/descriptors | Reject requested features until parity exists |
+| water_plane | Plane descriptor | Reject until water/reflection pipeline |
+| title, end_sky | Flags | Reject until title/dimension sky passes |
+| pack | Pack capability descriptor | Reject shader-pack programs until translation and span dispatch |
+| post_effects | Post-chain descriptor | Reject non-empty chain until target graph exists |
+
+The names above are the exact Frame inventory; the source-type generator
+must copy exact Rust types from the pinned Frame definition. This table
+freezes dispatch policy, not guessed Rust layouts. The existing 71-field
+checker guards the set; a generated type/offset manifest must be added before
+integration can be enabled.
+
+### 25.3 Terrain and entity descriptor decisions
+
+Terrain and entity data remain separate ABIs. Terrain descriptors must carry
+world/dimension generation, section key, mesh revision, upload sequence,
+solid range, six side ranges, translucent range/order, visibility u64,
+block-entity CPU descriptors, lights, sprite-layer usage, bounds, keep policy,
+source and converted byte counts, atlas generation and window/context
+generation. Upload is transactional: allocate and validate replacement,
+upload all buffers, atomically swap metadata; on failure retain the old
+resident mesh and return ownership of the failed CPU payload.
+
+Entity descriptors preserve source order, material run, overlay ID, HDR tier,
+normal, UV, glint UV, light, colour and EntitySpan association. Entity Vertex
+must never be reinterpreted as TerrainVertex. The current entity converter
+is partial and does not satisfy the full descriptor.
+
+### 25.4 Definitive owner for each of the 24 runtime shader modules
+
+| Module | Replacement owner | Initial GLES2 policy |
+|---|---|---|
+| border.wgsl | Border pass | Reject border |
+| entity.wgsl | Entity material renderer | Only individually validated variants |
+| gfx/animate.wgsl | CPU sprite animation | Bounded dirty-rectangle patches |
+| gfx/cull.wgsl | CPU visibility | Conservative fallback; no occlusion parity claim |
+| gfx/entity_outline.wgsl | Glow/outline target graph | Reject glowing/outline |
+| gfx/flatten.wgsl | CPU flatten/post | Reject pending output parity and budget |
+| gfx/frame_gen/interpolation.wgsl | Frame generation | Reject/disabled |
+| gfx/frame_gen/optical_flow.wgsl | Frame generation | Reject/disabled |
+| gfx/pack_post.wgsl | Shader-pack post | Reject |
+| gfx/panorama.wgsl | Title panorama | Reject |
+| gfx/stars.wgsl | Sky renderer | Reject until ported |
+| hdr.wgsl | HDR resolve | SDR-only; reject HDR |
+| hdr_stats.wgsl | HDR statistics | Reject/disabled |
+| hud.wgsl | HUD renderer | Only existing tested batch types |
+| menu_blur.wgsl | Menu target graph | Reject/disabled |
+| oit.wgsl | OIT target graph | Reject improved transparency |
+| oit_border.wgsl | OIT border | Reject |
+| oit_clouds.wgsl | OIT clouds | Reject |
+| oit_features.wgsl | OIT features | Reject |
+| oit_world.wgsl | OIT world | Reject |
+| post_chain.wgsl | Post-chain renderer | Reject non-empty chain |
+| screen.wgsl | Screen effects | Reject non-empty screen effects |
+| terrain.wgsl | Terrain renderer | Only validated terrain variants |
+| world_post.wgsl | World post | Reject |
+
+These are not 24 interchangeable fragment shaders. Compute/workgroup stages,
+multi-target blending, depth copies and full-screen composites require CPU
+fallbacks or a complete target graph. The native terrain GLSL only covers a
+subset of terrain and does not prove WGSL parity.
+
+### 25.5 Backend operation-to-owner matrix
+
+| Upstream family | Replacement owner | Contract |
+|---|---|---|
+| Launcher/loading/world construction | Android renderer factory + one EGL owner | Serialized WGPU/EGL surface handoff |
+| Frame render/draw_frame | Frame dispatcher | Validate all fields before clear; ordered passes; one present |
+| resize/display_changed | EGL owner + target manager | Drawable size and generation-tagged targets |
+| suspend/recreate/release | EGL owner | Owner-thread state transitions and context recovery |
+| upload/clear_sections/remove_columns | Terrain residency manager | Revision-safe transactional bounded uploads |
+| queue_lods/upload_lods/clear_lods | Native bounded queue | Nearest-first, revision/generation checks, retry and budget |
+| visible_block_entities | CPU scene extraction | Separate descriptors and resource ownership |
+| camera_frustum/start_occlusion | CPU frustum/visibility | Conservative; no stale false-negative visibility |
+| menu blur/cache | Menu target manager | Disabled initially; keyed by size/world/generation |
+| screenshot/readback | Readback service | Reject until format/stride/sync contract exists |
+| metrics/GPU timing | Neutral metrics | CPU timing only; never fake GPU timing |
+| sprite animation/lightmap | CPU update service | Dirty patches; fixed 16x16 RGBA lightmap |
+| shader packs/HDR/OIT/TAA/post | Capability manager | Reject until all shaders, targets and passes exist |
+| entities/hand/weather/clouds/particles | Dedicated scene passes | Separate vertex/material ABI and exact order |
+| HUD/text/atlas | HUD resource owner | Patch bounds, font cache, GUI scale and generation recovery |
+
+### 25.6 Initial supported profile
+
+The first profile is GLES 2.0 / GLSL ES 1.00, SDR, forward depth, no TAA,
+HDR, OIT, shader packs, menu blur, post chain, reflection, glow outline,
+frame generation, title panorama or End sky. Atlas animation uses bounded
+CPU dirty-rectangle patches. Terrain supports only validated solid/cutout
+and later translucent variants with matching sort/depth semantics. Entity
+groups are enabled individually only after fixtures. Cave culling and chunk
+fade remain disabled until their metadata and algorithms exist. Unsupported
+Frame fields fail closed with a typed error. Desktop WGPU remains the default
+outside Android.
+
+This is the target profile, not proof of current implementation. A playable
+release requires all mandatory vanilla terrain, entities, HUD, transitions
+and lifecycle tests to pass.
+
+## 26. External acceptance evidence (not source-audit gaps)
+
+The source-level design decisions are now explicit. The following cannot be
+closed by editing documentation and must remain clearly marked as execution
+acceptance:
+1. Clean-checkout execution of all patchers and checkers against the pinned
+   upstream revision, with command logs and commit IDs.
+2. ARMv7/API-22 native and Rust compilation after source integration.
+3. Playable APK packaging only after the live integration gate passes.
+4. Philips QM152E installation and capture of EGL/GL capabilities, shader
+   logs, terrain/entity/HUD screenshots, resource-pack cases, lifecycle traces
+   and 30-minute stability.
+5. PSS/RSS and GPU allocation measurements in a representative world.
+6. Desktop WGPU regression validation.
+
+A missing device, unavailable runtime or failed build must be reported as
+pending/failed, never replaced by a synthetic pass. The 1-GiB profile remains
+a candidate until measured on the target device.
+
+## 27. Audit closure declaration
+
+The source audit is closed when every Frame field has a dispatch policy,
+every pass and shader has an owner, all backend call families have a
+replacement owner, terrain/entity data losses are recorded, EGL and memory
+constraints are specified, and unsupported features are rejected rather than
+silently omitted. Sections 25 and 26 provide the final decision and evidence
+boundary. This closes source investigation; it does not assert implementation
+or Philips QM152E acceptance.
