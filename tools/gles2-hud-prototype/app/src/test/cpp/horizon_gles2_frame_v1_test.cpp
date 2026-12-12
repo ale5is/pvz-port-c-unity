@@ -38,6 +38,8 @@ int main() {
     const float expected_yaw = 37.5f;
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(validate_frame(&frame, 9u));
+    fields[34].payload.payload_bytes = kExpectedStrides[35u] + 64u;
+    assert(validate_frame(&frame, 9u));
     fields[34].payload.payload_bytes = kExpectedStrides[35u] - 1u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[34].payload.payload_bytes = kExpectedStrides[35u];
