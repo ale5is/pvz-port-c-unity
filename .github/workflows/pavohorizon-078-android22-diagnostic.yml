@@ -201,6 +201,11 @@ jobs:
           python3 patches/horizon-078/renderer-frame-family-neutral.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_frame_family_neutral.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install schema-derived Rust Frame v1 ABI and layout assertions
+        run: |
+          python3 patches/horizon-078/renderer-frame-v1-abi.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_frame_v1_abi_patch.py "$RUNNER_TEMP/horizon-078"
+
       - name: Route Game frame submission through RenderBackend
         run: |
           python3 patches/horizon-078/renderer-game-dispatch.py "$RUNNER_TEMP/horizon-078"
