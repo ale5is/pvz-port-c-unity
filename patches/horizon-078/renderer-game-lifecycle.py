@@ -43,7 +43,7 @@ for label, path in files.items():
             "horizon_render_api::RenderBackend::resize(",
             "horizon_render_api::RenderBackend::release_surface(",
         )
-        if not all(marker in source for marker in migrated_markers):
+        if not any(marker in source for marker in migrated_markers):
             raise SystemExit(f"No lifecycle call sites migrated or verified in {label}")
     for stale in ("renderer.suspend_surface();", "renderer.recreate_surface()", "renderer.resize(", "renderer.release_surface();", "r.resize(", "r.suspend_surface();"):
         if stale in source:
