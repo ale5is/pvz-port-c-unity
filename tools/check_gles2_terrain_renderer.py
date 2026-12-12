@@ -327,7 +327,7 @@ required_source = [
     "entry.first[1]) * tile_size",
     "gles2_terrain_mesh_center_y(",
     "origin[1] + entry.second.center_y - camera_position[1]",
-    "visible.reserve(sections_.size() + lods_.size())",
+    "visible.reserve(visible_capacity_needed)",
     "std::sort(visible.begin()",
     "distance_squared > max_distance_squared",
     "clear_sections();",
@@ -473,11 +473,11 @@ sections_start = source.index("void Gles2TerrainRenderer::draw_sections(")
 sections_end = source.index("void Gles2TerrainRenderer::draw(", sections_start)
 sections_body = source[sections_start:sections_end]
 for item in [
-    "visible.reserve(sections_.size() + lods_.size())",
+    "visible.reserve(visible_capacity_needed)",
     "catch (const std::bad_alloc&)",
     "catch (const std::length_error&)",
-    "Not enough memory to build the visible GLES2 section list",
-    "Visible GLES2 section list exceeds the vector allocation limit",
+    "Not enough memory to grow the visible GLES2 section scratch list",
+    "Visible GLES2 section scratch list exceeds the vector allocation limit",
 ]:
     if item not in sections_body:
         raise SystemExit(f"FAIL: renderer visible-list allocation guard missing {item}")
