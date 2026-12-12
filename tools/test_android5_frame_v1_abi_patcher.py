@@ -32,6 +32,22 @@ def main() -> None:
         run(CHECKER, root)
         lib_before = (source / "lib.rs").read_bytes()
         module = source / "gles2_frame_v1.rs"
+        rust_test = root / "frame_v1_abi_tests"
+        compiled = subprocess.run(
+            ["rustc", "--edition=2021", "--test", str(module), "-o", str(rust_test)],
+            text=True, capture_output=True,
+        )
+        if compiled.returncode != 0:
+            raise AssertionError(
+                "generated Rust Frame v1 module did not compile\\n"
+                f"stdout: {compiled.stdout}\\nstderr: {compiled.stderr}"
+            )
+        executed = subprocess.run([str(rust_test)], text=True, capture_output=True)
+        if executed.returncode != 0:
+            raise AssertionError(
+                "generated Rust Frame v1 unit tests failed\\n"
+                f"stdout: {executed.stdout}\\nstderr: {executed.stderr}"
+            )
         module_before = module.read_bytes()
 
         # A second clean application must not duplicate declarations or rewrite output.
@@ -45,6 +61,7 @@ def main() -> None:
         # Refuse to overwrite an unrelated source file at the destination.
         module.write_text("// user-owned conflicting file\n", encoding="utf-8")
         run(PATCHER, root, expected=1)
+    print("PASS: generated Rust Frame v1 module compiles and its arena/layout tests pass.")
     print("PASS: Rust Frame v1 patcher installs atomically, is idempotent and refuses ambiguous ownership.")
 
 
