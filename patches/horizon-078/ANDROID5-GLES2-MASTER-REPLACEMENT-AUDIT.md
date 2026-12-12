@@ -3132,7 +3132,7 @@ resources. The target device extension report, FBO tests and measured memory
 peaks remain execution acceptance and are not available from source alone.
 
 
-## 35. Frozen Frame ABI v1 wire schema
+## 35. Proposed Frame ABI v1 wire schema
 
 The machine-readable schema is
 `patches/horizon-078/android5-frame-v1-wire-schema.json`. It now fixes all
