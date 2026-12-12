@@ -57,8 +57,27 @@ def main() -> None:
     check("field names", actual_names, ["nullptr"] + [f'"{f["name"]}"' for f in fields])
 
     for marker in (
-        "sizeof(PavoSliceV1) == 16", "sizeof(PavoFrameFieldV1) == 24",
-        "sizeof(PavoGles2FrameV1) == 48", "offsetof(PavoGles2FrameV1, frame_id) == 16",
+        "sizeof(PavoSliceV1) == 16",
+        "alignof(PavoSliceV1) == 4",
+        "offsetof(PavoSliceV1, data) == 0",
+        "offsetof(PavoSliceV1, element_count) == 4",
+        "offsetof(PavoSliceV1, element_stride) == 8",
+        "offsetof(PavoSliceV1, element_type) == 12",
+        "sizeof(PavoFrameFieldV1) == 24",
+        "alignof(PavoFrameFieldV1) == 4",
+        "offsetof(PavoFrameFieldV1, field_id) == 0",
+        "offsetof(PavoFrameFieldV1, value_type) == 4",
+        "offsetof(PavoFrameFieldV1, payload) == 8",
+        "sizeof(PavoGles2FrameV1) == 48",
+        "alignof(PavoGles2FrameV1) == 8",
+        "offsetof(PavoGles2FrameV1, struct_size) == 0",
+        "offsetof(PavoGles2FrameV1, abi_version) == 4",
+        "offsetof(PavoGles2FrameV1, window_generation) == 8",
+        "offsetof(PavoGles2FrameV1, frame_id) == 16",
+        "offsetof(PavoGles2FrameV1, drawable_width) == 24",
+        "offsetof(PavoGles2FrameV1, drawable_height) == 28",
+        "offsetof(PavoGles2FrameV1, field_count) == 32",
+        "offsetof(PavoGles2FrameV1, frame_flags) == 36",
         "offsetof(PavoGles2FrameV1, fields) == 40",
     ):
         if marker not in header:
