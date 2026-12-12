@@ -87,9 +87,14 @@ if loading_start < 0 or loading_end < 0 or "renderer: Option<Renderer>" not in g
 
 none_old = 'None => Err("renderer".into()),'
 none_new = 'None => Err(Box::new(horizon_render_api::RenderBackendError::new("renderer")) as Box<dyn std::error::Error>),'
-if game_text.count(none_old) != 1:
-    raise SystemExit(f"Expected one missing-renderer error branch, got {game_text.count(none_old)}")
-game_text = game_text.replace(none_old, none_new)
+none_count = game_text.count(none_old)
+new_count = game_text.count(none_new)
+if none_count == 1 and new_count == 0:
+    game_text = game_text.replace(none_old, none_new)
+elif none_count == 0 and new_count == 1:
+    pass  # Already migrated; keep the patcher idempotent.
+else:
+    raise SystemExit(f"Expected exactly one pristine or migrated missing-renderer branch, got old={none_count}, new={new_count}")
 # Commit the staged source only after every anchor and postcondition has passed.
 game.write_text(game_text, encoding="utf-8")
 print("Migrated all 2 normal and 5 loading Game frame submissions and normalized Game error types.")
