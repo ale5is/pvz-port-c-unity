@@ -24,7 +24,7 @@ def install_mixins(mixins_source=None):
     marker = root / ".pinned-revision"
     if mixins_source is not None:
         mixins_source = mixins_source.expanduser().resolve()
-        manifest = mixins_source / "Cargo.toml"
+        manifest = mixins_source / "crates/horizon-mixins-cli/Cargo.toml"
         git = shutil.which("git")
         if not manifest.is_file() or not git:
             raise SystemExit(f"Local horizon-mixins checkout is incomplete: {mixins_source}")
@@ -38,7 +38,7 @@ def install_mixins(mixins_source=None):
     if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
         return executable
         root.mkdir(parents=True, exist_ok=True)
-        run([cargo, "install", "--locked", "--path", mixins_source,
+        run([cargo, "install", "--locked", "--path", manifest.parent,
              "--root", root, "--force"])
         if not executable.is_file():
             raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
