@@ -176,6 +176,7 @@ inline FrameValidation validate_frame(
             return fail(FrameError::MisalignedPayload, expected_id);
         const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
                                     static_cast<std::uint64_t>(payload.element_stride);
+        if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         if (payload.payload_bytes < bytes) return fail(FrameError::InvalidStride, expected_id);
         if (payload.payload_bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         if (payload.payload_bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
