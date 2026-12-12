@@ -1,0 +1,993 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "starling-client/starling",
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "modules": [
+    {
+      "path": "crates/horizon-client-render/src/border.wgsl",
+      "line_count": 36,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_border"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_border"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "forcefield",
+          "type": "texture_2d<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "forcefield_sampler",
+          "type": "sampler",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "border",
+          "type": "Border",
+          "line": 15
+        }
+      ],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/entity.wgsl",
+      "line_count": 514,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_entity"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_entity_sky"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_lightning"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_cloud"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity_shadow"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_outline"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr_mark"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_celestial"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky_celestial"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_energy_swirl"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_water_mask"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_weather"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_weather"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 32
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 33
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "atlas_sampler",
+          "type": "sampler",
+          "line": 34
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "lightmap",
+          "type": "texture_2d<f32>",
+          "line": 35
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "lightmap_sampler",
+          "type": "sampler",
+          "line": 36
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "glint_tex",
+          "type": "texture_2d<f32>",
+          "line": 38
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "glint_sampler",
+          "type": "sampler",
+          "line": 39
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "glint_armor_tex",
+          "type": "texture_2d<f32>",
+          "line": 42
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "cloud",
+          "type": "CloudInfo",
+          "line": 177
+        },
+        {
+          "group": 1,
+          "binding": 1,
+          "name": "weather_time",
+          "type": "WeatherTime",
+          "line": 490
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/animate.wgsl",
+      "line_count": 49,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "animate"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "frames",
+          "type": "array<u32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "jobs",
+          "type": "array<Job>",
+          "line": 16
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "level",
+          "type": "texture_storage_2d_array<rgba8unorm, write>",
+          "line": 17
+        }
+      ],
+      "features": [
+        "textureStore",
+        "@workgroup_size",
+        "texture_storage"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/cull.wgsl",
+      "line_count": 115,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_box"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "tests",
+          "type": "array<vec4<u32>>",
+          "line": 17
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "results",
+          "type": "array<atomic<u32>>",
+          "line": 19
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "phase2",
+          "type": "array<u32>",
+          "line": 21
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "origins",
+          "type": "array<vec4<f32>>",
+          "line": 23
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "globals",
+          "type": "Globals",
+          "line": 24
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "params",
+          "type": "Params",
+          "line": 25
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "depth",
+          "type": "texture_depth_2d",
+          "line": 103
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "atomic",
+        "texture_depth"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/entity_outline.wgsl",
+      "line_count": 61,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sobel"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_x"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_y"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "source",
+          "type": "texture_2d<f32>",
+          "line": 3
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "source_sampler",
+          "type": "sampler",
+          "line": 4
+        }
+      ],
+      "features": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/flatten.wgsl",
+      "line_count": 77,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "flatten"
+        },
+        {
+          "stage": "compute",
+          "name": "flatten_seen"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "ranges",
+          "type": "array<Range>",
+          "line": 16
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sorted",
+          "type": "array<u32>",
+          "line": 17
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "out",
+          "type": "array<u32>",
+          "line": 18
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "draws",
+          "type": "array<u32>",
+          "line": 49
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "calls",
+          "type": "array<atomic<u32>>",
+          "line": 50
+        }
+      ],
+      "features": [
+        "atomic",
+        "var<workgroup>",
+        "@workgroup_size"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/frame_gen/interpolation.wgsl",
+      "line_count": 804,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "prepare_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "setup_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "reconstruct_previous_depth_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_motion_vector_field_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_first_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "optical_flow_vector_field_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "disocclusion_mask_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "interpolate_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_first_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pass"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "params",
+          "type": "Params",
+          "line": 52
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "linear_clamp",
+          "type": "sampler",
+          "line": 53
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "input_depth",
+          "type": "texture_depth_2d",
+          "line": 54
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "current_color",
+          "type": "texture_2d<f32>",
+          "line": 55
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "previous_color",
+          "type": "texture_2d<f32>",
+          "line": 56
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "dilated_depth_out",
+          "type": "texture_storage_2d<r32float, write>",
+          "line": 57
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "dilated_mv_out",
+          "type": "texture_storage_2d<rg32float, write>",
+          "line": 58
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "dilated_depth",
+          "type": "texture_2d<f32>",
+          "line": 59
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "dilated_mv",
+          "type": "texture_2d<f32>",
+          "line": 60
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "rec_prev_depth",
+          "type": "array<atomic<u32>>",
+          "line": 61
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "rec_interp_depth",
+          "type": "array<atomic<u32>>",
+          "line": 62
+        },
+        {
+          "group": 0,
+          "binding": 11,
+          "name": "rec_prev_depth_in",
+          "type": "array<u32>",
+          "line": 63
+        },
+        {
+          "group": 0,
+          "binding": 12,
+          "name": "rec_interp_depth_in",
+          "type": "array<u32>",
+          "line": 64
+        },
+        {
+          "group": 0,
+          "binding": 13,
+          "name": "game_field_x",
+          "type": "array<atomic<u32>>",
+          "line": 65
+        },
+        {
+          "group": 0,
+          "binding": 14,
+          "name": "game_field_y",
+          "type": "array<atomic<u32>>",
+          "line": 66
+        },
+        {
+          "group": 0,
+          "binding": 15,
+          "name": "game_field_x_in",
+          "type": "array<u32>",
+          "line": 67
+        },
+        {
+          "group": 0,
+          "binding": 16,
+          "name": "game_field_y_in",
+          "type": "array<u32>",
+          "line": 68
+        },
+        {
+          "group": 0,
+          "binding": 17,
+          "name": "of_field_x",
+          "type": "array<atomic<u32>>",
+          "line": 69
+        },
+        {
+          "group": 0,
+          "binding": 18,
+          "name": "of_field_y",
+          "type": "array<atomic<u32>>",
+          "line": 70
+        },
+        {
+          "group": 0,
+          "binding": 19,
+          "name": "of_field_x_in",
+          "type": "array<u32>",
+          "line": 71
+        },
+        {
+          "group": 0,
+          "binding": 20,
+          "name": "of_field_y_in",
+          "type": "array<u32>",
+          "line": 72
+        },
+        {
+          "group": 0,
+          "binding": 21,
+          "name": "optical_flow",
+          "type": "texture_2d<i32>",
+          "line": 73
+        },
+        {
+          "group": 0,
+          "binding": 22,
+          "name": "scene_change",
+          "type": "array<u32, 3>",
+          "line": 74
+        },
+        {
+          "group": 0,
+          "binding": 23,
+          "name": "counters",
+          "type": "array<u32, 2>",
+          "line": 75
+        },
+        {
+          "group": 0,
+          "binding": 24,
+          "name": "counters_in",
+          "type": "array<u32, 2>",
+          "line": 76
+        },
+        {
+          "group": 0,
+          "binding": 25,
+          "name": "pyramid_in",
+          "type": "texture_2d<f32>",
+          "line": 78
+        },
+        {
+          "group": 0,
+          "binding": 26,
+          "name": "pyramid_out",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 79
+        },
+        {
+          "group": 0,
+          "binding": 27,
+          "name": "game_pyramid",
+          "type": "texture_2d<f32>",
+          "line": 81
+        },
+        {
+          "group": 0,
+          "binding": 28,
+          "name": "inpainting_pyramid",
+          "type": "texture_2d<f32>",
+          "line": 82
+        },
+        {
+          "group": 0,
+          "binding": 29,
+          "name": "disocclusion_out",
+          "type": "texture_storage_2d<rgba8unorm, write>",
+          "line": 83
+        },
+        {
+          "group": 0,
+          "binding": 30,
+          "name": "disocclusion",
+          "type": "texture_2d<f32>",
+          "line": 84
+        },
+        {
+          "group": 0,
+          "binding": 31,
+          "name": "interpolated_out",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 85
+        },
+        {
+          "group": 0,
+          "binding": 32,
+          "name": "interpolated",
+          "type": "texture_2d<f32>",
+          "line": 86
+        },
+        {
+          "group": 0,
+          "binding": 33,
+          "name": "output",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 87
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "textureStore",
+        "atomic",
+        "@workgroup_size",
+        "texture_depth",
+        "texture_storage"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/frame_gen/optical_flow.wgsl",
+      "line_count": 538,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "prepare_luma"
+        },
+        {
+          "stage": "compute",
+          "name": "luma_pyramid"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_histogram_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_divergence_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "search_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "filter_flow"
+        },
+        {
+          "stage": "compute",
+          "name": "scale_pass"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "params",
+          "type": "Params",
+          "line": 43
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "input_color",
+          "type": "texture_2d<f32>",
+          "line": 44
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "luma_out",
+          "type": "texture_storage_2d<r32float, write>",
+          "line": 45
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "luma_in",
+          "type": "texture_2d<f32>",
+          "line": 47
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "luma_previous",
+          "type": "texture_2d<f32>",
+          "line": 48
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "flow_in",
+          "type": "texture_2d<i32>",
+          "line": 50
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "flow_out",
+          "type": "texture_storage_2d<rg32sint, write>",
+          "line": 51
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "scd_histogram",
+          "type": "array<atomic<u32>>",
+          "line": 52
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "scd_previous_histogram",
+          "type": "array<f32>",
+          "line": 53
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "scd_temp",
+          "type": "array<atomic<u32>, 3>",
+          "line": 54
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "scd_output",
+          "type": "array<atomic<u32>, 3>",
+          "line": 55
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "textureStore",
+        "atomic",
+        "workgroupBarrier",
+        "var<workgroup>",
+        "@workgroup_size",
+        "texture_storage"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/pack_post.wgsl",
+      "line_count": 64,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_full"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit_color"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_uv"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_down"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "source",
+          "type": "texture_2d<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world_depth",
+          "type": "texture_depth_2d",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "linear",
+          "type": "sampler",
+          "line": 38
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "texture_depth"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/panorama.wgsl",
+      "line_count": 19,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_panorama"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_panorama"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "projection",
+          "type": "Projection",
+          "line": 3
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "panorama",
+          "type": "texture_cube<f32>",
+          "line": 4
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "panorama_sampler",
+          "type": "sampler",
+          "line": 5
+        }
+      ],
+      "features": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/stars.wgsl",
+      "line_count": 20,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_stars"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stars"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "stars",
+          "type": "Stars",
+          "line": 8
+        }
+      ],
+      "features": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/hdr.wgsl",
+      "line_count": 206,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_hdr"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_clear_alpha"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "frame",
+          "type": "texture_2d<f32>",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world",
+          "type": "texture_2d<f32>",
+          "line": 6
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "params",
+          "type": "Params",
+          "line": 34
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "logo",
+          "type": "texture_2d<f32>",
+          "line": 36
+        }
+      ],
+      "features": [
+        "textureLoad"
+      ]
+    }
+  ]
+}
