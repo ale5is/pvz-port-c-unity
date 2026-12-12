@@ -2272,34 +2272,142 @@ Field IDs and value types are frozen for ABI v1; a semantic/layout change
 requires ABI v2. The exact upstream Rust source type for each field must be
 emitted into a generated manifest before the live gate is opened.
 
-### 25.2 Complete Frame dispatch registry (all 71 fields)
+### 25.2 Exact pinned Frame source schema and dispatch (71 fields)
 
-Every member is routed below. No Frame member may be silently discarded.
-Unsupported requests return a typed error naming the field and capability
-before the surface is cleared.
+The authoritative declaration is
+`crates/horizon-client-render/src/gfx.rs`, pinned upstream commit
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, lines 451–601.
+The exact Rust types below are copied from that declaration. This table
+supersedes any earlier inferred/grouped type descriptions. The ABI encoder
+must serialize values field-by-field; it must never cast a Rust Frame,
+glam type, Vec, Option, enum or reference to a C struct.
 
-| Frame members | Owner / type family | Decision |
-|---|---|---|
-| camera, eye | F32x3 | World camera and eye vectors |
-| yaw, pitch, fov_degrees, hand_fov_degrees | F32 | World projection; hand FOV rejected until hand pass |
-| eye_rotation | F32x4 | Camera quaternion; finite/normalization check |
-| first_person, underwater, sky_blocked, outline_after_terrain, outline_high_contrast, nether_lighting, boss_darken, menu_blur | U32 flags | Dedicated state; unsupported enabled values reject |
-| bob, spin | F32 matrix data | Camera transform |
-| sky, environment_fog, water_fog, fog, glint_alpha, darkness, night_vision, block_flicker | Typed float uniforms | Lighting/fog/material owners; no invented defaults |
-| shadow_scene_revision, game_time, shader_game_time, ticks, glint_ticks | U64/U32 clocks | Revision/time owner; defined wrap/monotonic rules |
-| shadow_cache, skybox, end_sky_sprite, dark_disc, outline, debug_lines, debug_lines_on_top, debug_crosshair, hud, entities, glowing, entity_spans, weather, dynamic_lights, colored_lights, emissive_layers, clouds, lightning, additive, see_through, shadow_only, celestial, stars, hand, screen, border, end_portal_sprites, crumbling_sprite | Typed slices/descriptors | Dedicated pass; reject non-empty until its pass exists |
-| distance, detail_distance, depth_far | F32 | Terrain/LOD/fog; finite positive checks |
-| distant_terrain, cave_culling, chunk_fade | Flags/descriptors | Reject requested features until parity exists |
-| water_plane | Plane descriptor | Reject until water/reflection pipeline |
-| title, end_sky | Flags | Reject until title/dimension sky passes |
-| pack | Pack capability descriptor | Reject shader-pack programs until translation and span dispatch |
-| post_effects | Post-chain descriptor | Reject non-empty chain until target graph exists |
+| # | Field | Exact Rust source type | ABI v1 wire representation | GLES2 owner / rule |
+|---:|---|---|---|---|
+| 1 | camera | DVec3 | F64[3] | Camera origin; preserve f64 until camera-relative conversion |
+| 2 | yaw | f32 | F32 | Camera orientation |
+| 3 | pitch | f32 | F32 | Camera orientation |
+| 4 | fov_degrees | f32 | F32 | World projection |
+| 5 | eye | DVec3 | F64[3] | Eye position; preserve f64 |
+| 6 | eye_rotation | [f32; 2] | F32[2] | Yaw/pitch pair; not quaternion |
+| 7 | first_person | bool | BOOL32 | Camera mode |
+| 8 | bob | Mat4 | F32[16], column-major | World projection transform; serialize matrix columns explicitly |
+| 9 | spin | Mat4 | F32[16], column-major | World projection transform; excluded from hand projection |
+| 10 | sky | Sky | ENUM32 + variant payload | Sky pass; exact variants from pinned Sky declaration |
+| 11 | shadow_scene_revision | (u64, u64) | U64[2] | Shadow cache invalidation key |
+| 12 | shadow_cache | bool | BOOL32 | Reject true until equivalent cache exists |
+| 13 | distance | f32 | F32 | Fog/render distance |
+| 14 | detail_distance | f32 | F32 | Full-detail terrain/LOD boundary |
+| 15 | distant_terrain | bool | BOOL32 | Reject true until distant LOD path exists |
+| 16 | depth_far | f32 | F32 | Projection far plane |
+| 17 | underwater | bool | BOOL32 | Fog/lightmap state |
+| 18 | water_plane | Option<f32> | OPTIONAL_F32 | Reject Some until water mirror pass exists |
+| 19 | cave_culling | bool | BOOL32 | Reject true until VisGraph-equivalent graph is connected |
+| 20 | title | bool | BOOL32 | Reject true until panorama/title pass exists |
+| 21 | sky_blocked | bool | BOOL32 | Sky clear/pass selection |
+| 22 | skybox | bool | BOOL32 | Dimension skybox state |
+| 23 | end_sky | bool | BOOL32 | Reject true until End sky pass exists |
+| 24 | end_sky_sprite | Option<[f32; 4]> | OPTIONAL_F32[4] | Reject Some until End atlas pass exists |
+| 25 | environment_fog | Option<(f32, f32)> | OPTIONAL_F32[2] | Fog parameters |
+| 26 | water_fog | [f32; 3] | F32[3] | Water fog colour |
+| 27 | fog | Option<crate::fog::FogData> | OPTIONAL_FOG_V1 | FogData record: color[4], environmental_start/end, render_distance_start/end, sky_end, cloud_end |
+| 28 | dark_disc | bool | BOOL32 | Reject true until late-sky disc pass exists |
+| 29 | outline | Vec<[f64; 6]> | SLICE_F64[6] | World outline line segments; bounded CPU line pass |
+| 30 | outline_after_terrain | bool | BOOL32 | Outline ordering |
+| 31 | outline_high_contrast | bool | BOOL32 | Reject true until dual-width contrast outline exists |
+| 32 | debug_lines | &'a [[f32; 8]] | SLICE_F32[8] | Depth-tested debug line pass |
+| 33 | debug_lines_on_top | &'a [[f32; 8]] | SLICE_F32[8] | Overlay debug line pass |
+| 34 | debug_crosshair | &'a [[f32; 8]] | SLICE_F32[8] | Post-hand debug axes |
+| 35 | hud | &'a HudBatch | HUD_BATCH_V1 | Dedicated HUD record, vertices/patches/blend runs/end portal/time/blur index |
+| 36 | glint_alpha | f32 | F32 | Item/entity glint strength |
+| 37 | glint_ticks | f32 | F32 | Glint phase clock |
+| 38 | nether_lighting | bool | BOOL32 | Entity/cardinal lighting mode |
+| 39 | entities | &'a [Vertex] | ENTITY_VERTEX_SLICE | Entity material stream; preserve order |
+| 40 | glowing | &'a [Vertex] | ENTITY_VERTEX_SLICE | Separate glow silhouette stream; reject non-empty initially |
+| 41 | entity_spans | &'a [pack_draw::EntitySpan] | ENTITY_SPAN_SLICE | Pack ownership/stage spans; reject non-empty while packs unsupported |
+| 42 | weather | &'a [crate::weather::Vertex] | WEATHER_VERTEX_SLICE | Dedicated weather stream; reject non-empty until pass exists |
+| 43 | weather_time | crate::weather::Time | WEATHER_TIME_V1 | values: F32[4] |
+| 44 | dynamic_lights | &'a [[f32; 4]] | SLICE_F32[4] | Bounded nearest-first dynamic light list; reject non-empty initially |
+| 45 | colored_lights | &'a [crate::dynamic_light::Colored] | COLORED_LIGHT_SLICE | Each Colored = [[f32; 4]; 2]; reject non-empty initially |
+| 46 | emissive_layers | &'a [[u32; 4]] | SLICE_U32[4] | Emissive layer metadata; reject non-empty initially |
+| 47 | clouds | Option<crate::clouds::Input<'a>> | OPTIONAL_CLOUDS_V1 | Explicit texture dimensions/bitset, uv, camera DVec3, time i64, partial_tick f64, range i32, fast bool, color[4]; reject Some initially |
+| 48 | lightning | lightning::Input<'a> | LIGHTNING_INPUT_V1 | Bolt slice (at F64[3], seed i64) plus uv F32[2]; reject non-empty bolt list initially |
+| 49 | additive | &'a [Vertex] | ENTITY_VERTEX_SLICE | Additive material stream; reject non-empty initially |
+| 50 | see_through | &'a [Vertex] | ENTITY_VERTEX_SLICE | Depth-disabled text stream; reject non-empty initially |
+| 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Shadow-only entity stream; reject non-empty initially |
+| 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Celestial/additive stream; reject non-empty initially |
+| 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
+| 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | First-person hand/item stream; reject non-empty initially |
+| 55 | hand_fov_degrees | f32 | F32 | Hand projection FOV; reject non-default unsupported hand requests |
+| 56 | screen | &'a [crate::screen_effects::ScreenQuad] | SCREEN_QUAD_SLICE | Four ScreenVertex records, Blend enum, sampling flags; reject non-empty initially |
+| 57 | pack | pack_uniforms::PackInputs | PACK_INPUTS_V1 | Exact PackInputs record; reject enabled/non-default shader-pack inputs until pack backend |
+| 58 | border | Option<BorderDraw> | OPTIONAL_BORDER_V1 | 16 BorderVertex[5], rebuilt bool, BorderTransforms, side index slice; reject Some initially |
+| 59 | game_time | f32 | F32 | Frame clock |
+| 60 | shader_game_time | f32 | F32 | Shader-pack day fraction |
+| 61 | end_portal_sprites | [[f32; 4]; 2] | F32[8] | End portal atlas rects; reject non-default portal use until pass exists |
+| 62 | crumbling_sprite | [f32; 4] | F32[4] | Block-breaking atlas rect |
+| 63 | ticks | u64 | U64 | Tick clock |
+| 64 | darkness | (f32, f32) | F32[2] | Lightmap darkness parameters |
+| 65 | night_vision | f32 | F32 | Lightmap night vision |
+| 66 | block_flicker | f32 | F32 | Lightmap torch flicker |
+| 67 | boss_darken | f32 | F32 | Boss overlay darkening |
+| 68 | menu_blur | Option<f32> | OPTIONAL_F32 | Reject Some until blur target graph exists |
+| 69 | menu_blur_cache | bool | BOOL32 | Reject true until generation-keyed blur cache exists |
+| 70 | chunk_fade | f32 | F32 | Reject nonzero until upload timestamps and fade shader exist |
+| 71 | post_effects | crate::post_chain::Request<'a> | POST_REQUEST_V1 | Ordered effect IDs, resource-root identifier, blur radius, Globals; reject non-empty effects |
 
-The names above are the exact Frame inventory; the source-type generator
-must copy exact Rust types from the pinned Frame definition. This table
-freezes dispatch policy, not guessed Rust layouts. The existing 71-field
-checker guards the set; a generated type/offset manifest must be added before
-integration can be enabled.
+#### Nested records required by the Frame ABI
+
+The following are not opaque Rust memory blobs. They must be encoded as
+explicit little-endian scalar fields and bounded slices:
+
+- `FogData` (fog.rs): color F32[4], environmental_start/end,
+  render_distance_start/end, sky_end, cloud_end (six F32 values).
+- `HudBatch` (hud.rs): HudVertex slice; scale/width/height; bounded glyph
+  Patch records (x/y/width/height/RGBA byte slice); ordered Blend runs
+  (start/end + tagged Blend payload); EndPortalFill (sprites F32[8],
+  game_time F32); glint_alpha, game_time, blur_at. inline_profiles JSON
+  must be excluded from native rendering ABI and remain CPU/UI-owned.
+- `EntitySpan` (gfx/pack_draw.rs): start u32, stage u32, id i32,
+  translucent/hidden/player/emissive BOOL32. Packs remain rejected initially.
+- Entity `Vertex` (mesher.rs): pos F32[3], uv F32[2], layer u32,
+  color u32, light u32, normal i8[4], glint_uv F32[2]. Exact 60-byte
+  source layout must be asserted, not confused with 24-byte TerrainVertex.
+- `weather::Vertex`: pos F32[3], uv F32[2], rect F32[4],
+  animation F32[4], bases U32[4], color/light/snow U32; Time is F32[4].
+- `clouds::Input`: texture width/height + packed bool texels, uv F32[2],
+  camera F64[3], time I64, partial_tick F64, range I32, fast BOOL32,
+  color F32[4].
+- `lightning::Input`: Bolt array where each Bolt is at F64[3] + seed I64,
+  followed by uv F32[2].
+- `ScreenQuad`: four ScreenVertex values (pos F32[2], uv F32[2],
+  rect F32[4], color F32[4]), Blend tag and sampling U32.
+- `PackInputs`: day_time I64, rain/thunder F32, eye_in I32, blindness F32,
+  eye_light I32[2], hide_gui BOOL32, brightness F32, biome/category/
+  precipitation I32, temperature/rainfall F32, biome_known BOOL32,
+  held_items/held_light I32[2], mod_params F32[32]. Reject shader-pack
+  consumption in the initial profile.
+- `BorderDraw`: 16 BorderVertex values (each F32[5]), rebuilt BOOL32,
+  BorderTransforms (color F32[4], model_offset F32[3], texture_offset F32),
+  and bounded side indices U32. Reject initially.
+- `post_chain::Request`: ordered effect identifiers and menu blur radius;
+  filesystem Path is never passed as a raw pointer. Resolve a root token on
+  the Rust side. Globals: camera_block_pos I32[3], glint_alpha F32,
+  camera_offset F32[3], game_time F32, use_rgss BOOL32. Reject non-empty
+  effect chains initially.
+- `Sky`, `Blend`, `BorderTransforms`, `HudVertex` and
+  `TerrainVertex` must have their exact variants/field layouts copied from
+  the pinned source declarations and separately asserted by generated
+  schema tests before ABI v1 is considered frozen.
+
+The field IDs are the row numbers 1–71 in this table and value tags are the
+wire names shown above. Optional values use a one-byte presence marker
+followed by the payload; booleans use canonical 0/1 u32; all integer and
+float scalars are little-endian; NaN and infinity are rejected except where
+a source field explicitly uses a non-finite sentinel (none of the Frame
+camera/projection/fog scalars may do so). Slice count and byte length are
+checked before allocation. This table is the serialization contract, not
+a Rust/C layout cast.
 
 ### 25.3 Terrain and entity descriptor decisions
 
