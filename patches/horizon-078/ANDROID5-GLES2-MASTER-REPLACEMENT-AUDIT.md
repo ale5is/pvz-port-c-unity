@@ -1971,3 +1971,263 @@ The implementation must preserve this sequence:
 The current adapter has a terrain data conversion and native VBO store, but
 this entire pipeline is not yet demonstrated end-to-end for a Game-owned
 GLES2 Runtime.
+
+
+## 20. Exact upstream frame preparation and render-pass dependency graph
+
+Pinned source: `crates/horizon-client-render/src/gfx.rs`, especially
+`draw_frame` (5810 onward). This graph records the order and dependencies
+that a GLES2 frame scheduler must preserve. It is not a claim that the native
+renderer already implements these passes.
+
+### 20.1 Pre-pass transaction (before any world clear)
+
+1. Trim/compact GPU arena, sorted indices and flat cache; abort if suspended.
+2. Configure/recover surface and acquire it. Timeout/occluded/outdated/lost/
+   validation states skip or recreate rather than drawing into an invalid
+   target. GLES2 must map EGL_BAD_SURFACE, EGL_CONTEXT_LOST, zero-size and
+   swap failure into explicit frame outcomes.
+3. Select window/offscreen/HDR/scaled target. Screenshot and Android frame
+   scaling can introduce extra colour/depth targets.
+4. Handle menu-blur cached path as an early-return frame: HUD prepare/draw,
+   cached blur blit, atlas uploads, present. This path does not run the world
+   passes and therefore needs its own parity tests.
+5. Start GPU timing only when supported; animate HUD sprites; update lightmap.
+6. Build camera views, projection, TAA jitter, title panorama, fog and sky
+   globals; derive hand and crosshair projections separately.
+7. Build primary and mirror frusta; calculate camera section, water mirror,
+   cave culling, fog-cull radius and section visibility.
+8. Build LOD visibility and shadow-camera visibility; sort LODs and shadow
+   sections by their required distance/light order.
+9. Build active animated sprite-layer mask from visible terrain, LOD and
+   shadow lists; update atlas animation before drawing.
+10. Compute section fade from first-upload timestamps and LOD fade state;
+    build section-instance records and ordered draw lists.
+11. Prepare debug lines, weather, selection outline, entity material batches,
+    clouds, lightning, glowing outline, stars, End sky, celestial geometry,
+    world border, screen effects and HUD vertices.
+12. Stage every upload before the first render pass. If upload/validation
+    fails, preserve old resident resources and do not partially present.
+
+### 20.2 World pass graph
+
+| Order | Pass / operation | Inputs and dependency | GLES2 migration requirement |
+|---:|---|---|---|
+| 0 | Optional shader-pack sky/shadow prepasses | Pack-specific frame and shadow camera | Reject packs until the exact program/resource graph is supported. |
+| 1 | Shadow-map solid terrain | Shadow-visible sections, light frustum, section visibility/fade | No native equivalent yet; reject native/pack shadow feature explicitly. |
+| 2 | Sky clear and title panorama | Sky/dimension state, title yaw/pitch, panorama cube | Clear policy differs for title, End sky, underwater and blocked sky. |
+| 3 | Stars and celestial sky | Star rotation/brightness, celestial quads, End sky sprites | Must preserve dimension-specific order and depth behavior. |
+| 4 | Water mirror target | Mirrored camera/frustum, terrain, entities and sky | Requires offscreen colour/depth target and reflection sampling; reject if no complete mirror pipeline. |
+| 5 | Material pre-terrain copies | Opaque colour/depth snapshots | Shader-pack material stage only; not equivalent to ordinary alpha blend. |
+| 6 | Solid terrain phase 1 | Frustum, cave visibility, side ranges, solid/cutout, depth | GLES2 terrain currently handles only a subset; preserve phase order and alpha cutoff. |
+| 7 | Occlusion query/phase 2 | Depth from phase 1 and visibility result | GLES2 CPU fallback must be conservative; no stale graph result may hide newly visible sections. |
+| 8 | Stars/sky at far depth | Existing depth buffer and dimension rules | Must not overwrite terrain depth or appear over opaque world geometry. |
+| 9 | Water mask | Boat/water-mask entity quads | Depth-only mask before translucent terrain; ordinary alpha draw is wrong. |
+| 10 | Lightning and debug-depth lines | Lightning bolts, debug lines with depth | Preserve depth test, line width and time animation. |
+| 11 | Material opaque copies / deferred pack stage | Opaque colour/depth after solid terrain | Feature-gated pack path only. |
+| 12 | Translucent terrain | Sorted translucent section ranges and correct depth policy | Back-to-front; no depth writes where upstream disables them; preserve water/glass order. |
+| 13 | OIT accumulation/transmittance/composite | Entity, terrain, clouds and feature OIT lists | Unsupported unless every target, blend equation and composite stage exists. |
+| 14 | Entity material groups | Ordinary, text, crack, translucent crack, water mask, swirl, shadow, translucent particle/item and OIT | Separate ordered runs; no flattening to one generic entity shader. |
+| 15 | Weather/clouds/border | Weather vertices/time, cloud mesh, border transforms | Their relative order and blend/depth states are distinct. |
+| 16 | Translucent particles after translucent terrain | Particle quads with depth writes | Explicitly after translucent terrain so they do not hide glass/water behind them. |
+| 17 | Hand and first-person items | Hand projection/FOV, bob pose, glint, overlays | Separate projection; do not use world camera projection. |
+| 18 | Glowing entity outline | Glow mask, Sobel, blur X/Y, composite | Multi-target memory and pass graph; unsupported until implemented. |
+| 19 | Debug lines on top, crosshair and 3D HUD | Separate no-depth/hand projection, GUI state | Preserve exact HUD ordering and scaling. |
+| 20 | Screen effects and post chain | Frame screen quads, pack post, native post, TAA/FXAA | Each effect requires target ownership and deterministic order. |
+| 21 | Final LDR/HDR/frame-scale/readback/present | Target conversion, optional screenshot, Android surface | LDR GLES2 fallback must be explicit; handle swap failure/context loss. |
+
+The exact sub-order of shader-pack-specific passes is program-dependent; a
+generic GLES2 backend must not pretend to support unknown pack passes. The
+safe initial feature set is a documented vanilla subset with unsupported
+Frame flags rejected before the first clear.
+
+### 20.3 Resource/target lifetime rules
+
+- A pass may read a target only after the producing pass has completed.
+- A depth copy used by translucent/material/OIT stages must represent the
+  solid pass that actually ran, not a previous frame.
+- Mirror, outline, blur, TAA, screenshot and post targets are separately
+  budgeted; lazily allocated targets must be released on feature disable,
+  resize and context loss.
+- FBO completeness and texture format support must be checked at allocation.
+- If a target allocation fails, either select a predeclared lower tier before
+  frame begin or reject the feature; never continue with an incomplete FBO.
+- Every target is tagged with surface generation, size, format and feature
+  owner; stale-generation objects cannot be bound after EGL recreation.
+
+## 21. Entity, item, particle and material conversion ledger
+
+Pinned source: `gfx/entity_batch.rs` and `gfx.rs::draw_frame`.
+
+### 21.1 Ten upstream material groups and exact ordering
+
+| Group index | Overlay / class | Required draw semantics |
+|---:|---|---|
+| 0 | Ordinary entity quads | Standard entity lighting, atlas sampling, depth and blend. |
+| 1 | World text / polygon offset (35) | Depth bias toward camera; not ordinary entity depth. |
+| 2 | Breaking cracks (11) | Crack atlas and overlay blend. |
+| 3 | Translucent breaking cracks (12) | Separate alpha/depth behavior. |
+| 4 | Boat water mask (13) | Depth-only mask before translucent terrain. |
+| 5 | Energy swirl (34) | Scrolled UV; light bytes encode sprite origin and colour encodes size. |
+| 6 | Entity shadows (14) | Shadow-specific alpha and world placement. |
+| 7 | Translucent particles (15) | Draw after translucent terrain with depth writes as upstream requires. |
+| 8 | Translucent items (32) and glint items (33) | No-depth-write translucent item pass; preserve glint UV/phase. |
+| 9 | OIT entity marker (`1 << 24`) | Only with full OIT; includes translucent/emissive/eyes/breeze render types. |
+
+Additional streams are not members of those ten groups and must remain distinct:
+additive quads, first-person hand, see-through text, shadow-only entity quads,
+glowing entity mask, lightning, weather, clouds and celestial quads.
+
+### 21.2 Vertex and batch invariants
+
+- Entity `Vertex` is not the 24-byte terrain `TerrainVertex`; it carries
+  position, float UV, layer/overlay, colour, light, normal and glint UV.
+- Entity grouping is by consecutive runs, preserving run order inside each
+  material; a material migration must preserve the original per-run order.
+- HDR tier bits occupy the high layer bits and must survive material routing.
+- OIT uses bit 24 only when improved transparency is enabled; otherwise the
+  bit is ignored and the quad remains in the normal material path.
+- Additive dragon-eye quads can be moved into OIT group 9 with normal removed
+  and the additive overlay stripped; all other additive quads remain additive.
+- Shadow-only quads are appended at the combined buffer tail for pack shadow
+  rendering and must not leak into ordinary entity rendering.
+- Entity spans identify which pack programs consume each entity range; when a
+  pack handles entities, those spans are excluded from Horizon's own draw.
+
+### 21.3 Required entity migration files and tests
+
+The GLES2 replacement needs independent CPU batch conversion and GL draw
+modules, rather than extending the terrain VBO struct:
+`entity_vertex.rs`, `entity_batch.rs`, `entity_materials.rs`,
+`entity_renderer.cpp` and versioned entity span descriptors in the Frame ABI.
+Tests must cover all ten groups, mixed runs, empty runs, tier bits, OIT on/off,
+additive eyes, shadow-only tail, glint, see-through text, water mask and
+translucent particles after terrain. Pixel/ordering fixtures must compare
+against the pinned upstream behavior. Until that passes, any non-empty
+`entities`, `additive`, `hand`, `see_through`, `shadow_only` or
+`glowing` list must cause a pre-clear unsupported-feature error unless its
+specific pass is implemented.
+
+## 22. HUD, atlas, animation and resource-pack lifecycle
+
+### 22.1 HUD contract
+
+Upstream HUD preparation stages atlas patches, dynamic vertex data and
+uniforms before drawing. The renderer also supports a split draw range for
+menu blur, pack text and normal GUI. The GLES2 implementation must preserve:
+
+- dynamic font/glyph patches and bounds validation;
+- GUI scale, window scale, screenshot zoom and Android content rectangle;
+- per-run blend/depth states and vertex order;
+- crosshair, hotbar, screens, menus, tooltips, item icons, maps and text;
+- End portal and crumbling sprite effects;
+- glint alpha/ticks and animated atlas layers;
+- menu blur cache invalidation when radius, target size, world or surface
+  generation changes.
+
+### 22.2 Sprite animation contract
+
+Upstream animation uses tick-based frame sampling and optional interpolation
+in thousandths between current and next frames. Only visible section/LOD/
+shadow sprite layers are marked active when culling is enabled. GLES2 has no
+compute stage, so the accepted replacement is a bounded CPU patch list:
+calculate only changed frames, blend into reusable scratch, merge adjacent
+atlas rectangles where safe, and upload under the same per-frame byte/time
+budget as other texture updates. Animation state advances only after the
+corresponding patch is accepted; a failed upload must be retried without
+skipping frames.
+
+### 22.3 Resource-pack lifecycle cases
+
+The native atlas and terrain resources must be keyed by resource generation,
+not just texture dimensions. Acceptance fixtures must cover:
+
+1. Enter world with vanilla resources.
+2. Join server with no pack.
+3. Enable a server pack before joining.
+4. Enable a pack after joining.
+5. Replace pack while world remains loaded.
+6. Disconnect while pack download/decode/upload is pending.
+7. Dimension change while a pack is active.
+8. EGL context loss while pack atlas upload is pending.
+9. Return to vanilla resources and verify old pack textures are not reused.
+
+The known regression where enabling a server pack before joining can leave
+some server textures missing must be a dedicated negative/positive fixture.
+It is not sufficient to validate only that the terrain shader compiles or
+that vanilla atlas upload succeeds.
+
+## 23. EGL ownership, API-22 lifecycle and device acceptance
+
+### 23.1 Single-owner rule
+
+Exactly one event-thread owner may create, bind, mutate or destroy the EGL
+context, surface, GL program, texture, buffer, framebuffer and query objects.
+Worker threads may decode PNGs, parse resource metadata and mesh immutable
+CPU snapshots, but may not call GLES2 or retain raw GL object names. All
+cross-thread requests are immutable CPU descriptors with generation numbers.
+
+### 23.2 Lifecycle state machine
+
+| State/event | Required behavior | Forbidden behavior |
+|---|---|---|
+| No surface / initial open | Create display/config/context/surface on owner thread; query GLES version/extensions; compile/link baseline shaders; validate FBOs. | Creating GL objects from worker thread. |
+| Resume / surface available | Attach native window, create or recreate EGL surface, query physical/content size, increment surface generation. | Reusing surface-sized targets from old generation. |
+| Resize / content rect change | Update viewport and projection; recreate only size-dependent targets; retain reusable world buffers. | Full world reload for ordinary resize. |
+| Pause / surface lost | Stop frame submission, release EGLSurface, retain CPU state and bounded recoverable world resources. | Calling GL after context/surface is invalid. |
+| EGL_CONTEXT_LOST | Invalidate every GL name and target, recreate context, increment context generation, re-upload from bounded CPU recovery state. | Deleting stale names in the new context or presenting old-generation FBOs. |
+| Destroy / exit | Drain owner-thread GL commands, release objects, destroy surface/context/display in order. | Cross-thread teardown or blocking forever on a worker. |
+| Allocation/FBO failure | Return typed error; preserve old world state where possible; lower quality only via explicit predeclared tier. | Continue with incomplete framebuffer or partially swapped buffers. |
+
+### 23.3 Philips QM152E / Mali-450 acceptance matrix
+
+The project must not claim device support from desktop EGL or emulator-only
+results. Record actual device model, Android build, EGL vendor/version,
+GL_RENDERER, GL_VERSION, extension string, maximum texture size, max vertex
+attributes, framebuffer formats, precision range and available memory.
+
+Required tests:
+- API-22 ARMv7 install, cold launch, title, world creation and exit.
+- GLSL ES 1.00 compile/link for every enabled shader variant.
+- Terrain solid/cutout/translucent, water, glass, animated texture, lightmap,
+  fog, entities, items, particles, weather, sky, End and HUD.
+- Server resource-pack timing cases in §22.3.
+- Pause/resume, orientation/size change, surface destruction and context loss.
+- 30-minute movement through new chunks, dimension travel and repeated world
+  enter/exit.
+- Peak PSS/RSS, GL allocation estimates, VBO bytes, queue depth, upload bytes,
+  frame-time p50/p95/p99 and dropped-frame count.
+- No crash, OOM, missing textures, stale GL names, corrupted atlas, unbounded
+  memory growth or silent omission of unsupported frame features.
+
+A test report must attach raw logs, screenshots, GL capability dump, memory
+trace, source commit and APK SHA-256. Until a real QM152E report exists, the
+target-device acceptance item remains open even if all static checks pass.
+
+## 24. Final audit-to-implementation handoff checklist
+
+The audit is ready to drive implementation only when every row below has a
+named source anchor, replacement owner, patcher, verifier and acceptance test.
+This section is the explicit closure checklist; unchecked rows are real audit
+gaps, not implied approvals.
+
+| Workstream | Required concrete artifact | Closure condition |
+|---|---|---|
+| Game/Launcher ownership | Full field/method access ledger and desktop/Android selection proof | No Android Game/Launcher direct WGPU renderer field or device access remains. |
+| Frame ABI | C/Rust v1 headers, exact size/alignment/offset assertions, slice element layouts and lifetime rules | Rust and C++ independently verify every offset, stride, enum and overflow case. |
+| Pass graph | Per-pass input/output descriptor, target lifetime, state and order table | Every Frame field consumed or rejected before clear; all enabled passes have fixtures. |
+| Terrain | Full SectionMesh descriptor, metadata bridge, upload queue, resident eviction and retry | No lost visibility/block-entity/light/sprite/bounds/keep metadata; context recovery proven. |
+| Entity | Independent vertex ABI, ten material groups, spans, draw order and shaders | Positive/negative tests for every group and unsupported overlay. |
+| Shader coverage | 24-module entrypoint/binding/state mapping plus GLES2 source and compile tests | All enabled variants compile/link/run; unsupported variants rejected by capability. |
+| HUD/UI | Atlas patch, animation, screens/menu/text/crosshair/hotbar and transitions | Pixel fixtures and resize/context-loss tests pass. |
+| Effects | Sky, fog, lightmap, water, weather, lightning, border, outline and post | Each feature has an explicit implementation or typed rejection. |
+| Memory | Byte ownership/budget ledger for Java/native/CPU/GPU/driver and scratch | Measured peak PSS/RSS on target device within budget with headroom. |
+| EGL | Owner-thread state machine, generation invalidation and failure recovery | Context/surface loss stress passes on API 22/Mali-450. |
+| Build integration | Deterministic patchers, idempotence, clean checkout and fail-closed workflow | All patchers apply twice cleanly; tests pass; live gate only opens on full support. |
+| Runtime acceptance | Device matrix and reproducible evidence bundle | QM152E report and artifact hashes attached; no diagnostic probe represented as game. |
+
+No APK build or device test has been performed as part of this audit update.
+The sections above complete the source-level render, material, HUD, resource
+lifecycle and EGL inventories. They do not close implementation acceptance:
+ABI code, backend code, shader ports, patcher suite, target-device evidence and
+the live integration gate remain explicit work items.
