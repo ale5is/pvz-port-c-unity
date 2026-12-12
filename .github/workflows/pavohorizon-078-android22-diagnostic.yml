@@ -265,6 +265,9 @@ jobs:
       - name: Verify GLES2 lightmap updates reuse unchanged recovery data
         run: python3 tools/check_android5_lightmap_cache.py
 
+      - name: Verify GLES2 terrain visibility scratch is reused between frames
+        run: python3 tools/check_android5_gles2_visible_scratch.py
+
       - name: Audit the crate-level renderer backend boundary
         run: python3 tools/check_android5_render_crate_boundary.py "$RUNNER_TEMP/horizon-078"
 
