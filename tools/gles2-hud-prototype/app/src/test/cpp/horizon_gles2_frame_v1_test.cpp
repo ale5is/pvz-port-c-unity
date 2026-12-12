@@ -45,7 +45,7 @@ int main() {
     fields[1].payload.payload_bytes -= 4u;
     fields[34].payload.payload_bytes = kExpectedStrides[35u] - 1u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
-    fields[34].payload.payload_bytes = kExpectedStrides[35u];
+    fields[34].payload.payload_bytes = kExpectedStrides[35u] + 40u;
 
     FrameViewV1 view;
     assert(view.bind(&frame, 9u));
@@ -56,6 +56,22 @@ int main() {
     assert(hud_arena == payload && hud_arena_bytes == kExpectedStrides[35u]);
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
+    const std::uint8_t* nested_vertices = nullptr;
+    std::uint32_t nested_bytes = 0u;
+    assert(view.read_nested_span(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, 36u,
+        &nested_vertices, &nested_bytes));
+    assert(nested_vertices == payload + 88u && nested_bytes == 36u);
+    assert(!view.read_nested_span(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 89u, 1u, 36u, 36u,
+        &nested_vertices, &nested_bytes));
+    assert(!view.read_nested_span(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 120u, 1u, 36u, 36u,
+        &nested_vertices, &nested_bytes));
+    assert(view.read_nested_span(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 0u, 0u, 36u, 36u,
+        &nested_vertices, &nested_bytes));
+    assert(nested_vertices == nullptr && nested_bytes == 0u);
     float decoded_yaw = 0.0f;
     assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
     assert(decoded_yaw == expected_yaw);
