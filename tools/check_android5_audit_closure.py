@@ -35,6 +35,7 @@ REQUIRED_SECTIONS = [
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
     "## 31. Core WGSL uniform and vertex interface schema",
     "## 32. Exact depth, blend, cull and target state contract",
+    "## 33. Texture, framebuffer and sampler format contract",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
@@ -94,6 +95,10 @@ REQUIRED_EVIDENCE = [
     "360 bytes per quad",
     "44 bytes",
     "60-byte",
+    "GL_OES_rgb8_rgba8",
+    "GL_OES_depth_texture",
+    "glCheckFramebufferStatus",
+    "transactional replacement",
     "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
