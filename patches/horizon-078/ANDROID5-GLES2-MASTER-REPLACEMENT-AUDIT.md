@@ -3762,3 +3762,26 @@ Rust/C++ round-trip fixtures for those payloads, and a native
 `submit_frame_v1` transaction that consumes the validated view. The typed
 view and arena are foundations; they do not render a frame. Do not connect
 the Game dispatch or remove the fail-closed Loading handoff yet.
+
+
+## 43. ABI fixture boundary correction (2026-12-12)
+
+The generated Rust `FrameArena::new` constructor accepts pre-encoded opaque
+payloads. It validates descriptor shape, field order, value tags, strides,
+counts, alignment and aggregate memory bounds. It does **not** encode
+`crate::gfx::Frame`, validate the semantics of nested offsets, or establish
+that the payload bytes preserve the source frame.
+
+The prior test name `arena_owns_aligned_payloads_and_validates_complete_frame`
+could be read as proving more than it does. It is now named
+`abi_fixture_owns_aligned_payloads_and_validates_descriptor_shape_only`,
+and the constructor documentation explicitly limits its proof boundary.
+Zero-filled field payloads are ABI-layout fixtures only, never a valid
+substitute for a live Frame encoder.
+
+Change: commit
+[99ca6af1b9f98b991b1fd96e75d4b71238f8bb8c](https://github.com/ale5is/pvz-port-c-unity/commit/99ca6af1b9f98b991b1fd96e75d4b71238f8bb8c).
+
+This correction does not close Unit A. The field-specific Rust encoder,
+nested-record round trips, native Frame transaction and Game dispatch remain
+unimplemented. The fail-closed handoff stays enabled.
