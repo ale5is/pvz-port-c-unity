@@ -132,6 +132,13 @@ pub struct FrameArena {{
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NestedSliceRefV1 {{
+    pub offset: u32,
+    pub element_count: u32,
+}}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NestedSliceV1 {{
     pub offset: u32,
     pub element_count: u32,
@@ -308,7 +315,7 @@ impl FrameArena {{
 }}
 
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
-const COMPOSITE_FIELD_IDS: [u32; 6] = [35, 47, 48, 56, 58, 71];
+const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];
 
 /// Validates borrowed ABI memory before any GL mutation. The caller must ensure
 /// the descriptor and its field array remain readable for this synchronous call.
@@ -420,6 +427,14 @@ const _: () = {{
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    #[test]
+    fn nested_slice_wire_reference_is_eight_bytes() {{
+        assert_eq!(size_of::<NestedSliceRefV1>(), 8);
+        assert_eq!(align_of::<NestedSliceRefV1>(), 4);
+        assert_eq!(offset_of!(NestedSliceRefV1, offset), 0);
+        assert_eq!(offset_of!(NestedSliceRefV1, element_count), 4);
+    }}
 
     #[test]
     fn frame_descriptor_layout_is_stable() {{
