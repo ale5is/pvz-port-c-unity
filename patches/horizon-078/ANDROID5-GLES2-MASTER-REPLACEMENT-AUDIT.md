@@ -2635,3 +2635,69 @@ certified complete.
 Do not describe the audit as finished or start the one-shot implementation
 until every source-level box is checked. Do not run an APK build during this
 audit phase.
+
+
+## 29. Exact one-shot source replacement map
+
+This is the file-level implementation map for the pinned source. The first
+column is the source of truth; the second is the required replacement; the
+third states whether an existing patcher already performs it. A patcher that
+only creates an abstraction seam is not counted as implementing the renderer.
+
+| Pinned source file / owner | Required one-shot replacement and connection | Current patcher/status |
+|---|---|---|
+| `crates/horizon-client-render/src/gfx.rs::Frame<'a>, BorderDraw, Renderer::draw_frame` | Extract the CPU Frame into `frame.rs`; retain WGPU Renderer for desktop; connect a native Frame dispatcher that consumes every supported Frame field and runs the ordered GLES2 passes. | `renderer-frame-contract.py`, `renderer-frame-inputs.py` extract CPU inputs; no complete GLES2 Frame dispatcher exists. |
+| `crates/horizon-client-render/src/gfx.rs::Renderer::new/render/upload/clear_sections/remove_columns/queue_lods/upload_lods` | Keep WGPU implementation desktop-only; replace Android calls with one Game-owned `GameRenderBackend` backed by the event-thread Runtime. | API/trait patchers create seams; Game still has direct WGPU field reads and the Loading-to-Game guard remains fail-closed. |
+| `crates/horizon-client/src/game.rs::Game.renderer` | Own one object-safe backend for the entire Ready lifetime; route world construction, render, upload, eviction, LOD, queries, metrics, lifecycle and shutdown through it. | `renderer-game-object.py` changes the owner slot; full native implementation/dispatch is not complete. |
+| `crates/horizon-client/src/game.rs::Loading::prepare_renderer/resumed/draw/finish` | Keep CPU preparation on workers; create/resume EGL only on the event thread; draw loading HUD; atomically transfer the same Runtime into Game; on failure retain a defined no-surface state and never fall back to WGPU on Android GLES2. | `renderer-loading-gles2.py` routes loading HUD/lifecycle and deliberately rejects finish until the complete Game Frame graph exists. |
+| `crates/horizon-client/src/android/launcher.rs` and `launcher_pages.rs` | Launcher OpenGL selection creates native Runtime; draw pages, touch dimensions, activation, suspend/resume and return-to-Launcher use the same event-thread owner and explicit surface handoff. | `launcher-gles2-ui.py` covers a HUD/UI subset; verify full input, modal, atlas and lifecycle coverage before acceptance. |
+| `crates/horizon-client/src/android/gles2_egl.rs` | Rust owner for EGL Runtime, native handle, context/window generations, per-call generation checks, CPU recovery cache and typed error propagation. | `gles2-native-build.py` generates the module and native link; the Runtime exists but is not yet Game-owned/fully connected. |
+| `crates/horizon-android/gles2-native/horizon_egl_owner.{h,cpp}` | Sole EGL owner: API-22 ES2 config, surface attach/detach, context-loss classification, owner-thread enforcement, swap/present and teardown. | Existing native owner covers the probe/runtime lifecycle; application callbacks and full Game owner handoff remain to be connected. |
+| `crates/horizon-android/gles2-native/horizon_gles2_bridge.{h,cpp}` | Versioned C ABI, typed errors, Frame descriptor validation, synchronous borrowed-input consumption, owned-copy rules, no Rust references crossing C. | Existing bridge exposes terrain/HUD calls; the proposed Frame ABI is not implemented or layout-asserted. |
+| `crates/horizon-client-render/src/mesher.rs::TerrainVertex/SectionMesh` | Convert exact 24-byte terrain vertices plus all SectionMesh metadata; preserve six side ranges, translucent ranges, visibility, block entities, lights, sprite layers, bounds and keep semantics. | `gles2-terrain-adapter.py` handles CPU vertex/atlas conversion; metadata-complete upload and Game streaming integration remain incomplete. |
+| `crates/horizon-client-render/src/mesher.rs::Vertex` and `gfx/pack_draw.rs::EntitySpan` | Separate 44-byte entity ABI and material-run conversion; preserve order, overlays, HDR tiers, glint UVs, normal/light and pack span ownership. | Existing entity adapter covers selected overlays; complete material and shader-pack paths are not implemented. |
+| `crates/horizon-client-render/src/hud.rs::HudBatch/HudVertex/Blend`, `font.rs::Patch` | Upload glyph patches before draw; preserve vertex order, GUI scale, text flag, glint UV, all Blend modes, scissor/depth and End portal fill. Keep `inline_profiles` resolved by Game before native submission. | `gles2-hud-adapter.py` and loading/launcher patchers cover a subset; full HUD parity and all blend fixtures remain open. |
+| `crates/horizon-client-render/src/sprites.rs` and `font.rs` | One atlas owner with explicit dimensions/gutters, texture generation, animation dirty rectangles, font patch bounds and context-loss replay. | Atlas/animation helpers exist; full live Game/resource-pack ownership and recovery are not proven. |
+| `crates/horizon-client-render/src/light.rs` and `gfx.rs::update_lightmap` | Derive the 16x16 RGBA lightmap from the same Frame/game inputs; update only on changed pixels and retain bounded recovery bytes. | CPU lightmap cache helper exists; Game-driven frame connection and parity fixtures remain open. |
+| `crates/horizon-client-render/src/environment.rs::Sky`, `fog.rs::FogData`, `gfx.rs::draw_frame` | Sky clear, dimension skybox, blocked sky, sunrise, dark disc, fog modes and far-depth sky ordering; support ordinary Overworld before claiming playable. | No complete native sky/fog pass; current partial transaction rejects sky/fog cases. |
+| `crates/horizon-client-render/src/gfx.rs::draw_frame` + `gfx/terrain_source.rs` | Solid/cutout terrain, six-side culling, atlas sampling, alpha cutoff, fog/lightmap, LOD and translucent ordering with the exact pass state. | Native terrain subset exists; global translucent order, cave graph, full metadata and full material parity remain incomplete. |
+| `crates/horizon-client-render/src/gfx.rs::entity_batch.rs`, `entity_source.rs`, `entity.wgsl` | Implement all mandatory vanilla entity/item/particle material groups and ordered passes, including text, cracks, water mask, shadows, swirl, glint and hand. | Selected passes exist; complete entity/material/frame pass graph remains incomplete. |
+| `crates/horizon-client-render/src/weather.rs`, `clouds.rs`, `gfx/lightning.rs` | Dedicated weather, cloud and lightning geometry/time passes with bounded retained buffers and correct blend/depth order. | Frame inputs are inventoried; no complete native passes are connected. |
+| `crates/horizon-client-render/src/screen_effects.rs`, `border_render.rs`, `gfx/pack_uniforms.rs`, `gfx/pack_draw.rs` | Implement screen overlays and border; explicitly reject shader packs until their uniforms, entity spans, shadows and post stages are supported. | Owner/rejection policy documented; complete screen/border passes and pack gating are not fully implemented. |
+| `crates/horizon-client-render/src/post_chain.rs` and WGSL post modules | Either implement a finite supported set with target lifetime/format tests or reject every request before clear. | No full GLES2 post-target graph; keep non-empty chains unsupported. |
+| `tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp`, `gles2_hud_renderer.cpp` | Extract reusable native renderers into the Android cdylib; add separate native Frame/pass scheduler and shader programs without changing WGPU desktop. | `gles2-native-build.py` copies existing terrain/HUD C++; no complete native Frame renderer source exists. |
+| `patches/horizon-078/gles2-terrain.vert`, `gles2-terrain-solid.frag`, `gles2-terrain-translucent.frag` and embedded shader strings | Maintain one source of truth for GLSL ES 1.00 variants; compile/link every required program and validate runtime extensions/precision on Mali-450. | Terrain shaders compile in native checks; no full 24-module replacement ledger/program suite exists. |
+
+### 29.1 Required patcher dependency order
+
+The existing workflow order is the authoritative order for the preparatory
+patchers: API-22/platform split; EGL/native bridge; HUD and terrain CPU
+adapters; Frame/type/backend API extraction; Game dispatch/lifecycle/query/
+capability/feature/streaming/Lod adapters; native composite backend; frustum
+and opaque context; Launcher/loading UI; Game owner object. Reordering these
+steps can invalidate anchors or produce a trait that does not match Runtime.
+
+The one-shot implementation must add the missing renderer work before
+removing the existing fail-closed Loading::finish guard. In particular, the
+following new implementation units are required and do not currently exist
+as complete patchers/modules:
+
+1. A generated Frame ABI header plus Rust serializer and paired ARMv7 layout
+   assertions for every field and nested record.
+2. A native GLES2 Frame/pass scheduler consuming the ABI packet and owning
+   all required render targets/state transitions.
+3. Complete GLSL ES 1.00 programs and fixtures for every pass in the declared
+   first playable profile; unsupported shader-pack/OIT/HDR/post paths remain
+   explicit capability failures.
+4. A metadata-complete terrain/LOD residency transaction wired to Game's
+   existing pending upload and unload policy.
+5. A complete entity/material converter and native draw dispatch for all
+   vanilla groups required by the first playable profile.
+6. Sky/fog, screen/HUD/text, weather/clouds/lightning and dimension lifecycle
+   passes required for ordinary vanilla gameplay.
+7. A single Loading/Launcher/Game event-thread Runtime handoff with failure
+   rollback and desktop WGPU regression checks.
+
+Do not treat the preparatory patcher chain as a complete migration recipe
+until these seven implementation units have exact APIs, field mappings,
+state/order contracts and fixtures added to this audit.
