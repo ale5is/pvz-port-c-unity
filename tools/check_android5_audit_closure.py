@@ -74,6 +74,8 @@ REQUIRED_EVIDENCE = [
     "139 group/binding",
     "terrain.wgsl",
     "entity.wgsl",
+    "source vertex stride inventory",
+    "paired Rust/C++ assertions",
 ]
 
 REQUIRED_FILES = [
@@ -122,6 +124,8 @@ def main() -> None:
         fail("Frame source schema must contain exactly 71 fields")
     if len(schema.get("nested_types", [])) != 24:
         fail("Frame source schema must contain all 24 nested payload records/enums")
+    if len(schema.get("layout_assertions", [])) != 7:
+        fail("Frame source schema must contain all 7 vertex stride assertions")
     if not WGSL_SCHEMA.is_file():
         fail("missing pinned runtime WGSL source inventory")
     try:
@@ -145,6 +149,7 @@ def main() -> None:
         "Android 5 GLES2 audit inventory integrity: PASS "
         f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
         f"71 Frame fields + {len(schema['nested_types'])} nested types + "
+        f"{len(schema['layout_assertions'])} vertex strides + "
         f"{len(modules)} WGSL modules; pinned upstream {PIN}). "
         "Migration readiness remains OPEN per section 28; no compilation performed."
     )
