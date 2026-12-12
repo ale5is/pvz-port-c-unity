@@ -36,6 +36,7 @@ REQUIRED_SECTIONS = [
     "## 31. Core WGSL uniform and vertex interface schema",
     "## 32. Exact depth, blend, cull and target state contract",
     "## 33. Texture, framebuffer and sampler format contract",
+    "## 34. Render-target lifetime and aliasing map",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
@@ -99,6 +100,10 @@ REQUIRED_EVIDENCE = [
     "GL_OES_depth_texture",
     "glCheckFramebufferStatus",
     "transactional replacement",
+    "World depth",
+    "OIT bounds/transmittance/accumulation",
+    "TAA history previous/next",
+    "On allocation failure",
     "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
