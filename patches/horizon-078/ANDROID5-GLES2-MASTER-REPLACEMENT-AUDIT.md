@@ -2712,7 +2712,7 @@ state/order contracts and fixtures added to this audit.
 ## 30. Exact pinned runtime WGSL entry-point and binding inventory
 
 A machine-readable source inventory now records all 24 runtime modules,
-entry-point stages/names, group/binding numbers, variable names/types,
+entry-point stages/names, exact parameter/return signatures, group/binding numbers, variable names/types,
 source line counts and GLES2-incompatible feature markers:
 `patches/horizon-078/android5-wgsl-source-inventory.json`.
 `tools/check_android5_wgsl_source_inventory.py` re-reads the pinned upstream
