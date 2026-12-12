@@ -3726,3 +3726,39 @@ runs. The diagnostic APK was not built.
 This closes the first native ABI foundation milestone only. It does not
 close the complete Android 5 GLES2 migration or authorize removing the
 fail-closed Game handoff guard.
+
+
+## 42. Frame v1 typed access and host Rust compilation milestone (2026-12-12)
+
+The ABI foundation now includes the next layer needed by the eventual pass
+scheduler:
+
+- C++ `FrameFieldId` enumerates the 71 wire fields; CI compares every
+  enumerator and numeric ID against the JSON schema.
+- `FrameViewV1` binds only after full descriptor validation and provides
+  checked scalar and slice access without aliasing casts for scalar reads.
+  It retains a borrowed pointer and must not outlive the Frame packet.
+- Native tests cover scalar decode, typed array access, empty slices,
+  stale generation, malformed field metadata, count semantics and byte caps.
+- Rust `NestedArenaBuilder` writes 8-byte-aligned nested slices and
+  length-prefixed UTF-8; `FrameArena` retains the backing storage and
+  descriptor pointers for the complete synchronous call.
+- The Rust native-owner patcher exposes a validation method tied to the
+  active EGL owner thread and generation, with checked u64-to-u32 conversion.
+
+**Verified CI:**
+
+- [Native renderer checks — run 49038145175](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49038145175): success. ARMv7/API-22 NDK native compilation, embedded GLSL compilation/checks, schema/field-ID parity, Frame v1 descriptor and typed-view tests, renderer/HUD/terrain checks, glint and LOD tests all passed.
+- [Audit closure and Rust ABI fixture — run 49038121311](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49038121311): success. The patcher-generated Rust module compiled with stable `rustc`; its arena/layout/nested-payload tests passed, and idempotence/overwrite-protection fixtures passed.
+
+The Rust module compile above is a host compile of the generated module. The
+manual ARMv7 Rust target validation job is still skipped; it must verify
+`repr(C)` size/alignment/offset assertions on the actual
+`armv7-linux-androideabi` target and compile the full Horizon cdylib.
+
+**Still missing before Game integration:** a field-specific encoder from
+`crate::frame::Frame` for all 71 fields and every nested record, cross-language
+Rust/C++ round-trip fixtures for those payloads, and a native
+`submit_frame_v1` transaction that consumes the validated view. The typed
+view and arena are foundations; they do not render a frame. Do not connect
+the Game dispatch or remove the fail-closed Loading handoff yet.
