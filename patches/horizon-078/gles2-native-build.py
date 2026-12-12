@@ -784,14 +784,17 @@ impl Backend {
     pub(crate) fn validate_frame_v1(
         &self,
         frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
-        expected_window_generation: u32,
+        generation: WindowGeneration,
     ) -> Result<(), String> {
         let _handle = self.check_owner()?;
+        if self.active_generation != Some(generation) {
+            return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
+        }
         let mut error_field_id = 0u32;
         let code = unsafe {
             pavo_gles2_validate_frame_v1(
                 frame as *const _ as *const c_void,
-                expected_window_generation,
+                generation.get(),
                 &mut error_field_id,
             )
         };
