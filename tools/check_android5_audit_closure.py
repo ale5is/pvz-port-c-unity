@@ -23,6 +23,9 @@ REQUIRED_SECTIONS = [
     "## 22. HUD, atlas, animation and resource-pack lifecycle",
     "## 23. EGL ownership, API-22 lifecycle and device acceptance",
     "## 24. Final audit-to-implementation handoff checklist",
+    "## 25. Closed interface decisions: ABI, Frame dispatch and shader ownership",
+    "## 26. External acceptance evidence (not source-audit gaps)",
+    "## 27. Audit closure declaration",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -38,12 +41,27 @@ REQUIRED_EVIDENCE = [
     "every Frame field",
     "positive and negative",
     "No APK build or device test",
+    "PavoSliceV1",
+    "PavoFrameFieldV1",
+    "PavoGles2FrameV1",
+    "ARMv7 offsets",
+    "gfx/frame_gen/optical_flow.wgsl",
+    "world_post.wgsl",
+    "transactional",
+    "Philips QM152E installation",
 ]
 
 REQUIRED_FILES = [
     "patches/horizon-078/renderer-game-dispatch.py",
     "patches/horizon-078/renderer-game-lifecycle.py",
     "tools/check_android5_frame_field_inventory.py",
+    "tools/check_android5_frame_contract.py",
+    "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
+    "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
+    "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md",
+    "patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md",
+    "patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md",
+    "patches/horizon-078/ANDROID5-RENDERER-CALLSITE-INVENTORY.md",
     ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
 ]
 
