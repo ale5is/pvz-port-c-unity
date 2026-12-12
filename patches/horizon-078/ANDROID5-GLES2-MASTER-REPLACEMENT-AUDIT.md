@@ -445,3 +445,127 @@ by a checker.
   FPS/RAM measurements, or Philips TV gameplay.
 - No source implementation, gameplay behavior, hotbar, or desktop WGPU path
   was changed by this audit update.
+
+
+## 9. One-pass implementation handoff — exact workflow and remaining seams
+
+This section was checked against the complete repository directory listings and
+the current `.github/workflows/pavohorizon-078-android22-diagnostic.yml`
+(456 lines). It records the deterministic patch order and the remaining
+integration work so implementation does not need another discovery pass.
+
+### 9.1 Existing workflow patch order (preserve this dependency order)
+
+The workflow currently applies these transformations in this order. A change
+to an earlier contract requires re-running every downstream patcher/checker
+from a clean pinned checkout; do not test by applying only the final patcher.
+
+| Workflow lines | Patcher(s) | Required verification |
+|---|---|---|
+| 110-111 | `platform-dependency-split.py` | `check_android5_platform_dependencies.py` |
+| 115-119 | `gles2-egl-diagnostics.py`; `gles2-native-build.py` | EGL diagnostics, native link and renderer checks |
+| 123-124 | `gles2-probe-bootstrap.py` | `check_android5_gles2_probe.py` |
+| 137-145 | `gles2-hud-adapter.py`; `gles2-terrain-adapter.py`; `renderer-hud-boundary.py` | terrain animation buffers, HUD atlas/animation, lightmap |
+| 148-160 | `renderer-gles2-event-thread.py`; `renderer-frame-contract.py`; `renderer-frame-inputs.py`; `renderer-types-crate.py` | event-thread ownership, Frame contract/family, render-types crate |
+| 165-178 | `renderer-backend-api.py`; `renderer-terrain-api.py`; `renderer-unified-backend.py`; `renderer-frame-family-neutral.py` | backend API, terrain API, unified backend, family-neutral contract |
+| 182-214 | `renderer-game-dispatch.py`; `renderer-game-lifecycle.py`; `renderer-debug-timing.py`; `renderer-query-api.py`; `renderer-metrics-api.py`; `renderer-capabilities-api.py`; `renderer-feature-api.py`; `renderer-visible-block-entities.py` | each matching dispatch/query/metrics/capability/feature checker |
+| 219-244 | `renderer-lod-api.py`; `renderer-unified-lod-backend.py`; `gles2-native-stream-adapter.py`; `gles2-native-lod-queue.py`; `renderer-native-game-backend.py`; `renderer-frustum-api.py`; `renderer-frustum-followup.py`; `renderer-opaque-context.py` | LOD, native stream, native backend, frustum and replacement-context checks |
+| 251-258 | `launcher-gles2-ui.py`; `renderer-loading-gles2.py`; `renderer-game-object.py` | Game owner checker and Loading/Launcher lifecycle checks |
+| 281-285 | no patcher: final ownership/integration gate | `check_android5_event_thread_ownership.py`, tooling integrity and `check_android5_live_renderer_integration.py` |
+| 316-362 | native and Rust regression tests | render types, atlas, HUD, terrain, GLSL ES 1.00, native ABI, limits, LOD recovery |
+| 368-374 | Android ARMv7/API22 Rust checks | `cargo check` for client and Android cdylib |
+
+Important: the existing workflow is already capable of running many
+compile/static tests. Its diagnostic APK step is explicitly conditional and
+labels the artifact as an EGL/GLES2 surface probe, not a playable game. Do not
+change its description or call that APK a gameplay build.
+
+### 9.2 Remaining code seams — exact responsibility and acceptance
+
+| Seam | Current code boundary | Required code change | Acceptance condition |
+|---|---|---|---|
+| Runtime as Game backend | `renderer-native-game-backend.py` installs API adapters and WGPU implementations; `renderer-game-object.py` changes Game to an object-safe owner. The GLES2 Runtime is not yet a proven implementation of the complete `GameRendererBackend`. | Implement the full object-safe Game trait for Runtime, including frame, resize, suspend/recreate/release, screenshot/metrics/query/feature, HUD, terrain, LOD and capability methods. Return explicit errors for unsupported features. | Game can own one Runtime from Loading handoff; Android Game path contains no concrete WGPU renderer access. WGPU implementation remains selected on desktop. |
+| Loading-to-Game transfer | `renderer-loading-gles2.py` creates and uses GLES2 for Loading HUD, but its postconditions still name the missing complete native Frame pass graph and event-thread handoff. | Move the same Runtime handle/owner into Game; do not create a second EGL context or move it through the Loading worker. Make transfer single-use and generation-checked. | A single EGL owner identity and generation are observable before and after handoff; no worker owns EGL/GL. |
+| Complete live frame | `gles2-native-build.py::render_terrain_and_hud` is a partial transaction with fail-closed checks. | Replace the partial function with a staged frame transaction: validate all capabilities first; prepare CPU frame resources; clear; render all ordered world passes; draw HUD; present once; report frame result. No early clear before capability validation. | A real captured Game Frame exercises every non-empty pass and returns success only after present; any unsupported field returns an error before touching the current backbuffer. |
+| Game state services | Pinned Game code still consumes WGPU renderer services directly (shader pack, screenshots, diagnostics, query/capability/metrics, surface state and resource rebuild). | Migrate every callsite to the backend API and inventory it with a checker. Do not replace services with fake defaults. | Checker finds no Android-path direct WGPU access; service behavior is either implemented or capability-gated. |
+| Frame data bridge | `renderer-frame-inputs.py` and `gles2-native-build.py` currently cover only a subset of full Frame data. | Add explicit native CPU-side representations for all Frame groups in §8.2; validate lengths, finite floats, enum/range values, index counts and ownership before crossing FFI. | ABI contract tests round-trip every field group and reject malformed pointers/counts. |
+| Section fade / cave visibility | Guards are in `gles2-native-build.py`; C++ bridge currently lacks section age/visibility inputs. | Add first-upload timestamps keyed by section identity, preserve timestamps across remesh, reset on eviction/world generation, compute fade from Frame duration, pass visibility per section to shader. Separately port upstream cave graph and worker-safe change propagation. | Golden CPU tests match upstream visibility/fade values; stale generations cannot revive old visibility. Until then retain both guards. |
+| Entity and effects path | `entity_batch.rs` upstream groups ten ordered materials; native terrain renderer is not an entity renderer. | Add dedicated GLES2 entity/effect renderer(s) with separate retained buffers, material grouping, texture/overlay mapping, depth/blend/cull state restoration and per-pass caps. Include block entities, particles, weather, clouds, lightning, hand and outlines. | Per-material ordering tests plus image comparisons against WGPU reference frames for each pass family. |
+| Atlas/lightmap/HUD | HUD prototype and adapters exist; Game must supply live batches and atlas updates through Runtime. | Unify the HUD/atlas transaction with Game backend ownership; ensure texture updates and GL object creation happen only on owner thread; retain CPU source for context recreation. | Loading and live Game HUD share one context generation; animation time and incremental glyph/atlas patches survive resize/recovery. |
+| Memory / 1 GB target | Streaming and queue contracts exist, but full GPU residency and frame scratch are not yet proven against 1 GB system memory. | Enforce explicit CPU/GPU byte budgets, bounded queue counts, maximum section and atlas sizes, evict-before-allocate, reuse scratch and avoid duplicate full mesh copies. | Stress test records peak RSS/GPU allocation under world travel and repeated context loss; allocation failure preserves old world and recovers without OOM. |
+| Shader-pack compatibility | Frame includes pack inputs/spans, but native GLES2 has no equivalent full shader-pack pipeline. | Declare GLES2 pack capability matrix; do not pretend WGPU packs can run unchanged. Provide deterministic user-facing unsupported-pack behavior or a separately specified ES2 pack path. | Each pack feature is either validated on GLES2 or rejected before rendering; no silent shader substitution. |
+
+### 9.3 One-pass edit grouping (implementation batches)
+
+The full implementation is one coordinated migration, but edits must be staged
+in dependency order inside the same branch so each batch has a coherent compile
+boundary:
+
+**Batch A — ownership and backend completeness**
+- Modify `renderer-native-game-backend.py`, `renderer-game-object.py`,
+  `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`,
+  `renderer-loading-gles2.py`, `renderer-gles2-event-thread.py`.
+- Add or extend API types in `renderer-backend-api.py`,
+  `renderer-capabilities-api.py`, `renderer-query-api.py`,
+  `renderer-metrics-api.py`, `renderer-feature-api.py`,
+  `renderer-opaque-context.py`.
+- Extend all corresponding checkers; prove desktop WGPU selection is unchanged.
+
+**Batch B — complete frame model and FFI**
+- Modify `renderer-frame-contract.py`, `renderer-frame-family-neutral.py`,
+  `renderer-frame-inputs.py`, `gles2-native-build.py`,
+  `horizon_gles2_bridge.h/.cpp`, and native renderer headers/sources.
+- Define versioned ABI structs for camera, fog, sky, terrain visibility,
+  entities/materials, weather/effects, HUD and post-processing; use explicit
+  counts/strides and generation IDs. Avoid passing Rust-owned Vec internals.
+- Add FFI validation tests and shader contract checks.
+
+**Batch C — scene rendering parity**
+- Extend `gles2_terrain_renderer.cpp/.h` and add separate native modules for
+  sky, entity/effect and screen/post passes; update `CMakeLists.txt`,
+  `horizon_gles2_bridge.cpp/.h`, and embedded shader checks.
+- Implement pass state setup/restore, ordering, depth, blending, culling,
+  texture units, GLES2 precision and maximum texture/vertex limits.
+- Keep unsupported features rejected until each pass has parity tests.
+
+**Batch D — streaming, LOD, visibility and recovery**
+- Modify `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`,
+  `renderer-lod-api.py`, `renderer-unified-lod-backend.py`,
+  `gles2-native-build.py`, C++ terrain adapter/renderer and EGL owner.
+- Preserve mesh ownership, retries, section generations, cave graph,
+  per-section fade, LOD transitions, column eviction and context recovery.
+- Add deterministic stress and context-loss tests.
+
+**Batch E — Game services, HUD, compatibility and resource limits**
+- Modify `renderer-hud-boundary.py`, `gles2-hud-adapter.py`,
+  `renderer-visible-block-entities.py`, Game callsite patchers and Android
+  dependency/build patchers.
+- Migrate all direct WGPU services; implement HUD/atlas/lightmap/font,
+  screenshot, metrics and capability policy; cap memory and disable only
+  explicitly unsupported optional features with visible diagnostics.
+- Keep audio/network/gameplay behavior intact unless Android API 22 itself
+  requires a narrowly scoped compatibility shim.
+
+### 9.4 Final acceptance gates before the first playable APK
+
+All conditions are mandatory:
+
+1. Patchers apply cleanly to the exact pinned upstream commit from a fresh
+   checkout and are idempotence-tested where designed.
+2. All static checker scripts pass, including the live integration gate.
+3. Rust unit tests and C++ native tests pass; GLSL ES 1.00 shaders compile.
+4. ARMv7 `cargo check` passes for `horizon-client` and
+   `horizon-android`; native CMake link uses API 22 and GLES2 only.
+5. A complete live Game Frame can render every pass family; no fail-closed
+   guard is removed merely to make Loading transition.
+6. Context-loss tests recreate all GL resources from CPU-owned state and
+   render again without stale handles.
+7. A low-memory stress run verifies bounded allocations and no duplicate
+   mesh retention.
+8. Only then create a separately labelled playable APK and test it on the
+   target Philips QM152E. A diagnostic probe APK is not accepted as proof.
+
+The requested single-pass delivery means these batches are completed in order
+on the same branch before handing off the result. It does not mean skipping
+intermediate verification or claiming device compatibility without a device
+run.
