@@ -61,9 +61,8 @@ elif impl_replacement not in source:
     raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
 
 old_clear = "            r.clear_sections(self.world.layout());"
-new_clear = """            if let Err(error) = GameRendererBackend::clear_sections(r, self.world.layout()) {
-                log::warn!("Horizon: renderer section clear deferred after world transition: {error}");
-            }"""
+new_clear = """            GameRendererBackend::clear_sections(r, self.world.layout())
+                .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;"""
 if old_clear in source:
     count = source.count(old_clear)
     if count != 3:
@@ -129,6 +128,8 @@ if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") !
     raise SystemExit("Expected all three world/dimension clears to use GameRendererBackend")
 if "r.clear_sections(self.world.layout())" in source:
     raise SystemExit("A concrete WGPU section-clear call remains in Game")
+if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") != 3:
+    raise SystemExit("World/dimension section-clear failures must propagate; stale previous-dimension meshes must never be rendered")
 
 game.write_text(source, encoding="utf-8")
 print("Game now owns an object-safe renderer slot; WGPU remains its only installed backend until GLES2 implements the complete Frame contract.")
