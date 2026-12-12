@@ -108,11 +108,25 @@ inline FrameValidation validate_frame(
 #if UINTPTR_MAX == UINT32_MAX
 static_assert(sizeof(PavoSliceV1) == 16, "ARMv7 PavoSliceV1 size");
 static_assert(alignof(PavoSliceV1) == 4, "ARMv7 PavoSliceV1 alignment");
+static_assert(offsetof(PavoSliceV1, data) == 0, "ARMv7 slice data offset");
+static_assert(offsetof(PavoSliceV1, element_count) == 4, "ARMv7 slice count offset");
+static_assert(offsetof(PavoSliceV1, element_stride) == 8, "ARMv7 slice stride offset");
+static_assert(offsetof(PavoSliceV1, element_type) == 12, "ARMv7 slice type offset");
 static_assert(sizeof(PavoFrameFieldV1) == 24, "ARMv7 PavoFrameFieldV1 size");
 static_assert(alignof(PavoFrameFieldV1) == 4, "ARMv7 PavoFrameFieldV1 alignment");
+static_assert(offsetof(PavoFrameFieldV1, field_id) == 0, "ARMv7 field ID offset");
+static_assert(offsetof(PavoFrameFieldV1, value_type) == 4, "ARMv7 value type offset");
+static_assert(offsetof(PavoFrameFieldV1, payload) == 8, "ARMv7 field payload offset");
 static_assert(sizeof(PavoGles2FrameV1) == 48, "ARMv7 PavoGles2FrameV1 size");
 static_assert(alignof(PavoGles2FrameV1) == 8, "ARMv7 PavoGles2FrameV1 alignment");
+static_assert(offsetof(PavoGles2FrameV1, struct_size) == 0, "ARMv7 struct size offset");
+static_assert(offsetof(PavoGles2FrameV1, abi_version) == 4, "ARMv7 ABI version offset");
+static_assert(offsetof(PavoGles2FrameV1, window_generation) == 8, "ARMv7 generation offset");
 static_assert(offsetof(PavoGles2FrameV1, frame_id) == 16, "ARMv7 frame_id offset");
+static_assert(offsetof(PavoGles2FrameV1, drawable_width) == 24, "ARMv7 width offset");
+static_assert(offsetof(PavoGles2FrameV1, drawable_height) == 28, "ARMv7 height offset");
+static_assert(offsetof(PavoGles2FrameV1, field_count) == 32, "ARMv7 field count offset");
+static_assert(offsetof(PavoGles2FrameV1, frame_flags) == 36, "ARMv7 frame flags offset");
 static_assert(offsetof(PavoGles2FrameV1, fields) == 40, "ARMv7 fields offset");
 #endif
 
