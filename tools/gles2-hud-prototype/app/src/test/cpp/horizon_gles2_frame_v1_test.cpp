@@ -32,6 +32,17 @@ int main() {
     frame.fields = fields;
     assert(validate_frame(&frame, 9u));
 
+    frame.struct_size += 4u;
+    assert(validate_frame(&frame, 9u).error == FrameError::BadStructSize);
+    frame.struct_size = sizeof(frame);
+    frame.field_count = kFieldCount - 1u;
+    assert(validate_frame(&frame, 9u).error == FrameError::BadFieldCount);
+    frame.field_count = kFieldCount;
+    const auto* saved_fields = frame.fields;
+    frame.fields = nullptr;
+    assert(validate_frame(&frame, 9u).error == FrameError::NullFields);
+    frame.fields = saved_fields;
+
     assert(validate_frame(nullptr, 9u).error == FrameError::NullFrame);
     assert(validate_frame(&frame, 8u).error == FrameError::StaleWindow);
     frame.abi_version = 2u;
@@ -46,13 +57,33 @@ int main() {
     fields[4].value_type++;
     assert(validate_frame(&frame, 9u).error == FrameError::WrongValueType);
     fields[4].value_type = kExpectedValueTypes[5];
+    fields[4].payload.element_type++;
+    assert(validate_frame(&frame, 9u).error == FrameError::WrongValueType);
+    fields[4].payload.element_type = fields[4].value_type;
+    fields[4].payload.element_count = 2u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+    fields[4].payload.element_count = 1u;
     fields[4].payload.element_stride = 0u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[4].payload.element_stride = kExpectedStrides[5u];
     fields[4].payload.element_count = kMaxFieldBytes / 4u + 1u;
     assert(validate_frame(&frame, 9u).error == FrameError::FieldTooLarge);
     fields[4].payload.element_count = 1u;
+    fields[4].payload.data = reinterpret_cast<const void*>(
+        reinterpret_cast<std::uintptr_t>(payload) + 4u);
+    assert(validate_frame(&frame, 9u).error == FrameError::MisalignedPayload);
     fields[4].payload.data = nullptr;
     assert(validate_frame(&frame, 9u).error == FrameError::NullPayload);
+    fields[4].payload.data = payload;
+
+    fields[17].payload.element_count = 2u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+    fields[17].payload.element_count = 0u;
+
+    fields[0].payload.element_count = kMaxFieldBytes / kExpectedStrides[1];
+    fields[1].payload.element_count = kMaxFieldBytes / kExpectedStrides[2];
+    assert(validate_frame(&frame, 9u).error == FrameError::FrameTooLarge);
+    fields[0].payload.element_count = 1u;
+    fields[1].payload.element_count = 1u;
     return 0;
 }
