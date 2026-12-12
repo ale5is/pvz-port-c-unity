@@ -2405,7 +2405,7 @@ explicit little-endian scalar fields and bounded slices:
   is 10 F32 values (40 serialized bytes); both are serialized field-by-field,
   not copied as Rust struct memory.
 - `HudBatch.inline_profiles` is CPU/UI metadata, not a renderer buffer:
-  upstream `Game::build_hud` calls `resolve_inline_profiles` before returning
+  upstream `Game::hud` calls `resolve_inline_profiles` before returning
   the batch. Keep that resolution on the Rust/Game side and do not send profile
   JSON across the native ABI. This is verified at
   `crates/horizon-client/src/game.rs` around the batch return.
