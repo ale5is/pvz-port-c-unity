@@ -58,6 +58,17 @@ int main() {
     std::uint32_t debug_line_count = 0u;
     assert(view.read_array(FrameFieldId::DebugLines, &debug_lines, &debug_line_count));
     assert(debug_line_count == 1u && debug_lines != nullptr);
+    // Dynamic-light and End-portal entries are both 16 bytes but are not
+    // interchangeable ABI records.
+    const std::array<float, 4>* dynamic_lights = nullptr;
+    std::uint32_t dynamic_light_count = 0u;
+    assert(view.read_array_typed(
+        FrameFieldId::DynamicLights, kExpectedValueTypes[44],
+        &dynamic_lights, &dynamic_light_count));
+    assert(dynamic_light_count == 1u && dynamic_lights != nullptr);
+    assert(!view.read_array_typed(
+        FrameFieldId::DynamicLights, kExpectedValueTypes[61],
+        &dynamic_lights, &dynamic_light_count));
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
