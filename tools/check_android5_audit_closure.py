@@ -25,7 +25,8 @@ REQUIRED_SECTIONS = [
     "## 24. Final audit-to-implementation handoff checklist",
     "## 25. Closed interface decisions: ABI, Frame dispatch and shader ownership",
     "## 26. External acceptance evidence (not source-audit gaps)",
-    "## 27. Audit closure declaration",
+    "## 27. Audit closure declaration — migration readiness is NOT yet met",
+    "## 28. One-shot migration readiness checklist",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -55,6 +56,11 @@ REQUIRED_EVIDENCE = [
     "world_post.wgsl",
     "transactional",
     "Philips QM152E installation",
+    "not yet one-shot-migration-ready",
+    "Do not describe the audit as finished",
+    "Shader ledger",
+    "Call-site map",
+    "Patch sequence",
 ]
 
 REQUIRED_FILES = [
@@ -98,9 +104,10 @@ def main() -> None:
     if not re.search(r"not a claim that the native\s+renderer already implements", document, re.I | re.S):
         fail("document lost the distinction between source inventory and implementation")
     print(
-        "Android 5 GLES2 audit closure: PASS "
+        "Android 5 GLES2 audit inventory integrity: PASS "
         f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence "
-        f"anchors, pinned upstream {PIN}); static audit only, no compilation"
+        f"anchors, pinned upstream {PIN}). "
+        "Migration readiness remains OPEN per section 28; no compilation performed."
     )
 
 if __name__ == "__main__":
