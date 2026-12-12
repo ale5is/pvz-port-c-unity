@@ -41,7 +41,7 @@ enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge
+    FieldTooLarge, FrameTooLarge, InvalidCount
 };
 
 struct FrameValidation {
@@ -81,18 +81,17 @@ inline FrameValidation validate_frame(
             return fail(FrameError::WrongValueType, expected_id);
         const auto& payload = field.payload;
         if (payload.element_stride != kExpectedStrides[expected_id]) return fail(FrameError::InvalidStride, expected_id);
-        if (payload.element_count == 0u && !kOptionalFields[expected_id]) {
-            // Required collection fields may be empty; required scalar/record
-            // values may not. Their element_type distinguishes the collection
-            // families in the schema (IDs 20, 21, 23-29, 33).
-            const bool collection = (expected_id == 29u || expected_id == 32u ||
-                expected_id == 33u || expected_id == 34u || expected_id == 39u || expected_id == 40u ||
-                expected_id == 41u || expected_id == 42u || expected_id == 44u ||
-                expected_id == 45u || expected_id == 46u || expected_id == 49u ||
-                expected_id == 50u || expected_id == 51u || expected_id == 52u ||
-                expected_id == 54u || expected_id == 56u);
-            if (!collection) return fail(FrameError::NullPayload, expected_id);
-        }
+        if (payload.element_type != field.value_type) return fail(FrameError::WrongValueType, expected_id);
+        const bool collection = (expected_id == 29u || expected_id == 32u ||
+            expected_id == 33u || expected_id == 34u || expected_id == 39u || expected_id == 40u ||
+            expected_id == 41u || expected_id == 42u || expected_id == 44u ||
+            expected_id == 45u || expected_id == 46u || expected_id == 49u ||
+            expected_id == 50u || expected_id == 51u || expected_id == 52u ||
+            expected_id == 54u || expected_id == 56u);
+        if (kOptionalFields[expected_id] && payload.element_count > 1u)
+            return fail(FrameError::InvalidCount, expected_id);
+        if (!kOptionalFields[expected_id] && !collection && payload.element_count != 1u)
+            return fail(payload.element_count == 0u ? FrameError::NullPayload : FrameError::InvalidCount, expected_id);
         if (payload.element_count && !payload.data) return fail(FrameError::NullPayload, expected_id);
         if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 7u))
             return fail(FrameError::MisalignedPayload, expected_id);
