@@ -3204,3 +3204,41 @@ must remain disabled until their complete target lifecycle is implemented.
 The source pass graph and target lifetimes are documented; actual GLES2 FBO
 format combinations, completeness and resize/context-loss tests remain
 execution acceptance.
+
+
+## 36. First-playable vanilla feature acceptance matrix
+
+The first release profile may disable optional shader-pack and post-processing
+features, but it may not claim ordinary vanilla gameplay while rejecting
+normal Overworld/Nether/End frames, common entities or the HUD.
+
+| Feature | First-playable scope | Current source/renderer status | Required closure evidence |
+|---|---|---|---|
+| Solid terrain | Required | Native terrain path exists; metadata-complete Game upload and full Frame dispatch are not connected | Camera movement, chunk boundaries, all six face directions, distance/fog and resize fixtures |
+| Cutout terrain (leaves/plants) | Required | Shader variant exists in source inventory; GLES2 alpha-cutout parity incomplete | Alpha threshold, mip/gutter, foliage and transparent-texel fixture |
+| Translucent terrain (water/glass/ice) | Required | Native pass exists but source depth-write/order and global translucent sorting must match | Water/glass overlap, depth-write, sort order and adjacent chunk fixture |
+| Overworld sky/sunrise/fog | Required | No complete native sky/fog pass; current fail-closed gate rejects ordinary sky state | Day/night, sunrise, sky blocked, fog start/end, far depth and camera-height fixtures |
+| Nether and End transitions | Required | Dimension flags/sky/portal passes not complete | Enter/exit each dimension, sky/fog, portal sprite, respawn and context-loss fixtures |
+| Ordinary entities/mobs/players | Required | 44-byte source-to-60-byte CPU converter exists; full native material renderer missing | All ten material groups, animation, lighting, culling, overlay, alpha and ordering fixtures |
+| Items, dropped items and first-person hand | Required | Entity conversion/glint data exists; native item/hand passes incomplete | Item atlas UV, hand FOV, depth, glint phase and alpha fixtures |
+| Block entities | Required | CPU metadata inventoried; renderer-owned extraction/draw path incomplete | Chest/sign/furnace and resource-pack texture ownership fixture |
+| Particles | Required | Frame streams inventoried; dedicated native particle pass incomplete | Alpha/additive/translucent particle ordering and bounded stream fixture |
+| Weather, clouds and lightning | Required | Source input contracts recorded; native passes missing | Rain/snow, cloud time/color, lightning geometry and dimension fixture |
+| HUD crosshair/hotbar/health/armor/food/experience | Required | HUD prototype/adapter covers a subset; complete in-game batch parity unproven | GUI scale, hotbar texture, overlays, scissor, blend and resize screenshots |
+| Text/chat/tooltips/inventory/screens | Required | Font patch and HUD batch contracts inventoried; full native UI screen coverage incomplete | Unicode glyph patch, chat profile, tooltip, inventory, modal and input fixture |
+| Resource packs (local/server) | Required | Atlas conversion exists; lifecycle/replacement is incomplete; pre-enabled server-pack texture regression remains a known case | Vanilla/no-pack, pre-enabled, post-join enable, replacement, disconnect, dimension and context-loss matrix |
+| Pause/resume/window resize/context loss | Required | EGL owner and generation model exist; Game/Launcher single-owner handoff incomplete | Pause/resume loops, surface replacement, context loss and full resource replay |
+| Launcher/loading screens | Required | Launcher/loading UI patchers create partial GLES2 seams | Cold start, loading progress, failure/retry and Runtime transfer fixture |
+| World border | Required when encountered | Source state/vertex contract documented; native border pass incomplete | Distance, alpha, mip/filter, depth bias and world-border transition fixture |
+| Shader packs / arbitrary GLSL or WGSL pack stages | Excluded initially | Explicitly unsupported | Typed rejection before clear; no silent fallback |
+| HDR / OIT / TAA / frame generation / arbitrary post chain | Excluded initially | Explicitly unsupported | Typed capability rejection and no optional target allocation |
+| Water reflection / shadow-map shader-pack passes | Excluded initially | Explicitly unsupported | Typed rejection before allocation |
+| Menu blur / screenshot readback | Excluded initially | Unsupported until target/readback contract exists | Typed rejection and no stale resource use |
+| Cave culling / chunk fade / distant terrain | Excluded initially | Missing parity metadata/algorithm | Feature remains disabled; no false visibility or fake fade |
+
+This matrix is the release-scope decision. Required rows marked incomplete are
+implementation blockers, not acceptable release exclusions. Optional rows
+must fail closed with a user-visible capability message and must not allocate
+their target graphs. A first playable claim is prohibited until every
+Required row has source-to-native implementation fixtures and passes on the
+target device.
