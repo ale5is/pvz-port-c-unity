@@ -12,6 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
 FRAME_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-source-schema.json"
+WGSL_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
 PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
 
 REQUIRED_SECTIONS = [
@@ -29,6 +30,8 @@ REQUIRED_SECTIONS = [
     "## 26. External acceptance evidence (not source-audit gaps)",
     "## 27. Audit closure declaration — migration readiness is NOT yet met",
     "## 28. One-shot migration readiness checklist",
+    "## 29. Exact one-shot source replacement map",
+    "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -67,6 +70,10 @@ REQUIRED_EVIDENCE = [
     "Patch sequence",
     "nested payload manifest",
     "wire schema",
+    "128 declared entry points",
+    "139 group/binding",
+    "terrain.wgsl",
+    "entity.wgsl",
 ]
 
 REQUIRED_FILES = [
@@ -77,6 +84,7 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-frame-v1-source-schema.json",
     "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_wgsl_source_inventory.py",
+    "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_frame_contract.py",
     "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
     "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
@@ -115,6 +123,19 @@ def main() -> None:
         fail("Frame source schema must contain exactly 71 fields")
     if len(schema.get("nested_types", [])) != 24:
         fail("Frame source schema must contain all 24 nested payload records/enums")
+    if not WGSL_SCHEMA.is_file():
+        fail("missing pinned runtime WGSL source inventory")
+    try:
+        wgsl = json.loads(WGSL_SCHEMA.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"invalid WGSL source inventory: {exc}")
+    modules = wgsl.get("modules", [])
+    if len(modules) != 24:
+        fail(f"WGSL source inventory must contain 24 runtime modules, found {len(modules)}")
+    if sum(len(module.get("entry_points", [])) for module in modules) != 128:
+        fail("WGSL source inventory must contain 128 declared entry points")
+    if sum(len(module.get("bindings", [])) for module in modules) != 139:
+        fail("WGSL source inventory must contain 139 binding declarations")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
@@ -124,8 +145,8 @@ def main() -> None:
     print(
         "Android 5 GLES2 audit inventory integrity: PASS "
         f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
-        f"71 Frame fields + {len(schema['nested_types'])} nested types; "
-        f"pinned upstream {PIN}). "
+        f"71 Frame fields + {len(schema['nested_types'])} nested types + "
+        f"{len(modules)} WGSL modules; pinned upstream {PIN}). "
         "Migration readiness remains OPEN per section 28; no compilation performed."
     )
 
