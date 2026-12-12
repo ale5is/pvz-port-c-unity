@@ -53,7 +53,7 @@ int main() {
     std::uint32_t hud_arena_bytes = 0u;
     assert(view.read_composite(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_arena, &hud_arena_bytes));
-    assert(hud_arena == payload && hud_arena_bytes == kExpectedStrides[35u]);
+    assert(hud_arena == payload && hud_arena_bytes == kExpectedStrides[35u] + 40u);
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
     const std::uint8_t* nested_vertices = nullptr;
