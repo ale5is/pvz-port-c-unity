@@ -891,7 +891,7 @@ mod tests {
         assert_eq!(output, vec![128, 60, 50, 128]);
         assert_eq!(output.capacity(), capacity);
         blend_animation_rgba_into(&mut output, &current, &next, 0).unwrap();
-        assert_eq!(output, current);
+        assert_eq!(output.as_slice(), current.as_slice());
         assert_eq!(output.capacity(), capacity);
     }
 
