@@ -22,8 +22,6 @@ def install_mixins(mixins_source=None):
     root = ROOT / ".build/horizon-mixins"
     executable = root / "bin" / ("horizon-mixins.exe" if os.name == "nt" else "horizon-mixins")
     marker = root / ".pinned-revision"
-    if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
-        return executable
     if mixins_source is not None:
         mixins_source = mixins_source.expanduser().resolve()
         manifest = mixins_source / "Cargo.toml"
@@ -37,6 +35,8 @@ def install_mixins(mixins_source=None):
             raise SystemExit(
                 f"Wrong horizon-mixins revision: {revision}. Expected {MIXINS_REV}."
             )
+    if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
+        return executable
         root.mkdir(parents=True, exist_ok=True)
         run([cargo, "install", "--locked", "--path", mixins_source,
              "--root", root, "--force"])
