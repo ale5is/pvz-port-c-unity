@@ -35,6 +35,8 @@ for marker in (
     "FIELD_OPTIONAL: [bool; FIELD_COUNT]",
     "const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];",
     "pub struct NestedSliceRefV1",
+    "size_of::<NestedSliceRefV1>() == 8",
+    "offset_of!(NestedSliceRefV1, element_count) == 4",
     "pub fn append_bytes_ref(",
     "pub fn append_utf8_ref(",
     "offset_of!(PavoSliceV1, data)", "offset_of!(PavoSliceV1, element_count)",
