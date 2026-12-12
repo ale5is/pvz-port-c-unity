@@ -48,6 +48,20 @@
       ],
       "features": [
         "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_border",
+          "line": 20,
+          "signature": "@vertex fn vs_border(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_border",
+          "line": 26,
+          "signature": "@fragment fn fs_border(in: Out) -> @location(0) vec4<f32>"
+        }
       ]
     },
     {
@@ -186,6 +200,92 @@
       "features": [
         "textureLoad",
         "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_entity",
+          "line": 146,
+          "signature": "@vertex fn vs_entity(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(6) glint_uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_entity_sky",
+          "line": 154,
+          "signature": "@vertex fn vs_entity_sky(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(6) glint_uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_lightning",
+          "line": 166,
+          "signature": "@vertex fn vs_lightning(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(7) offset: vec3<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_cloud",
+          "line": 178,
+          "signature": "@vertex fn vs_cloud(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity",
+          "line": 254,
+          "signature": "@fragment fn fs_entity(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity_shadow",
+          "line": 304,
+          "signature": "@fragment fn fs_entity_shadow(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_outline",
+          "line": 315,
+          "signature": "@fragment fn fs_outline(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr_mark",
+          "line": 323,
+          "signature": "@fragment fn fs_hdr_mark(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_celestial",
+          "line": 334,
+          "signature": "@fragment fn fs_celestial(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky_celestial",
+          "line": 343,
+          "signature": "@fragment fn fs_sky_celestial(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_energy_swirl",
+          "line": 370,
+          "signature": "@fragment fn fs_energy_swirl(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_water_mask",
+          "line": 376,
+          "signature": "@fragment fn fs_water_mask() -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_weather",
+          "line": 491,
+          "signature": "@vertex fn vs_weather(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) rect: vec4<f32>, @location(3) animation: vec4<f32>, @location(4) bases: vec4<u32>, @location(5) color: vec4<f32>, @location(6) light: vec4<u32>, @location(7) snow: u32) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_weather",
+          "line": 500,
+          "signature": "@fragment fn fs_weather(in: Out) -> @location(0) vec4<f32>"
+        }
       ]
     },
     {
@@ -224,6 +324,14 @@
         "textureStore",
         "@workgroup_size",
         "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "animate",
+          "line": 23,
+          "signature": "@compute @workgroup_size(8, 8) fn animate(@builtin(global_invocation_id) id: vec3<u32>)"
+        }
       ]
     },
     {
@@ -294,6 +402,20 @@
         "textureLoad",
         "atomic",
         "texture_depth"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_box",
+          "line": 53,
+          "signature": "@vertex fn vs_box(@builtin(vertex_index) v: u32, @builtin(instance_index) t: u32) -> Box"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box",
+          "line": 109,
+          "signature": "@fragment fn fs_box(in: Box)"
+        }
       ]
     },
     {
@@ -337,7 +459,39 @@
           "line": 4
         }
       ],
-      "features": []
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad",
+          "line": 12,
+          "signature": "@vertex fn vs_quad(@builtin(vertex_index) i: u32) -> PostOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sobel",
+          "line": 26,
+          "signature": "@fragment fn fs_sobel(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_x",
+          "line": 48,
+          "signature": "@fragment fn fs_blur_x(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_y",
+          "line": 53,
+          "signature": "@fragment fn fs_blur_y(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit",
+          "line": 58,
+          "signature": "@fragment fn fs_blit(in: PostOut) -> @location(0) vec4<f32>"
+        }
+      ]
     },
     {
       "path": "crates/horizon-client-render/src/gfx/flatten.wgsl",
@@ -393,6 +547,20 @@
         "atomic",
         "var<workgroup>",
         "@workgroup_size"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "flatten",
+          "line": 26,
+          "signature": "@compute @workgroup_size(64) fn flatten(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32)"
+        },
+        {
+          "stage": "compute",
+          "name": "flatten_seen",
+          "line": 54,
+          "signature": "@compute @workgroup_size(64) fn flatten_seen(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32)"
+        }
       ]
     },
     {
@@ -695,6 +863,80 @@
         "@workgroup_size",
         "texture_depth",
         "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "prepare_pass",
+          "line": 336,
+          "signature": "@compute @workgroup_size(8, 8) fn prepare_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "setup_pass",
+          "line": 377,
+          "signature": "@compute @workgroup_size(1) fn setup_pass()"
+        },
+        {
+          "stage": "compute",
+          "name": "reconstruct_previous_depth_pass",
+          "line": 387,
+          "signature": "@compute @workgroup_size(8, 8) fn reconstruct_previous_depth_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_motion_vector_field_pass",
+          "line": 419,
+          "signature": "@compute @workgroup_size(8, 8) fn game_motion_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_first_pass",
+          "line": 484,
+          "signature": "@compute @workgroup_size(8, 8) fn game_field_pyramid_first_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_pass",
+          "line": 498,
+          "signature": "@compute @workgroup_size(8, 8) fn game_field_pyramid_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "optical_flow_vector_field_pass",
+          "line": 520,
+          "signature": "@compute @workgroup_size(8, 8) fn optical_flow_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "disocclusion_mask_pass",
+          "line": 616,
+          "signature": "@compute @workgroup_size(8, 8) fn disocclusion_mask_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "interpolate_pass",
+          "line": 665,
+          "signature": "@compute @workgroup_size(8, 8) fn interpolate_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_first_pass",
+          "line": 728,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pyramid_first_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_pass",
+          "line": 747,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pyramid_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pass",
+          "line": 792,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        }
       ]
     },
     {
@@ -817,6 +1059,50 @@
         "var<workgroup>",
         "@workgroup_size",
         "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "prepare_luma",
+          "line": 173,
+          "signature": "@compute @workgroup_size(16, 16) fn prepare_luma(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "luma_pyramid",
+          "line": 200,
+          "signature": "@compute @workgroup_size(8, 8) fn luma_pyramid(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_histogram_pass",
+          "line": 216,
+          "signature": "@compute @workgroup_size(32, 8) fn scd_histogram_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_divergence_pass",
+          "line": 263,
+          "signature": "@compute @workgroup_size(256) fn scd_divergence_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "search_pass",
+          "line": 391,
+          "signature": "@compute @workgroup_size(64) fn search_pass( @builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "filter_flow",
+          "line": 466,
+          "signature": "@compute @workgroup_size(16, 4) fn filter_flow(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "scale_pass",
+          "line": 495,
+          "signature": "@compute @workgroup_size(4, 4, 4) fn scale_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        }
       ]
     },
     {
@@ -874,6 +1160,44 @@
       "features": [
         "textureLoad",
         "texture_depth"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_full",
+          "line": 5,
+          "signature": "@vertex fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit",
+          "line": 21,
+          "signature": "@fragment fn fs_blit(@builtin(position) p: vec4<f32>) -> World"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit_color",
+          "line": 32,
+          "signature": "@fragment fn fs_blit_color(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_uv",
+          "line": 45,
+          "signature": "@vertex fn vs_uv(@builtin(vertex_index) i: u32) -> Full"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy",
+          "line": 52,
+          "signature": "@fragment fn fs_copy(v: Full) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_down",
+          "line": 59,
+          "signature": "@fragment fn fs_down(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32>"
+        }
       ]
     },
     {
@@ -912,7 +1236,21 @@
           "line": 5
         }
       ],
-      "features": []
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_panorama",
+          "line": 10,
+          "signature": "@vertex fn vs_panorama(@location(0) position: vec3<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_panorama",
+          "line": 16,
+          "signature": "@fragment fn fs_panorama(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
     },
     {
       "path": "crates/horizon-client-render/src/gfx/stars.wgsl",
@@ -936,7 +1274,21 @@
           "line": 8
         }
       ],
-      "features": []
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_stars",
+          "line": 11,
+          "signature": "@vertex fn vs_stars(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stars",
+          "line": 17,
+          "signature": "@fragment fn fs_stars() -> @location(0) vec4<f32>"
+        }
+      ]
     },
     {
       "path": "crates/horizon-client-render/src/hdr.wgsl",
@@ -987,6 +1339,26 @@
       ],
       "features": [
         "textureLoad"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_hdr",
+          "line": 132,
+          "signature": "@vertex fn vs_hdr(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_clear_alpha",
+          "line": 138,
+          "signature": "@fragment fn fs_clear_alpha() -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr",
+          "line": 142,
+          "signature": "@fragment fn fs_hdr(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32>"
+        }
       ]
     },
     {
