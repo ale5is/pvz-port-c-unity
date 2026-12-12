@@ -14,6 +14,7 @@ AUDIT = ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
 FRAME_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-source-schema.json"
 WGSL_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
 WGSL_CORE_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-core-interface.json"
+WIRE_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
 
 REQUIRED_SECTIONS = [
@@ -37,6 +38,7 @@ REQUIRED_SECTIONS = [
     "## 32. Exact depth, blend, cull and target state contract",
     "## 33. Texture, framebuffer and sampler format contract",
     "## 34. Render-target lifetime and aliasing map",
+    "## 35. Frozen Frame ABI v1 wire schema",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
@@ -104,6 +106,11 @@ REQUIRED_EVIDENCE = [
     "OIT bounds/transmittance/accumulation",
     "TAA history previous/next",
     "On allocation failure",
+    "android5-frame-v1-wire-schema.json",
+    "36 numeric value tags",
+    "25 nested records",
+    "field-local arena",
+    "paired ARMv7 size/offset assertions",
     "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
@@ -115,6 +122,7 @@ REQUIRED_FILES = [
     "tools/check_android5_frame_field_inventory.py",
     "tools/check_android5_frame_source_schema.py",
     "patches/horizon-078/android5-frame-v1-source-schema.json",
+    "patches/horizon-078/android5-frame-v1-wire-schema.json",
     "patches/horizon-078/android5-wgsl-source-inventory.json",
     "tools/check_android5_wgsl_source_inventory.py",
     "patches/horizon-078/android5-wgsl-core-interface.json",
@@ -186,6 +194,20 @@ def main() -> None:
         fail("core WGSL interface manifest must contain 22 struct layouts")
     if len(core_wgsl.get("uniform_layouts", [])) != 11:
         fail("core WGSL interface manifest must contain 11 uniform record layouts")
+    if not WIRE_SCHEMA.is_file():
+        fail("missing Frame ABI v1 wire schema")
+    try:
+        wire = json.loads(WIRE_SCHEMA.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"invalid Frame ABI v1 wire schema: {exc}")
+    if len(wire.get("fields", [])) != 71 or [field.get("id") for field in wire["fields"]] != list(range(1, 72)):
+        fail("Frame ABI v1 wire schema must contain ordered field IDs 1..71")
+    if len(wire.get("value_type_ids", {})) != 36:
+        fail("Frame ABI v1 wire schema must contain 36 numeric value tags")
+    if len(wire.get("record_layouts", [])) != 25:
+        fail("Frame ABI v1 wire schema must contain 25 nested record layouts")
+    if wire.get("descriptor_layout", {}).get("PavoGles2FrameV1", {}).get("size_armv7") != 48:
+        fail("Frame ABI v1 ARMv7 descriptor size must be 48 bytes")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
