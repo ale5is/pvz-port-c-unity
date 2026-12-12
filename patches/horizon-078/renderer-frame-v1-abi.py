@@ -80,7 +80,7 @@ pub const FIELD_OPTIONAL: [bool; FIELD_COUNT] = [{optional}];
 pub const FIELD_NAMES: [&str; FIELD_COUNT] = [{names}];
 
 #[repr(u32)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {{
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
@@ -308,6 +308,50 @@ mod tests {{
         assert_eq!(FIELD_OPTIONAL.len(), FIELD_COUNT);
         assert_eq!(FIELD_NAMES.len(), FIELD_COUNT);
         assert!(FIELD_NAMES.iter().all(|name| !name.is_empty()));
+    }}
+
+    #[test]
+    fn arena_owns_aligned_payloads_and_validates_complete_frame() {{
+        let payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
+            let count = if empty {{ 0 }} else {{ 1 }};
+            let bytes = vec![0u8; count * FIELD_STRIDES[index] as usize];
+            OwnedFrameField::new(id as u32, count as u32, bytes).unwrap()
+        }}).collect();
+        let arena = FrameArena::new(7, 42, 320, 240, payloads).unwrap();
+        let descriptor = arena.descriptor();
+        assert_eq!(descriptor.frame_id, 42);
+        assert_eq!(descriptor.window_generation, 7);
+        assert_eq!(descriptor.field_count as usize, FIELD_COUNT);
+        assert_eq!(unsafe {{ validate_frame(descriptor, 7) }}.error, FrameError::Ok);
+        assert_eq!(arena.fields().len(), FIELD_COUNT);
+        for field in arena.fields() {{
+            if field.payload.element_count != 0 {{
+                assert_eq!((field.payload.data as usize) & 7, 0);
+            }}
+        }}
+    }}
+
+    #[test]
+    fn arena_rejects_missing_or_reordered_fields() {{
+        assert_eq!(
+            FrameArena::new(1, 1, 320, 240, Vec::new()).err(),
+            Some(FrameError::BadFieldCount)
+        );
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        payloads.swap(0, 1);
+        assert_eq!(
+            FrameArena::new(1, 1, 320, 240, payloads).err(),
+            Some(FrameError::FieldOrder)
+        );
     }}
 }}
 '''
