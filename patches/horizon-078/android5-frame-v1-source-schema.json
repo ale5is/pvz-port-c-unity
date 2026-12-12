@@ -365,5 +365,690 @@
       "name": "post_effects",
       "rust_type": "crate::post_chain::Request<'a>"
     }
+  ],
+  "nested_types": [
+    {
+      "name": "Sky",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/environment.rs",
+      "fields": [
+        {
+          "name": "sky_color",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "fog_color",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "sky_light_factor",
+          "type": "f32"
+        },
+        {
+          "name": "sky_light_color",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "block_light_tint",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "ambient_light_color",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "sun_angle",
+          "type": "f32"
+        },
+        {
+          "name": "moon_angle",
+          "type": "f32"
+        },
+        {
+          "name": "star_angle",
+          "type": "f32"
+        },
+        {
+          "name": "star_brightness",
+          "type": "f32"
+        },
+        {
+          "name": "sunrise_color",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "cloud_color",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "sky_light_level",
+          "type": "f32"
+        },
+        {
+          "name": "fog_start",
+          "type": "f32"
+        },
+        {
+          "name": "fog_end",
+          "type": "f32"
+        },
+        {
+          "name": "cloud_fog_end",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "FogData",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/fog.rs",
+      "fields": [
+        {
+          "name": "color",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "environmental_start",
+          "type": "f32"
+        },
+        {
+          "name": "environmental_end",
+          "type": "f32"
+        },
+        {
+          "name": "render_distance_start",
+          "type": "f32"
+        },
+        {
+          "name": "render_distance_end",
+          "type": "f32"
+        },
+        {
+          "name": "sky_end",
+          "type": "f32"
+        },
+        {
+          "name": "cloud_end",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "HudVertex",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/hud.rs",
+      "fields": [
+        {
+          "name": "pos",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "color",
+          "type": "u32"
+        },
+        {
+          "name": "depth",
+          "type": "f32"
+        },
+        {
+          "name": "glint_uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "text",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "HudBatch",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/hud.rs",
+      "fields": [
+        {
+          "name": "vertices",
+          "type": "Vec<HudVertex>"
+        },
+        {
+          "name": "scale",
+          "type": "f32"
+        },
+        {
+          "name": "width",
+          "type": "f32"
+        },
+        {
+          "name": "height",
+          "type": "f32"
+        },
+        {
+          "name": "patches",
+          "type": "Vec<crate::font::Patch>"
+        },
+        {
+          "name": "blends",
+          "type": "Vec<(std::ops::Range<u32>, Blend)>"
+        },
+        {
+          "name": "end_portal",
+          "type": "EndPortalFill"
+        },
+        {
+          "name": "glint_alpha",
+          "type": "f32"
+        },
+        {
+          "name": "game_time",
+          "type": "f32"
+        },
+        {
+          "name": "blur_at",
+          "type": "u32"
+        },
+        {
+          "name": "inline_profiles",
+          "type": "Vec<serde_json::Value>"
+        }
+      ]
+    },
+    {
+      "name": "Blend",
+      "kind": "enum",
+      "source_path": "crates/horizon-client-render/src/hud.rs",
+      "variants": [
+        "Alpha",
+        "Invert",
+        "Additive",
+        "Depth([u32; 4])",
+        "Vignette",
+        "EndPortal"
+      ]
+    },
+    {
+      "name": "EndPortalFill",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/hud.rs",
+      "fields": [
+        {
+          "name": "sprites",
+          "type": "[[f32; 4]; 2]"
+        },
+        {
+          "name": "game_time",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "Patch",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/font.rs",
+      "fields": [
+        {
+          "name": "x",
+          "type": "u32"
+        },
+        {
+          "name": "y",
+          "type": "u32"
+        },
+        {
+          "name": "width",
+          "type": "u32"
+        },
+        {
+          "name": "height",
+          "type": "u32"
+        },
+        {
+          "name": "rgba",
+          "type": "Vec<u8>"
+        }
+      ]
+    },
+    {
+      "name": "Vertex",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/mesher.rs",
+      "fields": [
+        {
+          "name": "pos",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "layer",
+          "type": "u32"
+        },
+        {
+          "name": "color",
+          "type": "u32"
+        },
+        {
+          "name": "light",
+          "type": "u32"
+        },
+        {
+          "name": "normal",
+          "type": "[i8; 4]"
+        },
+        {
+          "name": "glint_uv",
+          "type": "[f32; 2]"
+        }
+      ]
+    },
+    {
+      "name": "TerrainVertex",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/mesher.rs",
+      "fields": [
+        {
+          "name": "pos",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "uv",
+          "type": "[u16; 2]"
+        },
+        {
+          "name": "layer",
+          "type": "u16"
+        },
+        {
+          "name": "light",
+          "type": "u16"
+        },
+        {
+          "name": "color",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "Vertex",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/weather.rs",
+      "fields": [
+        {
+          "name": "pos",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "rect",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "animation",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "bases",
+          "type": "[u32; 4]"
+        },
+        {
+          "name": "color",
+          "type": "u32"
+        },
+        {
+          "name": "light",
+          "type": "u32"
+        },
+        {
+          "name": "snow",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "Time",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/weather.rs",
+      "fields": [
+        {
+          "name": "values",
+          "type": "[f32; 4]"
+        }
+      ]
+    },
+    {
+      "name": "Input",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/clouds.rs",
+      "fields": [
+        {
+          "name": "texture",
+          "type": "&'a (u32, u32, Vec<bool>)"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "camera",
+          "type": "glam::DVec3"
+        },
+        {
+          "name": "time",
+          "type": "i64"
+        },
+        {
+          "name": "partial_tick",
+          "type": "f64"
+        },
+        {
+          "name": "range",
+          "type": "i32"
+        },
+        {
+          "name": "fast",
+          "type": "bool"
+        },
+        {
+          "name": "color",
+          "type": "[f32; 4]"
+        }
+      ]
+    },
+    {
+      "name": "Bolt",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/gfx/lightning.rs",
+      "fields": [
+        {
+          "name": "at",
+          "type": "[f64; 3]"
+        },
+        {
+          "name": "seed",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "Input",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/gfx/lightning.rs",
+      "fields": [
+        {
+          "name": "bolts",
+          "type": "&'a [Bolt]"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        }
+      ]
+    },
+    {
+      "name": "PackInputs",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/gfx/pack_uniforms.rs",
+      "fields": [
+        {
+          "name": "day_time",
+          "type": "i64"
+        },
+        {
+          "name": "rain",
+          "type": "f32"
+        },
+        {
+          "name": "thunder",
+          "type": "f32"
+        },
+        {
+          "name": "eye_in",
+          "type": "i32"
+        },
+        {
+          "name": "blindness",
+          "type": "f32"
+        },
+        {
+          "name": "eye_light",
+          "type": "[i32; 2]"
+        },
+        {
+          "name": "hide_gui",
+          "type": "bool"
+        },
+        {
+          "name": "brightness",
+          "type": "f32"
+        },
+        {
+          "name": "biome",
+          "type": "i32"
+        },
+        {
+          "name": "biome_category",
+          "type": "i32"
+        },
+        {
+          "name": "biome_precipitation",
+          "type": "i32"
+        },
+        {
+          "name": "temperature",
+          "type": "f32"
+        },
+        {
+          "name": "rainfall",
+          "type": "f32"
+        },
+        {
+          "name": "biome_known",
+          "type": "bool"
+        },
+        {
+          "name": "held_items",
+          "type": "[i32; 2]"
+        },
+        {
+          "name": "held_light",
+          "type": "[i32; 2]"
+        },
+        {
+          "name": "mod_params",
+          "type": "[[f32; 4]; 8]"
+        }
+      ]
+    },
+    {
+      "name": "EntitySpan",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/gfx/pack_draw.rs",
+      "fields": [
+        {
+          "name": "start",
+          "type": "u32"
+        },
+        {
+          "name": "stage",
+          "type": "u32"
+        },
+        {
+          "name": "id",
+          "type": "i32"
+        },
+        {
+          "name": "translucent",
+          "type": "bool"
+        },
+        {
+          "name": "hidden",
+          "type": "bool"
+        },
+        {
+          "name": "player",
+          "type": "bool"
+        },
+        {
+          "name": "emissive",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "ScreenVertex",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/screen_effects.rs",
+      "fields": [
+        {
+          "name": "pos",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "uv",
+          "type": "[f32; 2]"
+        },
+        {
+          "name": "rect",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "color",
+          "type": "[f32; 4]"
+        }
+      ]
+    },
+    {
+      "name": "ScreenQuad",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/screen_effects.rs",
+      "fields": [
+        {
+          "name": "vertices",
+          "type": "[ScreenVertex; 4]"
+        },
+        {
+          "name": "blend",
+          "type": "Blend"
+        },
+        {
+          "name": "sampling",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "Blend",
+      "kind": "enum",
+      "source_path": "crates/horizon-client-render/src/screen_effects.rs",
+      "variants": [
+        "Alpha",
+        "Vignette"
+      ]
+    },
+    {
+      "name": "BorderDraw",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/gfx.rs",
+      "fields": [
+        {
+          "name": "vertices",
+          "type": "[crate::border_render::BorderVertex; 16]"
+        },
+        {
+          "name": "rebuilt",
+          "type": "bool"
+        },
+        {
+          "name": "transforms",
+          "type": "crate::border_render::BorderTransforms"
+        },
+        {
+          "name": "sides",
+          "type": "Vec<usize>"
+        }
+      ]
+    },
+    {
+      "name": "BorderTransforms",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/border_render.rs",
+      "fields": [
+        {
+          "name": "color",
+          "type": "[f32; 4]"
+        },
+        {
+          "name": "model_offset",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "texture_offset",
+          "type": "f32"
+        }
+      ]
+    },
+    {
+      "name": "BorderVertex",
+      "kind": "type",
+      "source_path": "crates/horizon-client-render/src/border_render.rs",
+      "type": "[f32; 5]"
+    },
+    {
+      "name": "Request",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/post_chain.rs",
+      "fields": [
+        {
+          "name": "effects",
+          "type": "&'a [String]"
+        },
+        {
+          "name": "root",
+          "type": "&'a Path"
+        },
+        {
+          "name": "menu_blur_radius",
+          "type": "f32"
+        },
+        {
+          "name": "globals",
+          "type": "Globals"
+        }
+      ]
+    },
+    {
+      "name": "Globals",
+      "kind": "struct",
+      "source_path": "crates/horizon-client-render/src/post_chain.rs",
+      "fields": [
+        {
+          "name": "camera_block_pos",
+          "type": "[i32; 3]"
+        },
+        {
+          "name": "glint_alpha",
+          "type": "f32"
+        },
+        {
+          "name": "camera_offset",
+          "type": "[f32; 3]"
+        },
+        {
+          "name": "game_time",
+          "type": "f32"
+        },
+        {
+          "name": "use_rgss",
+          "type": "bool"
+        }
+      ]
+    }
   ]
 }
