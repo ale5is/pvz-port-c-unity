@@ -2428,14 +2428,16 @@ explicit little-endian scalar fields and bounded slices:
 - These exact layouts and enum discriminants must be asserted by generated
   schema tests against the pinned source before ABI v1 is frozen.
 
-The field IDs are the row numbers 1–71 in this table and value tags are the
-wire names shown above. Optional values use a one-byte presence marker
-followed by the payload; booleans use canonical 0/1 u32; all integer and
-float scalars are little-endian; NaN and infinity are rejected except where
-a source field explicitly uses a non-finite sentinel (none of the Frame
-camera/projection/fog scalars may do so). Slice count and byte length are
-checked before allocation. This table is the serialization contract, not
-a Rust/C layout cast.
+The field IDs are the row numbers 1–71 in this table; numeric value tags
+are frozen in `patches/horizon-078/android5-frame-v1-wire-schema.json`.
+Optional scalar/record values use `element_count=0` for None and `1` for Some;
+non-optional slices use zero for an empty slice. Booleans use canonical 0/1
+u32; all integer and float scalars are little-endian; NaN and infinity are
+rejected for camera/projection/fog/geometry. Composite payloads use an
+8-byte-aligned field-local arena with u32 offsets/counts, never nested raw
+pointers. Slice count, stride, alignment, offset and byte length are checked
+before allocation. This is the proposed serialization contract, not a Rust/C
+layout cast.
 
 ### 25.3 Terrain and entity descriptor decisions
 
