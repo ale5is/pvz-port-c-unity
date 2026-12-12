@@ -3814,3 +3814,22 @@ Rust patch checker, native ABI checker, and the authoritative wire schema.
 This is a prerequisite for nested serializers; it does not pretend that the
 71-field Frame encoder or native pass consumer has been completed. Keep the
 runtime fail-closed until those components exist and their round-trip tests pass.
+
+
+## 45. Exact payload extent policy by field
+
+The new `payload_bytes` bound is not a blanket permission to append arbitrary
+data to every field. Only fields with nested arena data may extend beyond the
+fixed top-level record:
+
+- 35 `hud`: vertices, font pixel patches, blend runs.
+- 47 `clouds`: bitmap bytes.
+- 48 `lightning`: bolt records.
+- 56 `screen`: screen-quad vertex arrays.
+- 58 `border`: border side indices.
+- 71 `post_effects`: bounded UTF-8 effect IDs.
+
+Every scalar, flat array and fixed record must have exact
+`payload_bytes == element_count * element_stride`. Rust and native validators
+reject an oversized extent on a non-composite field. Rust and C++ tests cover
+both accepted nested HUD extents and rejected scalar over-allocation.
