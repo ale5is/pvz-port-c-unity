@@ -54,10 +54,10 @@ def main() -> None:
             for m in entry_re.finditer(source)
         ]
         signatures = []
-        for stage_match in re.finditer(r"@(vertex|fragment|compute)\\b", source):
+        for stage_match in re.finditer(r"@(vertex|fragment|compute)\b", source):
             start = stage_match.start()
             tail = source[start:start + 1200]
-            function_match = re.search(r"\\bfn\\s+([A-Za-z_]\\w*)\\s*\\(", tail)
+            function_match = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(", tail)
             if not function_match:
                 continue
             function_start = start + function_match.start()
@@ -79,7 +79,7 @@ def main() -> None:
             if brace < 0 or brace - start > 1500:
                 fail(f"{path}: missing entrypoint body for {name}")
             signature = " ".join(source[start:brace].split())
-            line = source[:start].count("\\n") + 1
+            line = source[:start].count("\n") + 1
             signatures.append({
                 "stage": stage_match.group(1), "name": name,
                 "line": line, "signature": signature,
