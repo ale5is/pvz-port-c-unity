@@ -69,8 +69,9 @@ def main() -> None:
                     "line": index + 1,
                 })
         features = [feature for feature in FEATURES if feature in source]
-        if len(lines) != module["line_count"]:
-            fail(f"{path}: line count changed ({len(lines)} != {module['line_count']})")
+        source_line_count = len(source.split("\\n"))
+        if source_line_count != module["line_count"]:
+            fail(f"{path}: line count changed ({source_line_count} != {module['line_count']})")
         if entries != module["entry_points"]:
             fail(f"{path}: entry-point inventory mismatch: {entries!r}")
         if bindings != module["bindings"]:
