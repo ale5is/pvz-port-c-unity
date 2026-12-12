@@ -271,7 +271,11 @@ def patch_graphics_load(source: str) -> str:
     close = body.rfind("    }")
     if close < 0:
         raise SystemExit("graphics.rs: Graphics::load closing brace is missing")
-    body = body[:close] + NEW_GRAPHICS_LOAD.split("        if fs::remove_file",1)[1].split("        g\n",1)[0].join(["        if fs::remove_file",""]) + body[close:]
+    insert_at = body.rfind("        g\\n")
+    if insert_at < 0:
+        insert_at = close
+    snippet = "        if fs::remove_file" + NEW_GRAPHICS_LOAD.split("        if fs::remove_file",1)[1].split("        g\\n",1)[0]
+    body = body[:insert_at] + snippet + body[insert_at:]
     return source[:start] + body + source[end:]
 
 
