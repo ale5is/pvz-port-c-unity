@@ -200,7 +200,8 @@ gles2_submit = """        #[cfg(target_os = "android")]
         if let Some(renderer) = &mut self.gles2 {
             let generation = renderer.window_generation();
             let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
-            if let Err(error) = renderer.draw_pages(generation, &batch, atlas, size)
+            let animation_tick = (self.started.elapsed().as_millis() / 50) as u64;
+            if let Err(error) = renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)
                 .and_then(|()| renderer.present(generation))
             {
                 self.error = Some(Box::new(std::io::Error::other(
@@ -261,7 +262,7 @@ for marker in (
     "super::gles2_egl::Runtime::new(&window)",
     "renderer.resume(generation, window)",
     "renderer.suspend(generation)",
-    "renderer.draw_pages(generation, &batch, atlas, size)",
+    "renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)",
     "renderer.present(generation)",
     "Horizon GLES2 loading HUD frame failed",
     "self.error = Some(Box::new(std::io::Error::other(",
