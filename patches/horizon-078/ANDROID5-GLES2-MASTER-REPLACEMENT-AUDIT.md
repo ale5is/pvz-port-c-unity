@@ -2246,7 +2246,7 @@ enums, bool, usize, closures or GPU handles through C. All frame data is
 borrowed only for one synchronous call; C++ must copy anything it retains.
 C++ never frees Rust pointers and never stores a pointer into Frame.
 
-The frozen descriptor packet is:
+The proposed ABI-v1 descriptor packet is:
 - PavoSliceV1: data pointer, element_count u32, element_stride u32,
   element_type u32. ARMv7 layout: size 16, align 4, offsets 0/4/8/12.
 - PavoFrameFieldV1: field_id u32, value_type u32, PavoSliceV1 payload.
@@ -2266,14 +2266,15 @@ The frozen descriptor packet is:
 - Rust and C++ must independently assert sizeof, alignof and offsetof in the
   ARMv7 build. The 32-bit target, not desktop x64, is authoritative.
 
-This packet is chosen over a monolithic struct with dozens of pointer members:
+This packet is the selected design proposal over a monolithic struct with dozens of pointer members:
 it permits additive optional fields while preserving stable field identity.
 Field IDs and value types are frozen for ABI v1; a semantic/layout change
-requires ABI v2. The exact upstream Rust source type for each field is recorded in
+requires ABI v2. The exact upstream Rust source type for each Frame field and its nested payload records is recorded in
 `patches/horizon-078/android5-frame-v1-source-schema.json`;
-`tools/check_android5_frame_source_schema.py` verifies all 71 names and types
-against the pinned upstream checkout. Nested payload schemas still require
-layout assertions before ABI v1 can be frozen.
+`tools/check_android5_frame_source_schema.py` verifies all 71 Frame fields
+and the nested payload record/enum declarations against the pinned upstream
+checkout. The serializer, C header and paired ARMv7 layout assertions still
+need implementation before ABI v1 can be frozen.
 
 ### 25.2 Exact pinned Frame source schema and dispatch (71 fields)
 
@@ -2590,7 +2591,8 @@ shader/link tests, gameplay, context-loss testing and measured PSS/RSS.
 The audit may be marked READY only when every item below is backed by a
 specific file, source anchor, exact replacement contract and automated check:
 
-- [ ] Frame v1 schema: all 71 fields plus every nested payload type and enum.
+- [x] Frame source schema: all 71 field names/types and nested payload declarations are captured in the pinned-source manifest and verified by CI.
+- [ ] Frame wire schema: canonical encoding, enum tags, option markers, slice bounds and nested layout assertions are implemented and verified.
 - [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
   alignment, sizes, strides, optional representation and paired asserts.
 - [ ] Shader ledger: all 24 runtime modules fully described and each required
@@ -2611,8 +2613,10 @@ specific file, source anchor, exact replacement contract and automated check:
 - [ ] Desktop WGPU path remains source-identical or has an explicit regression
   contract and checker.
 
-Current state: the 71-field Frame source manifest and its pinned-source
-checker are complete. The remaining boxes above are not certified complete.
+Current state: the 71-field Frame source manifest and nested payload manifest
+are recorded; CI verifies them against the pinned source. This is source-type
+inventory only, not an implemented ABI. The remaining boxes above are not
+certified complete.
 Do not describe the audit as finished or start the one-shot implementation
 until every source-level box is checked. Do not run an APK build during this
 audit phase.
