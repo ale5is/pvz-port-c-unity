@@ -78,6 +78,7 @@ REQUIRED_EVIDENCE = [
     "139 group/binding",
     "terrain.wgsl",
     "entity.wgsl",
+    "exact parameter/return signatures",
     "android5-wgsl-core-interface.json",
     "WeatherTime",
     "Uniform record layouts",
@@ -149,6 +150,8 @@ def main() -> None:
         fail(f"WGSL source inventory must contain 24 runtime modules, found {len(modules)}")
     if sum(len(module.get("entry_points", [])) for module in modules) != 128:
         fail("WGSL source inventory must contain 128 declared entry points")
+    if sum(len(module.get("entrypoint_signatures", [])) for module in modules) != 128:
+        fail("WGSL source inventory must contain all 128 exact entrypoint signatures")
     if sum(len(module.get("bindings", [])) for module in modules) != 139:
         fail("WGSL source inventory must contain 139 binding declarations")
     if not WGSL_CORE_SCHEMA.is_file():
