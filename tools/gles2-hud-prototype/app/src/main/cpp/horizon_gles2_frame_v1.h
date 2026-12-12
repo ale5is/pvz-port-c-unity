@@ -261,6 +261,34 @@ public:
         return true;
     }
 
+    // Resolves an offset/count pair inside a previously validated composite
+    // arena. The caller supplies the schema stride for the selected nested
+    // record; every arithmetic operation and the final byte range are checked.
+    bool read_nested_span(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        std::uint32_t offset, std::uint32_t count, std::uint32_t stride,
+        std::uint32_t expected_stride,
+        const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
+        if (!output || !byte_count || stride == 0u || stride != expected_stride)
+            return false;
+        const std::uint8_t* arena = nullptr;
+        std::uint32_t arena_bytes = 0u;
+        if (!read_composite(id, expected_value_type, &arena, &arena_bytes)) return false;
+        if (count == 0u) {
+            if (offset != 0u) return false;
+            *output = nullptr;
+            *byte_count = 0u;
+            return true;
+        }
+        if (offset == 0u || (offset & 7u) != 0u) return false;
+        const std::uint64_t bytes = static_cast<std::uint64_t>(count) * stride;
+        if (bytes > std::numeric_limits<std::uint32_t>::max()) return false;
+        if (offset > arena_bytes || bytes > arena_bytes - offset) return false;
+        *output = arena + offset;
+        *byte_count = static_cast<std::uint32_t>(bytes);
+        return true;
+    }
+
     // Legacy size-checked accessors remain for existing prototype callers.
     // Production frame decoding must use the schema-typed variants above.
     template <typename T>
