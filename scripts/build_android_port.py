@@ -63,7 +63,7 @@ def install_mixins(mixins_source=None):
 
     if not executable.is_file():
         raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
-    marker.write_text(MIXINS_REV + "\\n", encoding="utf-8")
+    marker.write_text(MIXINS_REV + "\n", encoding="utf-8")
     return executable
 
 def verify_source(source):
