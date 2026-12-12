@@ -134,7 +134,14 @@ pub(crate) fn renderer_start_marker(first_renderer: bool) -> Option<std::path::P
 }
 fn bool_text(v: bool) -> &'static str {'''
 
-OLD_GRAPHICS_LOAD = '''        g
+OLD_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(HDR_MARKER)).is_ok() && g.hdr {
+            g.hdr = false;
+            g.save(dir);
+            log::warn!(
+                "the last start ended before HDR output showed a frame; HDR is off now (graphics option hdr, in {FILE})"
+            );
+        }
+        g
     }
     pub fn parse(text: &str) -> Self {'''
 NEW_GRAPHICS_LOAD = '''        if fs::remove_file(dir.join(RENDERER_MARKER)).is_ok()
