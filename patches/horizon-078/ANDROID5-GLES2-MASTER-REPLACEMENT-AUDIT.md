@@ -2874,6 +2874,41 @@ integer attributes to explicitly normalized or non-normalized float
 attributes in the CPU adapter; define exact scale/rounding and validate the
 round trip. Do not reinterpret u16/u32 as float bits.
 
+### 31.2.1 Native entity conversion ABI (distinct from upstream Vertex)
+
+The pinned upstream `mesher::Vertex` is 44 bytes. The preparatory
+`gles2-native-build.py` converter expands it into a separate 60-byte
+`#[repr(C)] Gles2EntityVertex`; these two sizes must never be conflated.
+
+| Native field | Offset | Size | Source |
+|---|---:|---:|---|
+| position | 0 | 12 | Vertex.pos |
+| uv | 12 | 8 | Vertex.uv |
+| atlas_origin | 20 | 8 | Vertex.normal[0..2] / 127 |
+| atlas_scale | 28 | 8 | Vertex.normal[2..4] / 127 |
+| color | 36 | 4 | Vertex.color little-endian RGBA8 |
+| emission | 40 | 1 | currently zero; not terrain emission |
+| material_flags | 41 | 1 | low byte of Vertex.layer |
+| light | 42 | 2 | sky/block bytes after dynamic-light adjustment |
+| opaque_layer | 44 | 4 | low 16-bit overlay as exact float integer |
+| entity_tier | 48 | 4 | Vertex.layer bits 16..23 as exact float integer |
+| glint_uv | 52 | 8 | Vertex.glint_uv |
+| **Total** | | **60** | paired Rust size/offset assertions in patcher |
+
+The converter expands each complete source quad (4 × 44 bytes) to six
+triangle-list vertices (6 × 60 bytes), so the output is 360 bytes per quad
+versus 176 source bytes, before scratch/capacity overhead. It preserves the
+source order and repeats per-quad fields on all six vertices. It computes
+dynamic block light on CPU using at most 16 lights; this is a CPU cost and
+must be included in the per-frame budget. The converter rejects non-finite
+position/UV/glint inputs and incomplete quads.
+
+This is a CPU conversion contract only. There is no complete native entity
+GLSL program/pass in the prototype yet. The WGSL source entry-point attributes
+listed in §31.2 are not the final native GL attribute layout; the GLSL
+variant must be authored against this 60-byte record and the eight guaranteed
+GLES2 attribute slots, then link-tested on the target driver.
+
 ### 31.3 Varying limits and flat interpolation
 
 The source interface has more varyings than GLES2's minimum guarantees:
