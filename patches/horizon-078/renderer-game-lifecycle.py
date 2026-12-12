@@ -27,6 +27,7 @@ replacements = (
     ("r.suspend_surface();", "horizon_render_api::RenderBackend::suspend_surface(r);"),
     ("renderer.release_surface();", "horizon_render_api::RenderBackend::release_surface(renderer);"),
 )
+staged = {}
 for label, path in files.items():
     source = path.read_text(encoding="utf-8")
     changed = 0
@@ -57,5 +58,9 @@ for label, path in files.items():
                     raise SystemExit("Surface recreation error branch changed unexpectedly")
                 source = source[:start] + segment.replace(lifecycle_error, "self.error = Some(Box::new(error));") + source[end:]
                 start += len(segment)
-    path.write_text(source, encoding="utf-8")
-    print(f"Migrated {changed} lifecycle call sites in {label}.")
+    staged[label] = source
+    print(f"Validated {changed} lifecycle call sites in {label}.")
+
+# Commit both source files only after Game and Launcher have passed validation.
+for label, path in files.items():
+    path.write_text(staged[label], encoding="utf-8")
