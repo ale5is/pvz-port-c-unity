@@ -1245,5 +1245,420 @@
         }
       ]
     }
+  ],
+  "uniform_layouts": [
+    {
+      "source_path": "crates/horizon-client-render/src/terrain.wgsl",
+      "name": "Globals",
+      "expected_align": 16,
+      "expected_size": 2160,
+      "fields": [
+        {
+          "name": "view_proj",
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "fog_color",
+          "offset": 64,
+          "size": 16
+        },
+        {
+          "name": "fog",
+          "offset": 80,
+          "size": 16
+        },
+        {
+          "name": "sky_color",
+          "offset": 96,
+          "size": 16
+        },
+        {
+          "name": "misc",
+          "offset": 112,
+          "size": 16
+        },
+        {
+          "name": "inverse_view",
+          "offset": 128,
+          "size": 64
+        },
+        {
+          "name": "sunrise",
+          "offset": 192,
+          "size": 16
+        },
+        {
+          "name": "sun",
+          "offset": 208,
+          "size": 16
+        },
+        {
+          "name": "fog_ends",
+          "offset": 224,
+          "size": 16
+        },
+        {
+          "name": "end_portal_sprites",
+          "offset": 240,
+          "size": 32
+        },
+        {
+          "name": "time",
+          "offset": 272,
+          "size": 16
+        },
+        {
+          "name": "crumbling_sprite",
+          "offset": 288,
+          "size": 16
+        },
+        {
+          "name": "outline_params",
+          "offset": 304,
+          "size": 16
+        },
+        {
+          "name": "dynamic_lights",
+          "offset": 320,
+          "size": 256
+        },
+        {
+          "name": "colored_lights",
+          "offset": 576,
+          "size": 512
+        },
+        {
+          "name": "colored_count",
+          "offset": 1088,
+          "size": 16
+        },
+        {
+          "name": "emissive_layers",
+          "offset": 1104,
+          "size": 512
+        },
+        {
+          "name": "emissive_count",
+          "offset": 1616,
+          "size": 16
+        },
+        {
+          "name": "sunrise_fan",
+          "offset": 1632,
+          "size": 512
+        },
+        {
+          "name": "filtering",
+          "offset": 2144,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/entity.wgsl",
+      "name": "Globals",
+      "expected_align": 16,
+      "expected_size": 2160,
+      "fields": [
+        {
+          "name": "view_proj",
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "fog_color",
+          "offset": 64,
+          "size": 16
+        },
+        {
+          "name": "fog",
+          "offset": 80,
+          "size": 16
+        },
+        {
+          "name": "sky_color",
+          "offset": 96,
+          "size": 16
+        },
+        {
+          "name": "misc",
+          "offset": 112,
+          "size": 16
+        },
+        {
+          "name": "inverse_view",
+          "offset": 128,
+          "size": 64
+        },
+        {
+          "name": "sunrise",
+          "offset": 192,
+          "size": 16
+        },
+        {
+          "name": "sun",
+          "offset": 208,
+          "size": 16
+        },
+        {
+          "name": "fog_ends",
+          "offset": 224,
+          "size": 16
+        },
+        {
+          "name": "end_portal_sprites",
+          "offset": 240,
+          "size": 32
+        },
+        {
+          "name": "time",
+          "offset": 272,
+          "size": 16
+        },
+        {
+          "name": "crumbling_sprite",
+          "offset": 288,
+          "size": 16
+        },
+        {
+          "name": "outline_params",
+          "offset": 304,
+          "size": 16
+        },
+        {
+          "name": "dynamic_lights",
+          "offset": 320,
+          "size": 256
+        },
+        {
+          "name": "colored_lights",
+          "offset": 576,
+          "size": 512
+        },
+        {
+          "name": "colored_count",
+          "offset": 1088,
+          "size": 16
+        },
+        {
+          "name": "emissive_layers",
+          "offset": 1104,
+          "size": 512
+        },
+        {
+          "name": "emissive_count",
+          "offset": 1616,
+          "size": 16
+        },
+        {
+          "name": "sunrise_fan",
+          "offset": 1632,
+          "size": 512
+        },
+        {
+          "name": "filtering",
+          "offset": 2144,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/border.wgsl",
+      "name": "Globals",
+      "expected_align": 16,
+      "expected_size": 64,
+      "fields": [
+        {
+          "name": "view_proj",
+          "offset": 0,
+          "size": 64
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/border.wgsl",
+      "name": "Border",
+      "expected_align": 16,
+      "expected_size": 32,
+      "fields": [
+        {
+          "name": "color",
+          "offset": 0,
+          "size": 16
+        },
+        {
+          "name": "offset",
+          "offset": 16,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/hud.wgsl",
+      "name": "Hud",
+      "expected_align": 16,
+      "expected_size": 64,
+      "fields": [
+        {
+          "name": "size",
+          "offset": 0,
+          "size": 16
+        },
+        {
+          "name": "end_portal",
+          "offset": 16,
+          "size": 48
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/entity.wgsl",
+      "name": "CloudInfo",
+      "expected_align": 16,
+      "expected_size": 80,
+      "fields": [
+        {
+          "name": "offset",
+          "offset": 0,
+          "size": 16
+        },
+        {
+          "name": "colors",
+          "offset": 16,
+          "size": 64
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/entity.wgsl",
+      "name": "WeatherTime",
+      "expected_align": 16,
+      "expected_size": 16,
+      "fields": [
+        {
+          "name": "values",
+          "offset": 0,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/gfx/stars.wgsl",
+      "name": "Stars",
+      "expected_align": 16,
+      "expected_size": 80,
+      "fields": [
+        {
+          "name": "clip_from_sky",
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "color",
+          "offset": 64,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/hdr.wgsl",
+      "name": "Params",
+      "expected_align": 16,
+      "expected_size": 96,
+      "fields": [
+        {
+          "name": "paper",
+          "offset": 0,
+          "size": 4
+        },
+        {
+          "name": "peak",
+          "offset": 4,
+          "size": 4
+        },
+        {
+          "name": "world",
+          "offset": 8,
+          "size": 4
+        },
+        {
+          "name": "debug",
+          "offset": 12,
+          "size": 4
+        },
+        {
+          "name": "pq",
+          "offset": 16,
+          "size": 4
+        },
+        {
+          "name": "black",
+          "offset": 20,
+          "size": 4
+        },
+        {
+          "name": "ui",
+          "offset": 24,
+          "size": 4
+        },
+        {
+          "name": "share",
+          "offset": 32,
+          "size": 16
+        },
+        {
+          "name": "start",
+          "offset": 48,
+          "size": 16
+        },
+        {
+          "name": "full",
+          "offset": 64,
+          "size": 16
+        },
+        {
+          "name": "calibration",
+          "offset": 80,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/world_post.wgsl",
+      "name": "Taa",
+      "expected_align": 16,
+      "expected_size": 80,
+      "fields": [
+        {
+          "name": "reproject",
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "jitter",
+          "offset": 64,
+          "size": 16
+        }
+      ]
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/menu_blur.wgsl",
+      "name": "Blur",
+      "expected_align": 16,
+      "expected_size": 32,
+      "fields": [
+        {
+          "name": "size_dir",
+          "offset": 0,
+          "size": 16
+        },
+        {
+          "name": "radius",
+          "offset": 16,
+          "size": 16
+        }
+      ]
+    }
   ]
 }
