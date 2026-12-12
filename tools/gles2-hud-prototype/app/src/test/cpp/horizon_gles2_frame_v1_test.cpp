@@ -49,6 +49,13 @@ int main() {
 
     FrameViewV1 view;
     assert(view.bind(&frame, 9u));
+    const std::uint8_t* hud_arena = nullptr;
+    std::uint32_t hud_arena_bytes = 0u;
+    assert(view.read_composite(
+        FrameFieldId::Hud, kExpectedValueTypes[35], &hud_arena, &hud_arena_bytes));
+    assert(hud_arena == payload && hud_arena_bytes == kExpectedStrides[35u]);
+    assert(!view.read_composite(
+        FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
     float decoded_yaw = 0.0f;
     assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
     assert(decoded_yaw == expected_yaw);
