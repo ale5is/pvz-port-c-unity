@@ -21,7 +21,15 @@ for marker in (
     "pub struct PavoSliceV1", "pub struct PavoFrameFieldV1",
     "pub struct PavoGles2FrameV1", "pub unsafe fn validate_frame",
     "FIELD_VALUE_TYPES: [u32; FIELD_COUNT]", "FIELD_STRIDES: [u32; FIELD_COUNT]",
-    "FIELD_OPTIONAL: [bool; FIELD_COUNT]", "offset_of!(PavoGles2FrameV1, frame_id)",
+    "FIELD_OPTIONAL: [bool; FIELD_COUNT]",
+    "offset_of!(PavoSliceV1, data)", "offset_of!(PavoSliceV1, element_count)",
+    "offset_of!(PavoSliceV1, element_stride)", "offset_of!(PavoSliceV1, element_type)",
+    "offset_of!(PavoFrameFieldV1, field_id)", "offset_of!(PavoFrameFieldV1, value_type)",
+    "offset_of!(PavoFrameFieldV1, payload)",
+    "offset_of!(PavoGles2FrameV1, struct_size)", "offset_of!(PavoGles2FrameV1, abi_version)",
+    "offset_of!(PavoGles2FrameV1, window_generation)", "offset_of!(PavoGles2FrameV1, frame_id)",
+    "offset_of!(PavoGles2FrameV1, drawable_width)", "offset_of!(PavoGles2FrameV1, drawable_height)",
+    "offset_of!(PavoGles2FrameV1, field_count)", "offset_of!(PavoGles2FrameV1, frame_flags)",
     "offset_of!(PavoGles2FrameV1, fields)",
 ):
     if marker not in source:
