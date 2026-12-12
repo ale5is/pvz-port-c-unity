@@ -289,6 +289,171 @@ impl NestedArenaBuilder {{
     }}
 }}
 
+fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, FrameError> {{
+    let end = offset.checked_add(4).ok_or(FrameError::InvalidStride)?;
+    let raw: [u8; 4] = bytes.get(offset..end).ok_or(FrameError::InvalidStride)?
+        .try_into().map_err(|_| FrameError::InvalidStride)?;
+    Ok(u32::from_le_bytes(raw))
+}}
+
+fn read_f32_le(bytes: &[u8], offset: usize) -> Result<f32, FrameError> {{
+    Ok(f32::from_bits(read_u32_le(bytes, offset)?))
+}}
+
+fn nested_ref(bytes: &[u8], offset: usize) -> Result<(u32, u32), FrameError> {{
+    Ok((read_u32_le(bytes, offset)?, read_u32_le(bytes, offset + 4)?))
+}}
+
+fn nested_bytes<'a>(
+    arena: &'a [u8], offset: u32, count: u32, stride: u32,
+) -> Result<&'a [u8], FrameError> {{
+    if stride == 0 {{ return Err(FrameError::InvalidStride); }}
+    if count == 0 {{
+        return if offset == 0 {{ Ok(&[]) }} else {{ Err(FrameError::InvalidCount) }};
+    }}
+    if offset == 0 || offset & 7 != 0 {{ return Err(FrameError::MisalignedPayload); }}
+    let length = (count as usize).checked_mul(stride as usize)
+        .ok_or(FrameError::FieldTooLarge)?;
+    let start = offset as usize;
+    let end = start.checked_add(length).ok_or(FrameError::FieldTooLarge)?;
+    arena.get(start..end).ok_or(FrameError::InvalidStride)
+}}
+
+fn finite_f32s(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() % 4 != 0 {{ return Err(FrameError::InvalidStride); }}
+    for chunk in bytes.chunks_exact(4) {{
+        let value = f32::from_bits(u32::from_le_bytes(chunk.try_into().unwrap()));
+        if !value.is_finite() {{ return Err(FrameError::InvalidCount); }}
+    }}
+    Ok(())
+}}
+
+fn validate_hud_arena(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() < 84 {{ return Err(FrameError::InvalidStride); }}
+    finite_f32s(&bytes[8..20])?;
+    finite_f32s(&bytes[36..72])?;
+    finite_f32s(&bytes[72..80])?;
+    let (vertices_offset, vertices_count) = nested_ref(bytes, 0)?;
+    let vertices = nested_bytes(bytes, vertices_offset, vertices_count, 36)?;
+    finite_f32s(vertices)?;
+    let (patches_offset, patches_count) = nested_ref(bytes, 20)?;
+    let patches = nested_bytes(bytes, patches_offset, patches_count, 24)?;
+    for patch in patches.chunks_exact(24) {{
+        let width = read_u32_le(patch, 8)?;
+        let height = read_u32_le(patch, 12)?;
+        if width == 0 || height == 0 {{ return Err(FrameError::InvalidCount); }}
+        let pixel_bytes = width.checked_mul(height).and_then(|v| v.checked_mul(4))
+            .ok_or(FrameError::FieldTooLarge)?;
+        let (rgba_offset, rgba_bytes) = nested_ref(patch, 16)?;
+        if rgba_bytes != pixel_bytes {{ return Err(FrameError::InvalidStride); }}
+        let _ = nested_bytes(bytes, rgba_offset, rgba_bytes, 1)?;
+    }}
+    let (runs_offset, runs_count) = nested_ref(bytes, 28)?;
+    let runs = nested_bytes(bytes, runs_offset, runs_count, 28)?;
+    let mut previous_end = 0u32;
+    for run in runs.chunks_exact(28) {{
+        let start = read_u32_le(run, 0)?;
+        let end = read_u32_le(run, 4)?;
+        let tag = read_u32_le(run, 8)?;
+        if start > end || end > vertices_count || start < previous_end || tag > 5 {{
+            return Err(FrameError::InvalidCount);
+        }}
+        previous_end = end;
+    }}
+    Ok(())
+}}
+
+fn validate_clouds_arena(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() < 88 {{ return Err(FrameError::InvalidStride); }}
+    let width = read_u32_le(bytes, 0)?;
+    let height = read_u32_le(bytes, 4)?;
+    if width == 0 || height == 0 || width.checked_mul(height).filter(|v| *v <= 65_536).is_none() {{
+        return Err(FrameError::InvalidCount);
+    }}
+    let (offset, count) = nested_ref(bytes, 8)?;
+    let bitmap = nested_bytes(bytes, offset, count, 1)?;
+    if count != width * height || bitmap.iter().any(|v| *v > 1) {{
+        return Err(FrameError::InvalidCount);
+    }}
+    finite_f32s(&bytes[16..24])?;
+    finite_f32s(&bytes[24..48])?;
+    if !f64::from_bits(u64::from_le_bytes(bytes[56..64].try_into().unwrap())).is_finite() {{
+        return Err(FrameError::InvalidCount);
+    }}
+    if read_u32_le(bytes, 68)? > 1 {{ return Err(FrameError::InvalidCount); }}
+    finite_f32s(&bytes[72..88])?;
+    Ok(())
+}}
+
+fn validate_lightning_arena(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() < 16 {{ return Err(FrameError::InvalidStride); }}
+    let (offset, count) = nested_ref(bytes, 0)?;
+    let bolts = nested_bytes(bytes, offset, count, 32)?;
+    for bolt in bolts.chunks_exact(32) {{
+        for axis in 0..3 {{
+            let value = f64::from_bits(u64::from_le_bytes(
+                bolt[axis * 8..axis * 8 + 8].try_into().unwrap()
+            ));
+            if !value.is_finite() {{ return Err(FrameError::InvalidCount); }}
+        }}
+    }}
+    finite_f32s(&bytes[8..16])?;
+    Ok(())
+}}
+
+fn validate_border_arena(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() < 364 || read_u32_le(bytes, 320)? > 1 {{
+        return Err(FrameError::InvalidStride);
+    }}
+    finite_f32s(&bytes[..320])?;
+    finite_f32s(&bytes[324..356])?;
+    let (offset, count) = nested_ref(bytes, 356)?;
+    let sides = nested_bytes(bytes, offset, count, 4)?;
+    for side in sides.chunks_exact(4) {{
+        if read_u32_le(side, 0)? >= 4 {{ return Err(FrameError::InvalidCount); }}
+    }}
+    Ok(())
+}}
+
+fn validate_post_arena(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() < 52 {{ return Err(FrameError::InvalidStride); }}
+    let (offset, count) = nested_ref(bytes, 0)?;
+    if count > 32 {{ return Err(FrameError::InvalidCount); }}
+    let refs = nested_bytes(bytes, offset, count, 8)?;
+    for item in refs.chunks_exact(8) {{
+        let (string_offset, string_length) = nested_ref(item, 0)?;
+        if string_length == 0 || string_length > 128 {{ return Err(FrameError::InvalidCount); }}
+        let value = nested_bytes(bytes, string_offset, string_length, 1)?;
+        if std::str::from_utf8(value).is_err() {{ return Err(FrameError::InvalidCount); }}
+    }}
+    finite_f32s(&bytes[12..16])?;
+    finite_f32s(&bytes[28..52])?;
+    if read_u32_le(bytes, 48)? > 1 {{ return Err(FrameError::InvalidCount); }}
+    Ok(())
+}}
+
+fn validate_composite_payload(id: u32, bytes: &[u8]) -> Result<(), FrameError> {{
+    match id {{
+        35 => validate_hud_arena(bytes),
+        47 => validate_clouds_arena(bytes),
+        48 => validate_lightning_arena(bytes),
+        58 => validate_border_arena(bytes),
+        71 => validate_post_arena(bytes),
+        _ => Ok(()),
+    }}
+}}
+
+fn validate_screen_quads(bytes: &[u8]) -> Result<(), FrameError> {{
+    if bytes.len() % 200 != 0 {{ return Err(FrameError::InvalidStride); }}
+    for quad in bytes.chunks_exact(200) {{
+        finite_f32s(&quad[..192])?;
+        if read_u32_le(quad, 192)? > 1 || read_u32_le(quad, 196)? & !3 != 0 {{
+            return Err(FrameError::InvalidCount);
+        }}
+    }}
+    Ok(())
+}}
+
 impl FrameArena {{
     /// Builds an ABI packet from already encoded field payloads.
     ///
@@ -340,6 +505,11 @@ impl FrameArena {{
             if payload.element_count == 0 &&
                 !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
                 return Err(FrameError::NullPayload);
+            }}
+            if COMPOSITE_FIELD_IDS.contains(&id) {{
+                validate_composite_payload(id, &payload.bytes)?;
+            }} else if id == 56 {{
+                validate_screen_quads(&payload.bytes)?;
             }}
             total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
             offsets.push(total);
