@@ -12,7 +12,7 @@ int main() {
         fields[i].value_type = kExpectedValueTypes[i + 1u];
         fields[i].payload.data = payload;
         fields[i].payload.element_count = 1u;
-        fields[i].payload.element_stride = 4u;
+        fields[i].payload.element_stride = kExpectedStrides[i + 1u];
         fields[i].payload.element_type = fields[i].value_type;
     }
     // Empty collection and absent optional payloads are legal and retain stride/type.
@@ -48,7 +48,7 @@ int main() {
     fields[4].value_type = kExpectedValueTypes[5];
     fields[4].payload.element_stride = 0u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
-    fields[4].payload.element_stride = 4u;
+    fields[4].payload.element_stride = kExpectedStrides[5u];
     fields[4].payload.element_count = kMaxFieldBytes / 4u + 1u;
     assert(validate_frame(&frame, 9u).error == FrameError::FieldTooLarge);
     fields[4].payload.element_count = 1u;
