@@ -187,6 +187,13 @@ def patch_android_identity(stage):
         'android:label="PavoHorizon"',
         "Android application label",
     )
+    alias = '<activity-alias android:name="com.google.androidgamesdk.GameActivity" android:targetActivity="dev.horizon.android.HorizonActivity" android:exported="true">'
+    branded_alias = '<activity-alias android:name="com.google.androidgamesdk.GameActivity" android:targetActivity="dev.horizon.android.HorizonActivity" android:exported="true" android:icon="@drawable/launcher_icon" android:label="PavoHorizon">'
+    manifest_text = replace_once_or_already(
+        manifest_text, alias, branded_alias, "Android launcher activity-alias icon and label"
+    )
+    if manifest_text.count('android:icon="@drawable/launcher_icon"') != 2:
+        raise SystemExit("Both the application and launcher activity-alias must explicitly use the PavoHorizon icon.")
     manifest.write_text(manifest_text, encoding="utf-8")
 
     gradle = stage / "packaging/android/build.gradle"
@@ -476,8 +483,11 @@ def patch_android_launcher_branding(stage):
         raise SystemExit("Old Horizon Android app branding remains in the patched launcher source.")
 
     launcher.write_text(source, encoding="utf-8")
-    write_pavo_launcher_icon(stage / "packaging/android/res/drawable-nodpi/launcher_icon.png")
-    print("Android launcher branding: PavoHorizon P icon; Starling migration/download entry removed; world export retained.", flush=True)
+    icon_path = stage / "packaging/android/res/drawable-nodpi/launcher_icon.png"
+    write_pavo_launcher_icon(icon_path)
+    if not icon_path.is_file() or icon_path.read_bytes()[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
+        raise SystemExit("PavoHorizon launcher icon was not generated as a valid PNG.")
+    print("Android launcher branding: P icon explicitly assigned to application and launcher activity-alias; Starling migration/download entry removed; world export retained.", flush=True)
 
 
 def patch_pavo_native_builds(source):
@@ -8957,6 +8967,10 @@ def verify_android_arm64_release(apk, sdk, java_home, build_tools_version, abi):
     )
     if "sdkVersion:'28'" not in badging:
         raise SystemExit("ARM64 APK must retain Horizon 0.7.8 minSdkVersion 28 (Android 9).")
+    if "PavoHorizon" not in badging:
+        raise SystemExit("APK launcher label is not PavoHorizon.")
+    if "launcher_icon.png" not in badging:
+        raise SystemExit("APK does not expose the generated PavoHorizon P launcher icon in Android package metadata.")
     if f"native-code: '{abi}'" not in badging:
         raise SystemExit(f"APK does not contain the requested native ABI: {abi}.")
 
