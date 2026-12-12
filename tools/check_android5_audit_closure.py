@@ -35,7 +35,7 @@ REQUIRED_EVIDENCE = [
     "resource-pack",
     "OIT",
     "peak PSS/RSS",
-    "all Frame fields",
+    "every Frame field",
     "positive and negative",
     "No APK build or device test",
 ]
