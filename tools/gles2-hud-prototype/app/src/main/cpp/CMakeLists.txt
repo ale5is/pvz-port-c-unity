@@ -23,3 +23,5 @@ target_link_libraries(
     ${egl-lib}
     ${glesv2-lib}
 )
+
+target_compile_features(pavo_gles2_native PRIVATE cxx_std_17)
