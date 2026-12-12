@@ -790,11 +790,13 @@ impl Backend {
         if self.active_generation != Some(generation) {
             return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
         }
+        let native_generation = u32::try_from(generation.get())
+            .map_err(|_| "EGL window generation exceeds the Frame v1 ABI range".to_owned())?;
         let mut error_field_id = 0u32;
         let code = unsafe {
             pavo_gles2_validate_frame_v1(
                 frame as *const _ as *const c_void,
-                generation.get(),
+                native_generation,
                 &mut error_field_id,
             )
         };
