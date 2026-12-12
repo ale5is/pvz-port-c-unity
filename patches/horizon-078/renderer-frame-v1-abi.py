@@ -418,8 +418,6 @@ mod tests {{
     fn frame_descriptor_layout_is_stable() {{
         assert_eq!(size_of::<NestedSliceV1>(), 16);
         assert_eq!(align_of::<NestedSliceV1>(), 4);
-        assert_eq!(size_of::<PavoSliceV1>(), 20);
-        assert_eq!(size_of::<PavoFrameFieldV1>(), 28);
         let armv7 = cfg!(target_pointer_width = "32");
         assert_eq!(size_of::<PavoSliceV1>(), if armv7 {{ 20 }} else {{ 24 }});
         assert_eq!(size_of::<PavoFrameFieldV1>(), if armv7 {{ 28 }} else {{ 32 }});
