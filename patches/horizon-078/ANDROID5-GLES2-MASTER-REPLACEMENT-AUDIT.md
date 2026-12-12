@@ -2921,3 +2921,98 @@ The following are still required before one-shot readiness: reflected uniform
 offset fixtures, GLES2 per-variant varying/attribute budgets, precision
 analysis, actual GLSL ES 1.00 programs and runtime link tests on the target
 driver. Do not equate a source interface inventory with a working shader port.
+
+
+## 32. Exact depth, blend, cull and target state contract
+
+The pinned renderer uses reverse depth for the world and a separate forward
+depth convention for the HUD model pass. Replacing this with one global
+`GL_LEQUAL` state is incorrect.
+
+### 32.1 Depth convention and clear values
+
+- World, terrain and entity depth format: `Depth32Float`; world depth is
+  cleared to **0.0** and the ordinary depth comparison is **GreaterEqual**.
+  GLES2 mapping: `glClearDepthf(0.0f)`, `glDepthFunc(GL_GEQUAL)`.
+- Pipelines without depth testing use `Always`; GLES2 mapping:
+  `glDepthFunc(GL_ALWAYS)`. Depth writes remain independently enabled or
+  disabled as shown below.
+- HUD model pipeline uses a distinct forward depth attachment cleared to
+  **1.0**, compare **LessEqual**, depth writes enabled. GLES2 mapping:
+  `glClearDepthf(1.0f)`, `glDepthFunc(GL_LEQUAL)`. Do not reuse world depth
+  without the exact attachment switch/clear.
+- World clear/compare source: `gfx.rs` around lines 7729–7733 and
+  `specialized_pipeline` around 2084–2094. HUD model source:
+  `hud.rs` around lines 1906–1912 and 2223–2227.
+
+### 32.2 Required core pipeline state table
+
+| Pass/pipeline | Cull | Depth compare | Depth write | Blend / write mask | Source anchor |
+|---|---|---|---|---|---|
+| Terrain solid | Back | GEQUAL | On | Replace | gfx.rs 2165–2175 |
+| Terrain opaque/cutout | Back | GEQUAL | On | Replace | gfx.rs 2183–2230 |
+| Terrain translucent | Back | GEQUAL | On | Alpha blend | gfx.rs 2285–2295 |
+| Mirrored water terrain | Front | GEQUAL | On | Replace | gfx.rs 2274–2284 |
+| Sky | None | Always | Off | Replace | gfx.rs 2296–2306 |
+| Dark disc | None | Always | Off | Alpha blend | gfx.rs 2307–2317 |
+| Block outline | None | GEQUAL | On | Alpha blend | gfx.rs 2318–2328 |
+| Secondary outline | None | GEQUAL | Off | Alpha blend | gfx.rs 2329–2340 |
+| Debug lines | None | GEQUAL | Off | Alpha blend | gfx.rs 2341–2351 |
+| Debug lines on top | None | Always | Off | Alpha blend | gfx.rs 2352–2362 |
+| Water mask | None | GEQUAL | On | Color write mask empty (depth-only) | gfx.rs 2956–2967 |
+| Breaking cracks | Back | GEQUAL | Off | CRUMBLING blend; bias constant 10, slope 1 | gfx.rs 2968–2980 |
+| Entity shadows | Back | GEQUAL | Off | Alpha blend; bias constant 128, slope 0.015 | gfx.rs 2981–3005 |
+| Translucent items | None | GEQUAL | Off | Alpha blend | gfx.rs 3006–3018 |
+| Clouds | Back | GEQUAL | On | Alpha blend | gfx.rs 3019–3027 |
+| See-through text | Back | Always | Off | Alpha blend | gfx.rs 3028–3040 |
+| Polygon-offset text | Back | GEQUAL | On | Alpha blend; bias constant 10, slope 1 | gfx.rs 3041–3056 |
+| Ordinary entities | None | GEQUAL | On | Alpha blend | gfx.rs 3057–3065 |
+| Energy swirl | None | GEQUAL | Off | One, One additive | gfx.rs 3066–3086 |
+| HDR mark | None | GEQUAL | Off | Replace; alpha-only color write | gfx.rs 3087–3098 |
+| Lightning | None | GEQUAL | Off | SrcAlpha, One additive | gfx.rs 3109–3155 |
+| Celestial bodies | None | Always | Off | Color One,One; alpha Zero,OneMinusSrcAlpha | gfx.rs 3188–3237 |
+| World border | None | GEQUAL | On | Color SrcAlpha,One; alpha One,Zero; bias constant 3, slope 3 | gfx.rs 3401–3455 |
+| Screen effects | None | No depth attachment | Off | Alpha or vignette blend | gfx.rs 3467–3523 |
+| HUD | Default/no depth | No depth attachment | Off | Alpha blend | hud.rs 1928 |
+| HUD model | Default/no cull | LEQUAL | On | Alpha blend | hud.rs 1929–1934 |
+| HUD invert crosshair | No depth | Off | OneMinusDst, OneMinusSrc; alpha One,Zero | hud.rs 1935–1953 |
+| HUD additive highlight | No depth | Off | One,One additive | hud.rs 1954–1968 |
+| HUD vignette | No depth | Off | Zero,OneMinusSrc; alpha Zero,One | hud.rs 1969–1986 |
+| HUD End portal | No depth | Off | Replace | hud.rs 1987–1993 |
+
+`ALPHA_BLENDING` maps to separate factors:
+color `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`; alpha `ONE,
+ONE_MINUS_SRC_ALPHA`. `CRUMBLING_BLEND` maps to color
+`DST_COLOR, SRC_COLOR` and alpha `ONE, ZERO`. These factors must be
+translated with `glBlendFuncSeparate`; a single `glBlendFunc` loses alpha
+parity. Use `glBlendEquation(GL_FUNC_ADD)` for these source pipelines.
+
+### 32.3 Mandatory implementation rules
+
+1. The Runtime must track a complete GL state cache: depth enable/function/
+   write mask/clear value, cull enable/face/front winding, blend enable/
+   separate factors/equation, color mask, viewport/scissor, active texture,
+   texture/sampler policy, array/element buffers and framebuffer.
+2. Every pass declares all state it needs; no pass may depend on leaked state
+   from the preceding pass. Reset/restore at pass boundaries or use a verified
+   state cache.
+3. Water mask is depth-only; do not accidentally write its color target.
+   HDR mark is alpha-only; do not overwrite RGB.
+4. Reversed world depth and forward HUD-model depth are separate conventions.
+   Their clear values and comparisons must be tested independently.
+5. Polygon bias constants are not numerically portable between WGPU and GL.
+   Derive GLES2 `glPolygonOffset(factor, units)` from measured depth precision
+   and test the 10/1, 128/0.015 and 3/3 cases against source screenshots;
+   do not copy WGPU integer constants blindly.
+6. Translucent terrain writes depth in the pinned pipeline. Its correctness
+   depends on upstream water-tier order; do not disable depth writes as a
+   generic transparency optimization.
+7. The source render target removes the sRGB suffix. GLES2 must use a matching
+   linear RGBA target and explicit output/gamma policy, not silently switch
+   to an sRGB framebuffer.
+
+This state matrix closes the source-side pipeline state inventory for the
+listed core passes. Full render-pass scheduling, framebuffer lifetime,
+OIT/post targets and all remaining material-specific pipelines still require
+their own pass fixtures before the one-shot migration readiness checklist can
+be marked complete.
