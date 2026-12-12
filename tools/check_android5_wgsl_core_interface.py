@@ -98,7 +98,69 @@ def main() -> None:
                     if actual_field[key] != expected_field[key]:
                         fail(f"{path}:{name}: {key} mismatch: {actual_field[key]!r} != {expected_field[key]!r}")
             checked += 1
-    print(f"PASS: {checked} core WGSL struct interfaces match pinned upstream {pin}")
+    def round_up(alignment: int, value: int) -> int:
+        return (value + alignment - 1) // alignment * alignment
+
+    def split_type_args(text: str) -> list[str]:
+        parts, depth, start = [], 0, 0
+        for index, char in enumerate(text):
+            if char == "<":
+                depth += 1
+            elif char == ">":
+                depth -= 1
+            elif char == "," and depth == 0:
+                parts.append(text[start:index].strip())
+                start = index + 1
+        parts.append(text[start:].strip())
+        return parts
+
+    def type_layout(type_name: str) -> tuple[int, int]:
+        scalar = {"f32": (4, 4), "u32": (4, 4), "i32": (4, 4)}
+        if type_name in scalar:
+            return scalar[type_name]
+        vector = re.fullmatch(r"vec([234])<([^>]+)>", type_name)
+        if vector:
+            count = int(vector.group(1))
+            component_align, component_size = type_layout(vector.group(2))
+            alignment = 2 * component_align if count == 2 else 4 * component_align
+            return alignment, count * component_size
+        if type_name == "mat4x4<f32>":
+            return 16, 64
+        if type_name.startswith("array<") and type_name.endswith(">"):
+            args = split_type_args(type_name[6:-1])
+            if len(args) != 2 or not args[1].isdigit():
+                fail(f"unsupported WGSL uniform array type: {type_name}")
+            element_align, element_size = type_layout(args[0])
+            alignment = max(16, element_align)
+            stride = round_up(alignment, element_size)
+            return alignment, stride * int(args[1])
+        fail(f"unsupported WGSL uniform type: {type_name}")
+
+    for layout in manifest.get("uniform_layouts", []):
+        source_path = layout["source_path"]
+        module = next((item for item in manifest["modules"] if item["path"] == source_path), None)
+        if module is None:
+            fail(f"uniform layout references untracked WGSL module {source_path}")
+        source = (args.upstream_root / source_path).read_text(encoding="utf-8")
+        structs = parse_structs(source)
+        name = layout["name"]
+        if name not in structs:
+            fail(f"{source_path}: missing uniform struct {name}")
+        offset = 0
+        actual_fields = []
+        for field in structs[name]["fields"]:
+            alignment, size = type_layout(field["type"])
+            offset = round_up(alignment, offset)
+            actual_fields.append({"name": field["name"], "offset": offset, "size": size})
+            offset += size
+        expected_size = round_up(layout["expected_align"], offset)
+        if actual_fields != layout["fields"]:
+            fail(f"{source_path}:{name} uniform offsets mismatch: {actual_fields!r}")
+        if expected_size != layout["expected_size"]:
+            fail(f"{source_path}:{name} uniform size mismatch: {expected_size} != {layout['expected_size']}")
+        if layout["expected_align"] != 16:
+            fail(f"{source_path}:{name} expected uniform alignment must be 16")
+    print(f"PASS: {checked} core WGSL struct interfaces and uniform offsets match pinned upstream {pin}")
 
 
 if __name__ == "__main__":
