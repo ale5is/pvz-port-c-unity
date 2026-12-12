@@ -90,7 +90,7 @@ REQUIRED_EVIDENCE = [
     "glBlendFuncSeparate",
     "CRUMBLING_BLEND",
     "Translucent terrain writes depth",
-    "11 uniform record layouts",
+    "11 uniform records",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
 ]
