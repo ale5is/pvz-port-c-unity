@@ -177,7 +177,11 @@ inline FrameValidation validate_frame(
         const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
                                     static_cast<std::uint64_t>(payload.element_stride);
         if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
-        if (payload.payload_bytes < bytes) return fail(FrameError::InvalidStride, expected_id);
+        const bool composite = (expected_id == 35u || expected_id == 47u ||
+            expected_id == 48u || expected_id == 56u || expected_id == 58u ||
+            expected_id == 71u);
+        if (composite ? (payload.payload_bytes < bytes) : (payload.payload_bytes != bytes))
+            return fail(FrameError::InvalidStride, expected_id);
         if (payload.payload_bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         if (payload.payload_bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
         total_bytes += payload.payload_bytes;
