@@ -68,9 +68,11 @@ int main() {
     fields[4].payload.element_stride = 0u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[4].payload.element_stride = kExpectedStrides[5u];
-    fields[4].payload.element_count = kMaxFieldBytes / 4u + 1u;
+    fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u] + 1u;
+    fields[28].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FieldTooLarge);
-    fields[4].payload.element_count = 1u;
+    fields[28].payload.element_count = 0u;
+    fields[28].payload.data = nullptr;
     fields[4].payload.data = reinterpret_cast<const void*>(
         reinterpret_cast<std::uintptr_t>(payload) + 4u);
     assert(validate_frame(&frame, 9u).error == FrameError::MisalignedPayload);
