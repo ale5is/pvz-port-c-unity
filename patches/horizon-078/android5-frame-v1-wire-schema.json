@@ -1,0 +1,855 @@
+{
+  "schema_version": 1,
+  "abi_name": "PavoGles2FrameV1",
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "byte_order": "little-endian",
+  "field_order": "ascending field_id",
+  "max_fields": 71,
+  "descriptor_layout": {
+    "PavoSliceV1": {
+      "size_armv7": 16,
+      "align_armv7": 4,
+      "fields": [
+        [
+          "data",
+          "pointer",
+          0
+        ],
+        [
+          "element_count",
+          "u32",
+          4
+        ],
+        [
+          "element_stride",
+          "u32",
+          8
+        ],
+        [
+          "element_type",
+          "u32",
+          12
+        ]
+      ]
+    },
+    "PavoFrameFieldV1": {
+      "size_armv7": 24,
+      "align_armv7": 4,
+      "fields": [
+        [
+          "field_id",
+          "u32",
+          0
+        ],
+        [
+          "value_type",
+          "u32",
+          4
+        ],
+        [
+          "payload",
+          "PavoSliceV1",
+          8
+        ]
+      ]
+    },
+    "PavoGles2FrameV1": {
+      "size_armv7": 48,
+      "align_armv7": 8,
+      "fields": [
+        [
+          "struct_size",
+          "u32",
+          0
+        ],
+        [
+          "abi_version",
+          "u32",
+          4
+        ],
+        [
+          "window_generation",
+          "u32",
+          8
+        ],
+        [
+          "frame_id",
+          "u64",
+          16
+        ],
+        [
+          "drawable_width",
+          "u32",
+          24
+        ],
+        [
+          "drawable_height",
+          "u32",
+          28
+        ],
+        [
+          "field_count",
+          "u32",
+          32
+        ],
+        [
+          "frame_flags",
+          "u32",
+          36
+        ],
+        [
+          "fields",
+          "pointer",
+          40
+        ]
+      ]
+    }
+  },
+  "encoding_rules": {
+    "scalar": "one element; element_count=1; element_stride=natural wire size",
+    "slice": "element_count is element count; stride is fixed element size; total bytes checked with overflow-safe multiplication",
+    "optional": "element_count=0 means None; element_count=1 means Some; optional slices may not contain more than one record",
+    "bool": "u32 canonical 0 or 1",
+    "float": "reject NaN and infinity for camera/projection/fog/geometry; preserve f64 world coordinates until camera-relative conversion",
+    "mat4": "16 f32 column-major values",
+    "strings": "UTF-8 length-prefixed bytes; no NUL termination",
+    "usize": "convert to u32 with checked range; never expose native usize",
+    "path": "never pass Rust Path or pointer; use a Rust-owned root token",
+    "ownership": "all payload pointers are borrowed synchronously for one call; native code copies retained data into bounded owned memory and never frees Rust pointers",
+    "validation": "reject unknown required field IDs, duplicate/out-of-order IDs, bad tags, bad stride/alignment, stale generation, invalid dimensions, overflow, missing required fields and non-finite required values before clear or GL mutation"
+  },
+  "limits": {
+    "status": "proposed hard caps; validate against representative gameplay before playable release",
+    "max_total_frame_payload_bytes": 16777216,
+    "max_single_field_payload_bytes": 8388608,
+    "max_effect_count": 32,
+    "max_effect_id_utf8_bytes": 128,
+    "max_cloud_bitmap_pixels": 65536,
+    "max_frame_fields": 71,
+    "on_limit": "return typed error before clear; do not truncate, drop or allocate unbounded memory"
+  },
+  "fields": [
+    {
+      "id": 1,
+      "name": "camera",
+      "rust_type": "DVec3",
+      "value_type": "F64X3",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 2,
+      "name": "yaw",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 3,
+      "name": "pitch",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 4,
+      "name": "fov_degrees",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 5,
+      "name": "eye",
+      "rust_type": "DVec3",
+      "value_type": "F64X3",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 6,
+      "name": "eye_rotation",
+      "rust_type": "[f32; 2]",
+      "value_type": "F32X2",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 7,
+      "name": "first_person",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 8,
+      "name": "bob",
+      "rust_type": "Mat4",
+      "value_type": "MAT4_F32_COL_MAJOR",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 9,
+      "name": "spin",
+      "rust_type": "Mat4",
+      "value_type": "MAT4_F32_COL_MAJOR",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 10,
+      "name": "sky",
+      "rust_type": "Sky",
+      "value_type": "SKY_F32X32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 11,
+      "name": "shadow_scene_revision",
+      "rust_type": "(u64, u64)",
+      "value_type": "U64X2",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 12,
+      "name": "shadow_cache",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 13,
+      "name": "distance",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 14,
+      "name": "detail_distance",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 15,
+      "name": "distant_terrain",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 16,
+      "name": "depth_far",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 17,
+      "name": "underwater",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 18,
+      "name": "water_plane",
+      "rust_type": "Option<f32>",
+      "value_type": "OPTIONAL_F32",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 19,
+      "name": "cave_culling",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 20,
+      "name": "title",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 21,
+      "name": "sky_blocked",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 22,
+      "name": "skybox",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 23,
+      "name": "end_sky",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 24,
+      "name": "end_sky_sprite",
+      "rust_type": "Option<[f32; 4]>",
+      "value_type": "OPTIONAL_F32X4",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 25,
+      "name": "environment_fog",
+      "rust_type": "Option<(f32, f32)>",
+      "value_type": "OPTIONAL_F32X2",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 26,
+      "name": "water_fog",
+      "rust_type": "[f32; 3]",
+      "value_type": "F32X3",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 27,
+      "name": "fog",
+      "rust_type": "Option<crate::fog::FogData>",
+      "value_type": "OPTIONAL_FOGDATA_V1",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 28,
+      "name": "dark_disc",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 29,
+      "name": "outline",
+      "rust_type": "Vec<[f64; 6]>",
+      "value_type": "SLICE_F64X6",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 30,
+      "name": "outline_after_terrain",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 31,
+      "name": "outline_high_contrast",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 32,
+      "name": "debug_lines",
+      "rust_type": "&'a [[f32; 8]]",
+      "value_type": "SLICE_F32X8",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 33,
+      "name": "debug_lines_on_top",
+      "rust_type": "&'a [[f32; 8]]",
+      "value_type": "SLICE_F32X8",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 34,
+      "name": "debug_crosshair",
+      "rust_type": "&'a [[f32; 8]]",
+      "value_type": "SLICE_F32X8",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 35,
+      "name": "hud",
+      "rust_type": "&'a HudBatch",
+      "value_type": "HUD_BATCH_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 36,
+      "name": "glint_alpha",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 37,
+      "name": "glint_ticks",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 38,
+      "name": "nether_lighting",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 39,
+      "name": "entities",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 40,
+      "name": "glowing",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 41,
+      "name": "entity_spans",
+      "rust_type": "&'a [pack_draw::EntitySpan]",
+      "value_type": "SLICE_ENTITY_SPAN_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 42,
+      "name": "weather",
+      "rust_type": "&'a [crate::weather::Vertex]",
+      "value_type": "SLICE_WEATHER_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 43,
+      "name": "weather_time",
+      "rust_type": "crate::weather::Time",
+      "value_type": "WEATHER_TIME_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 44,
+      "name": "dynamic_lights",
+      "rust_type": "&'a [[f32; 4]]",
+      "value_type": "SLICE_F32X4",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 45,
+      "name": "colored_lights",
+      "rust_type": "&'a [crate::dynamic_light::Colored]",
+      "value_type": "SLICE_COLORED_LIGHT_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 46,
+      "name": "emissive_layers",
+      "rust_type": "&'a [[u32; 4]]",
+      "value_type": "SLICE_U32X4",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 47,
+      "name": "clouds",
+      "rust_type": "Option<crate::clouds::Input<'a>>",
+      "value_type": "OPTIONAL_CLOUDS_INPUT_V1",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 48,
+      "name": "lightning",
+      "rust_type": "lightning::Input<'a>",
+      "value_type": "LIGHTNING_INPUT_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 49,
+      "name": "additive",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 50,
+      "name": "see_through",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 51,
+      "name": "shadow_only",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 52,
+      "name": "celestial",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 53,
+      "name": "stars",
+      "rust_type": "Option<(Mat4, f32)>",
+      "value_type": "OPTIONAL_STARS_V1",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 54,
+      "name": "hand",
+      "rust_type": "&'a [Vertex]",
+      "value_type": "SLICE_ENTITY_VERTEX_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 55,
+      "name": "hand_fov_degrees",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 56,
+      "name": "screen",
+      "rust_type": "&'a [crate::screen_effects::ScreenQuad]",
+      "value_type": "SLICE_SCREEN_QUAD_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 57,
+      "name": "pack",
+      "rust_type": "pack_uniforms::PackInputs",
+      "value_type": "PACK_INPUTS_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 58,
+      "name": "border",
+      "rust_type": "Option<BorderDraw>",
+      "value_type": "OPTIONAL_BORDER_DRAW_V1",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 59,
+      "name": "game_time",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 60,
+      "name": "shader_game_time",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 61,
+      "name": "end_portal_sprites",
+      "rust_type": "[[f32; 4]; 2]",
+      "value_type": "F32X8",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 62,
+      "name": "crumbling_sprite",
+      "rust_type": "[f32; 4]",
+      "value_type": "F32X4",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 63,
+      "name": "ticks",
+      "rust_type": "u64",
+      "value_type": "U64",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 64,
+      "name": "darkness",
+      "rust_type": "(f32, f32)",
+      "value_type": "F32X2",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 65,
+      "name": "night_vision",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 66,
+      "name": "block_flicker",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 67,
+      "name": "boss_darken",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 68,
+      "name": "menu_blur",
+      "rust_type": "Option<f32>",
+      "value_type": "OPTIONAL_F32",
+      "optional": true,
+      "empty_count_means_none": true
+    },
+    {
+      "id": 69,
+      "name": "menu_blur_cache",
+      "rust_type": "bool",
+      "value_type": "BOOL32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 70,
+      "name": "chunk_fade",
+      "rust_type": "f32",
+      "value_type": "F32",
+      "optional": false,
+      "empty_count_means_none": false
+    },
+    {
+      "id": 71,
+      "name": "post_effects",
+      "rust_type": "crate::post_chain::Request<'a>",
+      "value_type": "POST_REQUEST_V1",
+      "optional": false,
+      "empty_count_means_none": false
+    }
+  ],
+  "records": [
+    {
+      "name": "SkyV1",
+      "source": "environment::Sky",
+      "encoding": "F32[32]",
+      "bytes": 128
+    },
+    {
+      "name": "FogDataV1",
+      "source": "fog::FogData",
+      "encoding": "F32[10]",
+      "bytes": 40
+    },
+    {
+      "name": "HudVertexV1",
+      "source": "hud::HudVertex",
+      "encoding": "pos F32[2], uv F32[2], color U32, depth F32, glint_uv F32[2], text U32",
+      "bytes": 36
+    },
+    {
+      "name": "FontPatchV1",
+      "source": "font::Patch",
+      "encoding": "x/y/width/height U32 then rgba U8 slice; rgba length must equal width*height*4",
+      "fixed_prefix_bytes": 16
+    },
+    {
+      "name": "HudBlendV1",
+      "source": "hud::Blend",
+      "encoding": "tag U32; tags Alpha=0, Invert=1, Additive=2, Depth=3 with scissor U32[4], Vignette=4, EndPortal=5"
+    },
+    {
+      "name": "HudBlendRunV1",
+      "source": "HudBatch.blends",
+      "encoding": "start U32, end U32, HudBlendV1"
+    },
+    {
+      "name": "EndPortalFillV1",
+      "source": "hud::EndPortalFill",
+      "encoding": "sprites F32[8], game_time F32",
+      "bytes": 36
+    },
+    {
+      "name": "HudBatchV1",
+      "source": "hud::HudBatch",
+      "encoding": "vertices slice HudVertexV1; scale/width/height F32; patches slice FontPatchV1; blend-runs slice HudBlendRunV1; EndPortalFillV1; glint_alpha/game_time F32; blur_at U32; inline_profiles remain CPU-owned and are resolved by Game::hud before native submission"
+    },
+    {
+      "name": "EntityVertexV1",
+      "source": "mesher::Vertex",
+      "encoding": "pos F32[3], uv F32[2], layer U32, color U32, light U32, normal I8[4], glint_uv F32[2]",
+      "bytes": 44
+    },
+    {
+      "name": "Gles2EntityVertexV1",
+      "source": "gles2-native-build.py::Gles2EntityVertex",
+      "encoding": "position F32[3], uv F32[2], atlas_origin F32[2], atlas_scale F32[2], color U8[4], emission U8, material_flags U8, light U8[2], opaque_layer F32, entity_tier F32, glint_uv F32[2]",
+      "bytes": 60,
+      "offsets": {
+        "position": 0,
+        "uv": 12,
+        "atlas_origin": 20,
+        "atlas_scale": 28,
+        "color": 36,
+        "emission": 40,
+        "material_flags": 41,
+        "light": 42,
+        "opaque_layer": 44,
+        "entity_tier": 48,
+        "glint_uv": 52
+      }
+    },
+    {
+      "name": "EntitySpanV1",
+      "source": "gfx::pack_draw::EntitySpan",
+      "encoding": "start U32, stage U32, id I32, translucent/hidden/player/emissive BOOL32"
+    },
+    {
+      "name": "TerrainVertexV1",
+      "source": "mesher::TerrainVertex",
+      "encoding": "pos F32[3], uv U16[2], layer U16, light U16, color U32",
+      "bytes": 24
+    },
+    {
+      "name": "WeatherVertexV1",
+      "source": "weather::Vertex",
+      "encoding": "pos F32[3], uv F32[2], rect F32[4], animation F32[4], bases U32[4], color/light/snow U32",
+      "bytes": 80
+    },
+    {
+      "name": "WeatherTimeV1",
+      "source": "weather::Time",
+      "encoding": "F32[4]",
+      "bytes": 16
+    },
+    {
+      "name": "CloudsInputV1",
+      "source": "clouds::Input",
+      "encoding": "texture_width U32, texture_height U32, bitmap U8 slice (0/1), uv F32[2], camera F64[3], time I64, partial_tick F64, range I32, fast BOOL32, color F32[4]"
+    },
+    {
+      "name": "LightningInputV1",
+      "source": "lightning::Input",
+      "encoding": "bolts slice of (at F64[3], seed I64), uv F32[2]"
+    },
+    {
+      "name": "ColoredLightV1",
+      "source": "dynamic_light::Colored",
+      "encoding": "F32[8]",
+      "bytes": 32
+    },
+    {
+      "name": "ScreenVertexV1",
+      "source": "screen_effects::ScreenVertex",
+      "encoding": "pos F32[2], uv F32[2], rect F32[4], color F32[4]",
+      "bytes": 48
+    },
+    {
+      "name": "ScreenQuadV1",
+      "source": "screen_effects::ScreenQuad",
+      "encoding": "four ScreenVertexV1, blend tag (Alpha=0,Vignette=1), sampling U32"
+    },
+    {
+      "name": "PackInputsV1",
+      "source": "gfx::pack_uniforms::PackInputs",
+      "encoding": "day_time I64, rain/thunder F32, eye_in I32, blindness F32, eye_light I32[2], hide_gui BOOL32, brightness F32, biome/category/precipitation I32, temperature/rainfall F32, biome_known BOOL32, held_items/held_light I32[2], mod_params F32[32]"
+    },
+    {
+      "name": "BorderVertexV1",
+      "source": "border_render::BorderVertex",
+      "encoding": "F32[5]",
+      "bytes": 20
+    },
+    {
+      "name": "BorderTransformsV1",
+      "source": "border_render::BorderTransforms",
+      "encoding": "color F32[4], model_offset F32[3], texture_offset F32",
+      "bytes": 32
+    },
+    {
+      "name": "BorderDrawV1",
+      "source": "gfx::BorderDraw",
+      "encoding": "vertices 16*BorderVertexV1, rebuilt BOOL32, BorderTransformsV1, sides U32 slice (checked conversion from usize)"
+    },
+    {
+      "name": "PostGlobalsV1",
+      "source": "post_chain::Globals",
+      "encoding": "camera_block_pos I32[3], glint_alpha F32, camera_offset F32[3], game_time F32, use_rgss BOOL32"
+    },
+    {
+      "name": "PostRequestV1",
+      "source": "post_chain::Request",
+      "encoding": "effects UTF-8 string slice, root token U32, menu_blur_radius F32, PostGlobalsV1"
+    }
+  ]
+}
