@@ -81,6 +81,10 @@ pub struct Gles2HudFrame<'a> {
     pub vertices: Vec<Gles2HudVertex>,
     pub runs: Vec<Gles2DrawRun>,
     pub patches: Vec<Gles2HudPatch>,
+    /// New animation states are committed only after native atlas patch upload succeeds.
+    pub animation_states: Vec<(usize, (usize, usize, u32))>,
+    /// Owns the pixel buffers referenced by animated entries in patches.
+    _animation_pixels: Vec<(crate::hud::Rect, Vec<u8>)>,
 }
 
 fn convert_blend(mode: Blend, range: std::ops::Range<u32>) -> Gles2DrawRun {
@@ -102,7 +106,33 @@ fn convert_blend(mode: Blend, range: std::ops::Range<u32>) -> Gles2DrawRun {
 
 /// Convert one Horizon HUD frame without changing vertex order or run boundaries.
 /// Packed color is AABBGGRR; little-endian bytes are the RGBA attribute GLES2 expects.
+fn blend_animation_pixels(current: &[u8], next: &[u8], millis: u32) -> Vec<u8> {
+    assert_eq!(current.len(), next.len(), "animated sprite frames must have matching dimensions");
+    assert!(millis <= 1000, "sprite interpolation must be in thousandths");
+    current
+        .iter()
+        .zip(next)
+        .map(|(&a, &b)| {
+            ((u32::from(a) * (1000 - millis) + u32::from(b) * millis + 500) / 1000)
+                as u8
+        })
+        .collect()
+}
+
+/// Convert one Horizon HUD frame without changing vertex order or run boundaries.
+/// Packed color is AABBGGRR; little-endian bytes are the RGBA attribute GLES2 expects.
 pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a> {
+    prepare_animated(batch, atlas, 0, &[])
+}
+
+/// Convert a HUD frame and stage only animated atlas rectangles whose frame state changed.
+/// The caller commits animation_states only after native GL patch upload succeeds.
+pub fn prepare_animated<'a>(
+    batch: &'a HudBatch,
+    atlas: &'a HudAtlas,
+    tick: u64,
+    previous: &[(usize, usize, u32)],
+) -> Gles2HudFrame<'a> {
     let vertices = batch
         .vertices
         .iter()
@@ -121,6 +151,44 @@ pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a
         .into_iter()
         .map(|(range, mode)| convert_blend(mode, range))
         .collect();
+
+    let mut animation_pixels = Vec::with_capacity(atlas.sprite_animations.len());
+    let mut animation_states = Vec::with_capacity(atlas.sprite_animations.len());
+    for (index, (rect, animation)) in atlas.sprite_animations.iter().enumerate() {
+        let blend = animation.blend(tick);
+        let state = (blend.frame, blend.next, blend.millis);
+        if previous.get(index).copied() == Some(state) {
+            continue;
+        }
+        let (width, height) = rect.texels((atlas.width, atlas.height));
+        let pixels = if blend.millis == 0 {
+            animation.resized_pixels(blend.frame, width, height)
+        } else {
+            let current = animation.resized_pixels(blend.frame, width, height);
+            let next = animation.resized_pixels(blend.next, width, height);
+            blend_animation_pixels(&current, &next, blend.millis)
+        };
+        animation_states.push((index, state));
+        animation_pixels.push((*rect, pixels));
+    }
+
+    let mut patches: Vec<_> = batch.patches.iter().map(|patch| Gles2HudPatch {
+        x: patch.x,
+        y: patch.y,
+        width: patch.width,
+        height: patch.height,
+        rgba: patch.rgba.as_ptr(),
+    }).collect();
+    patches.extend(animation_pixels.iter().map(|(rect, pixels)| {
+        let (width, height) = rect.texels((atlas.width, atlas.height));
+        Gles2HudPatch {
+            x: (rect.u0 * atlas.width as f32).round() as u32,
+            y: (rect.v0 * atlas.height as f32).round() as u32,
+            width,
+            height,
+            rgba: pixels.as_ptr(),
+        }
+    }));
 
     Gles2HudFrame {
         width: batch.width,
@@ -141,13 +209,9 @@ pub fn prepare<'a>(batch: &'a HudBatch, atlas: &'a HudAtlas) -> Gles2HudFrame<'a
         glint_armor_rgba: &atlas.glint_armor.0,
         vertices,
         runs,
-        patches: batch.patches.iter().map(|patch| Gles2HudPatch {
-            x: patch.x,
-            y: patch.y,
-            width: patch.width,
-            height: patch.height,
-            rgba: patch.rgba.as_ptr(),
-        }).collect(),
+        patches,
+        animation_states,
+        _animation_pixels: animation_pixels,
     }
 }
 
@@ -187,6 +251,16 @@ mod tests {
         assert_eq!(frame.vertices[0].depth, 0.5);
         assert_eq!(frame.vertices[0].glint_uv, [0.125, 0.875]);
         assert_eq!(frame.vertices[0].text, 1.0);
+    }
+
+    #[test]
+    fn interpolates_sprite_pixels_with_the_same_thousandth_rounding_as_wgpu() {
+        assert_eq!(
+            blend_animation_pixels(&[0, 100, 255, 20], &[255, 0, 0, 220], 500),
+            vec![128, 50, 128, 120],
+        );
+        assert_eq!(blend_animation_pixels(&[10, 20], &[200, 220], 0), vec![10, 20]);
+        assert_eq!(blend_animation_pixels(&[10, 20], &[200, 220], 1000), vec![200, 220]);
     }
 
     #[test]
