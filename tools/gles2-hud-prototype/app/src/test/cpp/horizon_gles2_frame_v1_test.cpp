@@ -84,10 +84,13 @@ int main() {
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     fields[17].payload.element_count = 0u;
 
-    fields[0].payload.element_count = kMaxFieldBytes / kExpectedStrides[1];
-    fields[1].payload.element_count = kMaxFieldBytes / kExpectedStrides[2];
+    fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u];
+    fields[31].payload.element_count = kMaxFieldBytes / kExpectedStrides[32u];
+    fields[28].payload.data = payload;
+    fields[31].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FrameTooLarge);
-    fields[0].payload.element_count = 1u;
-    fields[1].payload.element_count = 1u;
+    fields[28].payload.element_count = 0u;
+    fields[31].payload.element_count = 1u;
+    fields[28].payload.data = nullptr;
     return 0;
 }
