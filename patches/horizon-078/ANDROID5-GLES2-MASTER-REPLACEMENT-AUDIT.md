@@ -1257,7 +1257,7 @@ typedef struct PavoGles2FrameV1 {
     float detail_distance;
     float game_time;
     float shader_game_time;
-    float ticks_low;
+    uint64_t ticks;
     float glint_alpha;
     float glint_ticks;
 
@@ -1324,13 +1324,11 @@ stride, not a native STL object. Required subdescriptors include:
 - post effects: a list of supported effect opcodes and scalar parameters.
   Unknown opcode or unsupported chain returns UNSUPPORTED before clear.
 
-The ABI v1 deliberately uses `uint32_t generation`; the Rust owner must
-reject wraparound while a previous generation is live and recreate the
-renderer generation before reuse. `ticks` is represented as a low/high
-pair in the finalized descriptor (the scalar sketch above's `ticks_low`
-must be replaced by `uint64_t ticks` before implementation; do not truncate
-the upstream `u64`). This correction is normative: ABI v1 uses `uint64_t
-ticks`, and C++ must validate all float fields with `isfinite`.
+The ABI v1 uses `uint32_t generation`; the Rust owner must reject
+generation reuse while an earlier generation remains live and recreate the
+renderer generation before wraparound. The upstream `ticks: u64` is preserved
+as `uint64_t ticks` without truncation. C++ validates all float fields with
+`isfinite`.
 
 ### 13.2 ABI layout and validation rules
 
@@ -1425,12 +1423,3 @@ Every patcher must support these modes in tests:
 The current patchers are a mixture of strict-anchor scripts and partial
 idempotent scripts. They must be normalized to these gates before being called
 a deterministic complete patcher set.
-
-### 13.6 ABI correction note
-
-The illustrative declaration in §13.1 includes `ticks_low` only to show the
-scalar slot in the field grouping. The implementation must use a single
-`uint64_t ticks` field in its final C and Rust declarations. No implementation
-may truncate ticks to 32 bits. The exact final `sizeof` and all offsets must
-be generated from the final header and asserted by both languages; never copy
-guessed sizes into tests.
