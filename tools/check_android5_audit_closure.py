@@ -94,7 +94,7 @@ REQUIRED_EVIDENCE = [
     "360 bytes per quad",
     "44 bytes",
     "60-byte",
-    "11 uniform records",
+    "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
 ]
