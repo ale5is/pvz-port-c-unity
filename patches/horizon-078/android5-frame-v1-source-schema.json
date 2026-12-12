@@ -1055,7 +1055,7 @@
     {
       "source_path": "crates/horizon-client-render/src/hud.rs",
       "name": "HudVertex",
-      "expected_size": 28,
+      "expected_size": 36,
       "repr_c": true,
       "pod": true
     },
