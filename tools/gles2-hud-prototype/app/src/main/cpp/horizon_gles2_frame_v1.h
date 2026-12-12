@@ -52,6 +52,7 @@ struct FrameValidation {
 
 // Index zero is unused; these arrays are emitted in schema field_id order.
 inline constexpr std::uint32_t kExpectedValueTypes[kFieldCount + 1] = {0, 12, 1, 1, 1, 12, 7, 6, 14, 14, 15, 13, 6, 1, 1, 6, 1, 6, 16, 6, 6, 6, 6, 6, 18, 17, 8, 19, 6, 20, 6, 6, 21, 21, 21, 22, 1, 1, 6, 23, 23, 24, 25, 26, 27, 28, 29, 30, 31, 23, 23, 23, 23, 32, 23, 1, 33, 34, 35, 1, 1, 10, 9, 5, 7, 1, 1, 1, 16, 6, 1, 36};
+inline constexpr std::uint32_t kExpectedStrides[kFieldCount + 1] = {0, 24, 4, 4, 4, 24, 8, 4, 64, 64, 128, 16, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 8, 12, 40, 4, 48, 4, 4, 32, 32, 32, 84, 4, 4, 4, 44, 44, 28, 80, 16, 16, 32, 16, 88, 16, 44, 44, 44, 44, 68, 44, 4, 200, 208, 364, 4, 4, 32, 16, 8, 8, 4, 4, 4, 4, 4, 4, 52};
 inline constexpr std::uint8_t kOptionalFields[kFieldCount + 1] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 inline constexpr const char* kFieldNames[kFieldCount + 1] = {nullptr, "camera", "yaw", "pitch", "fov_degrees", "eye", "eye_rotation", "first_person", "bob", "spin", "sky", "shadow_scene_revision", "shadow_cache", "distance", "detail_distance", "distant_terrain", "depth_far", "underwater", "water_plane", "cave_culling", "title", "sky_blocked", "skybox", "end_sky", "end_sky_sprite", "environment_fog", "water_fog", "fog", "dark_disc", "outline", "outline_after_terrain", "outline_high_contrast", "debug_lines", "debug_lines_on_top", "debug_crosshair", "hud", "glint_alpha", "glint_ticks", "nether_lighting", "entities", "glowing", "entity_spans", "weather", "weather_time", "dynamic_lights", "colored_lights", "emissive_layers", "clouds", "lightning", "additive", "see_through", "shadow_only", "celestial", "stars", "hand", "hand_fov_degrees", "screen", "pack", "border", "game_time", "shader_game_time", "end_portal_sprites", "crumbling_sprite", "ticks", "darkness", "night_vision", "block_flicker", "boss_darken", "menu_blur", "menu_blur_cache", "chunk_fade", "post_effects"};
 
@@ -79,7 +80,7 @@ inline FrameValidation validate_frame(
         if (field.value_type != kExpectedValueTypes[expected_id])
             return fail(FrameError::WrongValueType, expected_id);
         const auto& payload = field.payload;
-        if (payload.element_stride == 0u) return fail(FrameError::InvalidStride, expected_id);
+        if (payload.element_stride != kExpectedStrides[expected_id]) return fail(FrameError::InvalidStride, expected_id);
         if (payload.element_count == 0u && !kOptionalFields[expected_id]) {
             // Required collection fields may be empty; required scalar/record
             // values may not. Their element_type distinguishes the collection
@@ -93,7 +94,7 @@ inline FrameValidation validate_frame(
             if (!collection) return fail(FrameError::NullPayload, expected_id);
         }
         if (payload.element_count && !payload.data) return fail(FrameError::NullPayload, expected_id);
-        if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 3u))
+        if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 7u))
             return fail(FrameError::MisalignedPayload, expected_id);
         const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
                                     static_cast<std::uint64_t>(payload.element_stride);
