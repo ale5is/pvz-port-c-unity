@@ -3870,3 +3870,26 @@ extent. Static checking rejects out-of-record fields and overlapping ranges.
 
 This closes the record-layout ambiguity, not the field encoder or native
 decoder. No Frame submission path is enabled by this change.
+
+
+## 48. Rust-side nested arena preflight
+
+The Rust ABI generator now emits concrete `repr(C)` wire structs for the
+composite headers and checks their sizes against the schema. It also validates
+owned composite payloads before they can be placed in a Frame packet:
+
+- HUD: vertex, font-patch and blend-run spans; patch pixel byte counts;
+  ordered vertex ranges and blend tags; finite HUD/portal floats.
+- Clouds: bitmap dimensions capped at 65,536 pixels, exact bitmap byte count,
+  canonical bitmap booleans and finite camera/UV/color/time inputs.
+- Lightning: bounded bolt span, finite world positions and UV.
+- Border: rebuilt boolean, finite vertices/transforms and side indices 0..3.
+- Post effects: at most 32 UTF-8 IDs, each 1..128 bytes, bounded references,
+  finite blur/globals and canonical RGSS boolean.
+- Screen: exact 200-byte records, finite vertex attributes, valid blend and
+  sampling tags. Screen field 56 remains a flat array, not a nested arena.
+
+Malformed-range/tag tests now exercise each decoder. These checks operate on
+Rust-owned bytes before descriptor construction. The native consumer must
+still repeat the same validation for untrusted FFI packets, then decode and
+execute the complete pass graph; neither has been completed by this section.
