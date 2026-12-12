@@ -192,6 +192,23 @@ impl NestedArenaBuilder {{
         Ok(offset)
     }}
 
+    /// Appends raw bytes at an 8-byte boundary and returns a bounded offset/length reference.
+    pub fn append_bytes_ref(&mut self, bytes: &[u8]) -> Result<NestedSliceRefV1, FrameError> {{
+        if bytes.is_empty() {{
+            return Ok(NestedSliceRefV1 {{ offset: 0, element_count: 0 }});
+        }}
+        self.align_eight()?;
+        let offset = u32::try_from(self.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        let length = u32::try_from(bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        self.extend_bounded(bytes)?;
+        Ok(NestedSliceRefV1 {{ offset, element_count: length }})
+    }}
+
+    /// Appends UTF-8 bytes and returns their byte offset and length (no terminator).
+    pub fn append_utf8_ref(&mut self, value: &str) -> Result<NestedSliceRefV1, FrameError> {{
+        self.append_bytes_ref(value.as_bytes())
+    }}
+
     pub fn finish(self) -> Vec<u8> {{ self.bytes }}
 
     fn align_eight(&mut self) -> Result<(), FrameError> {{
@@ -524,6 +541,17 @@ mod tests {{
         assert_eq!(hud.element_stride, 84);
         assert_eq!(hud.payload_bytes, 148);
         assert_eq!(unsafe {{ validate_frame(arena.descriptor(), 7) }}.error, FrameError::Ok);
+    }}
+
+    #[test]
+    fn nested_arena_writes_bounded_utf8_refs_without_terminators() {{
+        let mut arena = NestedArenaBuilder::with_header(&[0u8; 8]).unwrap();
+        let reference = arena.append_utf8_ref("minecraft:blur").unwrap();
+        let bytes = arena.finish();
+        assert_eq!(reference.offset, 8);
+        assert_eq!(reference.element_count, 14);
+        assert_eq!(&bytes[8..22], b"minecraft:blur");
+        assert_eq!(bytes.len(), 22);
     }}
 
     #[test]
