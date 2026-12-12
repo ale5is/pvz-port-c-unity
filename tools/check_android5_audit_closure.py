@@ -69,7 +69,7 @@ def main() -> None:
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
         fail("document no longer states that implementation acceptance remains open")
-    if not re.search(r"not a claim that the native renderer already implements", document, re.I):
+    if not re.search(r"not a claim that the native\\s+renderer already implements", document, re.I | re.S):
         fail("document lost the distinction between source inventory and implementation")
     print(
         "Android 5 GLES2 audit closure: PASS "
