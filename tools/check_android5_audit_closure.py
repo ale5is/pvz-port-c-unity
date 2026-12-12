@@ -39,6 +39,7 @@ REQUIRED_SECTIONS = [
     "## 33. Texture, framebuffer and sampler format contract",
     "## 34. Render-target lifetime and aliasing map",
     "## 35. Proposed Frame ABI v1 wire schema",
+    "## 36. First-playable vanilla feature acceptance matrix",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
@@ -111,6 +112,9 @@ REQUIRED_EVIDENCE = [
     "25 nested records",
     "field-local arena",
     "paired ARMv7 size/offset assertions",
+    "First-playable vanilla feature acceptance matrix",
+    "Required rows marked incomplete are",
+    "pre-enabled server-pack texture regression",
     "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
