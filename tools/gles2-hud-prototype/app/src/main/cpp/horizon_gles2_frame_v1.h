@@ -239,6 +239,28 @@ public:
         return true;
     }
 
+    // Returns a bounded view of one composite arena. Nested offsets must still
+    // be checked against byte_count before every read; never trust an offset
+    // merely because the top-level descriptor passed validation.
+    bool read_composite(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
+        if (!output || !byte_count) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        const bool composite = numeric_id == 35u || numeric_id == 47u ||
+            numeric_id == 48u || numeric_id == 56u || numeric_id == 58u ||
+            numeric_id == 71u;
+        const auto* value = field(id);
+        if (!composite || !value || value->value_type != expected_value_type ||
+            kExpectedValueTypes[numeric_id] != expected_value_type ||
+            value->payload.element_count != 1u ||
+            value->payload.payload_bytes < value->payload.element_stride ||
+            !value->payload.data) return false;
+        *output = static_cast<const std::uint8_t*>(value->payload.data);
+        *byte_count = value->payload.payload_bytes;
+        return true;
+    }
+
     // Legacy size-checked accessors remain for existing prototype callers.
     // Production frame decoding must use the schema-typed variants above.
     template <typename T>
