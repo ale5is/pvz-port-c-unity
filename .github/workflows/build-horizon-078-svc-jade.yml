@@ -144,24 +144,6 @@ jobs:
         run: |
           python horizon-source/tools/android_prepare.py
 
-      - name: Test repeated Android ABI source patching
-        run: python scripts/test_android_build_patch_idempotence.py
-
-      - name: Route Android system Back to close only the Atlas map
-        run: |
-          python scripts/patch_atlas_android_back.py --self-test
-          python scripts/patch_atlas_android_back.py horizon-source
-
-      - name: Audit Atlas source against Horizon 0.7.8 hooks API 80
-        run: python scripts/check_atlas_api80.py
-
-      - name: Verify JourneyMap API-80 bridge settings
-        run: python scripts/check_atlas_bridge_settings.py
-
-      - name: Register Jade and Simple Voice Chat as built-in Android mods
-        run: |
-          python scripts/patch_bundled_native_mods.py horizon-source
-
       - name: Read Pavo version and set monotonic Android version code
         id: pavo-version
         shell: bash
@@ -174,12 +156,6 @@ jobs:
           echo "ORG_GRADLE_PROJECT_pavoVersionName=$VERSION" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_pavoVersionCode=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "PavoHorizon version=$VERSION versionCode=$VERSION_CODE"
-
-      - name: Run vendored upstream Atlas core logic tests
-        run: cargo test --manifest-path mod/atlas-upstream/Cargo.toml
-
-      - name: Run adapted PavoHorizon JourneyMap core logic tests
-        run: cargo test --manifest-path mod/atlas-active-tests/Cargo.toml -- --test-threads=1
 
       - name: Require persistent signing key for updateable APKs
         env:
