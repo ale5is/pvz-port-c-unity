@@ -420,8 +420,13 @@ mod tests {{
         assert_eq!(align_of::<NestedSliceV1>(), 4);
         assert_eq!(size_of::<PavoSliceV1>(), 20);
         assert_eq!(size_of::<PavoFrameFieldV1>(), 28);
-        assert_eq!(size_of::<PavoSliceV1>(), 20);
-        assert_eq!(size_of::<PavoFrameFieldV1>(), 28);
+        let armv7 = cfg!(target_pointer_width = "32");
+        assert_eq!(size_of::<PavoSliceV1>(), if armv7 {{ 20 }} else {{ 24 }});
+        assert_eq!(size_of::<PavoFrameFieldV1>(), if armv7 {{ 28 }} else {{ 32 }});
+        assert_eq!(
+            offset_of!(PavoSliceV1, payload_bytes),
+            if armv7 {{ 16 }} else {{ 20 }}
+        );
         assert_eq!(size_of::<PavoGles2FrameV1>(), 48);
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
         assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
