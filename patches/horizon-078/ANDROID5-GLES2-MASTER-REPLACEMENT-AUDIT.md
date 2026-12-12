@@ -2790,14 +2790,16 @@ The machine-readable manifest
 field types, IO locations, interpolation attributes and source lines for the
 core terrain/entity/HUD/screen/border/post interfaces. The checker
 `tools/check_android5_wgsl_core_interface.py` compares those declarations
-against the pinned source. This is the source interface contract; it does not
-claim that a GLSL ES 1.00 program or GL uniform uploader exists.
+against the pinned source and calculates the offsets/sizes of 11 uniform
+records. This is the source interface contract; it does not claim that a GLSL
+ES 1.00 program or GL uniform uploader exists.
 
 ### 31.1 Uniform record layouts
 
 Offsets below follow WGSL host-shareable uniform layout rules (16-byte
-alignment for vec4/matrices/arrays). They must be independently confirmed by
-Naga/reflection fixtures before the C++ uploader is written.
+alignment for vec4/matrices/arrays) and are verified by the source checker.
+They must still be independently confirmed by Naga/reflection fixtures and
+paired C++ upload tests before the native uploader is written.
 
 **Terrain and entity `Globals`** are identical, 2,160 bytes total
 (135 vec4 slots, 16-byte alignment):
