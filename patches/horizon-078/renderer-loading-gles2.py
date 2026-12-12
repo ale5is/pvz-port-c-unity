@@ -131,7 +131,14 @@ source = once(source, old, new, "Loading initial EGL")
 source = once(source,
     "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",
     """        #[cfg(target_os = "android")]
-        if self.gles2.is_some() {
+        if let Some(renderer) = &mut self.gles2 {
+            let generation = renderer.window_generation();
+            if let Err(error) = renderer.invalidate_hud(generation) {
+                self.error = Some(Box::new(std::io::Error::other(
+                    format!("Could not replace the GLES2 loading HUD atlas: {error}"),
+                )));
+                return;
+            }
             horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
             return;
         }
