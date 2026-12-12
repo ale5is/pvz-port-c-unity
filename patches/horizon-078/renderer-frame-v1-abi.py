@@ -219,12 +219,12 @@ impl FrameArena {{
 
     pub fn descriptor(&self) -> &PavoGles2FrameV1 {{ &self.descriptor }}
     pub fn fields(&self) -> &[PavoFrameFieldV1] {{ &self.fields }}
-}}
 
     #[cfg(target_os = "android")]
     pub fn validate_native(&self, expected_window_generation: u32) -> Result<(), (i32, u32)> {{
         validate_native_descriptor(&self.descriptor, expected_window_generation)
     }}
+}}
 
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
 
