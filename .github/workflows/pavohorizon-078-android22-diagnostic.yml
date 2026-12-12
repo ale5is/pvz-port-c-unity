@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify complete Android 5 GLES2 audit inventory (static only)
+      - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
         run: python3 tools/check_android5_audit_closure.py
       - name: Verify exact pinned upstream Frame field names and Rust types
         run: python3 tools/check_android5_frame_source_schema.py --upstream-root /tmp/pavo-horizon-upstream
