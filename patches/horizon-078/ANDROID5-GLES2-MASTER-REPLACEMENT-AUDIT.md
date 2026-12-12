@@ -1206,3 +1206,231 @@ No Frame field is considered audited-to-implementation-ready until its row has:
 implemented, (e) positive and negative tests, and (f) a reference comparison
 or documented reason why a pixel comparison is not applicable. A checker that
 only searches for a symbol name is insufficient evidence.
+
+
+## 13. Concrete ABI v1 proposal and patcher dependency closure
+
+This section closes the design ambiguity left by the top-level ABI envelope in
+§10.4. It defines the exact first ABI boundary to implement. It does not claim
+that the C/Rust declarations have already been installed.
+
+### 13.1 Exported C-compatible layouts
+
+The exported ABI is synchronous and borrowed: Rust owns all memory, calls the
+native draw entry point on the EGL owner thread, and all pointers become
+invalid to native code when that call returns. Native code must never retain
+these pointers. C++ owns only GPU objects and copies data into bounded GPU
+buffers before returning.
+
+Required header declarations (names and field order are normative):
+
+```c
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct PavoGles2SliceV1 {
+    const void *data;       /* pointer valid only during draw_frame_v1 */
+    uint32_t count;          /* element count, not byte count */
+    uint32_t stride;         /* bytes per element */
+    uint32_t alignment;      /* required source alignment, power of two */
+    uint32_t reserved;       /* must be zero */
+} PavoGles2SliceV1;
+
+typedef struct PavoGles2Mat4V1 {
+    float column_major[16];  /* IEEE-754 binary32 */
+} PavoGles2Mat4V1;
+
+typedef struct PavoGles2FrameV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;    /* exactly 1 */
+    uint32_t flags;
+    uint32_t generation;
+
+    float camera[3];
+    float eye[3];
+    float yaw;
+    float pitch;
+    float fov_degrees;
+    float hand_fov_degrees;
+    float depth_far;
+    float distance;
+    float detail_distance;
+    float game_time;
+    float shader_game_time;
+    float ticks_low;
+    float glint_alpha;
+    float glint_ticks;
+
+    PavoGles2Mat4V1 view_projection;
+    PavoGles2Mat4V1 hand_view_projection;
+    float fog_color[4];
+    float fog_range[4];
+    float water_fog[4];
+    float light_effects[4];  /* darkness, night vision, flicker, boss darken */
+
+    uint32_t clear_rgba8;
+    uint32_t framebuffer_width;
+    uint32_t framebuffer_height;
+    uint32_t reserved0;
+
+    PavoGles2SliceV1 terrain_solid;
+    PavoGles2SliceV1 terrain_cutout;
+    PavoGles2SliceV1 terrain_translucent;
+    PavoGles2SliceV1 entities;
+    PavoGles2SliceV1 entity_spans;
+    PavoGles2SliceV1 glowing;
+    PavoGles2SliceV1 weather;
+    PavoGles2SliceV1 lightning;
+    PavoGles2SliceV1 additive;
+    PavoGles2SliceV1 see_through;
+    PavoGles2SliceV1 shadow_only;
+    PavoGles2SliceV1 celestial;
+    PavoGles2SliceV1 hand;
+    PavoGles2SliceV1 screen_quads;
+    PavoGles2SliceV1 debug_lines;
+    PavoGles2SliceV1 debug_lines_on_top;
+    PavoGles2SliceV1 debug_crosshair;
+    PavoGles2SliceV1 outline_lines;
+    PavoGles2SliceV1 dynamic_lights;
+    PavoGles2SliceV1 colored_lights;
+    PavoGles2SliceV1 emissive_layers;
+    PavoGles2SliceV1 border_vertices;
+    PavoGles2SliceV1 border_sides;
+
+    uint32_t feature_bits;
+    uint32_t reserved1[7];
+} PavoGles2FrameV1;
+
+int32_t pavo_gles2_draw_frame_v1(
+    PavoGles2Handle *handle,
+    const PavoGles2FrameV1 *frame);
+```
+
+The struct above is the mandatory scalar/geometry envelope for the vanilla
+frame path. Complex borrowed data that cannot be represented as a flat slice
+must use a versioned fixed-width subdescriptor, also passed by pointer+count+
+stride, not a native STL object. Required subdescriptors include:
+
+- sky/environment: sky kind, skybox/blocked/title/End flags, End atlas rect,
+  dark-disc flag, stars matrix and brightness, celestial state;
+- fog: mode, environmental start/end, colour/alpha, underwater state and
+  water plane;
+- clouds: input revision and bounded vertex/index slices;
+- lightning: per-bolt geometry/age data and count;
+- HUD: page/patch/glyph slices and atlas generation;
+- border: transforms, rebuilt flag and side-index slice;
+- pack inputs: an explicitly versioned supported subset; arbitrary pack
+  objects or Rust references never cross the ABI;
+- post effects: a list of supported effect opcodes and scalar parameters.
+  Unknown opcode or unsupported chain returns UNSUPPORTED before clear.
+
+The ABI v1 deliberately uses `uint32_t generation`; the Rust owner must
+reject wraparound while a previous generation is live and recreate the
+renderer generation before reuse. `ticks` is represented as a low/high
+pair in the finalized descriptor (the scalar sketch above's `ticks_low`
+must be replaced by `uint64_t ticks` before implementation; do not truncate
+the upstream `u64`). This correction is normative: ABI v1 uses `uint64_t
+ticks`, and C++ must validate all float fields with `isfinite`.
+
+### 13.2 ABI layout and validation rules
+
+For the 32-bit ARMv7 target:
+
+- `sizeof(void*) == 4`, `sizeof(uint32_t) == 4`, `sizeof(uint64_t) == 8`,
+  `sizeof(float) == 4`; compile-time assertions enforce these.
+- Every exported struct has explicit `sizeof` and `offsetof` assertions in
+  C++ and matching Rust `#[repr(C)]` tests. Do not rely on compiler-default
+  packing changes; do not add `#pragma pack`.
+- `PavoGles2SliceV1` requires `reserved == 0`, `count == 0` iff data may be
+  null, `stride >= sizeof(element)`, power-of-two alignment, aligned pointer,
+  and checked `count * stride` not exceeding the per-slice cap.
+- Every pointer+count range is validated before any dereference. Empty slices
+  are represented by `count=0`; a nonzero count with null data is invalid.
+- Maximum counts are fixed by capability/configuration, not trusted from the
+  caller. Any overflow, invalid enum, NaN/Inf, stale generation, bad reserved
+  field or unsupported feature returns a typed error without clearing.
+- The Rust encoder owns temporary flattened arrays until the synchronous native
+  call returns. C++ copies to persistent GPU buffers and does not store the
+  input pointers.
+- Return codes: `OK=0`, `UNSUPPORTED=1`, `INVALID_ARGUMENT=2`,
+  `STALE_GENERATION=3`, `OUT_OF_MEMORY=4`, `CONTEXT_LOST=5`,
+  `GL_ERROR=6`. Rust converts every nonzero code into a typed error; no
+  ignored return values.
+
+### 13.3 One owner and thread contract
+
+- The winit Android event thread creates and owns EGL display, context, surface
+  and the GLES2 Runtime. No worker may call EGL or GL.
+- Worker threads may prepare CPU mesh/atlas data only. They submit immutable
+  owned messages to the event thread.
+- The Runtime is `!Send + !Sync`; it must never be placed in
+  `BackendContext<Box<dyn Any + Send>>`, sent through a channel, or captured by
+  a worker closure.
+- Loading-to-Game transition transfers the Runtime by a same-thread move from
+  the Android Loading owner to the Game backend owner. The transition must
+  preserve EGL context generation and must not construct a second Runtime.
+- On pause/surface loss: stop draws, detach surface, preserve only CPU recovery
+  data and explicitly retained resource descriptors. On resume: reacquire
+  window surface, recreate context-dependent GL objects, re-upload from CPU
+  recovery sources, then permit draw.
+- Shutdown order: stop event submissions; release Game backend resources;
+  release Loading/GUI resources; destroy EGL surface; destroy EGL context;
+  terminate display. Every step is idempotent and generation-checked.
+
+### 13.4 Deterministic patcher dependency graph
+
+The implementation patchers must run in this dependency order; the workflow
+must fail immediately if any precondition or postcondition fails:
+
+1. `platform-dependency-split.py`: establish Android-only dependency features.
+2. `renderer-frame-contract.py` then `renderer-frame-inputs.py`: extract all
+   CPU Frame types; compile the neutral frame crate.
+3. `renderer-backend-api.py`: install neutral lifecycle and frame trait.
+4. `renderer-terrain-api.py` and `renderer-lod-api.py`: install residency,
+   revision, queue and eviction contracts.
+5. `renderer-unified-backend.py`, `renderer-unified-lod-backend.py`,
+   `renderer-frame-family-neutral.py`: compose borrowed frame and stream APIs.
+6. `renderer-native-game-backend.py`: compose event-thread native traits;
+   remove any false implication that the WGPU adapter is the native backend.
+7. `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`,
+   `renderer-game-object.py`: migrate Game calls and object ownership while
+   retaining the incomplete-backend guard.
+8. Implement ABI v1 header, Rust encoder and C++ validator; then install
+   `gles2-native-build.py` and compile-time layout tests.
+9. Implement the Game backend for Runtime and same-thread Loading handoff;
+   only after all methods exist may the handoff guard be reconsidered.
+10. Implement terrain/streaming, cave graph, chunk fade, sky, entities,
+    effects, HUD, lightmap and post passes in dependency order.
+11. Add per-feature capabilities and fail-closed handling for every unsupported
+    Frame field.
+12. Run clean-checkout patcher/idempotence tests, host unit tests, C++ tests,
+    shader compile checks and ARMv7/API-22 cargo checks.
+13. Only after all static and compile gates pass, permit an APK build. A
+    diagnostic APK remains explicitly non-playable.
+
+### 13.5 Patcher quality gates
+
+Every patcher must support these modes in tests:
+
+- pristine upstream: applies exactly once and produces expected source;
+- already patched: exits successfully without duplicating code;
+- partial/ambiguous source: exits nonzero before writing any file;
+- wrong upstream revision: rejects with a clear pinned-revision mismatch;
+- idempotence: applying twice yields byte-identical output;
+- atomicity: stage all outputs in memory/temp files and replace only after all
+  anchors and postconditions pass;
+- isolation: desktop source/configuration remains byte-identical except for
+  explicitly backend-neutral declarations required by both targets.
+
+The current patchers are a mixture of strict-anchor scripts and partial
+idempotent scripts. They must be normalized to these gates before being called
+a deterministic complete patcher set.
+
+### 13.6 ABI correction note
+
+The illustrative declaration in §13.1 includes `ticks_low` only to show the
+scalar slot in the field grouping. The implementation must use a single
+`uint64_t ticks` field in its final C and Rust declarations. No implementation
+may truncate ticks to 32 bits. The exact final `sizeof` and all offsets must
+be generated from the final header and asserted by both languages; never copy
+guessed sizes into tests.
