@@ -69,9 +69,11 @@ def main() -> None:
                     "line": index + 1,
                 })
         features = [feature for feature in FEATURES if feature in source]
-        source_line_count = len(source.split("\n"))
-        if source_line_count != module["line_count"]:
-            fail(f"{path}: line count changed ({source_line_count} != {module['line_count']})")
+        source_line_count = len(lines)
+        # The raw-content API and Git checkout may differ only in whether the
+        # final newline is represented as an empty split element.
+        if source_line_count not in (module["line_count"], module["line_count"] - 1):
+            fail(f"{path}: line count changed ({source_line_count} vs {module['line_count']}, allowing final-newline normalization)")
         if entries != module["entry_points"]:
             fail(f"{path}: entry-point inventory mismatch: {entries!r}")
         if bindings != module["bindings"]:
