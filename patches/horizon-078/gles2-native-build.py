@@ -715,6 +715,11 @@ unsafe extern "C" {
         handle: *mut c_void, layer: u32, rgba: *const u8, byte_count: usize,
     ) -> i32;
     fn pavo_gles2_last_error(handle: *const c_void) -> *const c_char;
+    fn pavo_gles2_validate_frame_v1(
+        frame: *const c_void,
+        expected_window_generation: u32,
+        error_field_id: *mut u32,
+    ) -> i32;
 }
 
 /// Thin safe owner for the C++ GLES2 backend. Every method must be called on
@@ -772,6 +777,31 @@ impl Backend {
             return "Native GLES2 operation failed without an error message".to_owned();
         }
         unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+    }
+
+    /// Validate a borrowed Frame v1 packet on the EGL owner thread before
+    /// any native renderer state or GL resource is mutated.
+    pub(crate) fn validate_frame_v1(
+        &self,
+        frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
+        expected_window_generation: u32,
+    ) -> Result<(), String> {
+        let _handle = self.check_owner()?;
+        let mut error_field_id = 0u32;
+        let code = unsafe {
+            pavo_gles2_validate_frame_v1(
+                frame as *const _ as *const c_void,
+                expected_window_generation,
+                &mut error_field_id,
+            )
+        };
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Native Frame v1 validation failed with code {code} at field {error_field_id}"
+            ))
+        }
     }
 
     pub(crate) fn initialize(
