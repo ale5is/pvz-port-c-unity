@@ -1880,3 +1880,94 @@ available, terrain VBO bytes, atlas bytes, cache bytes, worker queue depth,
 allocation failures and frame-time percentiles. Acceptance requires no OOM,
 no texture corruption, no stale EGL objects, no unbounded growth after repeated
 world transitions, and enough reserved headroom for Android system services.
+
+
+## 19. Terrain streaming and mesh conversion: exact data contract and losses
+
+Pinned sources:
+- `crates/horizon-client-render/src/mesher.rs`
+- `crates/horizon-client-render/src/streaming.rs`
+- `crates/horizon-client-render/src/chunk.rs`
+- `crates/horizon-client-render/src/gfx/resident.rs`
+- Current branch `horizon_terrain_adapter.h/.cpp`,
+  `gles2_terrain_renderer.h/.cpp` and `horizon_gles2_bridge.h`.
+
+### 19.1 Upstream CPU mesh formats
+
+Upstream `TerrainVertex` is exactly 24 bytes:
+position `[f32;3]`, UV `[u16;2]`, layer `u16`, light `u16`,
+colour `u32`. UVs use `UV_STEPS=32768`; distant LOD tiled UVs use
+`TILED_UV_STEPS=32`. The high layer bit is `OPAQUE_LAYER`; the packed
+colour alpha carries both emission tier and fluid-face metadata.
+
+Upstream entity `Vertex` is a different format: float position/UV, layer,
+colour, light, normal and glint UV. It must not be reinterpreted as a terrain
+vertex.
+
+### 19.2 Upstream SectionMesh fields that must survive upload
+
+| Field | Meaning | Current GLES2 bridge status |
+|---|---|---|
+| `solid` | Solid/cutout terrain vertices | Present as a separate upload slice. |
+| `sides` | Per-face sorted ranges for back-face/eye culling | Optional first/count ranges exist; the no-range upload path loses this optimization. |
+| `translucent` | Translucent terrain vertices | Present as a separate upload slice. |
+| `visibility: u64` | Six-face VisGraph connectivity (36 directional connections) | Not present in the current C ABI upload arguments; native cave culling cannot reproduce upstream graph without it. |
+| `block_entities` | World position and state ID for block-entity renderers | Not present in the terrain upload ABI; must be forwarded to the Game/block-entity renderer separately. |
+| `lights` | World position and state ID of light-emitting blocks | Not present in the terrain upload ABI; required for pack block-light extraction. |
+| `sprite_layers` | Compact list of atlas layers used by the section | Not present in the C ABI; needed for animated atlas-layer activity and cache invalidation. |
+| `bounds` | Tight local AABB of actual mesh geometry | Not present in the current section upload ABI; fallback full-section bounds are less precise and can increase overdraw. |
+| `keep` | Retain old far mesh while clipped replacements fade in | Not represented by a terrain section upload flag; LOD replacement semantics must remain separate. |
+
+The current C ABI upload takes key, solid vertices, translucent vertices
+and optional solid-side ranges. It does not carry the complete SectionMesh.
+Consequently, successful VBO upload is not evidence that section semantics
+were migrated.
+
+### 19.3 Current CPU conversion expansion and memory impact
+
+The current C++ adapter validates the source 24-byte vertex layout, converts
+each four-vertex quad into six triangle-list vertices, and expands each output
+vertex to the 60-byte `Gles2TerrainVertex` layout. Per quad this is:
+
+- Upstream input: 4 × 24 = 96 bytes.
+- GLES2 converted output: 6 × 60 = 360 bytes.
+- Conversion ratio: 3.75× the source quad bytes, before temporary vector
+  capacity, VBO allocation and retained source mesh memory.
+
+The expansion is correct for the current non-indexed triangle draw path, but
+is a major peak-RAM and GPU-buffer cost on a 1-GiB device. The next terrain
+optimization audit must compare:
+1. indexed quad draw (four vertices plus six 16-bit indices),
+2. a compact terrain-specific GLES2 vertex layout that avoids repeating
+   per-sprite atlas origin/scale on every vertex,
+3. per-section atlas layer/material metadata rather than a 60-byte expanded
+   vertex, and
+4. bounded conversion scratch reused across uploads rather than allocating
+   two new `std::vector<Gles2TerrainVertex>` buffers for each section.
+
+Do not change this layout until visual parity tests cover UV seams, atlas
+gutter, cutout alpha, fluid faces, emission and translucent blending.
+
+### 19.4 Required terrain pipeline ownership
+
+The implementation must preserve this sequence:
+
+1. World/section mutation increments the correct column/section revision.
+2. Streaming snapshots immutable chunk/biome/light data for worker meshing.
+3. Worker mesh carries sequence/revision so stale results are discarded.
+4. Mesh includes both terrain vertex groups and all SectionMesh metadata.
+5. Upload queue applies per-frame byte/time/count budgets on the EGL owner
+   thread; a failed upload remains pending and must not evict the previous
+   resident mesh.
+6. Native section store atomically swaps the new solid/translucent buffers,
+   metadata and upload timestamp.
+7. Resident visibility uses tight bounds, frustum, distance and cave graph.
+8. Solid/cutout draws preserve side ranges and material split; translucent
+   draws preserve upstream sort/blend/depth policy.
+9. Eviction and dimension-layout changes are generation-safe and retryable.
+10. Context loss invalidates GPU handles but retains only bounded CPU recovery
+    data; resources are re-uploaded before the next frame.
+
+The current adapter has a terrain data conversion and native VBO store, but
+this entire pipeline is not yet demonstrated end-to-end for a Game-owned
+GLES2 Runtime.
