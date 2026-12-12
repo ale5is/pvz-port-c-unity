@@ -1265,6 +1265,8 @@ pub(crate) struct Runtime {
     surface_attached: bool,
     initialized: bool,
     hud_ready: bool,
+    /// Last successfully uploaded atlas animation state, in atlas animation order.
+    hud_animation_states: Vec<(usize, usize, u32)>,
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
@@ -1290,6 +1292,7 @@ impl Runtime {
             renderer, egl, context_generation, frame_context_generation: 0,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
+            hud_animation_states: Vec::new(),
             cached_assets: None, entity_scratch: Vec::new(), recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
             detail_min_y: 0, detail_sections: 0,
@@ -1479,6 +1482,7 @@ impl Runtime {
         self.renderer = super::gles2_native::Backend::new()?;
         self.initialized = false;
         self.hud_ready = false;
+        self.hud_animation_states.clear();
         if let Some(assets) = self.cached_assets.as_ref() {
             let restore = (|| -> Result<(), String> {
                 self.renderer.initialize(
@@ -1608,6 +1612,7 @@ impl Runtime {
             // and retry recovery instead of remaining permanently uninitialized.
             self.initialized = false;
             self.hud_ready = false;
+            self.hud_animation_states.clear();
         }
         if self.initialized {
             return Ok(context_changed);
@@ -1989,7 +1994,9 @@ impl Runtime {
         self.ensure_surface_attached()?;
         self.hud_ready = false;
         self.ensure_context_current()?;
-        self.renderer.invalidate_hud()
+        self.renderer.invalidate_hud()?;
+        self.hud_animation_states.clear();
+        Ok(())
     }
 
     /// Render one launcher's or game's CPU-built HUD page through the native GLES2 path.
@@ -2001,21 +2008,47 @@ impl Runtime {
         generation: WindowGeneration,
         batch: &horizon_client::hud::HudBatch,
         atlas: &horizon_client::hud::HudAtlas,
+        framebuffer_size: [u32; 2],
+    ) -> Result<(), String> {
+        static ANIMATION_EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let tick = ANIMATION_EPOCH.get_or_init(Instant::now).elapsed().as_millis() / 50;
+        self.draw_pages_at(generation, batch, atlas, framebuffer_size, tick as u64)
+    }
+
+    /// Loading screens can supply their own monotonic animation clock; Game will
+    /// use Frame ticks once its complete Frame pass graph is installed.
+    pub(crate) fn draw_pages_at(
+        &mut self,
+        generation: WindowGeneration,
+        batch: &horizon_client::hud::HudBatch,
+        atlas: &horizon_client::hud::HudAtlas,
         _framebuffer_size: [u32; 2],
+        tick: u64,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        // Invalidate before context restoration as well as before drawing: a
-        // failed resume must not leave the previous back buffer presentable.
         self.hud_ready = false;
         self.ensure_context_current()?;
-        // EGL back buffers are undefined after a swap. Start every launcher
-        // page with a deterministic opaque clear before drawing its full HUD.
         self.frame_context_generation = self.context_generation;
         self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])?;
         let framebuffer_size = self.egl.resize()?;
-        let frame = horizon_client_render::gles2_hud::prepare(batch, atlas);
+        if self.hud_animation_states.len() != atlas.sprite_animations.len() {
+            self.hud_animation_states.resize(
+                atlas.sprite_animations.len(),
+                (usize::MAX, usize::MAX, u32::MAX),
+            );
+        }
+        let frame = horizon_client_render::gles2_hud::prepare_animated(
+            batch, atlas, tick, &self.hud_animation_states,
+        );
         self.renderer.draw_hud(&frame, framebuffer_size)?;
+        // Commit only after native patch upload and HUD draw succeed. A failed
+        // GL update is retried on the next frame rather than being skipped.
+        for &(index, state) in &frame.animation_states {
+            if let Some(previous) = self.hud_animation_states.get_mut(index) {
+                *previous = state;
+            }
+        }
         self.hud_ready = true;
         Ok(())
     }
