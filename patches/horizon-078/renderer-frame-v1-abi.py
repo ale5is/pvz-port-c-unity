@@ -131,7 +131,7 @@ pub struct FrameArena {{
 }}
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NestedSliceRefV1 {{
     pub offset: u32,
     pub element_count: u32,
