@@ -2104,6 +2104,10 @@ impl Runtime {
             Some("the vanilla sky dome, sky occlusion, or dark disc")
         } else if frame.environment_fog.is_some() || frame.fog.is_some() {
             Some("dimension-specific or camera-state fog")
+        } else if frame.cave_culling {
+            Some("the chunk visibility graph and cave-occlusion traversal")
+        } else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0 {
+            Some("the configured per-section chunk fade-in transition")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if frame.entities.iter().any(|vertex| {
