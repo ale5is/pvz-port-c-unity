@@ -365,6 +365,8 @@ pub unsafe fn validate_frame(
 
 #[cfg(target_pointer_width = "32")]
 const _: () = {{
+    assert!(size_of::<NestedSliceV1>() == 16);
+    assert!(align_of::<NestedSliceV1>() == 4);
     assert!(size_of::<PavoSliceV1>() == 16);
     assert!(align_of::<PavoSliceV1>() == 4);
     assert!(offset_of!(PavoSliceV1, data) == 0);
@@ -395,6 +397,8 @@ mod tests {{
 
     #[test]
     fn frame_descriptor_layout_is_stable() {{
+        assert_eq!(size_of::<NestedSliceV1>(), 16);
+        assert_eq!(align_of::<NestedSliceV1>(), 4);
         assert_eq!(size_of::<PavoGles2FrameV1>(), 48);
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
         assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
