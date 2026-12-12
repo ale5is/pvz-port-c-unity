@@ -19,8 +19,8 @@ def fail(message: str) -> None:
 def parse_structs(source: str) -> dict[str, dict]:
     lines = source.splitlines()
     found: dict[str, dict] = {}
-    decl = re.compile(r"^\\s*struct\\s+([A-Za-z_]\\w*)\\s*\\{")
-    field = re.compile(r"^(?:@[A-Za-z_]\\w*(?:\\([^)]*\\))?\\s+)*([A-Za-z_]\\w*)\\s*:\\s*(.+)$")
+    decl = re.compile(r"^\s*struct\s+([A-Za-z_]\w*)\s*\{")
+    field = re.compile(r"^(?:@[A-Za-z_]\w*(?:\([^)]*\))?\s+)*([A-Za-z_]\w*)\s*:\s*(.+)$")
 
     def parse_field(text: str, line_no: int) -> dict | None:
         text = text.strip()
@@ -31,7 +31,7 @@ def parse_structs(source: str) -> dict[str, dict]:
             return None
         attrs = [
             {"name": item.group(1), "args": item.group(2)}
-            for item in re.finditer(r"@([A-Za-z_]\\w*)(?:\\(([^)]*)\\))?", text)
+            for item in re.finditer(r"@([A-Za-z_]\w*)(?:\(([^)]*)\))?", text)
         ]
         return {"name": match.group(1), "type": match.group(2).strip(),
                 "line": line_no, "attributes": attrs}
