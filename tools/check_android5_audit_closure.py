@@ -34,6 +34,7 @@ REQUIRED_SECTIONS = [
     "## 29. Exact one-shot source replacement map",
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
     "## 31. Core WGSL uniform and vertex interface schema",
+    "## 32. Exact depth, blend, cull and target state contract",
     "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
@@ -84,6 +85,11 @@ REQUIRED_EVIDENCE = [
     "Uniform record layouts",
     "Varying limits and flat interpolation",
     "Resource binding conversion",
+    "GL_GEQUAL",
+    "GL_LEQUAL",
+    "glBlendFuncSeparate",
+    "CRUMBLING_BLEND",
+    "Translucent terrain writes depth",
     "11 uniform record layouts",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
