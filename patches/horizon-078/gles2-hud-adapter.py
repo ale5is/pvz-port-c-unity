@@ -106,17 +106,13 @@ fn convert_blend(mode: Blend, range: std::ops::Range<u32>) -> Gles2DrawRun {
 
 /// Convert one Horizon HUD frame without changing vertex order or run boundaries.
 /// Packed color is AABBGGRR; little-endian bytes are the RGBA attribute GLES2 expects.
-fn blend_animation_pixels(current: &[u8], next: &[u8], millis: u32) -> Vec<u8> {
+fn blend_animation_pixels(current: &mut [u8], next: &[u8], millis: u32) {
     assert_eq!(current.len(), next.len(), "animated sprite frames must have matching dimensions");
     assert!(millis <= 1000, "sprite interpolation must be in thousandths");
-    current
-        .iter()
-        .zip(next)
-        .map(|(&a, &b)| {
-            ((u32::from(a) * (1000 - millis) + u32::from(b) * millis + 500) / 1000)
-                as u8
-        })
-        .collect()
+    for (a, &b) in current.iter_mut().zip(next) {
+        *a = ((u32::from(*a) * (1000 - millis) + u32::from(b) * millis + 500) / 1000)
+            as u8;
+    }
 }
 
 /// Convert one Horizon HUD frame without changing vertex order or run boundaries.
@@ -161,13 +157,13 @@ pub fn prepare_animated<'a>(
             continue;
         }
         let (width, height) = rect.texels((atlas.width, atlas.height));
-        let pixels = if blend.millis == 0 {
-            animation.resized_pixels(blend.frame, width, height)
-        } else {
-            let current = animation.resized_pixels(blend.frame, width, height);
+        let mut pixels = animation.resized_pixels(blend.frame, width, height);
+        if blend.millis != 0 {
             let next = animation.resized_pixels(blend.next, width, height);
-            blend_animation_pixels(&current, &next, blend.millis)
-        };
+            // Reuse the current-frame allocation as the interpolated output.
+            // This avoids the third full sprite-sized Vec allocated by collect().
+            blend_animation_pixels(&mut pixels, &next, blend.millis);
+        }
         animation_states.push((index, state));
         animation_pixels.push((*rect, pixels));
     }
@@ -255,12 +251,17 @@ mod tests {
 
     #[test]
     fn interpolates_sprite_pixels_with_the_same_thousandth_rounding_as_wgpu() {
-        assert_eq!(
-            blend_animation_pixels(&[0, 100, 255, 20], &[255, 0, 0, 220], 500),
-            vec![128, 50, 128, 120],
-        );
-        assert_eq!(blend_animation_pixels(&[10, 20], &[200, 220], 0), vec![10, 20]);
-        assert_eq!(blend_animation_pixels(&[10, 20], &[200, 220], 1000), vec![200, 220]);
+        let mut half = vec![0, 100, 255, 20];
+        blend_animation_pixels(&mut half, &[255, 0, 0, 220], 500);
+        assert_eq!(half, vec![128, 50, 128, 120]);
+
+        let mut start = vec![10, 20];
+        blend_animation_pixels(&mut start, &[200, 220], 0);
+        assert_eq!(start, vec![10, 20]);
+
+        let mut end = vec![10, 20];
+        blend_animation_pixels(&mut end, &[200, 220], 1000);
+        assert_eq!(end, vec![200, 220]);
     }
 
     #[test]
