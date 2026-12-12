@@ -29,6 +29,15 @@ bool valid_handle(PavoGles2Handle* handle) {
 }
 }
 
+extern "C" int pavo_gles2_validate_frame_v1(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id) {
+    const auto result = pavo::gles2::abi_v1::validate_frame(frame, expected_window_generation);
+    if (error_field_id) *error_field_id = result.field_id;
+    return static_cast<int>(result.error);
+}
+
 extern "C" PavoGles2Handle* pavo_gles2_create() {
     try {
         return new PavoGles2Handle();
