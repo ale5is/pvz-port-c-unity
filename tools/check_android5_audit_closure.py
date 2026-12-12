@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Static closure check for the Android 5 / GLES2 source audit.
+
+This is documentation/inventory validation only. It never builds Rust, C++,
+Gradle, an APK, or a diagnostic probe.
+"""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+AUDIT = ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
+PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
+
+REQUIRED_SECTIONS = [
+    "## 15. Concrete Game and Android Launcher WGPU escape-hatch inventory",
+    "## 16. Pinned upstream shader inventory and GLES2 conversion policy",
+    "## 17. Current native shader and bridge coverage versus upstream",
+    "## 18. One-GiB memory audit: measured constants, caps and missing budget owner",
+    "## 19. Terrain streaming and mesh conversion: exact data contract and losses",
+    "## 20. Exact upstream frame preparation and render-pass dependency graph",
+    "## 21. Entity, item, particle and material conversion ledger",
+    "## 22. HUD, atlas, animation and resource-pack lifecycle",
+    "## 23. EGL ownership, API-22 lifecycle and device acceptance",
+    "## 24. Final audit-to-implementation handoff checklist",
+]
+
+REQUIRED_EVIDENCE = [
+    "PavoGles2FrameV1",
+    "visibility: u64",
+    "chunk_fade",
+    "EGL_CONTEXT_LOST",
+    "Mali-450",
+    "Philips QM152E",
+    "resource-pack",
+    "OIT",
+    "peak PSS/RSS",
+    "all Frame fields",
+    "positive and negative",
+    "No APK build or device test",
+]
+
+REQUIRED_FILES = [
+    "patches/horizon-078/renderer-game-dispatch.py",
+    "patches/horizon-078/renderer-game-lifecycle.py",
+    "tools/check_android5_frame_field_inventory.py",
+    ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
+]
+
+def fail(message: str) -> None:
+    raise SystemExit(f"Android 5 GLES2 audit closure: FAIL: {message}")
+
+def main() -> None:
+    if not AUDIT.is_file():
+        fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
+    document = AUDIT.read_text(encoding="utf-8")
+    if PIN not in document:
+        fail(f"pinned upstream revision {PIN} is not recorded")
+    for section in REQUIRED_SECTIONS:
+        if section not in document:
+            fail(f"missing section: {section}")
+    for evidence in REQUIRED_EVIDENCE:
+        if evidence.lower() not in document.lower():
+            fail(f"missing evidence/acceptance term: {evidence}")
+    for relative in REQUIRED_FILES:
+        if not (ROOT / relative).is_file():
+            fail(f"missing referenced implementation/verification file: {relative}")
+    # The audit must keep the distinction between completed source inventory
+    # and incomplete implementation/device acceptance explicit.
+    if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
+        fail("document no longer states that implementation acceptance remains open")
+    if not re.search(r"not a claim that the native renderer already implements", document, re.I):
+        fail("document lost the distinction between source inventory and implementation")
+    print(
+        "Android 5 GLES2 audit closure: PASS "
+        f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence "
+        f"anchors, pinned upstream {PIN}); static audit only, no compilation"
+    )
+
+if __name__ == "__main__":
+    main()
