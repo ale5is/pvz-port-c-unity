@@ -24,7 +24,6 @@ int main() {
     fields[28].payload.data = nullptr;
     fields[17].payload.element_count = 0u;
     fields[17].payload.payload_bytes = 0u;
-    fields[17].payload.payload_bytes = 0u;
     fields[17].payload.data = nullptr;
 
     PavoGles2FrameV1 frame{};
