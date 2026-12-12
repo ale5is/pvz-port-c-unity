@@ -2617,6 +2617,9 @@ specific file, source anchor, exact replacement contract and automated check:
 - [ ] Shader migration semantics: per-entrypoint bindings/uniform layouts,
   texture formats, precision, blend/depth state, targets, pass order, GLSL ES
   implementations and positive/negative compile/link fixtures.
+- [x] Core pipeline state inventory: reverse world depth, forward HUD depth,
+  core terrain/entity/HUD/screen/border blend, cull and write-mask states are
+  documented from the pinned source.
 - [ ] Render graph: every mandatory vanilla pass has exact GL state,
   framebuffer/texture lifetime, ordering, inputs, outputs and failure path.
 - [ ] Call-site map: every Game, Loading and Launcher WGPU dependency is
