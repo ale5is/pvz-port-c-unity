@@ -34,6 +34,7 @@ REQUIRED_SECTIONS = [
     "## 29. Exact one-shot source replacement map",
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
     "## 31. Core WGSL uniform and vertex interface schema",
+    "## 31. Core WGSL uniform and vertex interface schema",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -79,7 +80,9 @@ REQUIRED_EVIDENCE = [
     "entity.wgsl",
     "android5-wgsl-core-interface.json",
     "WeatherTime",
-    "WGSL uniform offsets",
+    "Uniform record layouts",
+    "Varying limits and flat interpolation",
+    "Resource binding conversion",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
 ]
