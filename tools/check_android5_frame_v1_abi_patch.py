@@ -34,7 +34,7 @@ for marker in (
     "FIELD_VALUE_TYPES: [u32; FIELD_COUNT]", "FIELD_STRIDES: [u32; FIELD_COUNT]",
     "FIELD_OPTIONAL: [bool; FIELD_COUNT]",
     "offset_of!(PavoSliceV1, data)", "offset_of!(PavoSliceV1, element_count)",
-    "offset_of!(PavoSliceV1, element_stride)", "offset_of!(PavoSliceV1, element_type)",
+    "offset_of!(PavoSliceV1, element_stride)", "offset_of!(PavoSliceV1, element_type)", "offset_of!(PavoSliceV1, payload_bytes)",
     "offset_of!(PavoFrameFieldV1, field_id)", "offset_of!(PavoFrameFieldV1, value_type)",
     "offset_of!(PavoFrameFieldV1, payload)",
     "offset_of!(PavoGles2FrameV1, struct_size)", "offset_of!(PavoGles2FrameV1, abi_version)",
