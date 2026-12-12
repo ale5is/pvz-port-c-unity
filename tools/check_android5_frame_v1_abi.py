@@ -24,7 +24,7 @@ SIZE = {
 
 
 def array(name: str, source: str) -> list[str]:
-    match = re.search(rf"{name}\\s*\\[[^]]+\\]\\s*=\\s*\\{{([^}}]*)\\}}", source, re.S)
+    match = re.search(rf"{name}\s*\\[[^]]+\\]\s*=\s*\\{{([^}}]*)\\}}", source, re.S)
     if not match:
         raise SystemExit(f"missing ABI table {name}")
     return [item.strip() for item in match.group(1).split(",") if item.strip()]
