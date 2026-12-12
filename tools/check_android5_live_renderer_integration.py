@@ -379,6 +379,10 @@ else:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
         "let unsupported = if frame.title",
+        "else if frame.cave_culling",
+        "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
+        "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
+        "Some(\"the configured per-section chunk fade-in transition\")",
         "Some(\"title panorama frames\")",
         "Some(\"the End skybox\")",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
