@@ -53,6 +53,37 @@ def main() -> None:
             {"stage": m.group(1), "name": m.group(2)}
             for m in entry_re.finditer(source)
         ]
+        signatures = []
+        for stage_match in re.finditer(r"@(vertex|fragment|compute)\\b", source):
+            start = stage_match.start()
+            tail = source[start:start + 1200]
+            function_match = re.search(r"\\bfn\\s+([A-Za-z_]\\w*)\\s*\\(", tail)
+            if not function_match:
+                continue
+            function_start = start + function_match.start()
+            name = function_match.group(1)
+            open_paren = source.find("(", function_start + function_match.group(0).index("("))
+            depth = 0
+            close_paren = -1
+            for position in range(open_paren, len(source)):
+                if source[position] == "(":
+                    depth += 1
+                elif source[position] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        close_paren = position
+                        break
+            if close_paren < 0:
+                fail(f"{path}: unterminated entrypoint signature for {name}")
+            brace = source.find("{", close_paren)
+            if brace < 0 or brace - start > 1500:
+                fail(f"{path}: missing entrypoint body for {name}")
+            signature = " ".join(source[start:brace].split())
+            line = source[:start].count("\\n") + 1
+            signatures.append({
+                "stage": stage_match.group(1), "name": name,
+                "line": line, "signature": signature,
+            })
         bindings = []
         for index, line in enumerate(lines):
             if "@group(" not in line:
@@ -76,11 +107,13 @@ def main() -> None:
             fail(f"{path}: line count changed ({source_line_count} vs {module['line_count']}, allowing final-newline normalization)")
         if entries != module["entry_points"]:
             fail(f"{path}: entry-point inventory mismatch: {entries!r}")
+        if signatures != module.get("entrypoint_signatures", []):
+            fail(f"{path}: exact entrypoint signatures mismatch")
         if bindings != module["bindings"]:
             fail(f"{path}: binding inventory mismatch: {bindings!r}")
         if features != module["features"]:
             fail(f"{path}: GLES2 feature marker mismatch: {features!r}")
-    print(f"PASS: {len(modules)} runtime WGSL modules, entry points, bindings and GLES2 feature markers match pinned upstream {pin}")
+    print(f"PASS: {len(modules)} runtime WGSL modules, exact entrypoint signatures, bindings and GLES2 feature markers match pinned upstream {pin}")
 
 
 if __name__ == "__main__":
