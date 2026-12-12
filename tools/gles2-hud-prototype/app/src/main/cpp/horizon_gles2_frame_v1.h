@@ -19,6 +19,8 @@ struct PavoSliceV1 {
     std::uint32_t element_count;
     std::uint32_t element_stride;
     std::uint32_t element_type;
+    // Total readable bytes beginning at data, including nested arena records.
+    std::uint32_t payload_bytes;
 };
 
 struct PavoFrameFieldV1 {
@@ -169,13 +171,15 @@ inline FrameValidation validate_frame(
         if (!kOptionalFields[expected_id] && !collection && payload.element_count != 1u)
             return fail(payload.element_count == 0u ? FrameError::NullPayload : FrameError::InvalidCount, expected_id);
         if (payload.element_count && !payload.data) return fail(FrameError::NullPayload, expected_id);
+        if (!payload.element_count && payload.payload_bytes) return fail(FrameError::InvalidCount, expected_id);
         if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 7u))
             return fail(FrameError::MisalignedPayload, expected_id);
         const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
                                     static_cast<std::uint64_t>(payload.element_stride);
-        if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
-        if (bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
-        total_bytes += bytes;
+        if (payload.payload_bytes < bytes) return fail(FrameError::InvalidStride, expected_id);
+        if (payload.payload_bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
+        if (payload.payload_bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
+        total_bytes += payload.payload_bytes;
     }
     return fail(FrameError::Ok);
 }
@@ -207,7 +211,7 @@ public:
         if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
             value->payload.element_count != 1u ||
-            value->payload.element_stride != sizeof(T) || !value->payload.data) return false;
+            value->payload.element_stride != sizeof(T) || value->payload.payload_bytes < sizeof(T) || !value->payload.data) return false;
         std::memcpy(output, value->payload.data, sizeof(T));
         return true;
     }
@@ -222,7 +226,8 @@ public:
         const auto* value = field(id);
         if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
-            value->payload.element_stride != sizeof(T)) return false;
+            value->payload.element_stride != sizeof(T) ||
+            value->payload.payload_bytes < static_cast<std::uint64_t>(value->payload.element_count) * sizeof(T)) return false;
         if (value->payload.element_count != 0u && !value->payload.data) return false;
         *output = static_cast<const T*>(value->payload.data);
         *count = value->payload.element_count;
@@ -250,13 +255,14 @@ private:
 };
 
 #if UINTPTR_MAX == UINT32_MAX
-static_assert(sizeof(PavoSliceV1) == 16, "ARMv7 PavoSliceV1 size");
+static_assert(sizeof(PavoSliceV1) == 20, "ARMv7 PavoSliceV1 size");
 static_assert(alignof(PavoSliceV1) == 4, "ARMv7 PavoSliceV1 alignment");
 static_assert(offsetof(PavoSliceV1, data) == 0, "ARMv7 slice data offset");
 static_assert(offsetof(PavoSliceV1, element_count) == 4, "ARMv7 slice count offset");
 static_assert(offsetof(PavoSliceV1, element_stride) == 8, "ARMv7 slice stride offset");
 static_assert(offsetof(PavoSliceV1, element_type) == 12, "ARMv7 slice type offset");
-static_assert(sizeof(PavoFrameFieldV1) == 24, "ARMv7 PavoFrameFieldV1 size");
+static_assert(offsetof(PavoSliceV1, payload_bytes) == 16, "ARMv7 slice byte length offset");
+static_assert(sizeof(PavoFrameFieldV1) == 28, "ARMv7 PavoFrameFieldV1 size");
 static_assert(alignof(PavoFrameFieldV1) == 4, "ARMv7 PavoFrameFieldV1 alignment");
 static_assert(offsetof(PavoFrameFieldV1, field_id) == 0, "ARMv7 field ID offset");
 static_assert(offsetof(PavoFrameFieldV1, value_type) == 4, "ARMv7 value type offset");
