@@ -138,6 +138,69 @@ pub struct NestedSliceRefV1 {{
 }}
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EndPortalFillV1 {{ pub sprites: [[f32; 4]; 2], pub game_time: f32 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FontPatchV1 {{ pub x: u32, pub y: u32, pub width: u32, pub height: u32, pub rgba: NestedSliceRefV1 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct HudBlendV1 {{ pub tag: u32, pub depth_scissor: [u32; 4] }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct HudBlendRunV1 {{ pub start: u32, pub end: u32, pub blend: HudBlendV1 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct HudBatchV1 {{
+    pub vertices: NestedSliceRefV1, pub scale: f32, pub width: f32, pub height: f32,
+    pub patches: NestedSliceRefV1, pub blend_runs: NestedSliceRefV1,
+    pub end_portal: EndPortalFillV1, pub glint_alpha: f32, pub game_time: f32, pub blur_at: u32,
+}}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct CloudsInputV1 {{
+    pub texture_width: u32, pub texture_height: u32, pub bitmap: NestedSliceRefV1,
+    pub uv: [f32; 2], pub camera: [f64; 3], pub time: i64, pub partial_tick: f64,
+    pub range: i32, pub fast: u32, pub color: [f32; 4],
+}}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LightningBoltV1 {{ pub at: [f64; 3], pub seed: i64 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LightningInputV1 {{ pub bolts: NestedSliceRefV1, pub uv: [f32; 2] }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ScreenVertexV1 {{ pub pos: [f32; 2], pub uv: [f32; 2], pub rect: [f32; 4], pub color: [f32; 4] }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ScreenQuadV1 {{ pub vertices: [ScreenVertexV1; 4], pub blend_tag: u32, pub sampling: u32 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BorderTransformsV1 {{ pub color: [f32; 4], pub model_offset: [f32; 3], pub texture_offset: f32 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BorderDrawV1 {{
+    pub vertices: [[f32; 5]; 16], pub rebuilt: u32,
+    pub transforms: BorderTransformsV1, pub sides: NestedSliceRefV1,
+}}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PostGlobalsV1 {{
+    pub camera_block_pos: [i32; 3], pub glint_alpha: f32,
+    pub camera_offset: [f32; 3], pub game_time: f32, pub use_rgss: u32,
+}}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Utf8RefV1 {{ pub offset: u32, pub byte_length: u32 }}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PostRequestV1 {{
+    pub effects: NestedSliceRefV1, pub root_token: u32, pub menu_blur_radius: f32,
+    pub globals: PostGlobalsV1,
+}}
+
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NestedSliceV1 {{
     pub offset: u32,
@@ -451,6 +514,28 @@ const _: () = {{
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    #[test]
+    fn composite_wire_record_sizes_match_the_schema() {{
+        assert_eq!(size_of::<HudBatchV1>(), 84);
+        assert_eq!(size_of::<CloudsInputV1>(), 88);
+        assert_eq!(size_of::<LightningInputV1>(), 16);
+        assert_eq!(size_of::<LightningBoltV1>(), 32);
+        assert_eq!(size_of::<ScreenVertexV1>(), 48);
+        assert_eq!(size_of::<ScreenQuadV1>(), 200);
+        assert_eq!(size_of::<FontPatchV1>(), 24);
+        assert_eq!(size_of::<HudBlendV1>(), 20);
+        assert_eq!(size_of::<HudBlendRunV1>(), 28);
+        assert_eq!(size_of::<BorderTransformsV1>(), 32);
+        assert_eq!(size_of::<BorderDrawV1>(), 364);
+        assert_eq!(size_of::<PostGlobalsV1>(), 36);
+        assert_eq!(size_of::<Utf8RefV1>(), 8);
+        assert_eq!(size_of::<PostRequestV1>(), 52);
+        assert_eq!(offset_of!(HudBatchV1, end_portal), 36);
+        assert_eq!(offset_of!(CloudsInputV1, camera), 24);
+        assert_eq!(offset_of!(BorderDrawV1, transforms), 324);
+        assert_eq!(offset_of!(PostRequestV1, globals), 16);
+    }}
 
     #[test]
     fn nested_slice_wire_reference_is_eight_bytes() {{
