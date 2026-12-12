@@ -31,6 +31,20 @@ inputs whose values affect world appearance.
 The table is a migration checklist, not evidence that these passes currently
 exist in GLES2. A missing implementation must remain a visible blocker.
 
+Two additional frame inputs are now explicitly rejected by the partial native
+transaction before it clears or presents the surface:
+
+- `Frame::cave_culling` requires Horizon's chunk visibility graph and
+  cave-occlusion traversal. The current GLES2 section path only has directional
+  face-range culling; it does not consume the complete visibility graph.
+- A non-zero or non-finite `Frame::chunk_fade` requires the per-section
+  fade-in transition. The native terrain path has distant-LOD fade support, but
+  that is not equivalent to Horizon's independently configured section fade.
+
+These guards are safety checks, not implementations. They must be removed only
+after the matching native passes consume the real frame data and have regression
+coverage.
+
 ## Entity adapter gaps that must not be mistaken for parity
 
 The transient GLES2 entity adapter has one verified material-data correction and several remaining parity gaps:
