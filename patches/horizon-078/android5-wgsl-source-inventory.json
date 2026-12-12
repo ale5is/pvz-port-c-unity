@@ -988,6 +988,778 @@
       "features": [
         "textureLoad"
       ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hdr_stats.wgsl",
+      "line_count": 74,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_stats"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stats"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "sprites",
+          "type": "texture_2d_array<f32>",
+          "line": 8
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sprites_1",
+          "type": "texture_2d_array<f32>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "sprites_2",
+          "type": "texture_2d_array<f32>",
+          "line": 10
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "sprites_3",
+          "type": "texture_2d_array<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "sprites_4",
+          "type": "texture_2d_array<f32>",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "sprites_5",
+          "type": "texture_2d_array<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "sprites_6",
+          "type": "texture_2d_array<f32>",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "sprites_7",
+          "type": "texture_2d_array<f32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "params",
+          "type": "Params",
+          "line": 23
+        }
+      ],
+      "features": [
+        "textureLoad"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hud.wgsl",
+      "line_count": 90,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_crosshair"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_end_portal"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "hud",
+          "type": "Hud",
+          "line": 7
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 8
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "atlas_sampler",
+          "type": "sampler",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "glint_tex",
+          "type": "texture_2d<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "glint_sampler",
+          "type": "sampler",
+          "line": 12
+        }
+      ],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/menu_blur.wgsl",
+      "line_count": 33,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "src",
+          "type": "texture_2d<f32>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "samp",
+          "type": "sampler",
+          "line": 10
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "blur",
+          "type": "Blur",
+          "line": 11
+        }
+      ],
+      "features": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit.wgsl",
+      "line_count": 167,
+      "entry_points": [],
+      "bindings": [
+        {
+          "group": 2,
+          "binding": 0,
+          "name": "oit",
+          "type": "OitParams",
+          "line": 17
+        },
+        {
+          "group": 2,
+          "binding": 1,
+          "name": "oit_bounds",
+          "type": "texture_2d<f32>",
+          "line": 18
+        },
+        {
+          "group": 2,
+          "binding": 2,
+          "name": "oit_coeff0",
+          "type": "texture_2d<f32>",
+          "line": 19
+        },
+        {
+          "group": 2,
+          "binding": 3,
+          "name": "oit_coeff1",
+          "type": "texture_2d<f32>",
+          "line": 20
+        },
+        {
+          "group": 2,
+          "binding": 4,
+          "name": "oit_accumulated",
+          "type": "texture_2d<f32>",
+          "line": 21
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_border.wgsl",
+      "line_count": 14,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_clouds.wgsl",
+      "line_count": 29,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_features.wgsl",
+      "line_count": 62,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_world.wgsl",
+      "line_count": 58,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cull"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_composite"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "textureLoad",
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/post_chain.wgsl",
+      "line_count": 135,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_quad_gl"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_rotscale"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_invert"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_bits"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_color_convolve"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box_blur"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_spiderclip"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "info",
+          "type": "array<vec4<f32>, 2>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "vs_cfg",
+          "type": "array<vec4<f32>, 8>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "fs_cfg",
+          "type": "array<vec4<f32>, 8>",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "in_tex",
+          "type": "texture_2d<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "in_smp",
+          "type": "sampler",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "blur_tex",
+          "type": "texture_2d<f32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "blur_smp",
+          "type": "sampler",
+          "line": 16
+        }
+      ],
+      "features": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/screen.wgsl",
+      "line_count": 70,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_screen"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen_blur"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette_blur"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "nearest_sampler",
+          "type": "sampler",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "linear_sampler",
+          "type": "sampler",
+          "line": 16
+        }
+      ],
+      "features": [
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/terrain.wgsl",
+      "line_count": 677,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_terrain"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_opaque"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_cutout"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_opaque"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_cutout"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid_mirror"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_cutout_static"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_opaque"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_translucent"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_sky"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_dark_disc"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_line"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_line"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_debug_line"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_debug_line"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 38
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sprites",
+          "type": "texture_2d_array<f32>",
+          "line": 39
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "sprite_sampler",
+          "type": "sampler",
+          "line": 40
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "lightmap",
+          "type": "texture_2d<f32>",
+          "line": 41
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "lightmap_sampler",
+          "type": "sampler",
+          "line": 42
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "sprites_1",
+          "type": "texture_2d_array<f32>",
+          "line": 44
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "sprites_2",
+          "type": "texture_2d_array<f32>",
+          "line": 45
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "sprites_3",
+          "type": "texture_2d_array<f32>",
+          "line": 46
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "sprites_4",
+          "type": "texture_2d_array<f32>",
+          "line": 47
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "sprites_5",
+          "type": "texture_2d_array<f32>",
+          "line": 48
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "sprites_6",
+          "type": "texture_2d_array<f32>",
+          "line": 49
+        },
+        {
+          "group": 0,
+          "binding": 11,
+          "name": "sprites_7",
+          "type": "texture_2d_array<f32>",
+          "line": 50
+        },
+        {
+          "group": 0,
+          "binding": 12,
+          "name": "emission_thresholds",
+          "type": "texture_2d<f32>",
+          "line": 54
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "block_slots",
+          "type": "array<u32>",
+          "line": 297
+        },
+        {
+          "group": 1,
+          "binding": 1,
+          "name": "slot_origins",
+          "type": "array<vec4<f32>>",
+          "line": 298
+        }
+      ],
+      "features": [
+        "textureSampleGrad",
+        "textureLoad",
+        "discard"
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/world_post.wgsl",
+      "line_count": 134,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_post"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_fxaa"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_taa"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "world",
+          "type": "texture_2d<f32>",
+          "line": 4
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world_sampler",
+          "type": "sampler",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "history",
+          "type": "texture_2d<f32>",
+          "line": 67
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "depth",
+          "type": "texture_depth_2d",
+          "line": 68
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "taa",
+          "type": "Taa",
+          "line": 69
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "texture_depth"
+      ]
     }
   ]
 }
