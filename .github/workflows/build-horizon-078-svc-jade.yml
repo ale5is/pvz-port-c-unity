@@ -114,28 +114,28 @@ jobs:
           manifest_end = source.find("    manifest = json.loads(manifest_path.read_text())", manifest_start)
           if manifest_start < 0 or manifest_end < 0:
               raise SystemExit("Could not locate the upstream manifest download section.")
-          manifest_block = (
-              "    pinned_manifest = ROOT / '.local/minecraft' / version / 'manifest.json'\\n"
-              "    if not pinned_manifest.is_file():\\n"
-              "        raise FileNotFoundError(f\"Missing pinned Mojang manifest: {pinned_manifest}\")\\n"
-              "    versions = directory / 'versions' / version\\n"
-              "    manifest_path = versions / f'{version}.json'\\n"
-              "    manifest_path.parent.mkdir(parents=True, exist_ok=True)\\n"
-              "    shutil.copy2(pinned_manifest, manifest_path)\\n"
-          )
-          source = source[:manifest_start] + manifest_block + source[manifest_end:]
+          manifest_block = [
+              "    pinned_manifest = ROOT / '.local/minecraft' / version / 'manifest.json'",
+              "    if not pinned_manifest.is_file():",
+              "        raise FileNotFoundError(f\"Missing pinned Mojang manifest: {pinned_manifest}\")",
+              "    versions = directory / 'versions' / version",
+              "    manifest_path = versions / f'{version}.json'",
+              "    manifest_path.parent.mkdir(parents=True, exist_ok=True)",
+              "    shutil.copy2(pinned_manifest, manifest_path)",
+          ]
+          source = source[:manifest_start] + chr(10).join(manifest_block) + chr(10) + source[manifest_end:]
 
           library_start = source.find("    for artifact in lab.client_library_artifacts(manifest):")
           library_end = source.find("    index = manifest['assetIndex']", library_start)
           if library_start < 0 or library_end < 0:
               raise SystemExit("Could not locate the upstream library download section.")
-          library_block = (
-              "    for library in manifest['libraries']:\\n"
-              "        artifact = library.get('downloads', {}).get('artifact')\\n"
-              "        if artifact is not None:\\n"
-              "            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))\\n"
-          )
-          source = source[:library_start] + library_block + source[library_end:]
+          library_block = [
+              "    for library in manifest['libraries']:",
+              "        artifact = library.get('downloads', {}).get('artifact')",
+              "        if artifact is not None:",
+              "            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))",
+          ]
+          source = source[:library_start] + chr(10).join(library_block) + chr(10) + source[library_end:]
           path.write_text(source, encoding="utf-8")
           print("Horizon prepare will use the pinned 26.3 manifest and download all its checksum-verified library artifacts.")
           PY
