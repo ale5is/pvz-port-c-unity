@@ -3785,3 +3785,32 @@ Change: commit
 This correction does not close Unit A. The field-specific Rust encoder,
 nested-record round trips, native Frame transaction and Game dispatch remain
 unimplemented. The fail-closed handoff stays enabled.
+
+
+## 44. Composite Frame payload extent — mandatory ABI correction
+
+The original descriptor had no byte length for a field payload. That made
+composite records unsafe: HUD, clouds, lightning, screen quads, border data,
+and post-effect requests contain nested offsets/counts, but native code could
+not prove that those offsets stayed inside the Rust allocation. A pointer plus
+the fixed header stride is not a bound for the nested arena.
+
+The Frame descriptor now carries `PavoSliceV1.payload_bytes`, the complete
+readable extent beginning at `data`:
+
+- ARMv7 `PavoSliceV1`: 20 bytes, alignment 4; `payload_bytes` offset 16.
+- ARMv7 `PavoFrameFieldV1`: 28 bytes, alignment 4.
+- `PavoGles2FrameV1`: remains 48 bytes, alignment 8.
+- Validation requires `payload_bytes >= element_count * element_stride`,
+  `payload_bytes <= 8 MiB`, and aggregate payload extents <= 16 MiB.
+- Zero-count optional/collection fields must have a zero extent.
+- Native typed array reads check the full array extent before exposing a view.
+- Rust arena descriptors publish the actual owned byte-vector length, not
+  merely the fixed-record header size.
+
+Files updated: native ABI header and C++ tests, Rust ABI patcher/generator,
+Rust patch checker, native ABI checker, and the authoritative wire schema.
+
+This is a prerequisite for nested serializers; it does not pretend that the
+71-field Frame encoder or native pass consumer has been completed. Keep the
+runtime fail-closed until those components exist and their round-trip tests pass.
