@@ -95,6 +95,125 @@ pub struct FrameValidation {{
     pub field_id: u32,
 }}
 
+pub struct OwnedFrameField {{
+    pub field_id: u32,
+    pub value_type: u32,
+    pub element_count: u32,
+    pub bytes: Vec<u8>,
+}}
+
+impl OwnedFrameField {{
+    pub fn new(field_id: u32, element_count: u32, bytes: Vec<u8>) -> Result<Self, FrameError> {{
+        if field_id == 0 || field_id as usize > FIELD_COUNT {{
+            return Err(FrameError::FieldOrder);
+        }}
+        let index = field_id as usize - 1;
+        let expected = (element_count as usize)
+            .checked_mul(FIELD_STRIDES[index] as usize)
+            .ok_or(FrameError::FieldTooLarge)?;
+        if bytes.len() != expected || bytes.len() as u64 > MAX_FIELD_BYTES {{
+            return Err(FrameError::FieldTooLarge);
+        }}
+        Ok(Self {{
+            field_id,
+            value_type: FIELD_VALUE_TYPES[index],
+            element_count,
+            bytes,
+        }})
+    }}
+}}
+
+pub struct FrameArena {{
+    _storage: Vec<u64>,
+    fields: Vec<PavoFrameFieldV1>,
+    descriptor: PavoGles2FrameV1,
+}}
+
+impl FrameArena {{
+    pub fn new(
+        window_generation: u32,
+        frame_id: u64,
+        drawable_width: u32,
+        drawable_height: u32,
+        payloads: Vec<OwnedFrameField>,
+    ) -> Result<Self, FrameError> {{
+        if drawable_width == 0 || drawable_height == 0 ||
+            drawable_width > MAX_DRAWABLE_DIMENSION ||
+            drawable_height > MAX_DRAWABLE_DIMENSION {{
+            return Err(FrameError::InvalidDimensions);
+        }}
+        if payloads.len() != FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
+
+        let mut offsets = Vec::with_capacity(FIELD_COUNT);
+        let mut total = 0usize;
+        for (index, payload) in payloads.iter().enumerate() {{
+            let id = index as u32 + 1;
+            if payload.field_id != id {{ return Err(FrameError::FieldOrder); }}
+            if payload.value_type != FIELD_VALUE_TYPES[index] {{
+                return Err(FrameError::WrongValueType);
+            }}
+            let expected_bytes = (payload.element_count as usize)
+                .checked_mul(FIELD_STRIDES[index] as usize)
+                .ok_or(FrameError::FieldTooLarge)?;
+            if expected_bytes != payload.bytes.len() ||
+                payload.bytes.len() as u64 > MAX_FIELD_BYTES {{
+                return Err(FrameError::FieldTooLarge);
+            }}
+            if payload.element_count == 0 &&
+                !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
+                return Err(FrameError::NullPayload);
+            }}
+            total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+            offsets.push(total);
+            total = total.checked_add(payload.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
+            if total as u64 > MAX_FRAME_BYTES {{ return Err(FrameError::FrameTooLarge); }}
+        }}
+
+        let mut storage = vec![0u64; (total + 7) / 8];
+        let base = storage.as_mut_ptr().cast::<u8>();
+        let mut fields = Vec::with_capacity(FIELD_COUNT);
+        for (index, payload) in payloads.iter().enumerate() {{
+            let data = if payload.element_count == 0 {{
+                ptr::null()
+            }} else {{
+                let destination = unsafe {{ base.add(offsets[index]) }};
+                unsafe {{
+                    ptr::copy_nonoverlapping(payload.bytes.as_ptr(), destination, payload.bytes.len());
+                }}
+                destination.cast::<c_void>()
+            }};
+            fields.push(PavoFrameFieldV1 {{
+                field_id: payload.field_id,
+                value_type: payload.value_type,
+                payload: PavoSliceV1 {{
+                    data,
+                    element_count: payload.element_count,
+                    element_stride: FIELD_STRIDES[index],
+                    element_type: payload.value_type,
+                }},
+            }});
+        }}
+        let descriptor = PavoGles2FrameV1 {{
+            struct_size: size_of::<PavoGles2FrameV1>() as u32,
+            abi_version: ABI_VERSION,
+            window_generation,
+            frame_id,
+            drawable_width,
+            drawable_height,
+            field_count: FIELD_COUNT as u32,
+            frame_flags: 0,
+            fields: fields.as_ptr(),
+        }};
+        let arena = Self {{ _storage: storage, fields, descriptor }};
+        let validation = unsafe {{ validate_frame(&arena.descriptor, window_generation) }};
+        if validation.error != FrameError::Ok {{ return Err(validation.error); }}
+        Ok(arena)
+    }}
+
+    pub fn descriptor(&self) -> &PavoGles2FrameV1 {{ &self.descriptor }}
+    pub fn fields(&self) -> &[PavoFrameFieldV1] {{ &self.fields }}
+}}
+
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
 
 /// Validates borrowed ABI memory before any GL mutation. The caller must ensure
