@@ -34,6 +34,11 @@ def main() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     header = HEADER.read_text(encoding="utf-8")
     fields = schema["fields"]
+    composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
+    if composite_ids != [35, 47, 48, 56, 58, 71]:
+        raise SystemExit("composite field IDs differ from the nested wire schema")
+    if any(f"expected_id == {field_id}u" not in header for field_id in composite_ids):
+        raise SystemExit("native composite payload extent policy differs from wire schema")
     if len(fields) != 71 or [f["id"] for f in fields] != list(range(1, 72)):
         raise SystemExit("wire schema must contain the contiguous 71 field IDs")
     if not {f["value_type"] for f in fields} <= set(SIZE):
