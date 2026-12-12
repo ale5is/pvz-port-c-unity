@@ -19,14 +19,17 @@ def install_mixins(mixins_source=None):
     cargo = shutil.which("cargo")
     if not cargo:
         raise SystemExit("Rust/Cargo is required. Install Rust first.")
+
     root = ROOT / ".build/horizon-mixins"
     executable = root / "bin" / ("horizon-mixins.exe" if os.name == "nt" else "horizon-mixins")
     marker = root / ".pinned-revision"
+    local_manifest = None
+
     if mixins_source is not None:
         mixins_source = mixins_source.expanduser().resolve()
-        manifest = mixins_source / "crates/horizon-mixins-cli/Cargo.toml"
+        local_manifest = mixins_source / "crates/horizon-mixins-cli/Cargo.toml"
         git = shutil.which("git")
-        if not manifest.is_file() or not git:
+        if not local_manifest.is_file() or not git:
             raise SystemExit(f"Local horizon-mixins checkout is incomplete: {mixins_source}")
         revision = subprocess.check_output(
             [git, "rev-parse", "HEAD"], cwd=mixins_source, text=True
@@ -35,27 +38,32 @@ def install_mixins(mixins_source=None):
             raise SystemExit(
                 f"Wrong horizon-mixins revision: {revision}. Expected {MIXINS_REV}."
             )
-    if executable.is_file() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == MIXINS_REV:
+
+    if (
+        executable.is_file()
+        and marker.is_file()
+        and marker.read_text(encoding="utf-8").strip() == MIXINS_REV
+    ):
         return executable
-        root.mkdir(parents=True, exist_ok=True)
-        run([cargo, "install", "--locked", "--path", manifest.parent,
-             "--root", root, "--force"])
-        if not executable.is_file():
-            raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
-        marker.write_text(MIXINS_REV + "\\n", encoding="utf-8")
-        return executable
+
     rustup = shutil.which("rustup")
     if rustup:
         run([rustup, "toolchain", "install", "1.95.0"])
         cargo_command = [cargo, "+1.95.0"]
     else:
         cargo_command = [cargo]
-    run([*cargo_command, "install", "--locked", "--git", MIXINS_REPO, "--rev", MIXINS_REV,
-         "--root", root, "--force", "horizon-mixins-cli"])
+
+    root.mkdir(parents=True, exist_ok=True)
+    if local_manifest is not None:
+        run([*cargo_command, "install", "--locked", "--path", local_manifest.parent,
+             "--root", root, "--force"])
+    else:
+        run([*cargo_command, "install", "--locked", "--git", MIXINS_REPO, "--rev", MIXINS_REV,
+             "--root", root, "--force", "horizon-mixins-cli"])
+
     if not executable.is_file():
         raise SystemExit(f"Pinned horizon-mixins binary was not created: {executable}")
-    root.mkdir(parents=True, exist_ok=True)
-    marker.write_text(MIXINS_REV + "\n", encoding="utf-8")
+    marker.write_text(MIXINS_REV + "\\n", encoding="utf-8")
     return executable
 
 def verify_source(source):
