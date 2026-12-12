@@ -41,6 +41,13 @@ int main() {
     float decoded_yaw = 0.0f;
     assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
     assert(decoded_yaw == expected_yaw);
+    // first_person and yaw both occupy four bytes, but have different ABI
+    // value types. A size-only read must not permit cross-type reinterpretation.
+    std::uint32_t first_person = 0u;
+    assert(view.read_scalar_typed(
+        FrameFieldId::FirstPerson, kExpectedValueTypes[7], &first_person));
+    assert(!view.read_scalar_typed(
+        FrameFieldId::FirstPerson, kExpectedValueTypes[2], &first_person));
     const auto* empty_outline = view.field(FrameFieldId::Outline);
     assert(empty_outline && empty_outline->payload.element_count == 0u);
     const std::array<double, 6>* outline_data = nullptr;
