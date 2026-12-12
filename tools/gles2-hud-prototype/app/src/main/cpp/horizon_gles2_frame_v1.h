@@ -1,0 +1,119 @@
+#pragma once
+// Generated from patches/horizon-078/android5-frame-v1-wire-schema.json.
+// Do not edit field IDs or type tags by hand.
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+namespace pavo::gles2::abi_v1 {
+
+constexpr std::uint32_t kAbiVersion = 1;
+constexpr std::uint32_t kFieldCount = 71;
+constexpr std::uint32_t kMaxFieldBytes = 8u * 1024u * 1024u;
+constexpr std::uint64_t kMaxFrameBytes = 16ull * 1024ull * 1024ull;
+constexpr std::uint32_t kMaxDrawableDimension = 16384u;
+
+struct PavoSliceV1 {
+    const void* data;
+    std::uint32_t element_count;
+    std::uint32_t element_stride;
+    std::uint32_t element_type;
+};
+
+struct PavoFrameFieldV1 {
+    std::uint32_t field_id;
+    std::uint32_t value_type;
+    PavoSliceV1 payload;
+};
+
+struct alignas(8) PavoGles2FrameV1 {
+    std::uint32_t struct_size;
+    std::uint32_t abi_version;
+    std::uint32_t window_generation;
+    std::uint64_t frame_id;
+    std::uint32_t drawable_width;
+    std::uint32_t drawable_height;
+    std::uint32_t field_count;
+    std::uint32_t frame_flags;
+    const PavoFrameFieldV1* fields;
+};
+
+enum class FrameError : std::uint32_t {
+    Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
+    InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
+    WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
+    FieldTooLarge, FrameTooLarge
+};
+
+struct FrameValidation {
+    FrameError error;
+    std::uint32_t field_id;
+    explicit operator bool() const { return error == FrameError::Ok; }
+};
+
+// Index zero is unused; these arrays are emitted in schema field_id order.
+inline constexpr std::uint32_t kExpectedValueTypes[kFieldCount + 1] = {0, 12, 1, 1, 1, 12, 7, 6, 14, 14, 15, 13, 6, 1, 1, 6, 1, 6, 16, 6, 6, 6, 6, 6, 18, 17, 8, 19, 6, 20, 6, 6, 21, 21, 21, 22, 1, 1, 6, 23, 23, 24, 25, 26, 27, 28, 29, 30, 31, 23, 23, 23, 23, 32, 23, 1, 33, 34, 35, 1, 1, 10, 9, 5, 7, 1, 1, 1, 16, 6, 1, 36};
+inline constexpr std::uint8_t kOptionalFields[kFieldCount + 1] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
+inline constexpr const char* kFieldNames[kFieldCount + 1] = {nullptr, "camera", "yaw", "pitch", "fov_degrees", "eye", "eye_rotation", "first_person", "bob", "spin", "sky", "shadow_scene_revision", "shadow_cache", "distance", "detail_distance", "distant_terrain", "depth_far", "underwater", "water_plane", "cave_culling", "title", "sky_blocked", "skybox", "end_sky", "end_sky_sprite", "environment_fog", "water_fog", "fog", "dark_disc", "outline", "outline_after_terrain", "outline_high_contrast", "debug_lines", "debug_lines_on_top", "debug_crosshair", "hud", "glint_alpha", "glint_ticks", "nether_lighting", "entities", "glowing", "entity_spans", "weather", "weather_time", "dynamic_lights", "colored_lights", "emissive_layers", "clouds", "lightning", "additive", "see_through", "shadow_only", "celestial", "stars", "hand", "hand_fov_degrees", "screen", "pack", "border", "game_time", "shader_game_time", "end_portal_sprites", "crumbling_sprite", "ticks", "darkness", "night_vision", "block_flicker", "boss_darken", "menu_blur", "menu_blur_cache", "chunk_fade", "post_effects"};
+
+inline FrameValidation validate_frame(
+    const PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation) noexcept {
+    const auto fail = [](FrameError error, std::uint32_t id = 0u) {
+        return FrameValidation{error, id};
+    };
+    if (!frame) return fail(FrameError::NullFrame);
+    if (frame->struct_size != sizeof(PavoGles2FrameV1)) return fail(FrameError::BadStructSize);
+    if (frame->abi_version != kAbiVersion) return fail(FrameError::BadAbiVersion);
+    if (frame->window_generation != expected_window_generation) return fail(FrameError::StaleWindow);
+    if (!frame->drawable_width || !frame->drawable_height ||
+        frame->drawable_width > kMaxDrawableDimension ||
+        frame->drawable_height > kMaxDrawableDimension) return fail(FrameError::InvalidDimensions);
+    if (frame->field_count != kFieldCount) return fail(FrameError::BadFieldCount);
+    if (!frame->fields) return fail(FrameError::NullFields);
+
+    std::uint64_t total_bytes = 0;
+    for (std::uint32_t i = 0; i < kFieldCount; ++i) {
+        const auto& field = frame->fields[i];
+        const std::uint32_t expected_id = i + 1u;
+        if (field.field_id != expected_id) return fail(FrameError::FieldOrder, field.field_id);
+        if (field.value_type != kExpectedValueTypes[expected_id])
+            return fail(FrameError::WrongValueType, expected_id);
+        const auto& payload = field.payload;
+        if (payload.element_stride == 0u) return fail(FrameError::InvalidStride, expected_id);
+        if (payload.element_count == 0u && !kOptionalFields[expected_id]) {
+            // Required collection fields may be empty; required scalar/record
+            // values may not. Their element_type distinguishes the collection
+            // families in the schema (IDs 20, 21, 23-29, 33).
+            const bool collection = (expected_id == 29u || expected_id == 32u ||
+                expected_id == 33u || expected_id == 39u || expected_id == 40u ||
+                expected_id == 41u || expected_id == 42u || expected_id == 44u ||
+                expected_id == 45u || expected_id == 46u || expected_id == 49u ||
+                expected_id == 50u || expected_id == 51u || expected_id == 52u ||
+                expected_id == 54u || expected_id == 56u);
+            if (!collection) return fail(FrameError::NullPayload, expected_id);
+        }
+        if (payload.element_count && !payload.data) return fail(FrameError::NullPayload, expected_id);
+        if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 3u))
+            return fail(FrameError::MisalignedPayload, expected_id);
+        const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
+                                    static_cast<std::uint64_t>(payload.element_stride);
+        if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
+        if (bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
+        total_bytes += bytes;
+    }
+    return fail(FrameError::Ok);
+}
+
+#if UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(PavoSliceV1) == 16, "ARMv7 PavoSliceV1 size");
+static_assert(alignof(PavoSliceV1) == 4, "ARMv7 PavoSliceV1 alignment");
+static_assert(sizeof(PavoFrameFieldV1) == 24, "ARMv7 PavoFrameFieldV1 size");
+static_assert(alignof(PavoFrameFieldV1) == 4, "ARMv7 PavoFrameFieldV1 alignment");
+static_assert(sizeof(PavoGles2FrameV1) == 48, "ARMv7 PavoGles2FrameV1 size");
+static_assert(alignof(PavoGles2FrameV1) == 8, "ARMv7 PavoGles2FrameV1 alignment");
+static_assert(offsetof(PavoGles2FrameV1, frame_id) == 16, "ARMv7 frame_id offset");
+static_assert(offsetof(PavoGles2FrameV1, fields) == 40, "ARMv7 fields offset");
+#endif
+
+} // namespace pavo::gles2::abi_v1
