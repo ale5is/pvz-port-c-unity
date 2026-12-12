@@ -208,6 +208,31 @@ def main() -> None:
         fail("Frame ABI v1 wire schema must contain 25 nested record layouts")
     if wire.get("descriptor_layout", {}).get("PavoGles2FrameV1", {}).get("size_armv7") != 48:
         fail("Frame ABI v1 ARMv7 descriptor size must be 48 bytes")
+    tags = wire.get("value_type_ids", {})
+    if sorted(tags.values()) != list(range(1, 37)) or len(set(tags.values())) != 36:
+        fail("Frame ABI v1 numeric value tags must be unique and contiguous 1..36")
+    source_fields = [(field["id"], field["name"], field["rust_type"]) for field in schema["fields"]]
+    wire_fields = [(field["id"], field["name"], field["rust_type"]) for field in wire["fields"]]
+    if source_fields != wire_fields:
+        fail("Frame ABI wire fields do not exactly match pinned source field manifest")
+    for field in wire["fields"]:
+        if field.get("value_type") not in tags or field.get("value_type_id") != tags[field["value_type"]]:
+            fail(f"Frame ABI field has an unknown/mismatched value tag: {field['name']}")
+        if field.get("optional") != field.get("empty_count_means_none"):
+            fail(f"Frame ABI optional count semantics mismatch: {field['name']}")
+    record_names = set()
+    for record in wire["record_layouts"]:
+        if record["name"] in record_names:
+            fail(f"duplicate Frame ABI record layout: {record['name']}")
+        record_names.add(record["name"])
+        fields = sorted(record["fields"], key=lambda item: item["offset"])
+        cursor = 0
+        for item in fields:
+            if item["offset"] < cursor:
+                fail(f"overlapping Frame ABI record field: {record['name']}.{item['name']}")
+            cursor = item["offset"] + item["size"]
+        if cursor != record["size"]:
+            fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
