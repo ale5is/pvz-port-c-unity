@@ -83,6 +83,7 @@ REQUIRED_EVIDENCE = [
     "Uniform record layouts",
     "Varying limits and flat interpolation",
     "Resource binding conversion",
+    "11 uniform record layouts",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
 ]
@@ -160,6 +161,8 @@ def main() -> None:
         fail("core WGSL interface manifest must cover 10 core modules")
     if sum(len(module.get("structs", [])) for module in core_wgsl["modules"]) != 22:
         fail("core WGSL interface manifest must contain 22 struct layouts")
+    if len(core_wgsl.get("uniform_layouts", [])) != 11:
+        fail("core WGSL interface manifest must contain 11 uniform record layouts")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
@@ -171,7 +174,8 @@ def main() -> None:
         f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
         f"71 Frame fields + {len(schema['nested_types'])} nested types + "
         f"{len(schema['layout_assertions'])} vertex strides + "
-        f"{len(modules)} WGSL modules + {sum(len(m['structs']) for m in core_wgsl['modules'])} core WGSL structs; "
+        f"{len(modules)} WGSL modules + {sum(len(m['structs']) for m in core_wgsl['modules'])} core WGSL structs + "
+        f"{len(core_wgsl['uniform_layouts'])} uniform layouts; "
         f"pinned upstream {PIN}). "
         "Migration readiness remains OPEN per section 28; no compilation performed."
     )
