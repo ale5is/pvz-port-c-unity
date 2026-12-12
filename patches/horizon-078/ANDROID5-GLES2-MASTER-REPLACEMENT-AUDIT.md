@@ -3850,3 +3850,23 @@ The C++ fixture exercises a HUD vertex span, rejects an unaligned offset and
 an out-of-bounds range, and verifies empty-slice behavior. This provides the
 safe primitive required by the future native HUD/cloud/lightning/screen/border/
 post decoders; it is not itself those decoders or a complete frame consumer.
+
+
+## 47. Composite wire headers are now byte-exact
+
+The parent field arena and the embedded record headers use different slice
+types. `NestedSliceV1` (16 bytes) is only a Rust-side builder descriptor;
+the wire header is `NestedSliceRefV1` (offset + count, 8 bytes). Stride and
+element type are fixed by the containing record schema. Confusing these two
+would shift every following HUD/cloud/lightning/border/post field.
+
+The wire schema now records byte offsets and sizes for the HUD (84 bytes),
+cloud input (88), lightning input (16), border draw (364), post request (52),
+screen quad (200), font patch (24), HUD blend run (28), HUD blend (20),
+lightning bolt (32), UTF-8 reference (8), and post globals (36). The native
+and Rust validators treat only Frame IDs 35, 47, 48, 58 and 71 as composite;
+ID 56 is a flat array of 200-byte screen quads and must have exact payload
+extent. Static checking rejects out-of-record fields and overlapping ranges.
+
+This closes the record-layout ambiguity, not the field encoder or native
+decoder. No Frame submission path is enabled by this change.
