@@ -41,6 +41,75 @@ struct alignas(8) PavoGles2FrameV1 {
     const PavoFrameFieldV1* fields;
 };
 
+// Embedded composite headers. Offsets are byte offsets from the parent arena;
+// bools are canonical u32 values and nested slices carry only offset + count.
+struct NestedSliceRefV1 { std::uint32_t offset; std::uint32_t element_count; };
+struct EndPortalFillV1 { float sprites[8]; float game_time; };
+struct FontPatchV1 { std::uint32_t x, y, width, height; NestedSliceRefV1 rgba; };
+struct HudBlendV1 { std::uint32_t tag; std::uint32_t depth_scissor[4]; };
+struct HudBlendRunV1 { std::uint32_t start, end; HudBlendV1 blend; };
+struct HudBatchV1 {
+    NestedSliceRefV1 vertices;
+    float scale, width, height;
+    NestedSliceRefV1 patches, blend_runs;
+    EndPortalFillV1 end_portal;
+    float glint_alpha, game_time;
+    std::uint32_t blur_at;
+};
+struct CloudsInputV1 {
+    std::uint32_t texture_width, texture_height;
+    NestedSliceRefV1 bitmap;
+    float uv[2];
+    double camera[3];
+    std::int64_t time;
+    double partial_tick;
+    std::int32_t range;
+    std::uint32_t fast;
+    float color[4];
+};
+struct LightningBoltV1 { double at[3]; std::int64_t seed; };
+struct LightningInputV1 { NestedSliceRefV1 bolts; float uv[2]; };
+struct ScreenVertexV1 { float pos[2], uv[2], rect[4], color[4]; };
+struct ScreenQuadV1 { ScreenVertexV1 vertices[4]; std::uint32_t blend_tag, sampling; };
+struct BorderTransformsV1 { float color[4], model_offset[3], texture_offset; };
+struct BorderDrawV1 {
+    float vertices[16][5];
+    std::uint32_t rebuilt;
+    BorderTransformsV1 transforms;
+    NestedSliceRefV1 sides;
+};
+struct PostGlobalsV1 {
+    std::int32_t camera_block_pos[3];
+    float glint_alpha;
+    float camera_offset[3];
+    float game_time;
+    std::uint32_t use_rgss;
+};
+struct Utf8RefV1 { std::uint32_t offset, byte_length; };
+struct PostRequestV1 {
+    NestedSliceRefV1 effects;
+    std::uint32_t root_token;
+    float menu_blur_radius;
+    PostGlobalsV1 globals;
+};
+
+static_assert(sizeof(NestedSliceRefV1) == 8, "nested slice wire header");
+static_assert(sizeof(EndPortalFillV1) == 36, "End portal fill wire size");
+static_assert(sizeof(FontPatchV1) == 24, "font patch wire size");
+static_assert(sizeof(HudBlendV1) == 20, "HUD blend wire size");
+static_assert(sizeof(HudBlendRunV1) == 28, "HUD blend run wire size");
+static_assert(sizeof(HudBatchV1) == 84, "HUD batch wire size");
+static_assert(sizeof(CloudsInputV1) == 88, "cloud input wire size");
+static_assert(sizeof(LightningBoltV1) == 32, "lightning bolt wire size");
+static_assert(sizeof(LightningInputV1) == 16, "lightning input wire size");
+static_assert(sizeof(ScreenVertexV1) == 48, "screen vertex wire size");
+static_assert(sizeof(ScreenQuadV1) == 200, "screen quad wire size");
+static_assert(sizeof(BorderTransformsV1) == 32, "border transforms wire size");
+static_assert(sizeof(BorderDrawV1) == 364, "border draw wire size");
+static_assert(sizeof(PostGlobalsV1) == 36, "post globals wire size");
+static_assert(sizeof(Utf8RefV1) == 8, "UTF-8 reference wire size");
+static_assert(sizeof(PostRequestV1) == 52, "post request wire size");
+
 enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
