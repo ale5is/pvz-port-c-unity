@@ -461,6 +461,28 @@ mod tests {{
     }}
 
     #[test]
+    fn composite_field_extent_includes_nested_arena_bytes() {{
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        // HUD is a fixed 84-byte header followed by its nested arrays.
+        payloads[34] = OwnedFrameField::new(
+            35, 1, vec![0u8; FIELD_STRIDES[34] as usize + 64]
+        ).unwrap();
+        let arena = FrameArena::new(7, 43, 320, 240, payloads).unwrap();
+        let hud = &arena.fields()[34].payload;
+        assert_eq!(hud.element_count, 1);
+        assert_eq!(hud.element_stride, 84);
+        assert_eq!(hud.payload_bytes, 148);
+        assert_eq!(unsafe {{ validate_frame(arena.descriptor(), 7) }}.error, FrameError::Ok);
+    }}
+
+    #[test]
     fn nested_arena_aligns_slices_and_length_prefixed_utf8() {{
         let mut nested = NestedArenaBuilder::with_header(&[0u8; 8]).unwrap();
         let slice = nested.append_slice(&[1u8; 16], 2, 8, 23).unwrap();
