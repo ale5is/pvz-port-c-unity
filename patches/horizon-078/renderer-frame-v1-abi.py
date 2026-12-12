@@ -694,6 +694,45 @@ mod tests {{
     use super::*;
 
     #[test]
+    fn nested_composite_validation_rejects_out_of_bounds_and_bad_tags() {{
+        let mut hud = vec![0u8; 84];
+        hud[0..4].copy_from_slice(&80u32.to_le_bytes());
+        hud[4..8].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(validate_hud_arena(&hud), Err(FrameError::InvalidStride));
+
+        let mut clouds = vec![0u8; 89];
+        clouds[0..4].copy_from_slice(&1u32.to_le_bytes());
+        clouds[4..8].copy_from_slice(&1u32.to_le_bytes());
+        clouds[8..12].copy_from_slice(&88u32.to_le_bytes());
+        clouds[12..16].copy_from_slice(&1u32.to_le_bytes());
+        clouds[88] = 2;
+        assert_eq!(validate_clouds_arena(&clouds), Err(FrameError::InvalidCount));
+
+        let mut lightning = vec![0u8; 16];
+        lightning[0..4].copy_from_slice(&16u32.to_le_bytes());
+        lightning[4..8].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(validate_lightning_arena(&lightning), Err(FrameError::InvalidStride));
+
+        let mut border = vec![0u8; 368];
+        border[356..360].copy_from_slice(&364u32.to_le_bytes());
+        border[360..364].copy_from_slice(&1u32.to_le_bytes());
+        border[364..368].copy_from_slice(&4u32.to_le_bytes());
+        assert_eq!(validate_border_arena(&border), Err(FrameError::InvalidCount));
+
+        let mut post = vec![0u8; 67];
+        post[0..4].copy_from_slice(&56u32.to_le_bytes());
+        post[4..8].copy_from_slice(&1u32.to_le_bytes());
+        post[56..60].copy_from_slice(&64u32.to_le_bytes());
+        post[60..64].copy_from_slice(&3u32.to_le_bytes());
+        post[64..67].copy_from_slice(b"bad");
+        assert_eq!(validate_post_arena(&post), Ok(()));
+
+        let mut screen = vec![0u8; 200];
+        screen[192..196].copy_from_slice(&2u32.to_le_bytes());
+        assert_eq!(validate_screen_quads(&screen), Err(FrameError::InvalidCount));
+    }}
+
+    #[test]
     fn composite_wire_record_sizes_match_the_schema() {{
         assert_eq!(size_of::<HudBatchV1>(), 84);
         assert_eq!(size_of::<CloudsInputV1>(), 88);
