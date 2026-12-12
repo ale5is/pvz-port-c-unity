@@ -3365,3 +3365,288 @@ acceptance matrix.
 specification are closed at this revision; implementation, ABI freeze,
 playable build and Philips-device validation remain open. This is the
 accurate completion boundary.
+
+
+## 39. Final one-pass implementation contract closure (2026-12-12)
+
+This section resolves the remaining *design handoff* ambiguity called out in
+§29.1: it binds the seven implementation units to concrete source owners,
+interfaces, data flow, ordering, failure behavior and test artifacts. It does
+not claim those implementation units have been coded. The implementation
+must follow these contracts rather than inventing new seams during the port.
+
+### 39.1 Unit A — generated Frame ABI and Rust encoder
+
+**Authoritative input:** `android5-frame-v1-wire-schema.json`, cross-checked
+against `android5-frame-v1-source-schema.json` and the pinned upstream
+`gfx.rs::Frame<'a>`.
+
+**Files to create or generate:**
+- `crates/horizon-android/gles2-native/horizon_gles2_frame_v1.h`
+  (generated C declarations and fixed-width descriptors);
+- `crates/horizon-android/gles2-native/horizon_gles2_frame_v1.cpp`
+  (native descriptor/slice validation);
+- generated Rust module `gles2_frame_v1.rs` in the patched render crate
+  (encoder, borrowed slices and validation);
+- Rust and C++ layout tests generated from the same schema.
+
+**Required boundary:** one synchronous call
+`horizon_gles2_submit_frame_v1(const PavoGles2FrameV1*, PavoGles2Result*)`.
+The pointer is valid only for that call. Native code must validate the
+complete descriptor, all required field IDs, tag/stride/count/alignment,
+nested arena offsets, arithmetic overflow, finite floats and window/context
+generation before reading payload data or issuing GL calls. Any data retained
+after return must be copied into explicitly bounded native-owned storage.
+No Rust reference, `Vec`, `String`, trait object, C++ STL container or
+pointer-sized nested offset may cross the ABI.
+
+**Generation rule:** generate declarations, constants and layout assertions
+from the schema; never hand-maintain a second field list. ARMv7 tests must
+assert `sizeof`, `alignof` and every `offsetof` for the top-level
+descriptor and all nested records. Test all 71 fields, empty and non-empty
+slices, nested arrays, UTF-8, max legal payload, unknown optional/required
+IDs, duplicate IDs, null-plus-count, invalid stride, overflow, stale
+generation, invalid dimensions and NaN/infinity.
+
+**Failure rule:** return a typed error and leave the current backbuffer,
+resource registry and active atlas generation unchanged. ABI rejection must
+happen before clear, upload, resource deletion or present.
+
+### 39.2 Unit B — native Frame transaction and pass graph
+
+**Files:** add `gles2_frame_graph.{h,cpp}`,
+`gles2_frame_state.{h,cpp}`, `gles2_sky_renderer.{h,cpp}`,
+`gles2_effect_renderer.{h,cpp}`, `gles2_post_renderer.{h,cpp}`
+and `gles2_resource_cache.{h,cpp}` under
+`crates/horizon-android/gles2-native/`. Keep the existing terrain and HUD
+renderers as subordinate pass owners; do not make either the frame owner.
+
+**Single entry:** `submit_frame_v1(validated_frame, runtime_resources)`.
+It performs, in order: (1) validate capabilities and target dimensions;
+(2) resolve CPU-side frame state and resource generations; (3) prepare or
+transactionally allocate required targets; (4) clear once; (5) dimension
+sky/fog and celestial base; (6) opaque/solid/cutout terrain; (7) required
+block/entity material groups in upstream order; (8) translucent terrain and
+fluids in upstream ordering; (9) weather, particles, clouds and lightning;
+(10) outlines, selection/debug and world border; (11) first-person hand and
+screen effects supported by the base profile; (12) complete HUD/text; and
+(13) exactly one final present. The detailed pass order and state for each
+pass remain governed by §§20 and 32; this list is a top-level schedule, not
+permission to collapse source subpasses.
+
+Each pass declares and restores its own depth, cull, blend, color-mask,
+scissor, texture, buffer and framebuffer state. No pass relies on inherited
+GL state. The frame graph validates the complete non-empty pass set before
+step (4). A failure after clear aborts the frame without present and marks
+the frame transaction failed; it must not report a successful frame.
+
+**Unsupported profile:** shader-pack stages, OIT, HDR, TAA/frame generation,
+water reflection, arbitrary post chains, screenshot readback and menu blur
+remain rejected unless their complete target, shader, lifecycle and fixture
+sets are implemented. Reject before clear and before optional target
+allocation. No silent omission or fake fallback.
+
+### 39.3 Unit C — metadata-complete terrain and LOD residency
+
+**Owners:** upstream `game.rs` pending uploads and
+`horizon-client-render/src/gfx/streaming.rs`, `mesher.rs`,
+`chunk.rs`, `gfx/resident.rs`; patched Android adapters
+`gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`;
+native `horizon_terrain_adapter.{h,cpp}` and
+`gles2_terrain_renderer.{h,cpp}`.
+
+**Contract:** the Game-side scheduler owns policy; Runtime owns GL
+allocation/upload/deletion. An upload request carries world/dimension
+generation, section identity and coordinates, mesh revision, complete
+vertex/index data, six directional face ranges, translucent ranges, cutout
+classification, visibility metadata, block-entity metadata, bounds and
+required sprite/material references. It must preserve source mesh semantics;
+a reduced vertex-only payload is not accepted as a complete section.
+
+The scheduler preserves replacement/coalescing, loaded-chunk filtering,
+nearest-first order, existing byte/time budgets, the 2 ms LOD upload slice,
+dimension-specific vertical layout, complete-column coverage, detail
+revision, cutout-column semantics and `Streaming::free` ownership. A failed
+upload returns ownership to the CPU scheduler without losing or double-freeing
+the mesh. Eviction is generation-scoped and cannot delete a newer revision.
+
+LOD tile residency and per-section `Frame::chunk_fade` are separate
+contracts. Section fade stores first successful upload time by
+(world-generation, section identity); remesh preserves that time, eviction
+clears it, and a new world generation resets it. Cave visibility must consume
+the upstream occlusion graph/edit propagation and worker results; directional
+face ranges alone are not equivalent. Until both are implemented, the
+existing fail-closed feature checks stay enabled.
+
+**Tests:** synthetic and captured meshes for all six faces, translucent
+ranges, cutout, block entities, dimension changes, replacement, stale
+revision, queue pressure, failed upload ownership return, eviction, remesh
+fade preservation, fade expiry, cave graph edits and stale worker result.
+
+### 39.4 Unit D — entity/material conversion and draw dispatch
+
+**Files:** CPU conversion adjacent to the patched
+`gfx/entity_batch.rs`, `entity_source.rs`, `entity_materials.rs`;
+native `gles2_entity_renderer.{h,cpp}`; effect-specific geometry in
+`gles2_effect_renderer.{h,cpp}`. The entity renderer is not to be folded
+into the terrain renderer.
+
+**Contract:** retain the upstream 44-byte source Vertex layout and the
+documented 60-byte converted GLES2 record as distinct types. Every entity
+span carries checked start/count, material stage, overlay/tier, texture
+generation and source ordering. Implement the ten upstream material groups
+with their independent depth, blend, cull, polygon offset, overlay, glint,
+armor-glint, normal/light and alpha behavior. Preserve pack-span boundaries.
+Block entities, dropped/held items, hand, text, cracks, water mask, shadows,
+energy swirl, see-through, lightning and glowing effects must route to their
+own defined pass/material contracts; unknown required stages fail validation.
+
+OIT is not approximated with ordinary alpha blending. If OIT is not part of
+the base profile, reject frames that require it before clear. Likewise reject
+HDR mark/resolve or pack-only stages not supported by the selected profile.
+
+**Tests:** one fixture per material group, overlapping translucent order,
+glint phase and separate armor-glint texture, overlay/tier validation,
+shadow/text depth bias, water mask color-write mask, HDR alpha-only mask,
+unknown stage rejection and span overflow.
+
+### 39.5 Unit E — sky, fog, weather, effects and dimension passes
+
+**Files:** `gles2_sky_renderer.{h,cpp}`,
+`gles2_effect_renderer.{h,cpp}`, `gles2_frame_state.{h,cpp}`;
+shader sources under `patches/horizon-078/` with a single authoritative
+embedded/generated copy in the native build.
+
+**Required first profile:** Overworld sky/fog/day-night/sunrise and
+celestial bodies; Nether and End sky/dimension transitions; dark disc and
+stars where required; water/underwater fog; weather, particles, clouds,
+lightning, selection/debug geometry and world border. Geometry, timing,
+camera-relative transforms and blend/depth state must map to the upstream
+Frame fields in §§12, 20, 25 and 32. Do not substitute static colors or
+generic translucent draws for source-specific behavior.
+
+Water reflection, shadow-map shader-pack stages, arbitrary shader-pack
+uniforms and optional post-processing remain excluded until their complete
+target graphs are implemented. A feature flag alone is not proof of support:
+the capability validator must reject every non-empty unsupported input.
+
+**Tests:** dimension entry/exit and respawn, sky blocked/unblocked, sunrise,
+fog variants, rain/snow, cloud timing, lightning, particle blend ordering,
+world-border depth/alpha and resize/context recovery.
+
+### 39.6 Unit F — complete HUD, fonts, atlas and resource-pack lifecycle
+
+**Owners:** upstream `hud.rs`, `font.rs`, `sprites.rs`, Game resource
+activation; patched `gles2-hud-adapter.py`,
+`renderer-hud-boundary.py`, `renderer-visible-block-entities.py`;
+native `gles2_hud_renderer.{h,cpp}` and
+`gles2_resource_cache.{h,cpp}`.
+
+**Contract:** submit the actual Game HUD batch, not a loading-screen or
+prototype-only batch. Preserve vertex order, GUI scale, viewport/safe area,
+scissor, all blend modes, depth/model elements, text flags, glint UVs,
+End portal fill, crosshair, hotbar, health, armor, food, experience,
+inventory, chat, tooltips, modal screens and Unicode glyph patches. This
+contract does not authorize changing the hotbar appearance.
+
+Atlas replacement is transactional: prepare pixels and metadata on CPU;
+on the EGL owner thread allocate/upload the new atlas and dependent
+references; publish a new generation only after all uploads succeed; then
+release the previous generation. On failure retain the previous atlas.
+Animation dirty rectangles and lightmap changes are uploaded on the EGL
+owner thread. Context recovery replays bounded CPU source data.
+
+Resource-pack fixtures must cover vanilla/no-pack, local pack, server pack
+enabled before joining, server pack enabled after joining, pack replacement,
+disconnect, dimension change, pause/resume and context loss. In particular,
+the known regression where a pre-enabled server pack causes missing server
+textures is a release-blocking case and must be reproduced/fixed, not waived.
+
+**Tests:** HUD reference captures at multiple GUI scales, Unicode/font patch
+bounds, every blend/scissor mode, atlas generation swap rollback, animation
+dirty rectangles, lightmap parity, all resource-pack lifecycle cases and
+context-loss replay.
+
+### 39.7 Unit G — one EGL Runtime across Launcher, Loading and Game
+
+**Owners:** `android/launcher.rs`, patched `game.rs` construction and
+`ApplicationHandler` paths, `gles2_egl.rs`, native EGL owner,
+`renderer-loading-gles2.py`, `renderer-game-object.py`,
+`renderer-game-dispatch.py` and `renderer-game-lifecycle.py`.
+
+**Contract:** create Runtime only on the Android event/render thread after
+the EGL context and surface are current. Runtime is `!Send + !Sync`.
+Loading uses that Runtime for loading UI; transition moves the exact same
+owner once into Game. The handoff carries the current window/context
+generation and is rejected if stale, duplicated, incomplete or performed
+off-thread. No boxed `Any + Send` worker replacement context may contain
+Runtime. Launcher return, pause, resume, resize, surface loss, context loss,
+exit and drop all use the same owner state machine from §23.
+
+Failure rollback is explicit: if initialization or handoff fails, stop
+submitting frames, release GL resources while the context is valid where
+possible, abandon invalid names after context loss, release the native window
+in order, and return a typed startup/render error. Never create a second
+EGL owner and never fall back to WGPU on Android GLES2. Desktop WGPU
+construction and behavior remain unchanged.
+
+**Tests:** assert owner identity before/after Loading-to-Game transfer;
+duplicate transfer; stale window generation; wrong-thread create/use/drop;
+pause/resume; surface replacement; context loss; Launcher return; failure
+at each initialization stage; desktop WGPU regression baseline.
+
+### 39.8 Cross-unit dependency and integration order
+
+The implementation dependency order is now normative:
+
+1. Freeze source schema and generate ABI declarations/tests (Unit A).
+2. Implement Runtime-owned resources, GL state and frame transaction
+   validation/targets (Unit B foundations); keep live Game handoff blocked.
+3. Implement complete terrain/LOD scheduler and ownership (Unit C).
+4. Implement entity/material dispatch and required effects (Units D/E).
+5. Implement complete HUD, atlas, font, animation and pack transactions
+   (Unit F).
+6. Complete sky/fog/weather/dimension coverage and the final pass schedule
+   (Unit E), then connect the full Frame transaction.
+7. Implement same-owner Launcher/Loading/Game transfer (Unit G) only after
+   Runtime implements every required backend method and the complete
+   mandatory frame graph.
+8. Run every static, Rust, C++, shader, ABI, fixture, idempotence and desktop
+   regression gate from a clean checkout. Keep the live integration gate
+   fail-closed until all are green.
+9. Only then run the single ARMv7/API-22 package build, followed by device
+   acceptance. Device absence is reported as unverified, never inferred.
+
+Any change to the schema or an upstream source anchor invalidates generated
+ABI tests and every downstream patcher/checker; rerun the complete chain.
+Patcher writes must be atomic: stage output, validate all anchors and
+postconditions, then replace the target. A partially transformed source is
+a hard failure. Each patcher must pass pristine, already-patched, ambiguous
+anchor, injected failure and idempotence fixtures.
+
+### 39.9 Single-work acceptance manifest
+
+The one-shot migration is accepted only when all of the following artifacts
+exist and pass together:
+
+- generated C/Rust ABI declarations and ARMv7 size/alignment/offset asserts;
+- complete Runtime implementation of every Game backend method;
+- one-owner event-thread handoff proof;
+- complete 71-field validation/consumption map and native Frame encoder;
+- pass-graph coverage checker and per-pass positive/negative fixtures;
+- terrain metadata/LOD/streaming ownership tests;
+- cave visibility and per-section fade numeric reference tests;
+- ten-group entity/material tests and shader compile/link fixtures;
+- complete HUD/font/atlas/resource-pack lifecycle tests;
+- FBO format/completeness, resize and context-loss tests;
+- aggregate CPU/GPU/native/Java peak-memory accounting and device measurement;
+- clean-checkout patcher idempotence and all integration checkers;
+- desktop WGPU regression tests;
+- ARMv7/API-22 link/package result and Philips/Mali-450 gameplay evidence.
+
+**Final handoff boundary:** after §39, no further architectural decision is
+intentionally deferred to the migration implementer. The contracts, owners,
+interfaces, ordering, rejection behavior and required evidence are specified.
+The code units and tests listed above are still implementation work. This
+document is therefore a closed one-pass implementation specification, not a
+claim that migration, APK build, memory target or device gameplay is complete.
