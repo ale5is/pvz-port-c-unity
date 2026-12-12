@@ -1436,23 +1436,18 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
             ++it;
         }
     }
-    struct VisibleSection {
-        float distance_squared;
-        const SectionBuffers* buffers;
-        float origin[3];
-        std::array<std::int32_t, 3> key;
-        std::uint32_t fade_code;
-        std::uint32_t fade_level;
-        bool is_lod;
-    };
-    std::vector<VisibleSection> visible;
+    auto& visible = visible_scratch_;
+    visible.clear();
+    const std::size_t visible_capacity_needed = sections_.size() + lods_.size();
     try {
-        visible.reserve(sections_.size() + lods_.size());
+        if (visible.capacity() < visible_capacity_needed) {
+            visible.reserve(visible_capacity_needed);
+        }
     } catch (const std::bad_alloc&) {
-        std::snprintf(error_, sizeof(error_), "Not enough memory to build the visible GLES2 section list");
+        std::snprintf(error_, sizeof(error_), "Not enough memory to grow the visible GLES2 section scratch list");
         return;
     } catch (const std::length_error&) {
-        std::snprintf(error_, sizeof(error_), "Visible GLES2 section list exceeds the vector allocation limit");
+        std::snprintf(error_, sizeof(error_), "Visible GLES2 section scratch list exceeds the vector allocation limit");
         return;
     }
     constexpr float kSectionCullRadius = 13.85640646f;
@@ -1503,8 +1498,10 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
     // Draw coarse LOD first, finer LOD next, and near sections last. This
     // leaves the previous terrain visible through the new tile's dither holes
     // and prevents far terrain from overwriting nearby sections.
-    std::stable_sort(visible.begin(), visible.end(),
-                     [](const VisibleSection& a, const VisibleSection& b) {
+    // The comparator fully orders distinct map keys, so stable_sort's
+    // temporary allocation is unnecessary on this memory-constrained target.
+    std::sort(visible.begin(), visible.end(),
+              [](const VisibleSection& a, const VisibleSection& b) {
         if (a.is_lod != b.is_lod) return a.is_lod;
         if (a.is_lod && a.fade_level != b.fade_level) return a.fade_level > b.fade_level;
         return a.key < b.key;
