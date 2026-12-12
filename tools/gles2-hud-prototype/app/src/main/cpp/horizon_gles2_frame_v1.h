@@ -2,6 +2,8 @@
 // ABI v1 descriptor implementation; field metadata is checked against the wire schema in CI.
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <type_traits>
 #include <limits>
 
 namespace pavo::gles2::abi_v1 {
@@ -56,6 +58,80 @@ inline constexpr std::uint32_t kExpectedStrides[kFieldCount + 1] = {0, 24, 4, 4,
 inline constexpr std::uint8_t kOptionalFields[kFieldCount + 1] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 inline constexpr const char* kFieldNames[kFieldCount + 1] = {nullptr, "camera", "yaw", "pitch", "fov_degrees", "eye", "eye_rotation", "first_person", "bob", "spin", "sky", "shadow_scene_revision", "shadow_cache", "distance", "detail_distance", "distant_terrain", "depth_far", "underwater", "water_plane", "cave_culling", "title", "sky_blocked", "skybox", "end_sky", "end_sky_sprite", "environment_fog", "water_fog", "fog", "dark_disc", "outline", "outline_after_terrain", "outline_high_contrast", "debug_lines", "debug_lines_on_top", "debug_crosshair", "hud", "glint_alpha", "glint_ticks", "nether_lighting", "entities", "glowing", "entity_spans", "weather", "weather_time", "dynamic_lights", "colored_lights", "emissive_layers", "clouds", "lightning", "additive", "see_through", "shadow_only", "celestial", "stars", "hand", "hand_fov_degrees", "screen", "pack", "border", "game_time", "shader_game_time", "end_portal_sprites", "crumbling_sprite", "ticks", "darkness", "night_vision", "block_flicker", "boss_darken", "menu_blur", "menu_blur_cache", "chunk_fade", "post_effects"};
 
+enum class FrameFieldId : std::uint32_t {
+    Camera = 1,
+    Yaw = 2,
+    Pitch = 3,
+    FovDegrees = 4,
+    Eye = 5,
+    EyeRotation = 6,
+    FirstPerson = 7,
+    Bob = 8,
+    Spin = 9,
+    Sky = 10,
+    ShadowSceneRevision = 11,
+    ShadowCache = 12,
+    Distance = 13,
+    DetailDistance = 14,
+    DistantTerrain = 15,
+    DepthFar = 16,
+    Underwater = 17,
+    WaterPlane = 18,
+    CaveCulling = 19,
+    Title = 20,
+    SkyBlocked = 21,
+    Skybox = 22,
+    EndSky = 23,
+    EndSkySprite = 24,
+    EnvironmentFog = 25,
+    WaterFog = 26,
+    Fog = 27,
+    DarkDisc = 28,
+    Outline = 29,
+    OutlineAfterTerrain = 30,
+    OutlineHighContrast = 31,
+    DebugLines = 32,
+    DebugLinesOnTop = 33,
+    DebugCrosshair = 34,
+    Hud = 35,
+    GlintAlpha = 36,
+    GlintTicks = 37,
+    NetherLighting = 38,
+    Entities = 39,
+    Glowing = 40,
+    EntitySpans = 41,
+    Weather = 42,
+    WeatherTime = 43,
+    DynamicLights = 44,
+    ColoredLights = 45,
+    EmissiveLayers = 46,
+    Clouds = 47,
+    Lightning = 48,
+    Additive = 49,
+    SeeThrough = 50,
+    ShadowOnly = 51,
+    Celestial = 52,
+    Stars = 53,
+    Hand = 54,
+    HandFovDegrees = 55,
+    Screen = 56,
+    Pack = 57,
+    Border = 58,
+    GameTime = 59,
+    ShaderGameTime = 60,
+    EndPortalSprites = 61,
+    CrumblingSprite = 62,
+    Ticks = 63,
+    Darkness = 64,
+    NightVision = 65,
+    BlockFlicker = 66,
+    BossDarken = 67,
+    MenuBlur = 68,
+    MenuBlurCache = 69,
+    ChunkFade = 70,
+    PostEffects = 71,
+};
+
 inline FrameValidation validate_frame(
     const PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation) noexcept {
@@ -103,6 +179,47 @@ inline FrameValidation validate_frame(
     }
     return fail(FrameError::Ok);
 }
+
+class FrameViewV1 {
+public:
+    FrameValidation bind(const PavoGles2FrameV1* frame, std::uint32_t expected_window_generation) noexcept {
+        const auto result = validate_frame(frame, expected_window_generation);
+        frame_ = result ? frame : nullptr;
+        return result;
+    }
+
+    const PavoFrameFieldV1* field(FrameFieldId id) const noexcept {
+        const auto value = static_cast<std::uint32_t>(id);
+        if (!frame_ || value == 0u || value > kFieldCount) return nullptr;
+        return &frame_->fields[value - 1u];
+    }
+
+    template <typename T>
+    bool read_scalar(FrameFieldId id, T* output) const noexcept {
+        static_assert(std::is_trivially_copyable_v<T>, "Frame scalar must be trivially copyable");
+        if (!output) return false;
+        const auto* value = field(id);
+        if (!value || value->payload.element_count != 1u ||
+            value->payload.element_stride != sizeof(T) || !value->payload.data) return false;
+        std::memcpy(output, value->payload.data, sizeof(T));
+        return true;
+    }
+
+    template <typename T>
+    bool read_array(FrameFieldId id, const T** output, std::uint32_t* count) const noexcept {
+        static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
+        if (!output || !count) return false;
+        const auto* value = field(id);
+        if (!value || value->payload.element_stride != sizeof(T)) return false;
+        if (value->payload.element_count != 0u && !value->payload.data) return false;
+        *output = static_cast<const T*>(value->payload.data);
+        *count = value->payload.element_count;
+        return true;
+    }
+
+private:
+    const PavoGles2FrameV1* frame_ = nullptr;
+};
 
 #if UINTPTR_MAX == UINT32_MAX
 static_assert(sizeof(PavoSliceV1) == 16, "ARMv7 PavoSliceV1 size");
