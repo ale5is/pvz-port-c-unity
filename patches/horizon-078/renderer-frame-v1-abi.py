@@ -281,11 +281,25 @@ pub unsafe fn validate_frame(
 const _: () = {{
     assert!(size_of::<PavoSliceV1>() == 16);
     assert!(align_of::<PavoSliceV1>() == 4);
+    assert!(offset_of!(PavoSliceV1, data) == 0);
+    assert!(offset_of!(PavoSliceV1, element_count) == 4);
+    assert!(offset_of!(PavoSliceV1, element_stride) == 8);
+    assert!(offset_of!(PavoSliceV1, element_type) == 12);
     assert!(size_of::<PavoFrameFieldV1>() == 24);
     assert!(align_of::<PavoFrameFieldV1>() == 4);
+    assert!(offset_of!(PavoFrameFieldV1, field_id) == 0);
+    assert!(offset_of!(PavoFrameFieldV1, value_type) == 4);
+    assert!(offset_of!(PavoFrameFieldV1, payload) == 8);
     assert!(size_of::<PavoGles2FrameV1>() == 48);
     assert!(align_of::<PavoGles2FrameV1>() == 8);
+    assert!(offset_of!(PavoGles2FrameV1, struct_size) == 0);
+    assert!(offset_of!(PavoGles2FrameV1, abi_version) == 4);
+    assert!(offset_of!(PavoGles2FrameV1, window_generation) == 8);
     assert!(offset_of!(PavoGles2FrameV1, frame_id) == 16);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_width) == 24);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_height) == 28);
+    assert!(offset_of!(PavoGles2FrameV1, field_count) == 32);
+    assert!(offset_of!(PavoGles2FrameV1, frame_flags) == 36);
     assert!(offset_of!(PavoGles2FrameV1, fields) == 40);
 }};
 
