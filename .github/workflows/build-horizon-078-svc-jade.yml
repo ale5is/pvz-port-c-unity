@@ -121,7 +121,7 @@ jobs:
               "    versions = directory / 'versions' / version",
               "    manifest_path = versions / f'{version}.json'",
               "    manifest_path.parent.mkdir(parents=True, exist_ok=True)",
-              "    shutil.copy2(pinned_manifest, manifest_path)",
+              "    manifest_path.write_bytes(pinned_manifest.read_bytes())",
           ]
           source = source[:manifest_start] + chr(10).join(manifest_block) + chr(10) + source[manifest_end:]
 
