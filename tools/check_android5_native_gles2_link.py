@@ -65,7 +65,7 @@ for marker in (
     "pub(crate) fn validate_frame_v1(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
-    "self.active_generation != Some(generation)", "generation.get()",
+    "self.active_generation != Some(generation)", "u32::try_from(generation.get())",
 ):
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust native owner is missing Frame v1 validation bridge: {marker}")
