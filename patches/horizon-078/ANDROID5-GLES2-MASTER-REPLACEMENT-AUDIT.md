@@ -2621,6 +2621,10 @@ specific file, source anchor, exact replacement contract and automated check:
 - [x] Core pipeline state inventory: reverse world depth, forward HUD depth,
   core terrain/entity/HUD/screen/border blend, cull and write-mask states are
   documented from the pinned source.
+- [x] Core texture/sampler inventory: source formats, dimensions, mip counts,
+  filtering, wrapping and GLES2 capability gates are documented.
+- [ ] Runtime target validation: actual extension report, FBO completeness,
+  transactional resize/context-loss replay and measured peak allocations.
 - [ ] Render graph: every mandatory vanilla pass has exact GL state,
   framebuffer/texture lifetime, ordering, inputs, outputs and failure path.
 - [ ] Call-site map: every Game, Loading and Launcher WGPU dependency is
