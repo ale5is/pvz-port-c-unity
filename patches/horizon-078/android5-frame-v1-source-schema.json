@@ -1050,5 +1050,56 @@
         }
       ]
     }
+  ],
+  "layout_assertions": [
+    {
+      "source_path": "crates/horizon-client-render/src/hud.rs",
+      "name": "HudVertex",
+      "expected_size": 28,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/mesher.rs",
+      "name": "Vertex",
+      "expected_size": 44,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/mesher.rs",
+      "name": "TerrainVertex",
+      "expected_size": 24,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/weather.rs",
+      "name": "Vertex",
+      "expected_size": 80,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/weather.rs",
+      "name": "Time",
+      "expected_size": 16,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/screen_effects.rs",
+      "name": "ScreenVertex",
+      "expected_size": 48,
+      "repr_c": true,
+      "pod": true
+    },
+    {
+      "source_path": "crates/horizon-client-render/src/border_render.rs",
+      "name": "BorderVertex",
+      "expected_size": 20,
+      "repr_c": false,
+      "pod": false
+    }
   ]
 }
