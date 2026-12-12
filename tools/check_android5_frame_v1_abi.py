@@ -56,6 +56,20 @@ def main() -> None:
     check("optional flags", actual_optional, expected_optional)
     check("field names", actual_names, ["nullptr"] + [f'"{f["name"]}"' for f in fields])
 
+    def pascal(name: str) -> str:
+        return "".join(part[:1].upper() + part[1:] for part in name.split("_"))
+
+    enum_match = re.search(r"enum class FrameFieldId[^\\{]*\\{([^}]*)\\}", header, re.S)
+    if not enum_match:
+        raise SystemExit("missing FrameFieldId enum")
+    actual_enum = re.findall(r"([A-Z][A-Za-z0-9]*)\\s*=\\s*(\\d+)", enum_match.group(1))
+    expected_enum = [(pascal(f["name"]), str(f["id"])) for f in fields]
+    if actual_enum != expected_enum:
+        raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
+    for marker in ("class FrameViewV1", "FrameValidation bind(", "read_scalar(", "read_array("):
+        if marker not in header:
+            raise SystemExit(f"native Frame view is missing {marker}")
+
     for marker in (
         "sizeof(PavoSliceV1) == 16",
         "alignof(PavoSliceV1) == 4",
