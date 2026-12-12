@@ -2608,6 +2608,7 @@ specific file, source anchor, exact replacement contract and automated check:
 
 - [x] Frame source schema: all 71 field names/types and 24 nested payload declarations are captured in the pinned-source manifest and verified by CI.
 - [x] Source vertex stride inventory: repr(C)/Pod sizes for HUD, entity, terrain, weather and screen vertices are computed from the exact pinned field types and checked by CI.
+- [x] Native entity conversion record: 44-byte upstream Vertex to 60-byte GLES2 record, offsets, field mapping and quad expansion cost are documented.
 - [ ] Frame wire schema: canonical encoding, enum tags, option markers, slice bounds and nested layout assertions are implemented and verified.
 - [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
   alignment, sizes, strides, optional representation and paired asserts.
