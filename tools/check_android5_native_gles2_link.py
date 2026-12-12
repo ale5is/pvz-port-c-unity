@@ -60,6 +60,15 @@ rust_ffi = root / "crates/horizon-android/gles2_native.rs"
 if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
+for marker in (
+    "fn pavo_gles2_validate_frame_v1(",
+    "pub(crate) fn validate_frame_v1(",
+    "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
+    "self.check_owner()?",
+):
+    if marker not in ffi_text:
+        raise SystemExit(f"FAIL: Rust native owner is missing Frame v1 validation bridge: {marker}")
+    print(f"PASS: Frame v1 native FFI {marker}")
 if "if self.abandoned {" not in ffi_text or "GLES2 backend handle was abandoned after context loss" not in ffi_text:
     raise SystemExit("FAIL: abandoned GLES2 handle can still pass the FFI owner guard")
 
