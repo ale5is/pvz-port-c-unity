@@ -2553,11 +2553,11 @@ Frame source types are now independently checked against the pinned upstream
 commit, but the following source-level deliverables are still required before
 the migration can be handed to implementation without further investigation:
 
-1. Freeze the complete nested wire schema: every nested record, enum
-   discriminant, optional encoding, array bound, ownership rule and exact
-   byte/stride contract. The Frame packet layout is a proposal, not an
-   implemented/compiled Rust/C++ ABI. Add paired Rust and C++ layout asserts
-   and a schema test for every nested type before calling ABI v1 frozen.
+1. Implement and verify the now-specified nested wire schema: all 71 field
+   IDs/value tags, 25 nested records, optional count semantics, arena offsets,
+   byte strides and ownership rules are recorded in the wire-schema JSON.
+   Generate the C header/Rust serializer and add paired ARMv7 Rust/C++ layout
+   assertions plus round-trip tests before calling ABI v1 compiled/frozen.
 2. Complete the 24-module shader migration ledger with each entry point,
    binding group, resource binding, uniform offset/type, vertex attribute,
    texture format/filter/wrap, precision requirement, blend equation, depth
@@ -2609,7 +2609,8 @@ specific file, source anchor, exact replacement contract and automated check:
 - [x] Frame source schema: all 71 field names/types and 24 nested payload declarations are captured in the pinned-source manifest and verified by CI.
 - [x] Source vertex stride inventory: repr(C)/Pod sizes for HUD, entity, terrain, weather and screen vertices are computed from the exact pinned field types and checked by CI.
 - [x] Native entity conversion record: 44-byte upstream Vertex to 60-byte GLES2 record, offsets, field mapping and quad expansion cost are documented.
-- [ ] Frame wire schema: canonical encoding, enum tags, option markers, slice bounds and nested layout assertions are implemented and verified.
+- [x] Frame wire schema design: all field IDs/value tags, endian rules, optional count semantics, nested arena records and record offsets are specified in JSON.
+- [ ] Frame ABI implementation: generate C/Rust declarations, paired ARMv7 size/offset assertions and round-trip tests for every field and nested record.
 - [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
   alignment, sizes, strides, optional representation and paired asserts.
 - [x] Shader source inventory: all 24 runtime modules, 128 entry points,
@@ -3128,6 +3129,30 @@ This closes source format/dimension/sampler inventory for the listed core
 resources. The target device extension report, FBO tests and measured memory
 peaks remain execution acceptance and are not available from source alone.
 
+
+## 35. Frozen Frame ABI v1 wire schema
+
+The machine-readable schema is
+`patches/horizon-078/android5-frame-v1-wire-schema.json`. It now fixes all
+71 field IDs, 36 numeric value tags, optional count semantics, little-endian
+encoding, descriptor offsets/sizes, nested record layouts and the composite
+payload-arena rule. It distinguishes the 44-byte upstream entity Vertex from
+the 60-byte converted GLES2 entity record and records the exact offsets for
+both.
+
+The wire schema is a source-level design decision. It is not yet implemented:
+the next implementation must generate the C header and Rust serializer from
+this file, add Rust `size_of!/offset_of!` assertions and C++ `static_assert`
+checks for ARMv7, then run round-trip fixtures for every field and nested
+record. Until those checks exist, ABI v1 must be treated as proposed rather
+than compiled/frozen.
+
+Hard caps in the schema are provisional fail-closed limits: 16 MiB total
+Frame payload, 8 MiB per field, 32 effect IDs of at most 128 UTF-8 bytes and
+65,536 cloud bitmap pixels. These caps prevent unbounded allocations but
+must be exercised against representative vanilla gameplay before claiming
+the first profile is playable. Exceeding a cap returns a typed error before
+clear; it must never truncate or silently drop data.
 
 ## 34. Render-target lifetime and aliasing map
 
