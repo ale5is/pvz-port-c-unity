@@ -681,27 +681,31 @@ pub unsafe fn validate_frame(
         if payload.element_count != 0 && (payload.data as usize & 7) != 0 {{
             return fail(FrameError::MisalignedPayload, id);
         }}
-        if payload.element_count != 0 && (COMPOSITE_FIELD_IDS.contains(&id) || id == 56) {{
-            let data = unsafe {{
-                std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)
-            }};
-            let semantic = if id == 56 {{
-                validate_screen_quads(data)
-            }} else {{
-                validate_composite_payload(id, data)
-            }};
-            if let Err(error) = semantic {{ return fail(error, id); }}
-        }} else if payload.element_count != 0 {{
-            let data = unsafe {{ std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize) }};
-            if let Err(error) = validate_finite_spans(id, data, payload.element_count, payload.element_stride) {{
-                return fail(error, id);
-            }}
-        }}
         let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
             return fail(FrameError::FrameTooLarge, id);
         }};
         if next_total > MAX_FRAME_BYTES {{ return fail(FrameError::FrameTooLarge, id); }}
         total_bytes = next_total;
+    }}
+
+    // Do not dereference any payload until every descriptor and the aggregate
+    // byte cap have passed. This prevents a later oversized field from being
+    // discovered only after an earlier payload has already been scanned.
+    for (index, field) in fields.iter().enumerate() {{
+        let id = index as u32 + 1;
+        let payload = field.payload;
+        if payload.element_count == 0 {{ continue; }}
+        let data = unsafe {{
+            std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)
+        }};
+        let semantic = if COMPOSITE_FIELD_IDS.contains(&id) {{
+            validate_composite_payload(id, data)
+        }} else if id == 56 {{
+            validate_screen_quads(data)
+        }} else {{
+            validate_finite_spans(id, data, payload.element_count, payload.element_stride)
+        }};
+        if let Err(error) = semantic {{ return fail(error, id); }}
     }}
     fail(FrameError::Ok, 0)
 }}
