@@ -98,10 +98,11 @@ pub enum FrameError {{
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite,
+    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite, InvalidFrameFlags,
 }}
 
 const _: () = assert!(FrameError::NonFinite as u32 == 16);
+const _: () = assert!(FrameError::InvalidFrameFlags as u32 == 17);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -625,6 +626,8 @@ pub unsafe fn validate_frame(
         return fail(FrameError::BadStructSize, 0);
     }}
     if frame.abi_version != ABI_VERSION {{ return fail(FrameError::BadAbiVersion, 0); }}
+    // ABI v1 has no defined frame flags; reject unknown semantics consistently with C++.
+    if frame.frame_flags != 0 {{ return fail(FrameError::InvalidFrameFlags, 0); }}
     if frame.window_generation != expected_window_generation {{
         return fail(FrameError::StaleWindow, 0);
     }}
