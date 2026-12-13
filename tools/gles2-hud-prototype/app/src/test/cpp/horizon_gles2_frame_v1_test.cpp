@@ -151,9 +151,9 @@ int main() {
     auto repeated_result = validate_frame(&frame, 9u);
     assert(repeated_result.error == FrameError::NonFinite && repeated_result.field_id == 29u);
     std::memset(repeated_outline_payload, 0, sizeof(repeated_outline_payload));
-    fields[28].payload.data = payload;
-    fields[28].payload.element_count = 1u;
-    fields[28].payload.payload_bytes = kExpectedStrides[29u];
+    fields[28].payload.data = nullptr;
+    fields[28].payload.element_count = 0u;
+    fields[28].payload.payload_bytes = 0u;
 
     // Mixed records deliberately contain float-looking integer bit patterns.
     std::memset(entity_payload, 0, sizeof(entity_payload));
