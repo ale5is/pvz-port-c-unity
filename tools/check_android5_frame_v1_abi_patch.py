@@ -48,6 +48,8 @@ for marker in (
     "fn validate_border_arena(",
     "fn validate_post_arena(",
     "fn validate_screen_quads(",
+    "std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)",
+    "validate_composite_payload(id, data)",
     "nested_composite_validation_rejects_out_of_bounds_and_bad_tags",
     "composite_wire_record_sizes_match_the_schema",
     "size_of::<NestedSliceRefV1>() == 8",
