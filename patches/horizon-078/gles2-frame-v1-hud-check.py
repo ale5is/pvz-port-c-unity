@@ -138,8 +138,17 @@ pub(crate) fn validate_frame_v1_hud_payload(
     if run_count != explicit_runs.len() || runs.len() != expected_run_bytes {
         return Err("Frame v1 HUD explicit blend-run count differs from the submitted GLES2 batch".to_owned());
     }
+    let mut previous_run_end = 0u32;
     for (index, run) in explicit_runs.into_iter().enumerate() {
         let at = index * 28;
+        let serialized_start = frame_v1_hud_read_u32(runs, at)?;
+        let serialized_end = frame_v1_hud_read_u32(runs, at + 4)?;
+        if serialized_start >= serialized_end || serialized_end > vertex_count as u32
+            || (index != 0 && serialized_start < previous_run_end)
+        {
+            return Err(format!("Frame v1 HUD blend range is invalid at run {index}"));
+        }
+        previous_run_end = serialized_end;
         let end = run.first_vertex.checked_add(run.vertex_count)
             .ok_or_else(|| "GLES2 HUD run range overflow".to_owned())?;
         if frame_v1_hud_read_u32(runs, at)? != run.first_vertex
@@ -169,6 +178,16 @@ pub(crate) fn validate_frame_v1_hud_payload(
         let y = frame_v1_hud_read_u32(patches, at + 4)?;
         let width = frame_v1_hud_read_u32(patches, at + 8)?;
         let height = frame_v1_hud_read_u32(patches, at + 12)?;
+        if width == 0 || height == 0 {
+            return Err(format!("Frame v1 HUD patch has an empty rectangle at patch {index}"));
+        }
+        let x_end = x.checked_add(width)
+            .ok_or_else(|| "Frame v1 HUD patch x extent overflow".to_owned())?;
+        let y_end = y.checked_add(height)
+            .ok_or_else(|| "Frame v1 HUD patch y extent overflow".to_owned())?;
+        if x_end > hud.atlas_width || y_end > hud.atlas_height {
+            return Err(format!("Frame v1 HUD patch exceeds atlas bounds at patch {index}"));
+        }
         if (x, y, width, height) != (patch.x, patch.y, patch.width, patch.height) {
             return Err(format!("Frame v1 HUD patch rectangle mismatch at patch {index}"));
         }
