@@ -4077,3 +4077,11 @@ assumption: the third upstream construction path is spelled
 `Ok(r) => self.renderer = Some(r)`, not `Ok(renderer)`. The source patcher
 and its checker now match the exact pinned Horizon 0.7.8 source spelling and
 still require two direct assignments plus one Result match arm to be boxed.
+
+
+## 64. Inline HUD profile data remains an explicit fail-closed input
+
+Before Frame v1 encoding, Runtime now rejects a HUD batch whose
+`inline_profiles` list is nonempty. Those profile references are CPU-owned
+and must be resolved by Game before native submission; the encoder does not
+silently omit them. This check occurs before any EGL back-buffer clear.
