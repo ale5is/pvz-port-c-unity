@@ -35,7 +35,7 @@ concurrency:
 jobs:
   audit-closure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Checkout pinned upstream source for exact Frame schema verification
@@ -60,6 +60,13 @@ jobs:
         run: python3 tools/check_android5_frame_v1_abi.py
       - name: Test Rust Frame v1 patcher idempotence and conflict handling
         run: python3 tools/test_android5_frame_v1_abi_patcher.py
+      - name: Install generated Frame v1 ABI into pinned upstream source
+        run: python3 patches/horizon-078/renderer-frame-v1-abi.py /tmp/pavo-horizon-upstream
+      - name: Run generated Frame v1 Rust validator tests
+        working-directory: /tmp/pavo-horizon-upstream
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib gles2_frame_v1::tests
 
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
