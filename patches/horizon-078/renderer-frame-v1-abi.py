@@ -1277,7 +1277,7 @@ mod tests {{
         let env = [10.0f32, 96.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         assert_eq!(decode_optional_f32x2(&env, 1), Ok(Some([10.0, 96.0])));
         assert_eq!(decode_f32x3(&[0.25f32, 0.5, 0.75].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(), 1), Ok([0.25, 0.5, 0.75]));
-        assert_eq!(decode_optional_fogdata(&[], 0), Ok(None));
+        assert!(matches!(decode_optional_fogdata(&[], 0), Ok(None)));
         let fog_values = [0.1f32, 0.2, 0.3, 1.0, 10.0, 96.0, 20.0, 128.0, 160.0, 192.0];
         let fog_bytes = fog_values.into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         let fog = decode_optional_fogdata(&fog_bytes, 1).unwrap().unwrap();
@@ -1294,13 +1294,13 @@ mod tests {{
     fn fog_wire_decoders_reject_bad_lengths_and_non_finite_values() {{
         assert_eq!(decode_optional_f32x2(&[0u8; 7], 1), Err(FrameError::InvalidStride));
         assert_eq!(decode_f32x3(&[0u8; 12], 0), Err(FrameError::InvalidCount));
-        assert_eq!(decode_optional_fogdata(&[0u8; 39], 1), Err(FrameError::InvalidStride));
+        assert!(matches!(decode_optional_fogdata(&[0u8; 39], 1), Err(FrameError::InvalidStride)));
         let non_finite_rgb = [f32::NAN, 0.0, 0.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         assert_eq!(decode_f32x3(&non_finite_rgb, 1), Err(FrameError::NonFinite));
         let mut non_finite_fog = [0.1f32, 0.2, 0.3, 1.0, 10.0, 96.0, 20.0, 128.0, 160.0, 192.0]
             .into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         non_finite_fog[0..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
-        assert_eq!(decode_optional_fogdata(&non_finite_fog, 1), Err(FrameError::NonFinite));
+        assert!(matches!(decode_optional_fogdata(&non_finite_fog, 1), Err(FrameError::NonFinite)));
     }}
 
     #[test]
