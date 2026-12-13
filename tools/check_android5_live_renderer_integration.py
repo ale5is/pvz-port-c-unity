@@ -412,6 +412,10 @@ else:
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
+    capacity_reserve = supported_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    hud_initialize = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
+    if capacity_reserve < 0 or hud_initialize < 0 or begin_frame_call < 0 or not capacity_reserve < hud_initialize < begin_frame_call:
+        blockers.append("Entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
     for metadata_guard in (
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
@@ -445,9 +449,16 @@ else:
         "let overlay = vertex.layer & 0xffff;",
         "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
-        "frame.additive.iter().chain(frame.see_through.iter())",
+        "else if !frame.see_through.is_empty()",
+        "Some(\"see-through entity geometry (name tags without depth)\")",
+        "frame.additive.iter()",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
         "(vertex.layer & 0x01ff_ffff) != 0",
+        "entity_quad_metadata_is_valid",
+        "entity_scratch_capacity_for_batches",
+        "entity_scratch_capacity_is_checked_before_frame_clear",
+        "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
+        "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
