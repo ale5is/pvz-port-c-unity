@@ -275,7 +275,7 @@ for marker in (
     "OwnedFrameField::new(1, 1",
     "OwnedFrameField::new(35, 1",
     "OwnedFrameField::new(53, bool32(frame.stars.is_some())",
-    "OwnedFrameField::new(54, frame.hand.len() as u32",
+    "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
     "OwnedFrameField::new(71, 1",
     "FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)",
     "pub fn decode_entity_vertices(",
