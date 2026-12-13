@@ -3893,3 +3893,14 @@ Malformed-range/tag tests now exercise each decoder. These checks operate on
 Rust-owned bytes before descriptor construction. The native consumer must
 still repeat the same validation for untrusted FFI packets, then decode and
 execute the complete pass graph; neither has been completed by this section.
+
+
+## 49. Updated FrameArena proof boundary
+
+The earlier section 43 described `FrameArena::new` as descriptor-only
+validation. That statement is superseded: it now validates the five nested
+composite header families and flat screen-quad tags before allocating the
+borrowed ABI packet. It still does not serialize the actual upstream
+`gfx::Frame`, and these checks are not a substitute for native-side
+revalidation. The C++ bridge currently exports validation only, not a
+`pavo_gles2_submit_frame_v1` transaction.
