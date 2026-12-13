@@ -904,6 +904,43 @@ fn encode_post_effects(
     Ok(out)
 }}
 
+pub fn decode_entity_vertices(bytes: &[u8], element_count: u32) -> Result<Vec<crate::mesher::Vertex>, FrameError> {
+    const STRIDE: usize = 44;
+    let count = usize::try_from(element_count).map_err(|_| FrameError::FieldTooLarge)?;
+    let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
+    if bytes.len() != expected { return Err(FrameError::InvalidStride); }
+    let mut output = Vec::new();
+    output.try_reserve_exact(count).map_err(|_| FrameError::FieldTooLarge)?;
+    for vertex in bytes.chunks_exact(STRIDE) {
+        let read_f32 = |offset: usize| { let mut raw = [0u8; 4]; raw.copy_from_slice(&vertex[offset..offset + 4]); f32::from_le_bytes(raw) };
+        let read_u32 = |offset: usize| { let mut raw = [0u8; 4]; raw.copy_from_slice(&vertex[offset..offset + 4]); u32::from_le_bytes(raw) };
+        output.push(crate::mesher::Vertex {
+            pos: [read_f32(0), read_f32(4), read_f32(8)],
+            uv: [read_f32(12), read_f32(16)],
+            layer: read_u32(20),
+            color: read_u32(24),
+            light: read_u32(28),
+            normal: [vertex[32] as i8, vertex[33] as i8, vertex[34] as i8, vertex[35] as i8],
+            glint_uv: [read_f32(36), read_f32(40)],
+        });
+    }
+    Ok(output)
+}
+
+pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f32; 4]>, FrameError> {
+    const STRIDE: usize = 16;
+    let count = usize::try_from(element_count).map_err(|_| FrameError::FieldTooLarge)?;
+    let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
+    if bytes.len() != expected { return Err(FrameError::InvalidStride); }
+    let mut output = Vec::new();
+    output.try_reserve_exact(count.min(16)).map_err(|_| FrameError::FieldTooLarge)?;
+    for record in bytes.chunks_exact(STRIDE).take(16) {
+        let read_f32 = |offset: usize| { let mut raw = [0u8; 4]; raw.copy_from_slice(&record[offset..offset + 4]); f32::from_le_bytes(raw) };
+        output.push([read_f32(0), read_f32(4), read_f32(8), read_f32(12)]);
+    }
+    Ok(output)
+}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1073,6 +1110,45 @@ pub fn encode_frame(
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    #[test]
+    fn entity_vertex_decoder_round_trips_the_complete_wire_record() {{
+        let vertex = crate::mesher::Vertex {
+            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875],
+            layer: 0x0100_0024, color: 0x1234_5678, light: 0x000f_00e0,
+            normal: [-127, -1, 0, 127], glint_uv: [0.25, 0.5],
+        };
+        let mut bytes = Vec::new();
+        encode_frame_vertex(&mut bytes, &vertex);
+        let decoded = decode_entity_vertices(&bytes, 1).unwrap();
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].pos, vertex.pos);
+        assert_eq!(decoded[0].uv, vertex.uv);
+        assert_eq!(decoded[0].layer, vertex.layer);
+        assert_eq!(decoded[0].color, vertex.color);
+        assert_eq!(decoded[0].light, vertex.light);
+        assert_eq!(decoded[0].normal, vertex.normal);
+        assert_eq!(decoded[0].glint_uv, vertex.glint_uv);
+    }}
+
+    #[test]
+    fn entity_vertex_decoder_rejects_wrong_count_and_truncated_records() {{
+        assert_eq!(decode_entity_vertices(&[0u8; 43], 1).unwrap_err(), FrameError::InvalidStride);
+        assert_eq!(decode_entity_vertices(&[0u8; 44], 0).unwrap_err(), FrameError::InvalidStride);
+    }}
+
+    #[test]
+    fn dynamic_light_decoder_caps_to_the_native_sixteen_light_limit() {{
+        let mut bytes = Vec::new();
+        for index in 0..20u32 {
+            for value in [index as f32, 2.0, 3.0, 15.0] { bytes.extend_from_slice(&value.to_le_bytes()); }
+        }
+        let decoded = decode_dynamic_lights(&bytes, 20).unwrap();
+        assert_eq!(decoded.len(), 16);
+        assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
+        assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
+        assert_eq!(decode_dynamic_lights(&bytes[..bytes.len() - 1], 20).unwrap_err(), FrameError::InvalidStride);
+    }}
 
     #[test]
     fn zero_initialized_required_composite_headers_are_valid() {{

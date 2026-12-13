@@ -334,42 +334,16 @@ fn frame_v1_field_bytes<'a>(field: &'a NativeFrameFieldViewV1, expected_id: u32,
     Ok(unsafe { std::slice::from_raw_parts(field.data, expected_bytes) })
 }
 
-fn frame_v1_read_f32(bytes: &[u8], offset: usize) -> f32 {
-    let mut raw = [0u8; 4]; raw.copy_from_slice(&bytes[offset..offset + 4]); f32::from_le_bytes(raw)
-}
-fn frame_v1_read_u32(bytes: &[u8], offset: usize) -> u32 {
-    let mut raw = [0u8; 4]; raw.copy_from_slice(&bytes[offset..offset + 4]); u32::from_le_bytes(raw)
-}
-
 pub(crate) fn decode_frame_v1_entity_vertices(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Vec<horizon_client_render::mesher::Vertex>, String> {
-    const STRIDE: u32 = 44;
-    let bytes = frame_v1_field_bytes(field, expected_id, STRIDE)?;
-    let mut output = Vec::new();
-    output.try_reserve_exact(field.element_count as usize).map_err(|_| format!("Not enough memory to decode Frame v1 entity field {expected_id}"))?;
-    for vertex in bytes.chunks_exact(STRIDE as usize) {
-        output.push(horizon_client_render::mesher::Vertex {
-            pos: [frame_v1_read_f32(vertex, 0), frame_v1_read_f32(vertex, 4), frame_v1_read_f32(vertex, 8)],
-            uv: [frame_v1_read_f32(vertex, 12), frame_v1_read_f32(vertex, 16)],
-            layer: frame_v1_read_u32(vertex, 20),
-            color: frame_v1_read_u32(vertex, 24),
-            light: frame_v1_read_u32(vertex, 28),
-            normal: [vertex[32] as i8, vertex[33] as i8, vertex[34] as i8, vertex[35] as i8],
-            glint_uv: [frame_v1_read_f32(vertex, 36), frame_v1_read_f32(vertex, 40)],
-        });
-    }
-    Ok(output)
+    let bytes = frame_v1_field_bytes(field, expected_id, 44)?;
+    horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 entity field {expected_id} decode failed: {error:?}"))
 }
 
 pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
-    const STRIDE: u32 = 16;
-    let bytes = frame_v1_field_bytes(field, 44, STRIDE)?;
-    let count = (field.element_count as usize).min(16);
-    let mut output = Vec::new();
-    output.try_reserve_exact(count).map_err(|_| "Not enough memory to decode Frame v1 dynamic lights".to_owned())?;
-    for record in bytes.chunks_exact(STRIDE as usize).take(count) {
-        output.push([frame_v1_read_f32(record, 0), frame_v1_read_f32(record, 4), frame_v1_read_f32(record, 8), frame_v1_read_f32(record, 12)]);
-    }
-    Ok(output)
+    let bytes = frame_v1_field_bytes(field, 44, 16)?;
+    horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
 }
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
