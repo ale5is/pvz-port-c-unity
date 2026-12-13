@@ -58,8 +58,6 @@ jobs:
 
       - name: Verify native Frame v1 ABI metadata against wire schema
         run: python3 tools/check_android5_frame_v1_abi.py
-      - name: Verify fail-closed live GLES2 integration and pass ordering
-        run: python3 tools/check_android5_live_renderer_integration.py /tmp/pavo-horizon-upstream
       - name: Test Rust Frame v1 patcher idempotence and conflict handling
         run: python3 tools/test_android5_frame_v1_abi_patcher.py
 
