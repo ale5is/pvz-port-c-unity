@@ -13,6 +13,7 @@ The renderer extraction work has a useful backend-neutral shape:
 The legacy generic contracts still do not match Runtime. A separate native-only contract and concrete Runtime adapters have now been added by `gles2-native-stream-adapter.py`; that is a real adapter boundary, but it is not yet the composite Game backend and does not migrate Game's streaming loop.
 
 The C bridge now exposes `pavo_gles2_frame_v1_read_fields`: it binds the descriptor once, validates it, and fills a fixed 71-entry field-view table for native dispatch. The table contains only schema metadata and borrowed byte spans; it is not a typed `Frame` reconstruction, does not own payload memory, and does not imply any render pass is complete. The caller must keep the Rust `FrameArena` alive for the entire read/draw operation.
+The Rust FFI view entries themselves are now non-`Copy` and their raw fields are private. This is important: a `PhantomData` on the outer table alone was insufficient while an individual `Copy` view could be copied out and passed to an unsafe decoder after the table was dropped. The native build patcher now initializes the 71-entry array with `std::array::from_fn`, and `check_android5_frame_v1_abi.py` rejects a `Copy` derive or publicly exposed raw pointer. This closes the safe-code escape route; the payload remains valid only while the non-copy view is borrowed from its FrameArena-bound table.
 
 ## Backend-neutral frame-family and native composite contracts
 
