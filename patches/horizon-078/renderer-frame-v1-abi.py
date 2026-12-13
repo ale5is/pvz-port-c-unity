@@ -40,7 +40,7 @@ def rust_source(schema: dict) -> str:
             if kind is None:
                 raise SystemExit(f"Invalid finite span scalar kind for field {field_id}")
             finite_rows.append("    (" + str(int(field_id)) + ", " + str(int(span["offset"])) + ", " + str(int(span["width"])) + ", " + str(kind) + "),")
-    finite_table = "\\n".join(finite_rows)
+    finite_table = "\n".join(finite_rows)
     collections = [29, 32, 33, 34, 39, 40, 41, 42, 44, 45, 46, 49, 50, 51, 52, 54, 56]
     collection_expr = " || ".join(f"id == {value}" for value in collections)
     return f'''{MARKER}
