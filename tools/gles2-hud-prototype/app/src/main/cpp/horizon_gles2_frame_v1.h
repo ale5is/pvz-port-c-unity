@@ -756,8 +756,7 @@ public:
         if (present) *present = false;
         if (!output || !byte_count || !present) return false;
         const auto numeric_id = static_cast<std::uint32_t>(id);
-        const bool composite = numeric_id == 35u || numeric_id == 47u ||
-            numeric_id == 48u || numeric_id == 58u || numeric_id == 71u;
+        const bool composite = numeric_id == 47u || numeric_id == 58u;
         const auto* value = field(id);
         if (!composite || !value || numeric_id == 0u ||
             numeric_id > kFieldCount || !kOptionalFields[numeric_id] ||
@@ -846,14 +845,14 @@ public:
         return true;
     }
 
-    // Optional scalar fields encode absence as a canonical empty slice and
-    // presence as exactly one typed value. Clear both outputs before reading so
+    // Optional fixed-size values encode absence as a canonical empty slice and
+    // presence as exactly one typed record. Clear both outputs before reading so
     // callers can never accidentally reuse a previous frame's optional value.
     template <typename T>
-    bool read_optional_scalar_typed(
+    bool read_optional_value_typed(
         FrameFieldId id, std::uint32_t expected_value_type,
         T* output, bool* present) const noexcept {
-        static_assert(std::is_trivially_copyable_v<T>, "Optional scalar must be trivially copyable");
+        static_assert(std::is_trivially_copyable_v<T>, "Optional value must be trivially copyable");
         if (output) *output = T{};
         if (present) *present = false;
         if (!output || !present) return false;
