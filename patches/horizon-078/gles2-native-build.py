@@ -297,6 +297,19 @@ pub(crate) fn entity_quad_metadata_is_valid(
     })
 }
 
+/// Maximum reusable triangle staging capacity for the three entity batches.
+/// Every converter expands four source vertices into six triangle vertices.
+pub(crate) fn entity_scratch_capacity_for_batches(
+    counts: [usize; 3],
+) -> Result<usize, String> {
+    if counts.iter().any(|count| count % 4 != 0) {
+        return Err("Horizon entity staging requires complete four-vertex quads".to_owned());
+    }
+    let max_quads = counts.iter().map(|count| count / 4).max().unwrap_or(0);
+    max_quads.checked_mul(6)
+        .ok_or_else(|| "Horizon entity staging capacity overflow".to_owned())
+}
+
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -639,6 +652,14 @@ mod entity_vertex_tests {
         source[3].layer = source[0].layer | 0x0200_0000;
         assert!(!entity_quad_metadata_is_valid(&source));
         assert!(!entity_quad_metadata_is_valid(&source[..3]));
+    }
+
+    #[test]
+    fn entity_scratch_capacity_is_checked_before_frame_clear() {
+        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8]).unwrap(), 12);
+        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0]).unwrap(), 0);
+        assert!(entity_scratch_capacity_for_batches([3, 0, 0]).is_err());
+        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0]).is_err());
     }
 
     #[test]
@@ -2227,11 +2248,13 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
         {
             Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
+        } else if !frame.see_through.is_empty() {
+            Some("see-through entity geometry (name tags without depth)")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
             (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
-        }) || frame.additive.iter().chain(frame.see_through.iter())
+        }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
@@ -2285,6 +2308,18 @@ impl Runtime {
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
         self.frame_sequence = next_sequence;
+
+        // Reserve enough CPU staging for the largest entity material batch before
+        // touching HUD/world GL resources. This prevents a later try_reserve failure
+        // from leaving a freshly-cleared but only partially-rendered back buffer.
+        let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([
+            frame.entities.len(), frame.additive.len(), frame.see_through.len(),
+        ])?;
+        if self.entity_scratch.capacity() < required_entity_capacity {
+            let additional = required_entity_capacity - self.entity_scratch.len();
+            self.entity_scratch.try_reserve_exact(additional)
+                .map_err(|_| "Not enough memory to reserve GLES2 entity staging before frame clear".to_owned())?;
+        }
 
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
