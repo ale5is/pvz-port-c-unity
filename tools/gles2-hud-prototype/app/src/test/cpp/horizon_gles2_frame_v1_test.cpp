@@ -132,21 +132,20 @@ int main() {
     // boolean field independently so a malformed field cannot be masked by
     // an earlier boolean descriptor.
     alignas(8) const std::uint32_t invalid_bool = 2u;
+    alignas(8) const std::uint32_t zero_bool = 0u;
     const std::array<std::uint32_t, 14> boolean_fields{{
         7u, 12u, 15u, 17u, 19u, 20u, 21u, 22u, 23u, 28u, 30u, 31u, 38u, 69u
     }};
+    for (const auto field_id : boolean_fields)
+        fields[field_id - 1u].payload.data = &zero_bool;
     for (const auto field_id : boolean_fields) {
-        const std::uint32_t zero = 0u;
-        std::memcpy(payload, &zero, sizeof(zero));
         auto& field = fields[field_id - 1u];
-        const void* previous_data = field.payload.data;
         field.payload.data = &invalid_bool;
         const auto result = validate_frame(&frame, 9u);
         assert(result.error == FrameError::InvalidCount &&
             result.field_id == field_id);
-        field.payload.data = previous_data;
+        field.payload.data = &zero_bool;
     }
-    std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(validate_frame(&frame, 9u));
 
     // Every array consumed as quads must reject counts that would make
