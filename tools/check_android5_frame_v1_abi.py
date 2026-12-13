@@ -97,7 +97,7 @@ def main() -> None:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
     for marker in (
         "class FrameViewV1", "FrameValidation bind(", "read_scalar(", "read_array(",
-        "read_composite(", "read_nested_span(", "struct NestedSliceRefV1",
+        "read_composite(", "read_composite_header(", "read_nested_span(", "struct NestedSliceRefV1",
         "struct HudBatchV1", "struct CloudsInputV1", "struct LightningInputV1",
         "struct ScreenQuadV1", "struct BorderDrawV1", "struct PostRequestV1",
         "sizeof(HudBatchV1) == 84", "sizeof(CloudsInputV1) == 88",
