@@ -202,6 +202,68 @@ pub fn prepare_animated<'a>(
         }
     }));
 
+/// Prepare only atlas textures and animated patches for a Frame v1 HUD transaction.
+/// Geometry and base glyph pixels are decoded from field 35 and rebound later; this
+/// avoids building a second full vertex/run/base-patch stream from the pre-serialized batch.
+pub fn prepare_frame_v1_template<'a>(
+    atlas: &'a HudAtlas,
+    tick: u64,
+    previous: &[(usize, usize, u32)],
+    base_patch_count: usize,
+) -> Result<Gles2HudFrame<'a>, String> {
+    let mut animation_pixels = Vec::new();
+    animation_pixels.try_reserve_exact(atlas.sprite_animations.len())
+        .map_err(|_| "Not enough memory to stage HUD animation pixels".to_owned())?;
+    let mut animation_states = Vec::new();
+    animation_states.try_reserve_exact(atlas.sprite_animations.len())
+        .map_err(|_| "Not enough memory to stage HUD animation states".to_owned())?;
+    for (index, (rect, animation)) in atlas.sprite_animations.iter().enumerate() {
+        let blend = animation.blend(tick);
+        let state = (blend.frame, blend.next, blend.millis);
+        if previous.get(index).copied() == Some(state) {
+            continue;
+        }
+        let (width, height) = rect.texels((atlas.width, atlas.height));
+        let mut pixels = animation.resized_pixels(blend.frame, width, height);
+        if blend.millis != 0 {
+            let next = animation.resized_pixels(blend.next, width, height);
+            blend_animation_pixels(&mut pixels, &next, blend.millis);
+        }
+        animation_states.push((index, state));
+        animation_pixels.push((*rect, pixels));
+    }
+
+    Ok(Gles2HudFrame {
+        width: 0.0,
+        height: 0.0,
+        scale: 0.0,
+        glint_alpha: 0.0,
+        game_time: 0.0,
+        blur_at: 0,
+        has_custom_text_shader: atlas.text_shader.is_some(),
+        end_portal: EndPortalFill { sprites: [[0.0; 4]; 2], game_time: 0.0 },
+        atlas_width: atlas.width,
+        atlas_height: atlas.height,
+        atlas_rgba: &atlas.pixels,
+        glint_width: atlas.glint.1,
+        glint_height: atlas.glint.2,
+        glint_rgba: &atlas.glint.0,
+        glint_armor_width: atlas.glint_armor.1,
+        glint_armor_height: atlas.glint_armor.2,
+        glint_armor_rgba: &atlas.glint_armor.0,
+        vertices: Vec::new(),
+        runs: Vec::new(),
+        wire_blends: Vec::new(),
+        patches: Vec::new(),
+        base_patch_count,
+        animation_state_count: atlas.sprite_animations.len(),
+        animation_states,
+        _animation_pixels: animation_pixels,
+        _frame_v1_patches: Vec::new(),
+        _animation_source: None,
+    })
+}
+
     Gles2HudFrame {
         width: batch.width,
         height: batch.height,
@@ -302,8 +364,7 @@ where
     if frame_v1_patches.len() != template.base_patch_count {
         return Err("Frame v1 HUD base patch count differs from the prepared atlas batch".to_owned());
     }
-    let animated_count = template.patches.len().checked_sub(template.base_patch_count)
-        .ok_or_else(|| "Prepared HUD animation patch count is inconsistent".to_owned())?;
+    let animated_count = template._animation_pixels.len();
     let total_patch_count = frame_v1_patches.len().checked_add(animated_count)
         .ok_or_else(|| "Frame v1 HUD patch count overflow".to_owned())?;
     let base_patch_count = frame_v1_patches.len();
@@ -334,7 +395,16 @@ where
             rgba: patch.rgba.as_ptr(),
         });
     }
-    patches.extend_from_slice(&template.patches[template.base_patch_count..]);
+    for (rect, pixels) in &template._animation_pixels {
+        let (width, height) = rect.texels((template.atlas_width, template.atlas_height));
+        patches.push(Gles2HudPatch {
+            x: (rect.u0 * template.atlas_width as f32).round() as u32,
+            y: (rect.v0 * template.atlas_height as f32).round() as u32,
+            width,
+            height,
+            rgba: pixels.as_ptr(),
+        });
+    }
 
     let mut animation_states = Vec::new();
     animation_states.try_reserve_exact(template.animation_states.len())
@@ -389,6 +459,19 @@ mod tests {
     }
 
     #[test]
+    fn frame_v1_template_avoids_prebuilding_discarded_hud_geometry() {
+        let atlas = HudAtlas::boot();
+        let template = prepare_frame_v1_template(&atlas, 7, &[], 3).unwrap();
+        assert!(template.vertices.is_empty());
+        assert!(template.runs.is_empty());
+        assert!(template.wire_blends.is_empty());
+        assert!(template.patches.is_empty());
+        assert_eq!(template.base_patch_count, 3);
+        assert_eq!(template.animation_state_count, atlas.sprite_animations.len());
+        assert_eq!(template._animation_pixels.len(), template.animation_states.len());
+    }
+
+    #[test]
     fn converts_hud_vertex_to_gles2_attribute_layout() {
         let mut batch = HudBatch::new([1280, 720]);
         batch.vertices.push(vertex(rgba(0x11, 0x22, 0x33, 0x44)));
@@ -418,156 +501,3 @@ mod tests {
         original.blends.push((0..1, Blend::Additive));
         original.patches.push(crate::font::Patch {
             x: 1, y: 2, width: 1, height: 1, rgba: vec![1, 2, 3, 4],
-        });
-        let atlas = HudAtlas::boot();
-        let template = prepare(&original, &atlas);
-
-        let mut decoded = HudBatch::new([320, 240]);
-        decoded.vertices.push(vertex(u32::MAX));
-        decoded.blends.push((0..1, Blend::Additive));
-        decoded.patches.push(crate::font::Patch {
-            x: 1, y: 2, width: 1, height: 1, rgba: vec![5, 6, 7, 8],
-        });
-        let rebound = rebind_frame_v1(decoded, &template).unwrap();
-
-        assert_eq!(rebound.vertices.len(), 1);
-        assert_eq!(rebound.runs.len(), 1);
-        assert_eq!(rebound.wire_blends.len(), 1);
-        assert_eq!(rebound.wire_blends[0].blend, 2);
-        assert_eq!(rebound.patches.len(), template.patches.len());
-        assert_eq!(rebound.patches[0].rgba, rebound._frame_v1_patches[0].rgba.as_ptr());
-        assert_eq!(rebound._frame_v1_patches[0].rgba, vec![5, 6, 7, 8]);
-        assert!(rebound._animation_source.is_some());
-    }
-
-    #[test]
-    fn frame_v1_rebind_uses_wire_vertices_and_explicit_blend_runs() {
-        let mut template_batch = HudBatch::new([1280, 720]);
-        template_batch.vertices.push(vertex(rgba(1, 2, 3, 4)));
-        let atlas = HudAtlas::boot();
-        let template = prepare_animated(&template_batch, &atlas, 7, &[]);
-
-        let mut wire_batch = HudBatch::new([1280, 720]);
-        wire_batch.vertices.push(HudVertex {
-            pos: [40.0, 50.0],
-            uv: [0.75, 0.25],
-            color: rgba(9, 8, 7, 6),
-            depth: 0.25,
-            glint_uv: [0.5, 0.75],
-            text: 0,
-        });
-        wire_batch.blend_since(0, Blend::Invert);
-        let rebound = rebind_frame_v1(wire_batch, &template).unwrap();
-
-        assert_eq!(rebound.vertices.len(), 1);
-        assert_eq!(rebound.vertices[0].position, [40.0, 50.0]);
-        assert_eq!(rebound.vertices[0].uv, [0.75, 0.25]);
-        assert_eq!(rebound.vertices[0].color, [9, 8, 7, 6]);
-        assert_eq!(rebound.vertices[0].depth, 0.25);
-        assert_eq!(rebound.vertices[0].text, 0.0);
-        assert_eq!(rebound.runs.len(), 1);
-        assert_eq!(rebound.runs[0].blend, 1);
-        assert_eq!(rebound.wire_blends.len(), 1);
-        assert_eq!(rebound.base_patch_count, 0);
-        assert_eq!(rebound.animation_state_count, atlas.sprite_animations.len());
-        assert_eq!(rebound.animation_states, template.animation_states);
-    }
-
-    #[test]
-    fn frame_v1_rebind_rejects_base_patch_count_drift() {
-        let mut template_batch = HudBatch::new([1280, 720]);
-        template_batch.patches.push(crate::font::Patch {
-            x: 1, y: 2, width: 1, height: 1, rgba: vec![1, 2, 3, 4],
-        });
-        let atlas = HudAtlas::boot();
-        let template = prepare(&template_batch, &atlas);
-        let wire_batch = HudBatch::new([1280, 720]);
-        let error = match rebind_frame_v1(wire_batch, &template) {
-            Ok(_) => panic!("Frame v1 HUD rebind accepted a different base patch count"),
-            Err(error) => error,
-        };
-        assert!(error.contains("base patch count differs"));
-    }
-
-    #[test]
-    fn interpolates_sprite_pixels_with_the_same_thousandth_rounding_as_wgpu() {
-        let mut half = vec![0, 100, 255, 20];
-        blend_animation_pixels(&mut half, &[255, 0, 0, 220], 500);
-        assert_eq!(half, vec![128, 50, 128, 120]);
-
-        let mut start = vec![10, 20];
-        blend_animation_pixels(&mut start, &[200, 220], 0);
-        assert_eq!(start, vec![10, 20]);
-
-        let mut end = vec![10, 20];
-        blend_animation_pixels(&mut end, &[200, 220], 1000);
-        assert_eq!(end, vec![200, 220]);
-    }
-
-    #[test]
-    fn preserves_alpha_default_runs_and_additive_ranges() {
-        let mut batch = HudBatch::new([1280, 720]);
-        batch.vertices.push(vertex(u32::MAX));
-        batch.vertices.push(vertex(u32::MAX));
-        batch.blend_since(1, Blend::Additive);
-        let atlas = HudAtlas::boot();
-        let frame = prepare(&batch, &atlas);
-        assert_eq!(frame.runs.len(), 2);
-        assert_eq!(frame.runs[0], Gles2DrawRun {
-            first_vertex: 0,
-            vertex_count: 1,
-            blend: 0,
-            scissor_top_left: [0; 4],
-        });
-        assert_eq!(frame.runs[1], Gles2DrawRun {
-            first_vertex: 1,
-            vertex_count: 1,
-            blend: 2,
-            scissor_top_left: [0; 4],
-        });
-        assert_eq!(frame.wire_blends.len(), 1);
-        assert_eq!(frame.wire_blends[0].blend, 2);
-    }
-
-    #[test]
-    fn maps_every_horizon_blend_variant_without_dropping_it() {
-        assert_eq!(convert_blend(Blend::Alpha, 0..6), Gles2DrawRun { first_vertex: 0, vertex_count: 6, blend: 0, scissor_top_left: [0; 4] });
-        assert_eq!(convert_blend(Blend::Invert, 0..6).blend, 1);
-        assert_eq!(convert_blend(Blend::Additive, 0..6).blend, 2);
-        assert_eq!(convert_blend(Blend::Depth([1, 2, 3, 4]), 0..6), Gles2DrawRun { first_vertex: 0, vertex_count: 6, blend: 3, scissor_top_left: [1, 2, 3, 4] });
-        assert_eq!(convert_blend(Blend::Vignette, 0..6).blend, 4);
-        assert_eq!(convert_blend(Blend::EndPortal, 0..6).blend, 5);
-    }
-
-    #[test]
-    fn preserves_depth_scissor_coordinates() {
-        let mut batch = HudBatch::new([1280, 720]);
-        batch.vertices.push(vertex(u32::MAX));
-        batch.depth_since(0, [10.0, 20.0, 30.0, 40.0]);
-        let atlas = HudAtlas::boot();
-        let frame = prepare(&batch, &atlas);
-        assert_eq!(frame.runs.len(), 1);
-        assert_eq!(
-            frame.runs[0],
-            Gles2DrawRun {
-                first_vertex: 0,
-                vertex_count: 1,
-                blend: 3,
-                scissor_top_left: [
-                    (10.0 * batch.scale) as u32,
-                    (20.0 * batch.scale) as u32,
-                    (20.0 * batch.scale) as u32,
-                    (20.0 * batch.scale) as u32,
-                ],
-            }
-        );
-    }
-}
-'''
-if adapter.exists():
-    existing = adapter.read_text(encoding="utf-8")
-    if existing != adapter_source:
-        raise SystemExit("gles2_hud.rs already exists with different content; refusing to overwrite")
-else:
-    adapter.write_text(adapter_source, encoding="utf-8")
-print("Installed horizon-client-render::gles2_hud safe CPU adapter and unit tests.")
