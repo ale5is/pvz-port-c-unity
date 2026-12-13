@@ -211,6 +211,42 @@ Gamma and fullbright remain renderer configuration rather than Frame v1
 fields; keep them in an explicit typed backend render-settings value. They
 must not be guessed from the camera/frame payload.
 
+## Live Game still has WGPU-only call sites outside the Frame submission
+
+The pinned `game.rs` contains a concrete dependency inventory that must be migrated before `Game.renderer` can become a GLES2 Runtime or a trait object. These are not hypothetical consumers:
+
+| Source area | Concrete WGPU dependency | Required backend-neutral replacement |
+|---|---|---|
+| `Game::tick_world_icon` | `drawn_sections`, `screenshot` | rendered-section readiness + screenshot request/result capability |
+| Loading/progress branches in `Game::render` | `config.width/height`, `render(&loading_frame)` | `surface_size` + loading-frame submission on the same event-thread backend |
+| menu blur branch | `invalidate_menu_blur`, `has_cached_menu_blur` | optional menu-blur capability; unsupported must force the non-cached path, never skip world rendering |
+| camera/occlusion | `start_occlusion` | capability-gated CPU/native occlusion operation or explicit disabled policy |
+| LOD selection | `info`, `lod_detail_revision`, `lod_detail_columns` | backend capability limits and generation-scoped LOD detail query |
+| streaming uploads | `upload`, `remove_columns`, `last_wait` | generation-scoped upload/eviction result; no fabricated WGPU wait time |
+| pass timing | `set_pass_timing`, `gpu_times`, `set_detailed_gpu_timing` | optional CPU/GPU timing capability, with GLES2 reporting no GPU timings until timer queries exist |
+| HUD setup | `hud.sprite_animations`, `hud.set_text_shader(&device, ...)` | HUD atlas preparation owned by Runtime; shader capability must be explicit |
+| Loading-to-Game asset replacement | `set_loading_ui`, `set_world_assets`, `device` | typed CPU asset replacement on EGL owner thread and context-generation-aware reupload |
+| resize/display changes | `display_changed`, `resize`, `config` | backend-neutral drawable size + generation lifecycle |
+
+The exact pinned call sites include the world icon and progress-frame logic around `game.rs:14669–14864`, occlusion at `14913`, live Frame submission at `15476–15480`, LOD distance/streaming at `15939–16189`, GPU timing at `18304`, HUD setup at `20011–20018` and `20834–20868`, and Loading's WGPU renderer construction/replacement at `20660` and `20800–20868`. These locations are in the pinned upstream revision and should be used as patcher anchors, not replaced by broad text substitutions.
+
+The current `renderer-game-dispatch.py` changes the Frame submission syntax, but deliberately verifies that `Game` still owns `Option<Renderer>` because the concrete consumers above remain. The separate `renderer-game-object.py` and `renderer-loading-gles2.py` experiments are not part of the current Android diagnostic workflow's patcher sequence. Therefore the existence of `GameRendererBackend` helper methods or the boxed-owner patcher in isolation does not establish a live Runtime handoff. The current workflow ends its Game-side patching after `renderer-game-lifecycle.py`; it does not install a Runtime implementation of `GameRendererBackend`.
+
+The next safe change is to split the concrete consumers into narrow capability traits and keep WGPU-only implementations unchanged. In particular:
+- Loading progress frames must submit through Runtime while Loading owns EGL; the WGPU replacement worker must remain disabled whenever Runtime exists.
+- `set_text_shader` cannot be called through a WGPU `Device`; Runtime must either implement the supported core text shader itself or fail closed for resource-pack custom text shaders.
+- Menu blur, screenshots, occlusion and GPU timing are optional capabilities; their absence must choose a correct fallback, not fabricate a successful result.
+- World atlas/terrain assets and animation state are CPU inputs; retain them across context loss and re-upload on the EGL owner thread.
+- Game's streaming queue must preserve rejected mesh ownership and unloaded column removal semantics while moving the actual upload to Runtime.
+
+## Camera-relative terrain transform correction
+
+The Frame view matrix is camera rotation only; `Frame::camera` is not multiplied into `view_proj`. The C++ terrain renderer previously sent absolute section/LOD origins directly to this camera-relative matrix, both in `gl_Position` and in clip-space AABB culling. That makes distant-world coordinates project incorrectly even though distance sorting and fog use the absolute camera position.
+
+The native shader now computes clip coordinates from `world_position - u_camera_position`. Near-section and far-LOD AABB tests likewise use `origin - camera_position`, while the retained absolute origin is still sent to the shader so fog distance remains `length(world_position - u_camera_position)`. This preserves world-space section keys and CPU bounds, avoids converting large absolute coordinates to camera-relative f32 before the established C++ boundary, and keeps the WGPU desktop path untouched. `check_gles2_terrain_renderer.py` now rejects a regression to absolute-origin clip transforms and requires both near and LOD culling paths to use the relative origin.
+
+The GLES2 native renderer workflow completed successfully on commit `232358f688549197c927e32e99c6e7dc38df8b17`, including the C++ Android NDK compile, embedded GLSL ES 1.00 shader compile and static ABI/texture/LOD checks. This verifies the native renderer source change; it does not compile the full Horizon Rust Game integration or validate a device frame.
+
 ## Explicitly not done
 
 - No GLES2 implementation of the current `GameRenderBackend` handle.
