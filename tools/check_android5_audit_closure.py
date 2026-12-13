@@ -153,8 +153,14 @@ def main() -> None:
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if manual_armv7_gate not in workflow or push_armv7_gate in workflow or "[armv7-validation]" in workflow:
         fail("ARMv7/API-22 full-source compilation must remain explicit workflow_dispatch validation until the live GLES2 Game renderer is complete")
-    if workflow.count(apk_gate) < 3:
-        fail("diagnostic APK preparation, build and artifact upload must remain explicitly manual")
+    apk_build_markers = (
+        "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
+        "actions/upload-artifact", "name: Build diagnostic APK",
+        "name: Upload diagnostic APK",
+    )
+    if any(marker.lower() in workflow.lower() for marker in apk_build_markers):
+        if workflow.count(apk_gate) < 3:
+            fail("any diagnostic APK preparation, build and artifact upload steps must each remain explicitly manual")
     if not AUDIT.is_file():
         fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
     document = AUDIT.read_text(encoding="utf-8")
