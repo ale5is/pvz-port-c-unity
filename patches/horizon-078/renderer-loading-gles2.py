@@ -12,10 +12,12 @@ source = game.read_text(encoding="utf-8")
 main_source = main.read_text(encoding="utf-8")
 
 def once(text, old, new, label):
+    if text.count(new) == 1:
+        return text
     count = text.count(old)
-    if count != 1:
-        raise SystemExit(f"{label}: expected one anchor, found {count}")
-    return text.replace(old, new, 1)
+    if count == 1:
+        return text.replace(old, new, 1)
+    raise SystemExit(f"{label}: expected one pristine or installed anchor, found {count}")
 
 anchors = (
     "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
@@ -31,7 +33,23 @@ for anchor in anchors:
     if anchor.startswith("        let Some(size) = self"):
         continue  # Checked in the scoped Loading::draw block below.
     count = source.count(anchor)
-    if count != 1:
+    installed = (
+        ("renderer: Option<Renderer>,\n    #[cfg(target_os = \"android\")]\n    gles2: Option<super::gles2_egl::Runtime>," in source)
+        if anchor == anchors[0] else
+        ("gles2: None," in source)
+        if anchor == anchors[1] else
+        ("if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)" in source)
+        if anchor == anchors[2] else
+        ("let use_gles2 = !offscreen" in source)
+        if anchor == anchors[3] else
+        ("if let Some(renderer) = &mut self.gles2" in source)
+        if anchor == anchors[4] else
+        ("let renderer_at = Instant::now();" in source)
+        if anchor == anchors[6] else
+        ("if let Some(renderer) = &mut loading.gles2" in source)
+        if anchor == anchors[7] else False
+    )
+    if count != 1 and not (count == 0 and installed):
         raise SystemExit(f"Upstream anchor count {count}: {anchor[:90]}")
 if main_source.count("pub(crate) mod gles2_egl;") != 1:
     raise SystemExit("Native GLES2 EGL module is not available")
@@ -100,12 +118,21 @@ new = """        #[cfg(target_os = "android")]
         let use_gles2 = false;
         #[cfg(target_os = "android")]
         if use_gles2 {
-            match super::gles2_egl::Runtime::new(&window) {
-                Ok(renderer) => self.gles2 = Some(renderer),
-                Err(error) => {
+            if let Some(renderer) = &mut self.gles2 {
+                let generation = renderer.window_generation();
+                if let Err(error) = renderer.resume(generation, &window) {
                     self.error = Some(std::io::Error::other(error).into());
                     crate::game::exit_app(event_loop);
                     return;
+                }
+            } else {
+                match super::gles2_egl::Runtime::new(&window) {
+                    Ok(renderer) => self.gles2 = Some(renderer),
+                    Err(error) => {
+                        self.error = Some(std::io::Error::other(error).into());
+                        crate::game::exit_app(event_loop);
+                        return;
+                    }
                 }
             }
         }
@@ -155,6 +182,13 @@ size_anchors = (
     """        let Some(size) = self
             .renderer
             .as_ref()
+            .map(|r| r.screen_size())
+        else {
+            return;
+        };""",
+    """        let Some(size) = self
+            .renderer
+            .as_ref()
             .map(|r| [r.metrics().width, r.metrics().height])
         else {
             return;
@@ -175,20 +209,22 @@ size_anchors = (
         };""",
 )
 matched_sizes = [anchor for anchor in size_anchors if draw_section.count(anchor) == 1]
-if len(matched_sizes) != 1:
-    raise SystemExit(f"Loading framebuffer anchor is ambiguous or missing: {[draw_section.count(anchor) for anchor in size_anchors]}")
-draw_section = once(
-    draw_section,
-    matched_sizes[0],
-    """        let size = self.renderer.as_ref()
-            .map(|renderer| horizon_render_api::RenderBackend::surface_size(renderer))
+size_replacement = """        let size = self.renderer.as_ref()
+            .map(|renderer| renderer.screen_size())
             .or_else(|| self.window.as_ref().map(|window| {
                 let size = window.inner_size();
                 [size.width.max(1), size.height.max(1)]
             }));
-        let Some(size) = size else { return; };""",
-    "Loading framebuffer size",
-)
+        let Some(size) = size else { return; };"""
+if len(matched_sizes) == 1:
+    draw_section = once(
+        draw_section,
+        matched_sizes[0],
+        size_replacement,
+        "Loading framebuffer size",
+    )
+elif not (len(matched_sizes) == 0 and draw_section.count(size_replacement) == 1):
+    raise SystemExit(f"Loading framebuffer anchor is ambiguous or missing: {[draw_section.count(anchor) for anchor in size_anchors]}")
 source = source[:draw_start] + draw_section + source[draw_end:]
 draw_start = source.find("fn draw(&mut self)", source.find("impl Loading"))
 draw_end = source.find("fn finish(&mut self, loaded: Loaded)", draw_start)
@@ -211,14 +247,17 @@ gles2_submit = """        #[cfg(target_os = "android")]
             }
         }
 """
-if draw_section.count(spans_anchor) != 1:
+if draw_section.count(gles2_submit) == 1:
+    pass
+elif draw_section.count(spans_anchor) == 1:
+    draw_section = once(
+        draw_section,
+        spans_anchor,
+        gles2_submit + spans_anchor,
+        "Loading GLES2 HUD submission",
+    )
+else:
     raise SystemExit("Loading HUD spans boundary is ambiguous or missing")
-draw_section = once(
-    draw_section,
-    spans_anchor,
-    gles2_submit + spans_anchor,
-    "Loading GLES2 HUD submission",
-)
 source = source[:draw_start] + draw_section + source[draw_end:]
 
 
@@ -477,10 +516,17 @@ if game_impl < 0 or next_app_impl < 0 or game_impl > next_app_impl:
 game_scope = source[game_impl:next_app_impl]
 boxed_assignment = "self.renderer = Some(Box::new(r));"
 plain_assignment = "self.renderer = Some(r);"
-if boxed_assignment in game_scope:
-    game_scope = game_scope.replace(boxed_assignment, plain_assignment, 1)
-elif plain_assignment not in game_scope:
-    raise SystemExit("Game renderer construction assignment is missing")
+boxed_assignments = game_scope.count(boxed_assignment)
+plain_assignments = game_scope.count(plain_assignment)
+if boxed_assignments + plain_assignments != 2:
+    raise SystemExit(
+        "Pinned Horizon Game renderer construction inventory changed: "
+        f"boxed={boxed_assignments}, plain={plain_assignments}"
+    )
+if boxed_assignments:
+    game_scope = game_scope.replace(boxed_assignment, plain_assignment)
+if game_scope.count(plain_assignment) != 2:
+    raise SystemExit("Loading fallback must retain both concrete Game renderer construction assignments")
 source = source[:game_impl] + game_scope + source[next_app_impl:]
 
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"

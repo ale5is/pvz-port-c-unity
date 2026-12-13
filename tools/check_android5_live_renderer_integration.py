@@ -31,13 +31,17 @@ validation_job_condition = "if: ${{ github.event_name == 'workflow_dispatch' && 
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 if diagnostic_workflow.count(validation_job_condition) != 1:
     blockers.append("Android ARMv7 cross-compilation must wait for an explicit manual validation dispatch; source pushes must not start a non-playable build")
-if diagnostic_workflow.count(diagnostic_only_condition) != 3:
-    blockers.append("Diagnostic APK preparation, packaging and upload must require an explicit manual diagnostic dispatch; pushes may only validate")
-for step_name in (
+diagnostic_steps = (
     "Prepare official game tables and resources",
     "Build API-22 ARMv7 diagnostic APK",
     "uses: actions/upload-artifact@v4",
-):
+)
+present_diagnostic_steps = [step_name for step_name in diagnostic_steps if step_name in diagnostic_workflow]
+if present_diagnostic_steps and len(present_diagnostic_steps) != len(diagnostic_steps):
+    blockers.append("Diagnostic APK workflow must either omit packaging entirely or include the complete guarded prepare/build/upload sequence")
+if present_diagnostic_steps and diagnostic_workflow.count(diagnostic_only_condition) != 3:
+    blockers.append("Diagnostic APK preparation, packaging and upload must require an explicit manual diagnostic dispatch; pushes may only validate")
+for step_name in present_diagnostic_steps:
     step_start = diagnostic_workflow.find(step_name)
     if step_start < 0:
         blockers.append("Diagnostic workflow is missing expected step: " + step_name)
@@ -48,6 +52,7 @@ native_build_lifecycle = read_repo("patches/horizon-078/gles2-native-build.py")
 egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp")
 native_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 native_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+native_frame_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
 frame_consumer_name = "pavo_gles2_frame_v1_read_fields"
 frame_consumer_start = native_bridge_cpp.find('extern "C" int ' + frame_consumer_name + "(")
 frame_consumer_end = native_bridge_cpp.find('extern "C" PavoGles2Handle* pavo_gles2_create()', frame_consumer_start)
@@ -56,11 +61,18 @@ if frame_consumer_start < 0 or frame_consumer_end < 0 or frame_consumer_end <= f
 else:
     frame_consumer = native_bridge_cpp[frame_consumer_start:frame_consumer_end]
     bind_at = frame_consumer.find("view.bind(frame, expected_window_generation)")
-    loop_at = frame_consumer.find("for (std::uint32_t id = 1u; id <= kFieldCount; ++id)")
-    if bind_at < 0 or loop_at < 0 or bind_at > loop_at:
+    read_all_at = frame_consumer.find("view.read_all_fields(fields.data(), kFieldCount, &failed_field)")
+    output_loop_at = frame_consumer.find("for (std::uint32_t index = 0; index < kFieldCount; ++index)")
+    if bind_at < 0 or read_all_at < 0 or output_loop_at < 0 or not bind_at < read_all_at < output_loop_at:
         blockers.append("Native Frame v1 consumer must validate/bind once before iterating its 71 fields")
-    if frame_consumer.count("view.bind(") != 1 or "view.read_field_bytes(" not in frame_consumer:
+    if frame_consumer.count("view.bind(") != 1 or frame_consumer.count("view.read_all_fields(") != 1:
         blockers.append("Native Frame v1 consumer must use one validated FrameViewV1 and its non-aliasing field reader")
+    read_all_start = native_frame_header.find("bool read_all_fields(")
+    read_all_end = native_frame_header.find("std::uint64_t frame_id()", read_all_start)
+    read_all_method = native_frame_header[read_all_start:read_all_end] if read_all_start >= 0 and read_all_end > read_all_start else ""
+    if ("for (std::uint32_t id = 1u; id <= kFieldCount; ++id)" not in read_all_method
+            or "read_field_bytes(static_cast<FrameFieldId>(id), &field_bytes)" not in read_all_method):
+        blockers.append("FrameViewV1 must enumerate all 71 fields through its non-aliasing byte reader")
     for member in ("field_id", "value_type", "element_count", "element_stride", "element_type", "payload_bytes", "data"):
         if f"destination.{member} = field.{member};" not in frame_consumer:
             blockers.append("Native Frame v1 consumer drops field metadata: " + member)
@@ -132,7 +144,7 @@ for marker in (
     "nearest-first order",
     "2 ms per-frame upload slice",
     "Explicit blockers at this revision",
-    "No build, tests, patcher execution, APK packaging or Philips TV validation",
+    "No Rust/C++ compilation, ARMv7/API22 build, APK packaging or Philips QM152E hardware validation has been performed.",
 ):
     if marker not in streaming_contract:
         blockers.append("Android 5 Game streaming migration contract is missing " + marker)
@@ -424,15 +436,15 @@ else:
         "self.begin_frame(generation, frame_clear)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "if let Some(uv) = frame_end_sky_sprite",
-        "self.draw_end_sky(uv, mvp)?;",
-        "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?",
+        "self.draw_end_sky(uv, &native_mvp)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
         "super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights",
-        "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
@@ -640,9 +652,6 @@ else:
         'Some("world End portal or crumbling material overlays (Frame fields 61–62)")',
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "entity_quad_metadata_is_valid",
-        "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
-        "see_through_layers_supported",
-        "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
@@ -656,7 +665,6 @@ else:
         "(vertex.layer & 0x01ff_ffff) != 0",
         "entity_quad_metadata_is_valid",
         "entity_scratch_capacity_for_batches",
-        "entity_scratch_capacity_is_checked_before_frame_clear",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
@@ -672,7 +680,14 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
-    opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;")
+    for marker in (
+        "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
+        "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
+        "entity_scratch_capacity_is_checked_before_frame_clear",
+    ):
+        if marker not in native_build:
+            blockers.append("GLES2 entity preflight regression coverage is missing: " + marker)
+    opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;")
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
     text_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
     text_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
@@ -683,7 +698,7 @@ else:
     water_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     water_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
     additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights")
-    translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
+    translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;")
     particle_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
     particle_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
     see_through_stage = supported_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
@@ -699,7 +714,7 @@ else:
         water_stage < water_draw < additive_stage < translucent_terrain_stage <
         particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*fog_color,\s*fog_range,\s*frame_glint_alpha", supported_frame)) != 8:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha", supported_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -1075,7 +1090,7 @@ else:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
         "void Gles2TerrainRenderer::draw_sections(",
-        "float max_distance, bool draw_solid, bool draw_translucent",
+        "float max_section_distance, bool draw_solid, bool draw_translucent",
         "if (draw_solid)",
         "if (draw_translucent)",
         "const char* kWaterMaskFragmentShader =",
@@ -1438,7 +1453,7 @@ if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height" not in hud_renderer_h:
     blockers.append("HUD renderer initialization does not accept the separate armor-glint texture")
-if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;" not in hud_renderer_cpp:
+if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;" not in hud_renderer_cpp:
     blockers.append("HUD renderer does not own/release the armor-glint texture")
 if "handle->hud_renderer.abandon_context();" not in terrain_bridge_cpp:
     blockers.append("EGL context-loss bridge does not invalidate HUD-owned item/armor glint texture names")
@@ -1946,18 +1961,18 @@ else:
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
     fog_contract = (
-        "let native_fog_range = if let Some(fog) = frame.fog",
+        "let native_fog_range = if let Some(fog) = frame_fog",
         "fog.environmental_start, fog.environmental_end",
         "fog.render_distance_start, fog.render_distance_end",
-        "frame.environment_fog.unwrap_or((1.0e20, 2.0e20))",
-        "let native_fog_color = if let Some(fog) = frame.fog",
+        "frame_environment_fog.unwrap_or([1.0e20, 2.0e20])",
+        "let native_fog_color = if let Some(fog) = frame_fog",
         "&native_fog_color, &native_fog_range",
     )
     missing_fog = [marker for marker in fog_contract if marker not in partial_frame]
     if missing_fog:
         blockers.append("GLES2 terrain/entity path does not preserve Horizon dual fog: " + ", ".join(missing_fog))
     rejection_at = partial_frame.find("if let Some(pass) = unsupported")
-    clear_at = partial_frame.find("self.begin_frame(generation, clear)?")
+    clear_at = partial_frame.find("self.begin_frame(generation, frame_clear)?")
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):

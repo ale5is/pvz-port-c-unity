@@ -11,9 +11,11 @@ ls=lp.read_text(encoding="utf-8")
 ps=pp.read_text(encoding="utf-8")
 
 def once(src,old,new,label):
+    if src.count(new)==1:
+        return src
     n=src.count(old)
     if n!=1:
-        raise SystemExit("{} anchor count {}".format(label,n))
+        raise SystemExit("{} pristine/installed anchor count {}".format(label,n))
     return src.replace(old,new)
 
 ls=once(ls,"    renderer: Option<Renderer>,\n    gui: Option<game::UiResources>,",
@@ -74,7 +76,7 @@ new=("        let gui = game::UiResources {\n"
 "        self.gui = Some(gui);")
 ls=once(ls,old,new,"open")
 ls=once(ls,"            self.renderer = None;\n            self.window = None;\n            self.gui = None;",
-"            self.gles2 = None;\n            self.renderer = None;\n            self.window = None;\n            self.gui = None;","handoff")
+"            self.renderer = None;\n            self.window = None;\n            self.gui = None;","handoff")
 ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            gui: None,","constructor")
 
 old=("        if let Some(renderer) = &mut self.renderer {\n"
@@ -111,16 +113,22 @@ ui_old=("    pub(super) fn ui_density(&self) -> f32 {\n"
 "        let mut batch = HudBatch::new([r.config.width, r.config.height]);\n"
 "        Ui::mobile(&gui.atlas, &mut batch, (0.0, 0.0)).density\n"
 "    }")
-if ps.count(ui_old)!=1:
+if ps.count(size_helper)==1:
+    pass
+elif ps.count(ui_old)==1:
+    ps=ps.replace(ui_old,size_helper)
+else:
     raise SystemExit("Could not uniquely locate renderer-dependent UI density")
-ps=ps.replace(ui_old,size_helper)
 touch_old=("            let (rw, rh) = self.renderer.as_ref().map_or((1920, 1080), |r| {\n"
 "                (r.config.width.max(1), r.config.height.max(1))\n"
 "            });")
 touch_new="            let [rw, rh] = self.launcher_framebuffer_size();"
-if ps.count(touch_old)!=1:
+if ps.count(touch_new)==1:
+    pass
+elif ps.count(touch_old)==1:
+    ps=ps.replace(touch_old,touch_new)
+else:
     raise SystemExit("Could not uniquely locate touch editor framebuffer query")
-ps=ps.replace(touch_old,touch_new)
 activate_old=("        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) else {\n"
 "            return Ok(());\n"
 "        };\n"
@@ -128,9 +136,12 @@ activate_old=("        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) el
 activate_new=("        let Some(gui) = &self.gui else { return Ok(()); };\n"
 "        let [width, height] = self.launcher_framebuffer_size();\n"
 "        let mut b = HudBatch::new([width, height]);")
-if ps.count(activate_old)!=1:
+if ps.count(activate_new)==1:
+    pass
+elif ps.count(activate_old)==1:
+    ps=ps.replace(activate_old,activate_new)
+else:
     raise SystemExit("Could not uniquely locate renderer-dependent launcher activation")
-ps=ps.replace(activate_old,activate_new)
 old=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
 "        // Page drawing borrows `self` mutably (settings and the project modal do), so lend the\n"
 "        // renderer and its resources out as plain locals while the frame is built, and put them\n"
@@ -187,9 +198,12 @@ draw_start=ps.index("    fn draw_pages_with(")
 draw_end=ps.index("    /// Material Design 3 Library",draw_start)
 draw=ps[draw_start:draw_end]
 draw=draw.replace("r.config.width","width").replace("r.config.height","height")
-if draw.count("r.render(&game::loading_frame(&b))?") != 2:
-    raise SystemExit("Expected exactly two launcher HUD submit sites")
-draw=draw.replace("r.render(&game::loading_frame(&b))?","submit(&b)?")
+legacy_submit_count=draw.count("r.render(&game::loading_frame(&b))?")
+neutral_submit_count=draw.count("submit(&b)?")
+if legacy_submit_count == 2 and neutral_submit_count == 0:
+    draw=draw.replace("r.render(&game::loading_frame(&b))?","submit(&b)?")
+elif legacy_submit_count != 0 or neutral_submit_count != 2:
+    raise SystemExit("Expected exactly two pristine or migrated launcher HUD submit sites")
 if "r.config." in draw or "r.render(" in draw or "r.suspended" in draw:
     raise SystemExit("Concrete WGPU references remain in shared page builder")
 ps=ps[:draw_start]+draw+ps[draw_end:]

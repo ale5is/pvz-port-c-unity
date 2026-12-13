@@ -111,14 +111,16 @@ The pinned source was re-opened at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. T
 - [x] Native EGL owner, ES2 context creation, context-loss reporting and lifecycle generation guards.
 - [x] Native GLES2 terrain and HUD primitives, with CPU-side cache/recovery scaffolding.
 - [x] HUD batch/atlas conversion helper and terrain mesh conversion helper.
-- [ ] One shared Launcher/Loading/Game GLES2 owner.
+- [x] One EGL Runtime is transferred from Launcher into Loading on the event thread and reattached to the resumed window.
+- [ ] Loading-to-Game transfer into a Runtime-backed `GameRendererBackend`.
 - [ ] Live Game `Frame` conversion and frame submission call site.
 - [ ] Full vanilla scene pass coverage and correct ordering.
 - [ ] Live texture/lightmap/animation/mesh update call sites.
 - [ ] End-to-end suspend/resume and context-loss exercise through the actual game loop.
 - [ ] Playable game validation on Android 5.1 / Mali-450.
 
-No build or APK generation was performed for this audit.
+The pinned-source patcher chain and static integration gate were executed. No
+Rust/C++ compilation, ARMv7/API-22 build or APK generation was performed.
 
 ## Build gate hardening (2026-12-02)
 
@@ -160,17 +162,18 @@ The check_gles2_egl_suspend_context_loss.py source audit is part of the manual d
 
 ## Current integration state (2026-12-13)
 
-The native owner prototype and generated Runtime patcher are not the same as a
-live application owner. The current diagnostic workflow creates/checks the
-native prototype but does not invoke `renderer-loading-gles2.py`,
-`renderer-game-object.py` or `renderer-native-game-backend.py`. The pinned
-Game and Loading source still retain separate concrete WGPU renderer fields;
-Launcher also creates its own WGPU renderer. No single owner currently spans
-Launcher → Loading → Game.
+The native EGL Runtime is now connected to the Launcher and Loading UI. The
+diagnostic workflow invokes `renderer-loading-gles2.py`,
+`renderer-game-object.py`, `launcher-gles2-ui.py` and
+`launcher-gles2-runtime-handoff.py`. Launcher OpenGL selection creates the
+Runtime on the event thread; on game startup it suspends the surface and passes
+the exact Runtime through `game_launch` into `Loading`. Loading reattaches that
+same owner to its resumed winit window. If startup fails before Loading takes
+ownership, the Runtime is resumed back into Launcher.
 
-The machine-readable source map checks the EGL C++ owner symbols, current
-Game/Loading fields and the absence of the full-frame submit symbol. The
-patcher map records the deferred owner/handoff patchers and their dependencies.
-Keep the fail-closed Android OpenGL path until all three application owners,
-all frame/resource call sites and the context-generation recovery route are
-connected and verified. No physical lifecycle test was run in this audit.
+Game now has an object-safe backend slot, but only WGPU implements the complete
+`GameRendererBackend`. The native Runtime still lacks the complete Frame pass
+graph and therefore `Loading::finish` rejects the Loading-to-Game transition
+before consuming its state. This is an intentional safety barrier, not a
+playable-game path. The static live-renderer gate passes source integration and
+fail-closed checks; no physical lifecycle test was run in this audit.

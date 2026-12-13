@@ -11,9 +11,12 @@ start = game.index("fn prepare_renderer(&mut self)")
 end = game.index("    fn resumed(", start)
 prepare = game[start:end]
 guard = """        if gl {
-            // Keep wgpu-GL as the only surface owner until finish releases it.
-            // Native EGL/GLES must be created on this event thread after release.
-            return Ok(());
+            // GraphicsApi::OpenGl here is wgpu's GL backend, not the native
+            // GLES2 runtime. Do not silently continue into build_renderer(),
+            // which would create another wgpu renderer and reproduce the
+            // unsupported Android 5 path. Fail closed until Loading::finish
+            // transfers an event-thread-owned native GLES2 Runtime into Game.
+            return Err("Android wgpu GL renderer replacement is disabled; native GLES2 owns the event-thread EGL context".into());
         }"""
 if prepare.count(guard) != 1:
     raise SystemExit("FAIL: expected exactly one Android OpenGL event-thread guard")
@@ -22,10 +25,13 @@ if not wait_candidates:
     raise SystemExit("FAIL: renderer wait call was not found")
 if prepare.index(guard) > min(wait_candidates):
     raise SystemExit("FAIL: OpenGL guard appears after the wgpu wait/context handoff")
-if "previous.background_context()" in prepare:
-    raise SystemExit("FAIL: prepare_renderer still exports the wgpu background context")
-if "Renderer::new_with_context(" in prepare:
-    raise SystemExit("FAIL: renderer worker still constructs a replacement renderer")
+context_handoff = prepare.find("let context = previous.background_context();")
+worker = prepare.find(".spawn(move ||")
+constructor = prepare.find("Renderer::new_with_context(")
+if min(context_handoff, worker, constructor) < 0:
+    raise SystemExit("FAIL: non-GL WGPU replacement path is incomplete")
+if not (prepare.index(guard) < context_handoff < worker < constructor):
+    raise SystemExit("FAIL: OpenGL fail-closed guard must precede WGPU context transfer and worker creation")
 if 'name("Renderer preparation".into())' in prepare and prepare.index(guard) > prepare.index('name("Renderer preparation".into())'):
     raise SystemExit("FAIL: OpenGL guard is too late to prevent renderer worker creation")
 

@@ -5656,6 +5656,17 @@ outside this audit's change scope and must not be modified.
 The present fail-closed Loading → Game guard is correct and must remain until
 all pass and resource gates in this section pass.
 
+**Implementation checkpoint (2026-12-13):** the diagnostic workflow now
+installs `launcher-gles2-ui.py` and `launcher-gles2-runtime-handoff.py`.
+Launcher OpenGL creates the Runtime on the event thread, suspends that exact
+owner before launch, and passes it through `game_launch` into Loading. Loading
+reattaches the same Runtime to its resumed window; a failed startup restores
+the owner to Launcher. Game now has the object-safe backend slot, but only the
+WGPU adapter implements the complete `GameRendererBackend`. The native Runtime
+does not yet implement the full Frame contract, so Loading → Game remains
+blocked. This closes only the Launcher → Loading half of the single-owner
+contract; it does not satisfy the full handoff or gameplay acceptance.
+
 ### 80.9 Exact verification and test artifact matrix
 
 | Concern | Required checked-in proof |
@@ -6092,21 +6103,26 @@ not either GLES2-expanded representation.
 
 `android5-patcher-map.json` inventories every Python patcher under
 `patches/horizon-078/` and compares its status with actual workflow commands.
-The diagnostic workflow invokes 19 unique patchers. Two patchers belong to
+The diagnostic workflow now invokes 28 unique patchers. Two patchers belong to
 the separate optional SVC workflow. The remaining patchers are explicitly
 deferred-required or deferred-optional; none is silently assumed to run.
 
-In particular, the diagnostic workflow does not yet invoke:
+The workflow now applies the backend-neutral LOD API, native terrain stream
+adapter, bounded native LOD queue, unified Frame/terrain/LOD backend, native
+Game contract, object-safe Game owner, Loading EGL/HUD path, Launcher GLES2 UI
+and `launcher-gles2-runtime-handoff.py`. The Launcher patcher suspends and
+transfers the exact same `Runtime` into Loading on the event thread; a failed
+game startup restores that owner to Launcher. Loading resumes the transferred
+owner rather than constructing a second EGL context. The generated
+`Loading -> Game` transition still fails closed before consuming Loading state:
+Runtime does not yet implement the complete `GameRendererBackend` Frame graph.
 
-- `gles2-native-stream-adapter.py` and `gles2-native-lod-queue.py`;
-- `renderer-native-game-backend.py` and `renderer-game-object.py`;
-- `renderer-loading-gles2.py` and `launcher-gles2-ui.py`;
-- the deferred capability/query/frustum/LOD/visible-block-entity API patchers.
-
-The native stream/LOD patchers define useful bounded, generation-aware
-contracts, but their existence is not proof that Game uses them. The
-Game-facing backend patcher is also only a delegation seam; it does not create
-the missing complete Frame consumer or native pass graph. The checker rejects
+The native stream/LOD adapters now have active Game queue/upload call sites and
+the WGPU backend remains the fallback. This does not prove complete GLES2
+world rendering: unsupported Frame inputs are rejected before clear, and the
+missing sky, weather, water, hand, outline, post-effect, border and custom-pack
+passes remain explicit. Deferred capability/query/frustum/metrics and visible
+block-entity APIs are not silently assumed to run. The checker rejects
 workflow order drift, unclassified patchers, missing patcher files, unresolved
 patcher dependencies and dependency cycles.
 
@@ -6114,10 +6130,12 @@ patcher dependencies and dependency cycles.
 
 The source map currently records 13 explicit dependency states. Nine affect
 the required baseline: full Frame consumer, complete GLES2 world pass graph,
-single EGL owner/handoff, Game streaming/LOD policy, resource/context recovery,
-final API-22 package metadata, Android target dependency closure and live
-input/HUD routing, plus terrain vertex-conversion ownership. Built-in sound is
-a separate feature-parity candidate.
+Launcher/Loading/Game single-owner completion (Launcher-to-Loading is now
+implemented; Loading-to-Game remains blocked), complete Game streaming/LOD
+policy, resource/context recovery, final API-22 package metadata, Android
+target dependency closure, live input/audio routing and terrain
+vertex-conversion ownership. Built-in sound is a separate feature-parity
+candidate.
 Android narrator and Simple Voice Chat are optional; shader-pack/OIT parity is
 explicitly unsupported until implemented or rejected before frame clear.
 
@@ -6144,12 +6162,12 @@ patches now use `git apply --directory=upstream/horizon-078`. Both patch files
 passed `git apply --check` against the pinned vendor tree.
 
 **Current audit status:** `tools/check_android5_audit_closure.py` passes with
-24 required sections, 88 evidence anchors, 15 source scopes, 15 classified
-subsystems, 7 verified terrain/entity vertex ABIs, 88 literal documentation
-path references, 38 classified patchers (19 in the diagnostic workflow) and
-17 topologically ordered migration steps. It explicitly retains 13 unresolved
-dependencies. Audit closure is therefore not declared. No APK build, ARMv7
-compilation or Philips QM152E test was started in this audit pass.
+25 required sections, 94 evidence anchors, 15 source scopes, 15 classified
+subsystems, 7 verified terrain/entity vertex ABIs, 26 Cargo crates and 82
+reachable path edges, 88 literal documentation path references, 39 classified
+patchers (28 in the diagnostic workflow) and 17 topologically ordered
+migration steps. It explicitly retains 13 unresolved dependencies. Audit
+closure and migration readiness remain OPEN; no compilation was performed.
 
 ## 86. Android platform, audio and input source closure (2026-12-13)
 

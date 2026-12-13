@@ -244,11 +244,11 @@ The GLES2 native renderer workflow completed successfully on commit `232358f6885
 
 ## Explicitly not done
 
-- No GLES2 implementation of the current `GameRenderBackend` handle.
-- The low-level native terrain/LOD adapter exists, but it is not yet wired into Game's composite backend or streaming loop.
-- Native LOD queue rejection now returns the source mesh to its caller; the future Game adapter must retain or deliberately free it according to streaming ownership rules.
-- A bounded native LOD queue is staged; Game does not schedule it, and Runtime advertises cutout-column support as false.
-- No migration of the Game streaming loop to Runtime.
+- No GLES2 implementation of the complete object-safe `GameRendererBackend` Frame contract.
+- The low-level native terrain/LOD adapter and bounded queue are now installed by the active patcher chain, but the object-safe Game slot still has only the WGPU implementation. Game does not yet dispatch its frame/streaming calls to the native Runtime.
+- Native LOD queue rejection returns the source mesh to its caller; the future Runtime-backed Game adapter must retain or deliberately free it according to streaming ownership rules.
+- The bounded native LOD queue is not yet the active Game scheduler; Runtime advertises cutout-column policy support as false.
+- No complete migration of the Game streaming loop to Runtime.
 - No complete Game frame pass graph or Loading-to-Game transfer.
 - No final build, APK, or TV gameplay validation.
 
@@ -257,20 +257,25 @@ This document is a blocking engineering audit, not a claim of completion.
 ## Current workflow reconciliation (2026-12-13)
 
 The executable patcher map is `android5-patcher-map.json`. The diagnostic
-workflow currently invokes 19 unique patchers and does not invoke
+workflow now invokes 28 unique patchers, including
 `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`,
-`renderer-native-game-backend.py`, `renderer-game-object.py` or
-`renderer-loading-gles2.py`. Therefore statements above describing the
-post-patcher boxed Game owner or installed native stream traits describe
-generated/experimental patcher output, not the current pinned vendor tree or
-the current diagnostic workflow result. The current upstream Game still has
-`renderer: Option<Renderer>` and Loading has its own concrete
-`renderer: Option<Renderer>`.
+`renderer-native-game-backend.py`, `renderer-game-object.py`,
+`renderer-loading-gles2.py`, `launcher-gles2-ui.py` and
+`launcher-gles2-runtime-handoff.py`.
 
-The native stream and queue patchers are substantial and should be retained,
-but their dependencies must be applied in the order recorded in the patcher
-map. The queue still does not prove Game's nearest-first scheduling, cutout
-residency, WGPU wait-time policy translation or source-mesh ownership unless
-the Game adapter actually calls it and the static integration gate verifies
-those call sites. The single Frame transaction and full pass graph remain
-separate required dependencies.
+Game now owns an object-safe `GameRendererBackend` slot, with WGPU remaining its
+only installed implementation. Loading owns a separate WGPU fallback plus an
+Android GLES2 Runtime for the loading HUD. Launcher OpenGL pages use a native
+Runtime, and the exact same Runtime is suspended and transferred from Launcher
+into Loading on the event thread; failed game startup restores it to Launcher.
+The Loading-to-Game transition remains fail-closed because Runtime does not yet
+implement the complete Frame backend.
+
+The native stream and queue patchers now run and their source contracts are
+checked, but this does not prove Game uses the native queue: Game's object-safe
+backend still dispatches to WGPU. Nearest-first scheduling, cutout residency,
+wait-time policy translation and source-mesh ownership must be connected to a
+Runtime-backed `GameRendererBackend` before they can be marked complete. The
+single complete Frame transaction and full pass graph remain separate required
+dependencies. Static live-renderer integration passing is not playable-game
+acceptance.
