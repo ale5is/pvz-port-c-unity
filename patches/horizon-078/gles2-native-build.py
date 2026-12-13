@@ -2256,13 +2256,11 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
         {
             Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
-        } else if !frame.see_through.is_empty() {
-            Some("see-through entity geometry (name tags without depth)")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
             (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
-        }) || frame.additive.iter()
+        }) || frame.additive.iter().chain(frame.see_through.iter())
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
         {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
