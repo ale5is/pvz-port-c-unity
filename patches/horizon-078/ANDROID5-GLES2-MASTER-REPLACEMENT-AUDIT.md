@@ -4041,3 +4041,13 @@ includes “or End sky sprite”, and Loading uses the animated
 `draw_pages_at(..., animation_tick)` API before `present`. The gate now
 accepts those exact current source contracts. The partial frame still rejects
 unsupported passes; no fail-closed condition was removed.
+
+
+## 62. ARMv7 workflow trigger restored to manual-only
+
+The temporary `[armv7-validation]` push trigger was reverted after the live
+renderer gate correctly rejected source-push compilation of a non-playable
+renderer. The ARMv7/API-22 job again requires an explicit manual
+`workflow_dispatch` with `run_validation=true`; diagnostic APK preparation,
+packaging and upload remain additionally gated by `build_diagnostic_apk`.
+No gate was removed and no diagnostic APK was produced.
