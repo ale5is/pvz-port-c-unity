@@ -19,6 +19,7 @@ static_assert(sizeof(HudVertexWireFixture) == 36);
 
 int main() {
     alignas(8) static std::uint8_t payload[512] = {0};
+    alignas(8) static std::uint8_t camera_payload[24] = {0};
     alignas(8) static std::uint8_t hud_payload[256] = {0};
     alignas(8) static std::uint8_t lightning_payload[64] = {0};
     alignas(8) static std::uint8_t post_payload[128] = {0};
@@ -120,8 +121,11 @@ int main() {
     }
     std::memset(payload, 0, sizeof(payload));
     const double max_finite64 = std::numeric_limits<double>::max();
-    std::memcpy(payload, &max_finite64, sizeof(max_finite64));
+    fields[0].payload.data = camera_payload;
+    std::memcpy(camera_payload, &max_finite64, sizeof(max_finite64));
     assert(validate_frame(&frame, 9u));
+    fields[0].payload.data = payload;
+    std::memset(camera_payload, 0, sizeof(camera_payload));
     std::memset(payload, 0, sizeof(payload));
     const float max_finite32 = std::numeric_limits<float>::max();
     std::memcpy(payload, &max_finite32, sizeof(max_finite32));
