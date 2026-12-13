@@ -3949,3 +3949,13 @@ not compile that target-specific path. It must be cross-compiled against the
 pinned Horizon source and connected to Runtime before this can be called
 migration-ready. The native transaction/pass graph and the fail-closed
 renderer gate remain outstanding.
+
+
+## 53. ARMv7 cross-compilation gate
+
+The Android API-22 diagnostic workflow now supports an explicit
+`[armv7-validation]` push marker in addition to manual dispatch. The next
+marked run is intended to compile the Android-only 71-field encoder against
+the pinned Horizon source for ARMv7/API22. The job must pass before the
+encoder can be treated as build-verified; it does not validate device
+rendering or replace the remaining Runtime/native pass-graph integration.
