@@ -4103,3 +4103,11 @@ native LOD/glint tests. It then stopped at the EGL lifecycle checker because
 the generated Runtime now has 19 guarded surface-attachment operations, while
 the checker still expected 18. The source inventory was counted directly;
 the checker now expects all 19.
+
+
+## 61. Optional stars presence uses canonical bool32 encoder
+
+The new host-side encoder test caught a stale field-53 conversion: the
+production encoder used `u32::from(bool)` while the generated ABI module and
+checker define the explicit `bool32` wire conversion. Field 53 now calls
+`bool32(frame.stars.is_some())`, matching the fixed-width BOOL32 schema.
