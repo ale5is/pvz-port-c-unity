@@ -4269,3 +4269,69 @@ The next implementation gate is the explicit ARMv7/API-22 Rust/cdylib
 validation, followed by the native Frame consumer and complete pass graph.
 Do not remove the Loading-to-Game fail-closed guard until those dependencies
 and the required vanilla feature matrix pass.
+
+## 68. Frame v1 scalar finite-value validation gap (2026-12-13)
+
+A deeper review of the generated Rust validator and native C++ validator found
+a safety gap not covered by the current schema-parity checks.
+
+### 68.1 Observed implementation
+
+Both validators enforce descriptor shape, field order/type/stride, optional
+counts, pointer/null rules, alignment, payload extents and aggregate byte
+caps. Semantic finite-value checks are currently dispatched only for the
+composite fields 35 (HUD), 47 (clouds), 48 (lightning), 58 (border), 71
+(post effects), plus flat screen field 56.
+
+The composite validators check many of their embedded floats. However, the
+ordinary top-level scalar/array records and the flat terrain/entity/weather
+payload families do not receive a general finite-value scan in
+`validate_frame`. The Rust `FrameArena::new` calls this same validator,
+so it does not close the gap before FFI either.
+
+### 68.2 Affected field families
+
+The missing top-level finite checks include, at minimum:
+
+- camera/eye F64 vectors (1, 5), yaw/pitch/FOV/eye rotation and bob/spin
+  matrices (2–4, 6, 8–9);
+- Sky (10), distance/detail distance/depth far (13–14, 16), optional water
+  plane and End-sky UV (18, 24), environment/water fog and optional FogData
+  (25–27);
+- outline F64 vertices and debug line arrays (29, 32–34);
+- glint alpha/ticks (36–37), source entity vertices (39–40, 49–52, 54),
+  weather vertices/time (42–43), dynamic and colored light arrays (44–45);
+- optional stars matrix/brightness (53), hand FOV (55), mixed PackInputs
+  float members (57), global/shader time and portal/crumbling UVs (59–62),
+  darkness/night vision/flicker/boss darkening (64–67), optional menu blur
+  and chunk fade (68, 70).
+
+This list excludes integer/boolean-only members inside mixed records. The
+field-local float byte ranges must be explicit; a blanket scan of an entire
+mixed record would misinterpret integer bits as floats.
+
+### 68.3 Required correction before ABI freeze
+
+1. Add explicit finite-span metadata to
+   `android5-frame-v1-wire-schema.json` for each float-bearing field,
+   including record stride and repeated-array behavior. Mixed records must
+   list only their float byte ranges.
+2. Generate/validate the same span table in Rust and C++. Decode little-endian
+   F32/F64 values without unaligned aliasing and reject NaN and either
+   infinity with a dedicated, matching `NonFinite` Frame error.
+3. Apply the finite-span check after pointer/extent validation and before a
+   Frame is accepted. Keep nested composite checks for their own offset/tag
+   semantics; finite checks do not replace those checks.
+4. Add malformed fixtures for NaN, +infinity and -infinity in every top-level
+   scalar, vector, matrix and repeated record family, plus valid boundary
+   finite values. Include mixed PackInputs and source vertex layouts to prove
+   integer fields are not scanned as floats.
+5. Verify both Rust-owned FrameArena construction and direct C++ FFI
+   validation reject the same malformed packet before any clear, upload,
+   resource mutation or present.
+
+Until this correction and paired Rust/C++ tests pass, the Frame v1 validator
+must not be described as semantically validating all 71 fields. Its current
+proof is descriptor safety plus composite/screen semantic validation.
+This is an ABI freeze blocker and supersedes any broad reading of the finite
+value statement in §25.2.
