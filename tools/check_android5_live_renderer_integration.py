@@ -412,7 +412,7 @@ else:
         "self.renderer.ensure_hud_initialized(hud)?",
         "let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
-        "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
+        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "if let Some(uv) = frame_end_sky_sprite",
         "self.draw_end_sky(uv, mvp)?;",
         "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?",
@@ -460,6 +460,12 @@ else:
         "decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)",
         "decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)",
         "decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)",
+        "decode_frame_v1_sky(native_frame_fields.field(10)?, 10)",
+        "decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)",
+        "decode_frame_v1_f32(native_frame_fields.field(65)?, 65)",
+        "decode_frame_v1_f32(native_frame_fields.field(66)?, 66)",
+        "decode_frame_v1_f32(native_frame_fields.field(67)?, 67)",
+        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let native_fog_range = if let Some(fog) = frame_fog",
         "let native_fog_color = if let Some(fog) = frame_fog",
         "frame_glint_alpha, frame_glint_ticks",
@@ -499,6 +505,10 @@ else:
         "pub fn decode_optional_fogdata(",
         "fog_wire_decoders_preserve_optional_and_fixed_values",
         "fog_wire_decoders_reject_bad_lengths_and_non_finite_values",
+        "pub fn decode_f32x2(",
+        "pub fn decode_sky_v1(",
+        "sky_v1_decoder_maps_all_32_values_to_the_upstream_sky_record",
+        "sky_v1_and_f32x2_decoders_reject_bad_lengths_and_non_finite_values",
         "pub fn decode_f32_scalar(",
         "pub fn decode_bool32(",
         "pub fn decode_optional_f32x4(",
@@ -1586,8 +1596,8 @@ if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
 if "GLES2 context changed before presentation; redraw the complete frame on the restored context" not in native_build:
     blockers.append("HUD-only EGL presentation can swap a frame invalidated by context recovery")
 if "update_lightmap_from_frame" not in native_build or "gles2_lightmap::build(" not in native_build:
-    blockers.append("GLES2 runtime cannot derive its lightmap from the active Horizon frame")
-for marker in ("frame.darkness.0", "frame.night_vision", "frame.block_flicker", "frame.boss_darken"):
+    blockers.append("GLES2 runtime cannot derive its lightmap from decoded Frame v1 sky/light fields")
+for marker in ("darkness: [f32; 2]", "night_vision: f32", "block_flicker: f32", "boss_darken: f32", "sky: &horizon_client_render::environment::Sky"):
     if marker not in native_build:
         blockers.append("Frame-driven GLES2 lightmap omits " + marker)
 for marker in ("sky.sky_light_factor", "sky.sky_light_color", "sky.block_light_tint", "sky.ambient_light_color", "pixels.fill(255)"):
