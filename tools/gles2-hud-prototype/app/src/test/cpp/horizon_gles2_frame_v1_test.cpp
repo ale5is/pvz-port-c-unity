@@ -27,10 +27,10 @@ int main() {
     lightning_payload[0] = 16u;
     lightning_payload[4] = 1u;
     assert(!validate_lightning_arena(lightning_payload, 16u));
-    border_payload[356] = 108u;
+    border_payload[356] = 112u;
     border_payload[360] = 1u;
-    border_payload[364] = 4u;
-    assert(!validate_border_arena(border_payload, 368u));
+    border_payload[368] = 4u;
+    assert(!validate_border_arena(border_payload, 372u));
     post_payload[0] = 56u;
     post_payload[4] = 1u;
     post_payload[56] = 64u;
