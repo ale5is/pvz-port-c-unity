@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
       - "patches/horizon-078/**"
       - "tools/check_android5_audit_closure.py"
+      - "ANDROID5_CONTINUATION_RULES.md"
       - "tools/check_android5_*.py"
       - "tools/test_android5_*.py"
       - "tools/check_gles2_*.py"
