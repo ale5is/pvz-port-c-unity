@@ -2596,6 +2596,27 @@ scope to the implementation step. Where the source evidence cannot establish
 a device-specific value, the contract explicitly requires measurement rather
 than inventing a value.
 
+### Machine-checked audit evidence index
+
+The final evidence index preserves the named audit deliverables consumed by
+the closure checker:
+
+- **every Frame field** and its exact pinned source type, wire tag, stride and
+  replacement consumer;
+- **shader migration ledger** and **shader source inventory** for all runtime
+  modules, entry points and bindings;
+- **Call-site map** for Game, Loading, Launcher and EGL ownership;
+- **Patch sequence** with patcher dependencies and deterministic source
+  anchors;
+- **nested payload manifest**, **25 nested records**, and the canonical Frame
+  wire schema;
+- **paired ARMv7 size/offset assertions** and **paired Rust/C++ assertions**;
+- **source vertex stride inventory** for the pinned vertex formats.
+
+These labels point to the detailed contracts and checkers cited above; they
+are not claims that all corresponding gameplay consumers have been
+implemented.
+
 ## 28. Implementation readiness and external acceptance checklist
 
 This checklist is intentionally **not** the audit-closure test. It tracks
