@@ -5336,6 +5336,10 @@ validator and generated Rust validator reject any nonzero value with the
 appended `InvalidFrameFlags` error (ordinal 17), preserving the existing
 error ordinals 0–16. `FrameViewV1::bind` also clears its previous borrowed
 descriptor after a failed rebind; regression tests cover both behaviors.
+Both validators also check the descriptor pointer's native alignment before reading it,
+then check the field-array pointer alignment before creating a slice or iterating;
+misaligned inputs return `MisalignedDescriptor` (ordinal 18). Rust and C++ tests
+exercise both malformed pointer cases before any payload access.
 
 - `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h/.cpp`:
   exports `pavo_gles2_validate_frame_v1` and independent terrain/entity/HUD
