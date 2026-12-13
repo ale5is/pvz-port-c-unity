@@ -642,27 +642,46 @@ public:
         return true;
     }
 
-    template <typename T>
-    bool read_array_typed(
+    // Expose ABI arrays as bytes, never as aliased C++ objects: the storage is
+    // owned by Rust and contains serialized wire records, not live T instances.
+    bool read_array_bytes(
         FrameFieldId id, std::uint32_t expected_value_type,
-        const T** output, std::uint32_t* count) const noexcept {
-        static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
-        if (!output || !count) return false;
+        const std::uint8_t** output, std::uint32_t* count,
+        std::uint32_t* stride) const noexcept {
+        if (!output || !count || !stride) return false;
         const auto numeric_id = static_cast<std::uint32_t>(id);
         const auto* value = field(id);
         if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
-            value->payload.element_stride != sizeof(T) ||
-            value->payload.payload_bytes < static_cast<std::uint64_t>(value->payload.element_count) * sizeof(T)) return false;
+            value->payload.element_stride != kExpectedStrides[numeric_id] ||
+            value->payload.payload_bytes < static_cast<std::uint64_t>(value->payload.element_count) *
+                value->payload.element_stride) return false;
         if (value->payload.element_count != 0u && !value->payload.data) return false;
-        *output = static_cast<const T*>(value->payload.data);
+        *output = static_cast<const std::uint8_t*>(value->payload.data);
         *count = value->payload.element_count;
+        *stride = value->payload.element_stride;
+        return true;
+    }
+
+    template <typename T>
+    bool read_array_element_typed(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        std::uint32_t index, T* output, std::uint32_t* count) const noexcept {
+        static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
+        if (!output || !count) return false;
+        const std::uint8_t* bytes = nullptr;
+        std::uint32_t stride = 0u;
+        if (!read_array_bytes(id, expected_value_type, &bytes, count, &stride) ||
+            stride != sizeof(T) || index >= *count || !bytes) return false;
+        const std::uint64_t offset = static_cast<std::uint64_t>(index) * stride;
+        if (offset > std::numeric_limits<std::uint32_t>::max()) return false;
+        std::memcpy(output, bytes + static_cast<std::uint32_t>(offset), sizeof(T));
         return true;
     }
 
     // Returns the complete bounded view of a composite arena. validate_frame()
     // has already revalidated every known nested span and tag; callers should
-    // still use read_nested_span/read_nested_array rather than hand arithmetic.
+    // still use read_nested_span/read_nested_element rather than hand arithmetic.
     bool read_composite(
         FrameFieldId id, std::uint32_t expected_value_type,
         const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
@@ -726,42 +745,31 @@ public:
     }
 
     template <typename T>
-    bool read_nested_array(
+    bool read_nested_element(
         FrameFieldId id, std::uint32_t expected_value_type,
-        std::uint32_t offset, std::uint32_t count,
-        std::uint32_t expected_stride, const T** output) const noexcept {
+        std::uint32_t offset, std::uint32_t count, std::uint32_t index,
+        std::uint32_t expected_stride, T* output) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "Nested element must be trivially copyable");
-        static_assert(alignof(T) <= 8, "Nested wire records may not require alignment above eight");
-        if (!output || expected_stride != sizeof(T)) return false;
+        if (!output || expected_stride != sizeof(T) || index >= count) return false;
         const std::uint8_t* bytes = nullptr;
         std::uint32_t byte_count = 0u;
         if (!read_nested_span(
                 id, expected_value_type, offset, count,
                 static_cast<std::uint32_t>(sizeof(T)),
-                expected_stride, &bytes, &byte_count))
+                expected_stride, &bytes, &byte_count) || !bytes)
             return false;
-        const std::uint64_t expected = static_cast<std::uint64_t>(count) * sizeof(T);
-        if (expected != byte_count ||
-            (bytes && (reinterpret_cast<std::uintptr_t>(bytes) & (alignof(T) - 1u))))
-            return false;
-        *output = reinterpret_cast<const T*>(bytes);
+        const std::uint64_t offset_bytes = static_cast<std::uint64_t>(index) * sizeof(T);
+        if (offset_bytes > byte_count || sizeof(T) > byte_count - offset_bytes) return false;
+        std::memcpy(output, bytes + static_cast<std::uint32_t>(offset_bytes), sizeof(T));
         return true;
     }
 
-    // Legacy size-checked accessors remain for existing prototype callers.
-    // Production frame decoding must use the schema-typed variants above.
+    // Legacy scalar reads still copy bytes into caller-owned objects.
     template <typename T>
     bool read_scalar(FrameFieldId id, T* output) const noexcept {
         const auto numeric_id = static_cast<std::uint32_t>(id);
         return numeric_id > 0u && numeric_id <= kFieldCount &&
             read_scalar_typed(id, kExpectedValueTypes[numeric_id], output);
-    }
-
-    template <typename T>
-    bool read_array(FrameFieldId id, const T** output, std::uint32_t* count) const noexcept {
-        const auto numeric_id = static_cast<std::uint32_t>(id);
-        return numeric_id > 0u && numeric_id <= kFieldCount &&
-            read_array_typed(id, kExpectedValueTypes[numeric_id], output, count);
     }
 
 private:
