@@ -347,14 +347,14 @@ else:
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "if let Some(uv) = frame.end_sky_sprite",
         "self.draw_end_sky(uv, mvp)?;",
-        "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?",
+        "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]",
         "super::gles2_native::copy_entity_vertices_into(\n            frame.additive, frame.dynamic_lights",
-        "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?",
+        "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]",
         "self.draw_hud(generation, hud, framebuffer_size)?",
         "self.present(generation)",
@@ -1690,7 +1690,6 @@ else:
         "else if !frame.hud.inline_profiles.is_empty()",
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
         "else if frame.skybox || frame.sky_blocked || frame.dark_disc",
-        "else if frame.environment_fog.is_some() || frame.fog.is_some()",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty() || !frame.outline.is_empty()",
@@ -1706,6 +1705,17 @@ else:
     missing_rejections = [marker for marker in rejected_frame_inputs if marker not in partial_frame]
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
+    fog_contract = (
+        "let native_fog_range = if let Some(fog) = frame.fog",
+        "fog.environmental_start, fog.environmental_end",
+        "fog.render_distance_start, fog.render_distance_end",
+        "frame.environment_fog.unwrap_or((1.0e20, 2.0e20))",
+        "let native_fog_color = if let Some(fog) = frame.fog",
+        "&native_fog_color, &native_fog_range",
+    )
+    missing_fog = [marker for marker in fog_contract if marker not in partial_frame]
+    if missing_fog:
+        blockers.append("GLES2 terrain/entity path does not preserve Horizon dual fog: " + ", ".join(missing_fog))
     rejection_at = partial_frame.find("if let Some(pass) = unsupported")
     clear_at = partial_frame.find("self.begin_frame(generation, clear)?")
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
