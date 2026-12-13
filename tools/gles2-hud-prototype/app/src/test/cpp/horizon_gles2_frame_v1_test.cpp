@@ -27,9 +27,12 @@ int main() {
     lightning_payload[0] = 16u;
     lightning_payload[4] = 1u;
     assert(!validate_lightning_arena(lightning_payload, 16u));
-    border_payload[356] = 112u;
-    border_payload[360] = 1u;
-    border_payload[368] = 4u;
+    const std::uint32_t border_sides_offset = 368u;
+    const std::uint32_t border_sides_count = 1u;
+    const std::uint32_t invalid_border_side = 4u;
+    std::memcpy(border_payload + 356, &border_sides_offset, sizeof(border_sides_offset));
+    std::memcpy(border_payload + 360, &border_sides_count, sizeof(border_sides_count));
+    std::memcpy(border_payload + 368, &invalid_border_side, sizeof(invalid_border_side));
     assert(!validate_border_arena(border_payload, 372u));
     post_payload[0] = 56u;
     post_payload[4] = 1u;
