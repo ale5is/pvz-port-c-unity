@@ -375,12 +375,20 @@ if rust_frame_view_start < 0 or rust_frame_view_end < 0:
     blockers.append("Rust FFI Frame v1 field-view type is missing or cannot be isolated")
 else:
     rust_frame_view = native_build[rust_frame_view_start:rust_frame_view_end]
-    for marker in ("field_id: u32", "value_type: u32", "element_count: u32", "element_stride: u32", "element_type: u32", "payload_bytes: u32", "data: *const u8", "offset_of!(NativeFrameFieldViewV1, data) == 24"):
-    for marker in ("pub(crate) struct NativeFrameFieldViews<'frame>", "std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>", "pub(crate) fn field(&self, field_id: u32)"):
-        if marker not in rust_frame_view:
-            blockers.append("Rust Frame v1 field-view lifetime guard is missing: " + marker)
+    for marker in (
+        "field_id: u32", "value_type: u32", "element_count: u32",
+        "element_stride: u32", "element_type: u32", "payload_bytes: u32",
+        "data: *const u8", "offset_of!(NativeFrameFieldViewV1, data) == 24",
+    ):
         if marker not in rust_frame_view:
             blockers.append("Rust Frame v1 field-view ABI is missing: " + marker)
+    for marker in (
+        "pub(crate) struct NativeFrameFieldViews<'frame>",
+        "std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
+        "pub(crate) fn field(&self, field_id: u32)",
+    ):
+        if marker not in rust_frame_view:
+            blockers.append("Rust Frame v1 field-view lifetime guard is missing: " + marker)
 validate_start = native_build.find("pub(crate) fn validate_frame_v1")
 validate_end = native_build.find("\n    pub(crate) fn initialize(", validate_start)
 if validate_start < 0 or validate_end < 0:
