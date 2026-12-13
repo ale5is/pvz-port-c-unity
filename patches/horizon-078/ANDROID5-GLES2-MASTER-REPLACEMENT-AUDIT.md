@@ -4335,3 +4335,186 @@ must not be described as semantically validating all 71 fields. Its current
 proof is descriptor safety plus composite/screen semantic validation.
 This is an ABI freeze blocker and supersedes any broad reading of the finite
 value statement in §25.2.
+
+
+## 69. Finite-span ABI correction — exact wire offsets and paired implementation contract
+
+This section resolves the byte-layout investigation required by §68. It is
+an exact implementation map derived from the checked-in Frame v1 wire schema
+and its record encodings. It does **not** claim that the finite-span validator
+has already been implemented. The ABI remains unfrozen until the Rust and C++
+validators consume this map and the negative fixtures pass.
+
+### 69.1 Canonical finite-span representation
+
+Add a top-level schema member `finite_validation` keyed by field ID. Each
+entry must declare:
+
+- `element_stride`: exact wire stride already used by `FIELD_STRIDES`;
+- `repeat`: `element_count` for ordinary flat slices, or `one` for scalar,
+  vector, matrix and optional fixed records;
+- `spans`: ordered byte ranges `{offset, width, kind}`, where `kind` is
+  `f32` or `f64`; the range is relative to one element;
+- `presence`: `always` or `when_count_is_one` for optional values.
+
+All ranges are half-open. A validator must check
+`offset + width <= element_stride`, require width to be a multiple of the
+selected scalar width, and use checked arithmetic for every element and span.
+The table must contain no integer, bool, packed color, normal, index, offset,
+count, tag, pointer or UTF-8 bytes. No inferred C/C++ struct padding is part
+of the wire format.
+
+### 69.2 Exact top-level field map
+
+The following is the normative finite-span map. `(offset,width)` is in bytes
+per element; `f32` and `f64` specify the decoder. A range with multiple
+scalars is scanned at the indicated scalar width.
+
+| IDs | Field / wire element | Stride | Kind and ranges |
+|---|---|---:|---|
+| 1, 5 | camera, eye — F64X3 | 24 | f64 (0,24) |
+| 2, 3, 4, 13, 14, 16, 36, 37, 55, 59, 60, 65, 66, 67, 70 | scalar F32 | 4 | f32 (0,4) |
+| 6 | eye_rotation — F32X2 | 8 | f32 (0,8) |
+| 8, 9 | bob, spin — column-major MAT4 | 64 | f32 (0,64) |
+| 10 | SkyV1 | 128 | f32 (0,128) |
+| 18 | optional water_plane — F32 | 4 | f32 (0,4), when count=1 |
+| 24 | optional end_sky_sprite — F32X4 | 16 | f32 (0,16), when count=1 |
+| 25 | optional environment_fog — F32X2 | 8 | f32 (0,8), when count=1 |
+| 26 | water_fog — F32X3 | 12 | f32 (0,12) |
+| 27 | optional FogDataV1 — F32[10] | 40 | f32 (0,40), when count=1 |
+| 29 | repeated outline F64X6 | 48 | f64 (0,48), repeat element_count |
+| 32, 33, 34 | repeated debug line F32X8 | 32 | f32 (0,32), repeat element_count |
+| 39, 40, 49, 50, 51, 52, 54 | repeated EntityVertexV1 | 44 | f32 (0,20), f32 (36,8), repeat element_count |
+| 42 | repeated WeatherVertexV1 | 80 | f32 (0,52), repeat element_count |
+| 43 | WeatherTimeV1 | 16 | f32 (0,16) |
+| 44 | repeated dynamic-light F32X4 | 16 | f32 (0,16), repeat element_count |
+| 45 | repeated ColoredLightV1 | 32 | f32 (0,32), repeat element_count |
+| 53 | optional StarsV1 (MAT4 + brightness) | 68 | f32 (0,68), when count=1 |
+| 57 | PackInputsV1 | 208 | f32 (8,8), f32 (20,4), f32 (36,4), f32 (52,8), f32 (80,128) |
+| 61 | End portal sprites — F32X8 | 32 | f32 (0,32) |
+| 62 | crumbling sprite — F32X4 | 16 | f32 (0,16) |
+| 64 | darkness — F32X2 | 8 | f32 (0,8) |
+| 68 | optional menu_blur — F32 | 4 | f32 (0,4), when count=1 |
+
+Fields 7, 11, 12, 15, 17, 19–23, 28, 30–31, 38, 41, 46, 63 and 69 have no
+top-level floating-point spans. Field 56 is already validated by the
+ScreenQuadV1 validator (each 200-byte quad has its first 192 bytes as F32);
+do not double-count it in the top-level table. Fields 35, 47, 48, 58 and 71
+are nested composites and retain their record-aware validators. Their nested
+integer headers and byte payloads must never be scanned as floats.
+
+### 69.3 Mixed-record offsets — why whole-record scanning is forbidden
+
+The entity wire record is exactly 44 bytes:
+position F32[3] at 0..12, UV F32[2] at 12..20, layer U32 at 20..24,
+color U32 at 24..28, light U32 at 28..32, normal I8[4] at 32..36,
+glint UV F32[2] at 36..44. Therefore only 0..20 and 36..44 are finite spans.
+
+The weather wire record is exactly 80 bytes:
+position F32[3] at 0..12, UV F32[2] at 12..20, rectangle F32[4] at
+20..36, animation F32[4] at 36..52, bases U32[4] at 52..68, and
+color/light/snow packed U32 values at 68..80. Therefore only 0..52 is scanned.
+
+PackInputs is exactly 208 bytes:
+day_time I64 at 0..8; rain/thunder F32 at 8..16; eye_in I32 at 16..20;
+blindness F32 at 20..24; eye_light I32[2] at 24..32; hide_gui BOOL32 at
+32..36; brightness F32 at 36..40; biome/category/precipitation I32[3] at
+40..52; temperature/rainfall F32 at 52..60; biome_known BOOL32 at 60..64;
+held_items/held_light I32[2] at 64..80; mod_params F32[32] at 80..208.
+Only 8..16, 20..24, 36..40, 52..60 and 80..208 are scanned.
+
+### 69.4 Required implementation algorithm
+
+1. Extend the JSON schema with the map in §69.2. Reject schema entries whose
+   field ID is absent, whose stride differs from the existing field stride,
+   whose range exceeds the stride, whose scalar width is invalid, or whose
+   repeat/presence mode contradicts the field's collection/optional metadata.
+2. In `renderer-frame-v1-abi.py`, derive Rust constants from the schema;
+   do not maintain a second handwritten Rust list. For each field, emit a
+   compact span descriptor table with scalar kind, offset and width. The
+   runtime loop first completes the existing pointer/extent/stride checks,
+   then scans the declared spans over the declared elements.
+3. Decode F32/F64 from little-endian byte arrays using
+   `from_le_bytes`/bit conversion. Never cast an arbitrary payload pointer
+   to `float*` or `double*`; payload addresses are not guaranteed to meet
+   native alignment. Preserve exact f64 checks for world coordinates.
+4. Add `NonFinite` to the Rust and C++ `FrameError` enums at the same numeric
+   ordinal, append it without renumbering existing values, and return it
+   with the offending field ID. Composite validators must also map their
+   non-finite result to this error rather than `InvalidCount`.
+5. Generate the matching C++ constexpr span table from the same schema in
+   the native header generator. C++ reads bytes with `memcpy` into a local
+   `uint32_t`/`uint64_t`, converts the bit pattern with `memcpy` into a
+   local float/double, then calls `std::isfinite`. It must not reinterpret
+   potentially unaligned payload memory.
+6. Run the scan in both Rust `FrameArena::new` validation and native
+   `validate_frame`, after structural range validation and before
+   `FrameViewV1::bind` succeeds. The Runtime already calls native validation
+   before `begin_frame`; retain that ordering. No clear, GL upload, texture
+   mutation, draw or present may precede validation.
+7. Keep composite offset/tag/UTF-8/bitmap validation separate. The new
+   finite-span table is additive; it does not replace nested arena validation.
+
+### 69.5 Minimum paired fixture matrix
+
+For every declared scalar kind and every field family, construct byte-exact
+valid and invalid fixtures. For every float span, test a finite normal value,
+the largest/smallest finite representable values where meaningful, NaN,
+positive infinity and negative infinity. For repeated records, corrupt the
+first, middle and last record independently. For optional fields, test both
+count=0 (no bytes/no scan) and count=1. For mixed entity/weather/PackInputs
+records, set all integer-only regions to bit patterns that would be NaN or
+infinity if misread as floats, and verify the frame remains accepted; then
+inject NaN/±Inf into each declared float region and verify rejection.
+
+The same serialized packet corpus must be consumed by:
+- Rust `FrameArena::new` tests;
+- native C++ `validate_frame` tests;
+- the exported Rust-to-C++ validation bridge test.
+
+For each malformed packet, assert the same `NonFinite` error and field ID
+from Rust and C++, and assert the Runtime has not called clear/upload/draw/
+present. Add schema coverage checks proving every float-bearing top-level
+field is declared and every declared span is in-bounds. Add a negative
+checker fixture that deliberately changes one offset/stride and must fail.
+Keep the existing descriptor, composite, field-order, ABI layout and
+encoder 1..71 exactly-once checks.
+
+### 69.6 Current CI evidence after the §68 discovery
+
+The latest checked runs on this branch are:
+
+- Native renderer run **49049290000**: success. The job completed NDK
+  configuration/compile of the native ARMv7 GLES2 library, GLSL ES 1.00
+  compile, Frame metadata checks, native ABI/overlay/texture checks, HUD
+  allocation limits, terrain shader contract, Frame descriptor/fail-closed
+  tests, glint and LOD tests.
+- Audit closure run **49049290036**: audit-closure success. Its static
+  inventory, pinned Frame types, WGSL entry points/bindings, shader interface,
+  Frame metadata and patcher idempotence steps passed. Its separate
+  `armv7-api22` job was **skipped**.
+
+The source branch at the time of this check contains the §68 finite-value
+gap; neither green run executes the §69 finite-span algorithm or its paired
+fixtures. These results must not be reported as proof that the Frame
+validator rejects NaN/±Inf in every float-bearing field.
+
+### 69.7 Audit closure decision
+
+The byte-offset investigation is now complete and the exact finite-span
+replacement map is specified. The following are still open implementation
+gates, not missing audit prose:
+
+- schema metadata and generated Rust/C++ finite-span tables;
+- matching `NonFinite` errors and unaligned-safe scanners;
+- Rust/native shared malformed fixture matrix and pre-GL side-effect proof;
+- actual ARMv7/API22 Rust encoder and full cdylib cross-compile;
+- native Frame consumer and full vanilla pass graph;
+- Game/Loading owner transfer, complete feature parity and real device
+  acceptance.
+
+Therefore the **source inventory and replacement specification are complete
+for the inspected scope**, but the **GLES2 migration is not complete and is
+not yet safe to switch on**. Do not remove the fail-closed Loading → Game
+guard, publish a playable claim, or claim Philips/Mali-450 validation until
+all gates above pass.
