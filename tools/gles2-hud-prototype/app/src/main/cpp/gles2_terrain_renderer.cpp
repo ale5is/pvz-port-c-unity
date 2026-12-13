@@ -1413,7 +1413,7 @@ void Gles2TerrainRenderer::clear_sections() {
     for (const auto& entry : lods_) resident_bytes_ += entry.second.byte_size;
 }
 
-void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_position[3],
+void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
                                          float max_distance, bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
@@ -1426,12 +1426,16 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         std::snprintf(error_, sizeof(error_), "Terrain renderer or draw parameters are not initialized");
         return;
     }
-    const auto finite_values = [](const float* values, std::size_t count) {
+    const auto finite_floats = [](const float* values, std::size_t count) {
         return std::all_of(values, values + count,
                            [](float value) { return std::isfinite(value); });
     };
-    if (!finite_values(mvp, 16) || !finite_values(camera_position, 3) ||
-        !finite_values(fog_color, 4) || !finite_values(fog_range, 4) ||
+    const auto finite_doubles = [](const double* values, std::size_t count) {
+        return std::all_of(values, values + count,
+                           [](double value) { return std::isfinite(value); });
+    };
+    if (!finite_floats(mvp, 16) || !finite_doubles(camera_position, 3) ||
+        !finite_floats(fog_color, 4) || !finite_floats(fog_range, 4) ||
         !std::isfinite(max_distance)) {
         std::snprintf(error_, sizeof(error_), "Terrain draw parameters must contain only finite values");
         return;
@@ -1462,52 +1466,57 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         std::snprintf(error_, sizeof(error_), "Visible GLES2 section scratch list exceeds the vector allocation limit");
         return;
     }
-    constexpr float kSectionCullRadius = 13.85640646f;
-    const float max_cull_distance = max_distance > 0.0f ? max_distance + kSectionCullRadius : 0.0f;
-    const float max_distance_squared = max_cull_distance * max_cull_distance;
-    constexpr float kSectionSize = 16.0f;
+    constexpr double kSectionCullRadius = 13.85640646;
+    const double max_cull_distance = max_distance > 0.0f
+        ? static_cast<double>(max_distance) + kSectionCullRadius : 0.0;
+    const double max_distance_squared = max_cull_distance * max_cull_distance;
+    constexpr double kSectionSize = 16.0;
+    const float relative_camera[3] = {0.0f, 0.0f, 0.0f};
     for (const auto& entry : sections_) {
-        const float origin[3] = {
-            static_cast<float>(entry.first[0]) * kSectionSize,
-            static_cast<float>(entry.first[1]) * kSectionSize,
-            static_cast<float>(entry.first[2]) * kSectionSize
+        // Keep world coordinates in double until after subtracting the f64 Frame camera.
+        const double world_origin[3] = {
+            static_cast<double>(entry.first[0]) * kSectionSize,
+            static_cast<double>(entry.first[1]) * kSectionSize,
+            static_cast<double>(entry.first[2]) * kSectionSize
         };
-        const float dx = origin[0] + 8.0f - camera_position[0];
-        const float dy = origin[1] + entry.second.center_y - camera_position[1];
-        const float dz = origin[2] + 8.0f - camera_position[2];
-        const float distance_squared = dx * dx + dy * dy + dz * dz;
-        if (max_distance_squared > 0.0f &&
+        const double dx = world_origin[0] + 8.0 - camera_position[0];
+        const double dy = world_origin[1] + entry.second.center_y - camera_position[1];
+        const double dz = world_origin[2] + 8.0 - camera_position[2];
+        const double distance_squared = dx * dx + dy * dy + dz * dz;
+        if (max_distance_squared > 0.0 &&
             distance_squared > max_distance_squared) continue;
         const float relative_origin[3] = {
-            origin[0] - camera_position[0],
-            origin[1] - camera_position[1],
-            origin[2] - camera_position[2],
+            static_cast<float>(world_origin[0] - camera_position[0]),
+            static_cast<float>(world_origin[1] - camera_position[1]),
+            static_cast<float>(world_origin[2] - camera_position[2]),
         };
         if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
-        // Keep the absolute origin for the shader's world-space fog distance;
-        // only clip-space culling uses the camera-relative origin.
-        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first, 0u, 0u, false});
+        // Store camera-relative origins for clip-space draws; shader fog distance
+        // is the length of the same camera-relative vertex position.
+        visible.push_back({distance_squared, &entry.second,
+                           {relative_origin[0], relative_origin[1], relative_origin[2]},
+                           entry.first, 0u, 0u, false});
     }
 
     // Horizon TileKey is {x, z, level}; its world origin is
     // {x * (16 << level), 0, z * (16 << level)}.
     for (const auto& entry : lods_) {
-        const float tile_size = 16.0f * static_cast<float>(1u << entry.first[2]);
-        const float origin[3] = {
-            static_cast<float>(entry.first[0]) * tile_size,
-            0.0f,
-            static_cast<float>(entry.first[1]) * tile_size
+        const double tile_size = 16.0 * static_cast<double>(1u << entry.first[2]);
+        const double world_origin[3] = {
+            static_cast<double>(entry.first[0]) * tile_size,
+            0.0,
+            static_cast<double>(entry.first[1]) * tile_size
         };
-        const float dx = origin[0] + tile_size * 0.5f - camera_position[0];
-        const float dy = origin[1] + entry.second.center_y - camera_position[1];
-        const float dz = origin[2] + tile_size * 0.5f - camera_position[2];
-        const float distance_squared = dx * dx + dy * dy + dz * dz;
-        if (max_distance_squared > 0.0f &&
+        const double dx = world_origin[0] + tile_size * 0.5 - camera_position[0];
+        const double dy = world_origin[1] + entry.second.center_y - camera_position[1];
+        const double dz = world_origin[2] + tile_size * 0.5 - camera_position[2];
+        const double distance_squared = dx * dx + dy * dy + dz * dz;
+        if (max_distance_squared > 0.0 &&
             distance_squared > max_distance_squared) continue;
         const float relative_origin[3] = {
-            origin[0] - camera_position[0],
-            origin[1] - camera_position[1],
-            origin[2] - camera_position[2],
+            static_cast<float>(world_origin[0] - camera_position[0]),
+            static_cast<float>(world_origin[1] - camera_position[1]),
+            static_cast<float>(world_origin[2] - camera_position[2]),
         };
         if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
         const std::uint32_t fade_code = entry.second.lod_dying
@@ -1515,7 +1524,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
                 static_cast<std::uint8_t>(entry.first[2]), lod_now)
             : Gles2LodFade::fade_in(entry.second.lod_shown_at,
                 static_cast<std::uint8_t>(entry.first[2]), lod_now);
-        visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]},
+        visible.push_back({distance_squared, &entry.second,
+                           {relative_origin[0], relative_origin[1], relative_origin[2]},
                            entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2]), true});
     }
 
