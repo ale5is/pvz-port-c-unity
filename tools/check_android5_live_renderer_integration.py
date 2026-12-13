@@ -578,6 +578,8 @@ else:
         "Some(\"the configured per-section chunk fade-in transition\")",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
+        "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12))",
+        'Some("world End portal or crumbling material overlays (Frame fields 61–62)")',
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "entity_quad_metadata_is_valid",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",

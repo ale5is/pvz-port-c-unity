@@ -2402,6 +2402,10 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
         {
             Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
+        } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12)) {
+            // End portal overlays 9/10 and breaking overlays 11/12 consume Frame fields 61/62.
+            // Keep them fail-closed until the world portal and crumbling passes are implemented.
+            Some("world End portal or crumbling material overlays (Frame fields 61–62)")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
