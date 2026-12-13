@@ -254,7 +254,7 @@ def main() -> None:
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
     normalized_document = re.sub(r"\s+", " ", document)
-    if "the audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not" not in normalized_document.lower():
+    if "the audit specification is closed; the gles2 gameplay migration and target-device acceptance are not" not in normalized_document.lower():
         fail("document lost the explicit audit-closure versus implementation-readiness boundary")
     if not re.search(r"implementation readiness remains open", document, re.I):
         fail("document no longer distinguishes implementation readiness from audit closure")
