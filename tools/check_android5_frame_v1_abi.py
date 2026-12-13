@@ -281,11 +281,29 @@ def main() -> None:
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
+    for marker in (
+        "decode_frame_v1_f32(&native_frame_fields[35], 36)",
+        "decode_frame_v1_f32(&native_frame_fields[36], 37)",
+        "decode_frame_v1_bool32(&native_frame_fields[37], 38)",
+        "decode_frame_v1_bool32(&native_frame_fields[22], 23)",
+        "decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)",
+        "frame_glint_alpha, frame_glint_ticks",
+        "frame_nether_lighting",
+        "if frame_end_sky",
+        "if let Some(uv) = frame_end_sky_sprite",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Frame v1 scalar field consumer is missing {marker}")
     frame_abi_source = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     for marker in (
         "pub fn decode_entity_vertices(",
         "const STRIDE: usize = 44;",
         "pub fn decode_dynamic_lights(",
+        "pub fn decode_f32_scalar(",
+        "pub fn decode_bool32(",
+        "pub fn decode_optional_f32x4(",
+        "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
+        "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
         "const STRIDE: usize = 16;",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
         "entity_vertex_decoder_rejects_wrong_count_and_truncated_records",
@@ -303,7 +321,7 @@ def main() -> None:
         "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
-        "frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,",
+        "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
 
 
         "else if frame.hud.blur_at != 0",
