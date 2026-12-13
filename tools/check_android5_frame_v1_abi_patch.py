@@ -39,6 +39,9 @@ float_bearing = {
 }
 expected_table_ids = float_bearing - nested_ids
 actual_table_ids = {int(field_id) for field_id in finite}
+actual_span_count = sum(len(entry.get("spans", [])) for entry in finite.values())
+if finite.get("field_count") != len(finite) or finite.get("span_count") != actual_span_count:
+    raise SystemExit("Frame v1 finite-span field/span count metadata mismatch")
 if actual_table_ids != expected_table_ids:
     raise SystemExit(
         "Finite-span schema coverage mismatch: "
