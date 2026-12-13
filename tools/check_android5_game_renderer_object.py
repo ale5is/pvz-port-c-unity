@@ -26,7 +26,7 @@ required = {
     "The Game backend interface includes backend-specific LOD distance policy": "fn lod_distance_capped(&self, distance: u32) -> u32;" in game,
     "WGPU implements the section/layout operation": "Renderer::clear_sections(self, layout);" in game,
     "WGPU implements the LOD distance operation": "Renderer::lod_distance_capped(self, distance)" in game,
-    "The pinned Game renderer success branch boxes the WGPU fallback exactly once": game.count("self.renderer = Some(Box::new(r));") == 1 and "self.renderer = Some(r);" not in game,
+    "The pinned Game renderer success branches box the WGPU fallback exactly twice": game.count("self.renderer = Some(Box::new(r));") == 2 and "self.renderer = Some(r);" not in game,
     "The boxed Game renderer is constructed only after the native handoff guard": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
     "Loading handoff boxes the WGPU fallback": "game.renderer = Some(Box::new(renderer));" in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
