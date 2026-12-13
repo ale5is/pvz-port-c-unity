@@ -1292,6 +1292,22 @@ mod tests {{
             }}
             let valid = vec![0u8; stride];
             assert_eq!(validate_finite_spans(field_id, &valid, 1, stride as u32), Ok(()));
+            let mut max_finite = vec![0u8; stride];
+            for element_offset in (offset as usize..(offset + width) as usize).step_by(scalar) {
+                if scalar == 4 {
+                    max_finite[element_offset..element_offset + 4]
+                        .copy_from_slice(&f32::MAX.to_le_bytes());
+                } else {
+                    max_finite[element_offset..element_offset + 8]
+                        .copy_from_slice(&f64::MAX.to_le_bytes());
+                }
+            }
+            assert_eq!(
+                validate_finite_spans(field_id, &max_finite, 1, stride as u32),
+                Ok(()),
+                "field {} must accept maximum finite values",
+                field_id
+            );
         }}
     }}
 
