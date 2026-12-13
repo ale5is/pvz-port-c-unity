@@ -1,7 +1,3 @@
-[submodule "upstream/horizon-078"]
-	path = upstream/horizon-078
-	url = https://github.com/horizon-rust/horizon.git
-
 [submodule "sources/jade-horizon"]
 	path = sources/jade-horizon
 	url = https://github.com/Joeypc6/Jade-Horizon.git

@@ -14,3 +14,7 @@
 
 ## Límite
 Los manifiestos copiados son fuentes de referencia. Todavía falta importar el código completo, recursos nativos de Opus y dependencias.
+
+## Horizon 0.7.8 vendorizado
+
+El árbol completo de Horizon Android 0.7.8 está copiado en `upstream/horizon-078/` desde el commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. Se conserva el LICENSE upstream. El código se mantiene como fuente vendorizada para aplicar los parches GLES2 y compilar ARMv7/API 22.
