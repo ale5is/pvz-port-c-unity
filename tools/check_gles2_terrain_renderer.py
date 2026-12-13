@@ -865,7 +865,7 @@ for item in [
     "!finite_values(mvp, 16)",
     "!finite_values(camera_position, 3)",
     "!finite_values(fog_color, 4)",
-    "!finite_values(fog_range, 2)",
+    "!finite_values(fog_range, 4)",
     "!std::isfinite(max_distance)",
     "Terrain draw parameters must contain only finite values",
 ]:
