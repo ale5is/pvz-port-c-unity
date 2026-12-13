@@ -493,6 +493,19 @@ public:
         return true;
     }
 
+    template <typename T>
+    bool read_composite_header(
+        FrameFieldId id, std::uint32_t expected_value_type, T* output) const noexcept {
+        static_assert(std::is_trivially_copyable_v<T>, "Composite header must be trivially copyable");
+        if (!output) return false;
+        const std::uint8_t* arena = nullptr;
+        std::uint32_t arena_bytes = 0u;
+        if (!read_composite(id, expected_value_type, &arena, &arena_bytes) ||
+            sizeof(T) > arena_bytes) return false;
+        std::memcpy(output, arena, sizeof(T));
+        return true;
+    }
+
     // Resolves an offset/count pair inside a previously validated composite
     // arena. The caller supplies the schema stride for the selected nested
     // record; every arithmetic operation and the final byte range are checked.
