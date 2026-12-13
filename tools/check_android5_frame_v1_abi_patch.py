@@ -77,12 +77,12 @@ for field_id_text, entry in sorted(finite.items(), key=lambda item: int(item[0])
     for span in entry["spans"]:
         scalar_bytes = 4 if span["kind"] == "f32" else 8
         schema_spans.append((int(field_id_text), span["offset"], span["width"], scalar_bytes))
-header_block = re.search(r"kFiniteSpans\\[\\] = \\{(.*?)\\};", native_header, re.S)
+header_block = re.search(r"kFiniteSpans\[\] = \{(.*?)\};", native_header, re.S)
 if not header_block:
     raise SystemExit("Native Frame v1 finite-span table is missing")
 native_spans = [
     tuple(map(int, values))
-    for values in re.findall(r"\\{(\\d+)u, (\\d+)u, (\\d+)u, (\\d+)u\\}", header_block.group(1))
+    for values in re.findall(r"\{(\d+)u, (\d+)u, (\d+)u, (\d+)u\}", header_block.group(1))
 ]
 if native_spans != schema_spans:
     raise SystemExit("Native C++ finite-span table differs from canonical JSON schema")
