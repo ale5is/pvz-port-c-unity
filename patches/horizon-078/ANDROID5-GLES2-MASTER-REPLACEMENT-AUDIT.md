@@ -5699,3 +5699,67 @@ Frame submit/pass graph, single-owner Game integration and physical device
 acceptance have not passed. Keep the Loading → Game guard. Do not build or
 publish a playable APK as part of this audit.
 
+
+
+## 81. Optional scalar Frame v1 decoding — implemented source and regression fixture (2026-12-13)
+
+This increment adds a concrete decoder primitive required by the native Frame
+consumer. It is source code, not a proposed interface.
+
+**Changed files**
+
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`
+  — `FrameViewV1::read_optional_scalar_typed<T>`.
+- `tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp`
+  — absent, present, malformed-count and stale-output regression cases.
+
+The method accepts only schema-declared optional fields, checks the field's
+value-type tag, stride and element tag, and treats absence as exactly
+`count=0, payload_bytes=0, data=nullptr`. Presence must be exactly one
+element with an exact `sizeof(T)` payload. It clears both caller outputs
+before any validation, so a failed read cannot leak the previous frame's
+optional value.
+
+Exact implementation:
+
+```cpp
+template <typename T>
+bool read_optional_scalar_typed(
+    FrameFieldId id, std::uint32_t expected_value_type,
+    T* output, bool* present) const noexcept {
+    static_assert(std::is_trivially_copyable_v<T>,
+                  "Optional scalar must be trivially copyable");
+    if (output) *output = T{};
+    if (present) *present = false;
+    if (!output || !present) return false;
+    const auto numeric_id = static_cast<std::uint32_t>(id);
+    const auto* value = field(id);
+    if (!value || numeric_id == 0u || numeric_id > kFieldCount ||
+        !kOptionalFields[numeric_id] ||
+        value->value_type != expected_value_type ||
+        kExpectedValueTypes[numeric_id] != expected_value_type ||
+        value->payload.element_stride != sizeof(T) ||
+        value->payload.element_type != expected_value_type) return false;
+    if (value->payload.element_count == 0u) {
+        if (value->payload.payload_bytes != 0u ||
+            value->payload.data != nullptr) return false;
+        return true;
+    }
+    if (value->payload.element_count != 1u ||
+        value->payload.payload_bytes != sizeof(T) ||
+        !value->payload.data) return false;
+    std::memcpy(output, value->payload.data, sizeof(T));
+    *present = true;
+    return true;
+}
+```
+
+The fixture exercises the optional `water_plane` field (ID 18): absent
+value, present `63.25f`, invalid two-element descriptor, and output clearing
+after the invalid read. The exact native C++ test is in the file listed above.
+
+**Proof boundary:** the source files were committed, but this turn did not
+produce a successful native test run for these new cases. This decoder
+primitive does not implement the native full-frame submit, pass graph, or
+Loading → Game transfer. The eight blockers in §79.4 and the incomplete
+migration status in §80.10 remain open; keep the fail-closed guard.
