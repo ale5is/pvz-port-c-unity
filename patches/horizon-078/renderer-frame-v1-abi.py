@@ -758,6 +758,13 @@ fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameE
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
 }}
 
+fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Result<u32, FrameError> {{
+    let count_u32 = checked_wire_count(count)?;
+    let bytes = checked_wire_bytes(count, stride)?;
+    reserve_wire_bytes(out, bytes)?;
+    Ok(count_u32)
+}}
+
 #[cfg(any(target_os = "android", test))]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     let hud = frame.hud;
@@ -1201,13 +1208,17 @@ pub fn encode_frame(
     fields.push(OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?);
     fields.push(OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?);
     // 29..34 outlines and debug geometry
-    bytes.clear(); for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    fields.push(OwnedFrameField::new(29, frame.outline.len() as u32, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;
+    for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(29, outline_count, std::mem::take(&mut bytes))?);
     fields.push(OwnedFrameField::new(30, 1, u32::from(frame.outline_after_terrain).to_le_bytes().to_vec())?);
     fields.push(OwnedFrameField::new(31, 1, u32::from(frame.outline_high_contrast).to_le_bytes().to_vec())?);
     for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {{
-        bytes.clear(); for line in lines {{ for x in line {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-        fields.push(OwnedFrameField::new(id, lines.len() as u32, std::mem::take(&mut bytes))?);
+        bytes.clear();
+        let count = reserve_wire_records(&mut bytes, lines.len(), 32)?;
+        for line in lines {{ for x in line {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+        fields.push(OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?);
     }}
     // 35 HUD
     fields.push(OwnedFrameField::new(35, 1, encode_hud(frame)?)?);
@@ -1217,44 +1228,60 @@ pub fn encode_frame(
     fields.push(OwnedFrameField::new(38, 1, u32::from(frame.nether_lighting).to_le_bytes().to_vec())?);
     // 39..46 entities, weather and dynamic lighting
     for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {{
-        bytes.clear(); for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        fields.push(OwnedFrameField::new(id, vertices.len() as u32, std::mem::take(&mut bytes))?);
+        bytes.clear();
+        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
+        for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
+        fields.push(OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?);
     }}
     bytes.clear();
+    let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;
     for span in frame.entity_spans {{
         bytes.extend_from_slice(&span.start.to_le_bytes()); bytes.extend_from_slice(&span.stage.to_le_bytes());
         bytes.extend_from_slice(&span.id.to_le_bytes());
         for flag in [span.translucent, span.hidden, span.player, span.emissive] {{ bytes.extend_from_slice(&u32::from(flag).to_le_bytes()); }}
     }}
-    fields.push(OwnedFrameField::new(41, frame.entity_spans.len() as u32, std::mem::take(&mut bytes))?);
-    bytes.clear(); for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
-    fields.push(OwnedFrameField::new(42, frame.weather.len() as u32, std::mem::take(&mut bytes))?);
+    fields.push(OwnedFrameField::new(41, entity_span_count, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;
+    for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
+    fields.push(OwnedFrameField::new(42, weather_count, std::mem::take(&mut bytes))?);
     fields.push(OwnedFrameField::new(43, 1, frame.weather_time.values.iter().flat_map(|v| v.to_le_bytes()).collect())?);
-    bytes.clear(); for v in frame.dynamic_lights {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    fields.push(OwnedFrameField::new(44, frame.dynamic_lights.len() as u32, std::mem::take(&mut bytes))?);
-    bytes.clear(); for v in frame.colored_lights {{ for row in v {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }} }}
-    fields.push(OwnedFrameField::new(45, frame.colored_lights.len() as u32, std::mem::take(&mut bytes))?);
-    bytes.clear(); for v in frame.emissive_layers {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    fields.push(OwnedFrameField::new(46, frame.emissive_layers.len() as u32, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?;
+    for v in frame.dynamic_lights {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(44, dynamic_light_count, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;
+    for v in frame.colored_lights {{ for row in v {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }} }}
+    fields.push(OwnedFrameField::new(45, colored_light_count, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;
+    for v in frame.emissive_layers {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(46, emissive_layer_count, std::mem::take(&mut bytes))?);
     // 47 clouds, 48 lightning
     let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
     fields.push(OwnedFrameField::new(47, cloud_count, cloud_bytes)?);
     fields.push(OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?);
     // 49..55 entity render groups and hand FOV
     for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {{
-        bytes.clear(); for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        fields.push(OwnedFrameField::new(id, vertices.len() as u32, std::mem::take(&mut bytes))?);
+        bytes.clear();
+        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
+        for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
+        fields.push(OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?);
     }}
     let star_bytes = frame.stars.map(|(matrix, brightness)| {{
         let mut out = matrix.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         out.extend_from_slice(&brightness.to_le_bytes()); out
     }}).unwrap_or_default();
     fields.push(OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)?);
-    bytes.clear(); for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
-    fields.push(OwnedFrameField::new(54, frame.hand.len() as u32, std::mem::take(&mut bytes))?);
+    bytes.clear();
+    let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
+    for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
+    fields.push(OwnedFrameField::new(54, hand_count, std::mem::take(&mut bytes))?);
     fields.push(OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?);
     // 56 screen quads
     bytes.clear();
+    let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;
     for quad in frame.screen {{
         for vertex in &quad.vertices {{
             for x in vertex.pos {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
@@ -1265,7 +1292,7 @@ pub fn encode_frame(
         let blend = match quad.blend {{ crate::screen_effects::Blend::Alpha => 0u32, crate::screen_effects::Blend::Vignette => 1u32 }};
         bytes.extend_from_slice(&blend.to_le_bytes()); bytes.extend_from_slice(&quad.sampling.to_le_bytes());
     }}
-    fields.push(OwnedFrameField::new(56, frame.screen.len() as u32, std::mem::take(&mut bytes))?);
+    fields.push(OwnedFrameField::new(56, screen_count, std::mem::take(&mut bytes))?);
     // 57 shader-pack uniforms
     bytes.clear();
     let pack = &frame.pack;
