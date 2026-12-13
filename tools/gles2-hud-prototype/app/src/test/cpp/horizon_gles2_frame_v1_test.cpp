@@ -403,7 +403,8 @@ int main() {
     assert(view.read_optional_value_typed(
         FrameFieldId::EndSkySprite, kExpectedValueTypes[24],
         &decoded_end_sky, &end_sky_present));
-    assert(!end_sky_present && decoded_end_sky == std::array<float, 4>{});
+    const std::array<float, 4> zero_end_sky{};
+    assert(!end_sky_present && decoded_end_sky == zero_end_sky);
     fields[23].payload.element_count = 1u;
     fields[23].payload.payload_bytes = sizeof(expected_end_sky);
     fields[23].payload.data = payload;
