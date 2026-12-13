@@ -68,6 +68,9 @@ pub struct Gles2HudFrame<'a> {
     pub glint_alpha: f32,
     pub game_time: f32,
     pub blur_at: u32,
+    /// True when the active resource pack supplies a custom core/text shader
+    /// that the current native HUD pipeline cannot execute.
+    pub has_custom_text_shader: bool,
     pub end_portal: EndPortalFill,
     pub atlas_width: u32,
     pub atlas_height: u32,
@@ -193,6 +196,7 @@ pub fn prepare_animated<'a>(
         glint_alpha: batch.glint_alpha,
         game_time: batch.game_time,
         blur_at: batch.blur_at,
+        has_custom_text_shader: atlas.text_shader.is_some(),
         end_portal: batch.end_portal,
         atlas_width: atlas.width,
         atlas_height: atlas.height,
@@ -247,6 +251,7 @@ mod tests {
         assert_eq!(frame.vertices[0].depth, 0.5);
         assert_eq!(frame.vertices[0].glint_uv, [0.125, 0.875]);
         assert_eq!(frame.vertices[0].text, 1.0);
+        assert_eq!(frame.has_custom_text_shader, atlas.text_shader.is_some());
     }
 
     #[test]
