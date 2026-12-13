@@ -1605,7 +1605,7 @@ if "GLES2 context changed before presentation; redraw the complete frame on the 
     blockers.append("HUD-only EGL presentation can swap a frame invalidated by context recovery")
 if "update_lightmap_from_frame" not in native_build or "gles2_lightmap::build(" not in native_build:
     blockers.append("GLES2 runtime cannot derive its lightmap from decoded Frame v1 sky/light fields")
-for marker in ("darkness: [f32; 2]", "night_vision: f32", "block_flicker: f32", "boss_darken: f32", "sky: &horizon_client_render::environment::Sky"):
+for marker in ("darkness: [f32; 2]", "darkness[0]", "night_vision: f32", "block_flicker: f32", "boss_darken: f32", "sky: &horizon_client_render::environment::Sky"):
     if marker not in native_build:
         blockers.append("Frame-driven GLES2 lightmap omits " + marker)
 for marker in ("sky.sky_light_factor", "sky.sky_light_color", "sky.block_light_tint", "sky.ambient_light_color", "pixels.fill(255)"):
