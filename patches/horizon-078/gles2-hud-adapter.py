@@ -90,6 +90,10 @@ pub struct Gles2HudFrame<'a> {
     pub animation_states: Vec<(usize, (usize, usize, u32))>,
     /// Owns the pixel buffers referenced by animated entries in patches.
     _animation_pixels: Vec<(crate::hud::Rect, Vec<u8>)>,
+    /// Owns Frame v1-decoded glyph pixels referenced by base patch entries.
+    _frame_v1_patches: Vec<crate::font::Patch>,
+    /// Keeps the original animation buffers alive when a Frame v1 batch is rebound.
+    _animation_source: Option<&'a Vec<(crate::hud::Rect, Vec<u8>)>>,
 }
 
 fn convert_blend(mode: Blend, range: std::ops::Range<u32>) -> Gles2DrawRun {
@@ -218,7 +222,144 @@ pub fn prepare_animated<'a>(
         patches,
         animation_states,
         _animation_pixels: animation_pixels,
+        _frame_v1_patches: Vec::new(),
+        _animation_source: None,
     }
+}
+
+
+/// Rebuild the submitted draw stream from the validated Frame v1 HUD payload.
+/// The atlas remains borrowed from the prepared template; animated patch pixels
+/// stay alive through _animation_source while decoded base glyphs are owned here.
+pub fn rebind_frame_v1<'a, 'b>(
+    batch: HudBatch,
+    template: &'a Gles2HudFrame<'b>,
+) -> Result<Gles2HudFrame<'a>, String>
+where
+    'b: 'a,
+{
+    if !batch.inline_profiles.is_empty() {
+        return Err("Frame v1 HUD cannot resolve inline player profiles".to_owned());
+    }
+    let (width, height, scale) = (batch.width, batch.height, batch.scale);
+    if !width.is_finite() || !height.is_finite() || !scale.is_finite()
+        || width <= 0.0 || height <= 0.0 || scale <= 0.0
+        || !batch.glint_alpha.is_finite() || !batch.game_time.is_finite()
+        || !batch.end_portal.game_time.is_finite()
+        || batch.end_portal.sprites.iter().flatten().any(|value| !value.is_finite())
+    {
+        return Err("Frame v1 HUD contains invalid dimensions or time values".to_owned());
+    }
+
+    let vertex_count = u32::try_from(batch.vertices.len())
+        .map_err(|_| "Frame v1 HUD vertex count exceeds u32".to_owned())?;
+    if batch.blur_at > vertex_count {
+        return Err("Frame v1 HUD blur boundary exceeds the vertex stream".to_owned());
+    }
+
+    let mut runs = Vec::new();
+    runs.try_reserve_exact(batch.blends.len().saturating_add(1))
+        .map_err(|_| "Not enough memory to allocate Frame v1 HUD draw runs".to_owned())?;
+    let mut wire_blends = Vec::new();
+    wire_blends.try_reserve_exact(batch.blends.len())
+        .map_err(|_| "Not enough memory to allocate Frame v1 HUD blend records".to_owned())?;
+    let mut cursor = 0u32;
+    for (range, mode) in &batch.blends {
+        if range.start >= range.end || range.end > vertex_count || range.start < cursor {
+            return Err("Frame v1 HUD blend ranges overlap or exceed the vertex stream".to_owned());
+        }
+        if range.start > cursor {
+            runs.push(convert_blend(Blend::Alpha, cursor..range.start));
+        }
+        let run = convert_blend(*mode, range.clone());
+        runs.push(run);
+        wire_blends.push(run);
+        cursor = range.end;
+    }
+    if cursor < vertex_count {
+        runs.push(convert_blend(Blend::Alpha, cursor..vertex_count));
+    }
+
+    let mut vertices = Vec::new();
+    vertices.try_reserve_exact(batch.vertices.len())
+        .map_err(|_| "Not enough memory to allocate Frame v1 HUD vertices".to_owned())?;
+    vertices.extend(batch.vertices.into_iter().map(|vertex| Gles2HudVertex {
+        position: vertex.pos,
+        uv: vertex.uv,
+        color: vertex.color.to_le_bytes(),
+        depth: vertex.depth,
+        glint_uv: vertex.glint_uv,
+        text: if vertex.text == 0 { 0.0 } else { 1.0 },
+    }));
+
+    let frame_v1_patches = batch.patches;
+    if frame_v1_patches.len() > template.patches.len() {
+        return Err("Frame v1 HUD base patch count exceeds the prepared patch stream".to_owned());
+    }
+    let animated_count = template.patches.len() - frame_v1_patches.len();
+    let total_patch_count = frame_v1_patches.len().checked_add(animated_count)
+        .ok_or_else(|| "Frame v1 HUD patch count overflow".to_owned())?;
+    let mut patches = Vec::new();
+    patches.try_reserve_exact(total_patch_count)
+        .map_err(|_| "Not enough memory to allocate Frame v1 HUD patch references".to_owned())?;
+    for patch in &frame_v1_patches {
+        if patch.width == 0 || patch.height == 0 {
+            return Err("Frame v1 HUD contains an empty glyph patch".to_owned());
+        }
+        let x_end = patch.x.checked_add(patch.width)
+            .ok_or_else(|| "Frame v1 HUD glyph patch x extent overflow".to_owned())?;
+        let y_end = patch.y.checked_add(patch.height)
+            .ok_or_else(|| "Frame v1 HUD glyph patch y extent overflow".to_owned())?;
+        let expected_bytes = (patch.width as usize).checked_mul(patch.height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Frame v1 HUD glyph pixel count overflow".to_owned())?;
+        if x_end > template.atlas_width || y_end > template.atlas_height
+            || patch.rgba.len() != expected_bytes
+        {
+            return Err("Frame v1 HUD glyph patch exceeds atlas bounds or has a bad byte count".to_owned());
+        }
+        patches.push(Gles2HudPatch {
+            x: patch.x,
+            y: patch.y,
+            width: patch.width,
+            height: patch.height,
+            rgba: patch.rgba.as_ptr(),
+        });
+    }
+    patches.extend_from_slice(&template.patches[frame_v1_patches.len()..]);
+
+    let mut animation_states = Vec::new();
+    animation_states.try_reserve_exact(template.animation_states.len())
+        .map_err(|_| "Not enough memory to retain HUD animation states".to_owned())?;
+    animation_states.extend_from_slice(&template.animation_states);
+
+    Ok(Gles2HudFrame {
+        width,
+        height,
+        scale,
+        glint_alpha: batch.glint_alpha,
+        game_time: batch.game_time,
+        blur_at: batch.blur_at,
+        has_custom_text_shader: template.has_custom_text_shader,
+        end_portal: batch.end_portal,
+        atlas_width: template.atlas_width,
+        atlas_height: template.atlas_height,
+        atlas_rgba: template.atlas_rgba,
+        glint_width: template.glint_width,
+        glint_height: template.glint_height,
+        glint_rgba: template.glint_rgba,
+        glint_armor_width: template.glint_armor_width,
+        glint_armor_height: template.glint_armor_height,
+        glint_armor_rgba: template.glint_armor_rgba,
+        vertices,
+        runs,
+        wire_blends,
+        patches,
+        animation_states,
+        _animation_pixels: Vec::new(),
+        _frame_v1_patches: frame_v1_patches,
+        _animation_source: Some(&template._animation_pixels),
+    })
 }
 
 #[cfg(test)]
