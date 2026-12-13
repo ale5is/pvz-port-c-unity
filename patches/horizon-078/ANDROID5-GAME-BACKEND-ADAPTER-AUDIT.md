@@ -12,6 +12,8 @@ The renderer extraction work has a useful backend-neutral shape:
 
 The legacy generic contracts still do not match Runtime. A separate native-only contract and concrete Runtime adapters have now been added by `gles2-native-stream-adapter.py`; that is a real adapter boundary, but it is not yet the composite Game backend and does not migrate Game's streaming loop.
 
+The C bridge now exposes `pavo_gles2_frame_v1_read_fields`: it binds the descriptor once, validates it, and fills a fixed 71-entry field-view table for native dispatch. The table contains only schema metadata and borrowed byte spans; it is not a typed `Frame` reconstruction, does not own payload memory, and does not imply any render pass is complete. The caller must keep the Rust `FrameArena` alive for the entire read/draw operation.
+
 ## Backend-neutral frame-family and native composite contracts
 
 The borrowed `HorizonFrameFamily` identity now lives in

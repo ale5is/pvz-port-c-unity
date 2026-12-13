@@ -47,6 +47,25 @@ for step_name in (
 native_build_lifecycle = read_repo("patches/horizon-078/gles2-native-build.py")
 egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp")
 native_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+native_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+frame_consumer_name = "pavo_gles2_frame_v1_read_fields"
+frame_consumer_start = native_bridge_cpp.find('extern "C" int ' + frame_consumer_name + "(")
+frame_consumer_end = native_bridge_cpp.find('extern "C" PavoGles2Handle* pavo_gles2_create()', frame_consumer_start)
+if frame_consumer_start < 0 or frame_consumer_end < 0 or frame_consumer_end <= frame_consumer_start:
+    blockers.append("Native Frame v1 batch field consumer is missing or cannot be isolated")
+else:
+    frame_consumer = native_bridge_cpp[frame_consumer_start:frame_consumer_end]
+    bind_at = frame_consumer.find("view.bind(frame, expected_window_generation)")
+    loop_at = frame_consumer.find("for (std::uint32_t id = 1u; id <= kFieldCount; ++id)")
+    if bind_at < 0 or loop_at < 0 or bind_at > loop_at:
+        blockers.append("Native Frame v1 consumer must validate/bind once before iterating its 71 fields")
+    if frame_consumer.count("view.bind(") != 1 or "view.read_field_bytes(" not in frame_consumer:
+        blockers.append("Native Frame v1 consumer must use one validated FrameViewV1 and its non-aliasing field reader")
+    for member in ("field_id", "value_type", "element_count", "element_stride", "element_type", "payload_bytes", "data"):
+        if f"destination.{member} = field.{member};" not in frame_consumer:
+            blockers.append("Native Frame v1 consumer drops field metadata: " + member)
+if "PavoGles2FrameFieldViewV1" not in native_bridge_header or frame_consumer_name not in native_bridge_header:
+    blockers.append("C ABI header does not expose the native Frame v1 field-view table")
 lifecycle_audit = "EGL suspend, context-loss and native-handle lifetime audit"
 if lifecycle_audit not in backend_adapter_audit:
     blockers.append("Android 5 backend audit omits the EGL suspend/context-loss lifecycle")
