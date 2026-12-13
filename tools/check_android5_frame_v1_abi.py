@@ -219,6 +219,15 @@ def main() -> None:
             raise SystemExit(f"native C++ Frame v1 regression coverage is missing {marker}")
 
     native_build = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+    shader_pack_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
+    for marker in (
+        "if picked.is_empty() {",
+        "return PackInputs::default();",
+        "biome: biome.map_or(-1, i32::from)",
+        "biome_known: biome.is_some()",
+    ):
+        if marker not in shader_pack_source:
+            raise SystemExit(f"Pinned shader-pack activity sentinel changed: {marker}")
     hud_adapter = (ROOT / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
     for marker in (
         "pub has_custom_text_shader: bool",
