@@ -5348,6 +5348,10 @@ successful call, including when one of the peer output arguments is null.
 Regression coverage checks wrong field types, invalid nested ranges and
 partially-null output argument lists.
 
+The HUD adapter also carries `HudBatch::blur_at`, but the native HUD draw ABI
+has no framebuffer-blur operation. Runtime now rejects a nonzero HUD blur
+boundary before frame clear, rather than silently dropping the background blur.
+
 The partial Game frame path also validates entity material metadata before
 clearing: each entity/additive/see-through batch must contain complete quads,
 all four vertices of each quad must carry one identical `layer`, and reserved
