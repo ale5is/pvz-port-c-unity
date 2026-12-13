@@ -61,7 +61,10 @@ if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
 for marker in (
-    "fn pavo_gles2_validate_frame_v1(",
+    "fn pavo_gles2_frame_v1_read_fields(",
+    "pub(crate) struct NativeFrameFieldViews<'frame>",
+    "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
+    "pub(crate) fn field(&self, field_id: u32)",
     "pub(crate) fn validate_frame_v1(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
