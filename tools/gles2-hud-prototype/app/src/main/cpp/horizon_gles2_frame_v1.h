@@ -127,6 +127,7 @@ enum class FrameError : std::uint32_t {
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
     FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite
 };
+static_assert(static_cast<std::uint32_t>(FrameError::NonFinite) == 16u, "FrameError ABI ordinal mismatch");
 
 struct FrameValidation {
     FrameError error;
