@@ -5357,6 +5357,12 @@ resource-pack `core/text` shader. Since the native HUD program does not execute
 that shader, Runtime rejects the frame before clear when it is present instead
 of rendering resource-pack text with the vanilla fallback shader.
 
+Runtime also detects active shader packs through the pinned `PackInputs`
+contract (`biome != 0` or `biome_known`), which is distinct from post-effect
+requests and entity spans. Since this partial backend does not execute shader
+pack terrain/entity stages or their uniforms, those frames now fail closed
+before clear instead of silently falling back to vanilla GLES2 rendering.
+
 The partial Game frame path also validates entity material metadata before
 clearing: each entity/additive/see-through batch must contain complete quads,
 all four vertices of each quad must carry one identical `layer`, and reserved
