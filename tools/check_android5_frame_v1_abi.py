@@ -354,6 +354,12 @@ def main() -> None:
         "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
         "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;",
         "checked_wire_counts_and_byte_lengths_reject_overflow_and_caps",
+        "pub fn decode_hud_batch_payload(bytes: &[u8])",
+        "hud_v1_nested(bytes, 0, 36)",
+        "hud_v1_nested(bytes, 20, 24)",
+        "hud_v1_nested(bytes, 28, 28)",
+        "hud_batch_decoder_owns_vertices_patches_and_blend_runs",
+        "hud_batch_decoder_rejects_truncated_misaligned_and_non_finite_payloads",
     ):
         if marker not in frame_abi_source:
             raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
