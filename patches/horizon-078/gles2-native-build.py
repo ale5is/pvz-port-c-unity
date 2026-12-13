@@ -2122,46 +2122,7 @@ impl Runtime {
     fn draw_end_sky(&mut self, uv: [f32; 4], mvp: &[f32; 16]) -> Result<(), String> {
         let rebuild = self.end_sky_cache.as_ref().map_or(true, |(old_uv, _)| *old_uv != uv);
         if rebuild {
-            let mut source = Vec::with_capacity(6 * 16 * 16 * 4);
-            let step = 200.0f32 / 16.0;
-            for face in 0..6 {
-                for a in 0..16 {
-                    for b in 0..16 {
-                        let x0 = -100.0 + step * a as f32;
-                        let z0 = -100.0 + step * b as f32;
-                        let x1 = x0 + step;
-                        let z1 = z0 + step;
-                        let corners = [
-                            (x0, z0, [uv[0], uv[1]]),
-                            (x0, z1, [uv[0], uv[3]]),
-                            (x1, z1, [uv[2], uv[3]]),
-                            (x1, z0, [uv[2], uv[1]]),
-                        ];
-                        for (x, z, texcoord) in corners {
-                            let position = match face {
-                                0 => [x, -100.0, z],
-                                1 => [x, -z, -100.0],
-                                2 => [x, z, 100.0],
-                                3 => [x, 100.0, -z],
-                                4 => [100.0, x, z],
-                                _ => [-100.0, -x, z],
-                            };
-                            source.push(horizon_client_render::mesher::Vertex {
-                                normal: [0; 4],
-                                pos: position,
-                                uv: texcoord,
-                                layer: 0,
-                                color: 0xFF28_2828,
-                                // The Horizon celestial pipeline is unlit; the
-                                // GLES2 entity adapter uses the lightmap, so pin
-                                // both sky and block channels to full brightness.
-                                light: 0x0F0F,
-                                glint_uv: [0.0, 0.0],
-                            });
-                        }
-                    }
-                }
-            }
+            let source = horizon_client_render::gles2_frame_v1::build_end_sky_vertices(uv);
             let mut native = Vec::new();
             super::gles2_native::copy_entity_vertices_filtered_into(
                 &source, &[], &mut native, &[],
