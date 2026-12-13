@@ -253,7 +253,7 @@ def main() -> None:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
-    if not re.search(r"the audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not", document, re.I):
+    if not re.search(r"the audit specification is closed;\\s*the GLES2 gameplay migration and target-device acceptance are not", document, re.I):
         fail("document lost the explicit audit-closure versus implementation-readiness boundary")
     if not re.search(r"implementation readiness remains open", document, re.I):
         fail("document no longer distinguishes implementation readiness from audit closure")
