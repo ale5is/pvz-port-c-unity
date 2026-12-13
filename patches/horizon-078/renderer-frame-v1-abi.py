@@ -982,6 +982,66 @@ pub fn decode_optional_f32x4(bytes: &[u8], element_count: u32) -> Result<Option<
     }}
 }}
 
+pub fn decode_optional_f32x2(bytes: &[u8], element_count: u32) -> Result<Option<[f32; 2]>, FrameError> {{
+    match element_count {{
+        0 if bytes.is_empty() => Ok(None),
+        1 if bytes.len() == 8 => {{
+            let mut values = [0.0f32; 2];
+            for (index, value) in values.iter_mut().enumerate() {{
+                let offset = index * 4;
+                let mut raw = [0u8; 4];
+                raw.copy_from_slice(&bytes[offset..offset + 4]);
+                *value = f32::from_le_bytes(raw);
+                if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+            }}
+            Ok(Some(values))
+        }}
+        0 | 1 => Err(FrameError::InvalidStride),
+        _ => Err(FrameError::InvalidCount),
+    }}
+}}
+
+pub fn decode_f32x3(bytes: &[u8], element_count: u32) -> Result<[f32; 3], FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 12 {{ return Err(FrameError::InvalidStride); }}
+    let mut values = [0.0f32; 3];
+    for (index, value) in values.iter_mut().enumerate() {{
+        let offset = index * 4;
+        let mut raw = [0u8; 4];
+        raw.copy_from_slice(&bytes[offset..offset + 4]);
+        *value = f32::from_le_bytes(raw);
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    }}
+    Ok(values)
+}}
+
+pub fn decode_optional_fogdata(bytes: &[u8], element_count: u32) -> Result<Option<crate::fog::FogData>, FrameError> {{
+    match element_count {{
+        0 if bytes.is_empty() => Ok(None),
+        1 if bytes.len() == 40 => {{
+            let mut values = [0.0f32; 10];
+            for (index, value) in values.iter_mut().enumerate() {{
+                let offset = index * 4;
+                let mut raw = [0u8; 4];
+                raw.copy_from_slice(&bytes[offset..offset + 4]);
+                *value = f32::from_le_bytes(raw);
+                if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+            }}
+            Ok(Some(crate::fog::FogData {{
+                color: [values[0], values[1], values[2], values[3]],
+                environmental_start: values[4],
+                environmental_end: values[5],
+                render_distance_start: values[6],
+                render_distance_end: values[7],
+                sky_end: values[8],
+                cloud_end: values[9],
+            }}))
+        }}
+        0 | 1 => Err(FrameError::InvalidStride),
+        _ => Err(FrameError::InvalidCount),
+    }}
+}}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1209,6 +1269,33 @@ mod tests {{
         assert_eq!(decode_optional_f32x4(&bytes, 1), Ok(Some([0.25, 0.5, 0.75, 1.0])));
         assert_eq!(decode_optional_f32x4(&bytes[..15], 1), Err(FrameError::InvalidStride));
         assert_eq!(decode_optional_f32x4(&bytes, 2), Err(FrameError::InvalidCount));
+    }}
+
+    #[test]
+    fn fog_wire_decoders_preserve_optional_and_fixed_values() {{
+        assert_eq!(decode_optional_f32x2(&[], 0), Ok(None));
+        let env = [10.0f32, 96.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_optional_f32x2(&env, 1), Ok(Some([10.0, 96.0])));
+        assert_eq!(decode_f32x3(&[0.25f32, 0.5, 0.75].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(), 1), Ok([0.25, 0.5, 0.75]));
+        assert_eq!(decode_optional_fogdata(&[], 0), Ok(None));
+        let fog_values = [0.1f32, 0.2, 0.3, 1.0, 10.0, 96.0, 20.0, 128.0, 160.0, 192.0];
+        let fog_bytes = fog_values.into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        let fog = decode_optional_fogdata(&fog_bytes, 1).unwrap().unwrap();
+        assert_eq!(fog.color, [0.1, 0.2, 0.3, 1.0]);
+        assert_eq!(fog.environmental_start, 10.0);
+        assert_eq!(fog.environmental_end, 96.0);
+        assert_eq!(fog.render_distance_start, 20.0);
+        assert_eq!(fog.render_distance_end, 128.0);
+        assert_eq!(fog.sky_end, 160.0);
+        assert_eq!(fog.cloud_end, 192.0);
+    }}
+
+    #[test]
+    fn fog_wire_decoders_reject_bad_lengths_and_non_finite_values() {{
+        assert_eq!(decode_optional_f32x2(&[0u8; 7], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_f32x3(&[0u8; 12], 0), Err(FrameError::InvalidCount));
+        assert_eq!(decode_optional_fogdata(&[0u8; 39], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_f32x3(&f32::NAN.to_le_bytes(), 1), Err(FrameError::InvalidStride));
     }}
 
     #[test]
