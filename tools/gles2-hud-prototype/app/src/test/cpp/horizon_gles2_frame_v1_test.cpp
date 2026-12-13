@@ -39,6 +39,10 @@ int main() {
     assert(!validate_post_arena(post_payload, 65u));
     screen_payload[192] = 2u;
     assert(!validate_screen_quads(screen_payload, sizeof(screen_payload)));
+    std::memset(hud_payload, 0, sizeof(hud_payload));
+    std::memset(lightning_payload, 0, sizeof(lightning_payload));
+    std::memset(border_payload, 0, sizeof(border_payload));
+    std::memset(post_payload, 0, sizeof(post_payload));
     PavoFrameFieldV1 fields[kFieldCount]{};
     for (std::uint32_t i = 0; i < kFieldCount; ++i) {
         fields[i].field_id = i + 1u;
