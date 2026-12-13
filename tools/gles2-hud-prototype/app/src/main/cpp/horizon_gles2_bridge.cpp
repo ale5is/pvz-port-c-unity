@@ -5,6 +5,7 @@
 
 #include <GLES2/gl2.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <new>
 #include <string>
@@ -65,15 +66,15 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
         return static_cast<int>(validation.error);
     }
 
-    for (std::uint32_t id = 1u; id <= kFieldCount; ++id) {
-        FrameFieldBytesV1 field{};
-        if (!view.read_field_bytes(static_cast<FrameFieldId>(id), &field)) {
-            for (std::uint32_t index = 0; index < kFieldCount; ++index)
-                output[index] = PavoGles2FrameFieldViewV1{};
-            if (error_field_id) *error_field_id = id;
-            return static_cast<int>(FrameError::InvalidStride);
-        }
-        auto& destination = output[id - 1u];
+    std::array<FrameFieldBytesV1, kFieldCount> fields{};
+    std::uint32_t failed_field = 0u;
+    if (!view.read_all_fields(fields.data(), kFieldCount, &failed_field)) {
+        if (error_field_id) *error_field_id = failed_field;
+        return static_cast<int>(FrameError::InvalidStride);
+    }
+    for (std::uint32_t index = 0; index < kFieldCount; ++index) {
+        const auto& field = fields[index];
+        auto& destination = output[index];
         destination.field_id = field.field_id;
         destination.value_type = field.value_type;
         destination.element_count = field.element_count;

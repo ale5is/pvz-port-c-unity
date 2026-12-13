@@ -720,6 +720,35 @@ public:
         return true;
     }
 
+    // Materialize the bounded metadata view for all schema fields after
+    // bind() has validated the descriptor. Payload bytes remain borrowed.
+    bool read_all_fields(
+        FrameFieldBytesV1* output, std::uint32_t output_capacity,
+        std::uint32_t* error_field_id = nullptr) const noexcept {
+        if (error_field_id) *error_field_id = 0u;
+        if (output) {
+            const auto clear_count = output_capacity < kFieldCount
+                ? output_capacity : kFieldCount;
+            for (std::uint32_t index = 0; index < clear_count; ++index)
+                output[index] = FrameFieldBytesV1{};
+        }
+        if (!frame_ || !output || output_capacity < kFieldCount) {
+            if (error_field_id) *error_field_id = output_capacity;
+            return false;
+        }
+        for (std::uint32_t id = 1u; id <= kFieldCount; ++id) {
+            FrameFieldBytesV1 field_bytes{};
+            if (!read_field_bytes(static_cast<FrameFieldId>(id), &field_bytes)) {
+                for (std::uint32_t index = 0; index < kFieldCount; ++index)
+                    output[index] = FrameFieldBytesV1{};
+                if (error_field_id) *error_field_id = id;
+                return false;
+            }
+            output[id - 1u] = field_bytes;
+        }
+        return true;
+    }
+
     std::uint64_t frame_id() const noexcept {
         return frame_ ? frame_->frame_id : 0u;
     }

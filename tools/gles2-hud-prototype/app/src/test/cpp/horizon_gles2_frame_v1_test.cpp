@@ -541,6 +541,20 @@ int main() {
         assert(bytes.payload_bytes >=
             static_cast<std::uint64_t>(bytes.element_count) * bytes.element_stride);
     }
+    std::array<FrameFieldBytesV1, kFieldCount> all_fields{};
+    std::uint32_t failed_field = 99u;
+    assert(view.read_all_fields(all_fields.data(), kFieldCount, &failed_field));
+    assert(failed_field == 0u);
+    for (std::uint32_t id = 1u; id <= kFieldCount; ++id) {
+        assert(all_fields[id - 1u].field_id == id);
+        assert(all_fields[id - 1u].value_type == kExpectedValueTypes[id]);
+        assert(all_fields[id - 1u].element_stride == kExpectedStrides[id]);
+    }
+    all_fields[0].field_id = 99u;
+    failed_field = 0u;
+    assert(!view.read_all_fields(all_fields.data(), kFieldCount - 1u, &failed_field));
+    assert(failed_field == kFieldCount - 1u);
+    assert(all_fields[0].field_id == 0u);
     FrameFieldBytesV1 invalid_bytes{};
     invalid_bytes.field_id = 99u;
     assert(!view.read_field_bytes(static_cast<FrameFieldId>(0), &invalid_bytes));
