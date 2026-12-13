@@ -1297,6 +1297,8 @@ pub(crate) struct Runtime {
     context_generation: u64,
     /// EGL generation in which the current back buffer was cleared and drawn.
     frame_context_generation: u64,
+    /// Monotonic source-frame identity carried by the borrowed Frame v1 packet.
+    frame_sequence: u64,
     window_generation: WindowGenerationClock,
     surface_attached: bool,
     initialized: bool,
@@ -1326,6 +1328,7 @@ impl Runtime {
         let context_generation = egl.generation()?;
         Ok(Self {
             renderer, egl, context_generation, frame_context_generation: 0,
+            frame_sequence: 0,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
@@ -2182,6 +2185,24 @@ impl Runtime {
         if let Some(pass) = unsupported {
             return Err(format!("GLES2 partial frame cannot render {pass} yet"));
         }
+        // Serialize and validate the exact upstream Frame before the back buffer is cleared.
+        // The native validator borrows this packet synchronously and retains no Rust pointers.
+        self.ensure_window_generation(generation)?;
+        self.ensure_surface_attached()?;
+        self.ensure_context_current()?;
+        if !self.initialized {
+            return Err("GLES2 assets must be initialized before validating a Frame v1 packet".to_owned());
+        }
+        let drawable_size = self.egl.resize()?;
+        let abi_generation = u32::try_from(generation.get())
+            .map_err(|_| "Window generation exceeds the Frame v1 ABI u32 range".to_owned())?;
+        let frame_id = self.frame_sequence;
+        self.frame_sequence = self.frame_sequence.wrapping_add(1);
+        let packet = horizon_client_render::gles2_frame_v1::encode_frame(
+            frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
+        ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
+        self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
         self.renderer.ensure_hud_initialized(hud)?;
