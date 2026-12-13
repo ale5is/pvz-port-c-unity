@@ -140,6 +140,7 @@ REQUIRED_FILES = [
     "patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md",
     "patches/horizon-078/ANDROID5-RENDERER-CALLSITE-INVENTORY.md",
     ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
+    "ANDROID5_CONTINUATION_RULES.md",
 ]
 
 def fail(message: str) -> None:
@@ -167,6 +168,10 @@ def main() -> None:
     for relative in REQUIRED_FILES:
         if not (ROOT / relative).is_file():
             fail(f"missing referenced implementation/verification file: {relative}")
+    continuation_rules = (ROOT / "ANDROID5_CONTINUATION_RULES.md").read_text(encoding="utf-8")
+    for required_rule in ("ANTES DE CADA CONTINUACIÓN", "No fingir duración ni actividad", "Corregir y continuar", "Loading → Game"):
+        if required_rule.lower() not in continuation_rules.lower():
+            fail(f"continuation rules are missing required instruction: {required_rule}")
     if not FRAME_SCHEMA.is_file():
         fail("missing exact pinned Frame source schema manifest")
     try:

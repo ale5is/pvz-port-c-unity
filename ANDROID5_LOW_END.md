@@ -2,6 +2,8 @@
 
 Esta rama se dedica a adaptar Horizon Android 0.7.8 de 32 bits a dispositivos Android 5 de gama baja. No se toma Starling actual ni Horizon Nightly como base del cliente.
 
+**Reglas obligatorias para cada continuación:** leer completo [`ANDROID5_CONTINUATION_RULES.md`](ANDROID5_CONTINUATION_RULES.md) antes de retomar trabajo o responder sobre esta rama. El verificador de cierre exige que el archivo exista.
+
 ## Base de código fijada
 - Proyecto: Horizon Android, repositorio `starling-client/starling`.
 - Versión: tag `v0.7.8`.
