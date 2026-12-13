@@ -697,6 +697,11 @@ const _: () = {{
 }};
 
 #[cfg(target_os = "android")]
+fn bool32(value: bool) -> u32 {{
+    if value {{ 1 }} else {{ 0 }}
+}}
+
+#[cfg(target_os = "android")]
 fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
     for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
     for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -812,7 +817,7 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     header[48..56].copy_from_slice(&input.time.to_le_bytes());
     header[56..64].copy_from_slice(&input.partial_tick.to_le_bytes());
     header[64..68].copy_from_slice(&input.range.to_le_bytes());
-    header[68..72].copy_from_slice(&(u32::from(input.fast)).to_le_bytes());
+    header[68..72].copy_from_slice(&(bool32(input.fast)).to_le_bytes());
     for (i, x) in input.color.iter().enumerate() {{
         header[72 + i * 4..76 + i * 4].copy_from_slice(&x.to_le_bytes());
     }}
