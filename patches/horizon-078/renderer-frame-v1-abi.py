@@ -296,10 +296,6 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, FrameError> {{
     Ok(u32::from_le_bytes(raw))
 }}
 
-fn read_f32_le(bytes: &[u8], offset: usize) -> Result<f32, FrameError> {{
-    Ok(f32::from_bits(read_u32_le(bytes, offset)?))
-}}
-
 fn nested_ref(bytes: &[u8], offset: usize) -> Result<(u32, u32), FrameError> {{
     Ok((read_u32_le(bytes, offset)?, read_u32_le(bytes, offset + 4)?))
 }}
