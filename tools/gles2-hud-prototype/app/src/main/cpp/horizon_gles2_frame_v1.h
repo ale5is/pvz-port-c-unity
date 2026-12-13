@@ -5,6 +5,7 @@
 #include <cstring>
 #include <type_traits>
 #include <limits>
+#include <cmath>
 
 namespace pavo::gles2::abi_v1 {
 
@@ -203,6 +204,160 @@ enum class FrameFieldId : std::uint32_t {
     PostEffects = 71,
 };
 
+inline std::uint32_t read_u32_le(const std::uint8_t* bytes, std::uint32_t offset) noexcept {
+    std::uint32_t value = 0;
+    std::memcpy(&value, bytes + offset, sizeof(value));
+    return value;
+}
+inline bool finite_f32_range(const std::uint8_t* bytes, std::uint32_t begin, std::uint32_t end) noexcept {
+    if ((end - begin) % 4u) return false;
+    for (std::uint32_t at = begin; at < end; at += 4u) {
+        float value = 0.0f;
+        std::memcpy(&value, bytes + at, sizeof(value));
+        if (!std::isfinite(value)) return false;
+    }
+    return true;
+}
+inline bool nested_span(
+    const std::uint8_t* arena, std::uint32_t arena_bytes,
+    std::uint32_t offset, std::uint32_t count, std::uint32_t stride,
+    const std::uint8_t** output, std::uint32_t* byte_count) noexcept {
+    if (!output || !byte_count || !stride) return false;
+    if (!count) {
+        if (offset) return false;
+        *output = nullptr;
+        *byte_count = 0;
+        return true;
+    }
+    const std::uint64_t bytes = static_cast<std::uint64_t>(count) * stride;
+    if (!offset || (offset & 7u) || bytes > UINT32_MAX ||
+        offset > arena_bytes || bytes > arena_bytes - offset) return false;
+    *output = arena + offset;
+    *byte_count = static_cast<std::uint32_t>(bytes);
+    return true;
+}
+inline bool valid_utf8(const std::uint8_t* s, std::uint32_t n) noexcept {
+    std::uint32_t i = 0;
+    while (i < n) {
+        const std::uint8_t c = s[i++];
+        if (c <= 0x7f) continue;
+        std::uint32_t need = 0;
+        std::uint32_t code = 0;
+        if (c >= 0xc2 && c <= 0xdf) { need = 1; code = c & 0x1fu; }
+        else if (c >= 0xe0 && c <= 0xef) { need = 2; code = c & 0x0fu; }
+        else if (c >= 0xf0 && c <= 0xf4) { need = 3; code = c & 0x07u; }
+        else return false;
+        if (need > n - i) return false;
+        for (std::uint32_t j = 0; j < need; ++j) {
+            const std::uint8_t t = s[i++];
+            if ((t & 0xc0u) != 0x80u) return false;
+            code = (code << 6) | (t & 0x3fu);
+        }
+        if ((need == 2 && code < 0x800u) || (need == 3 && code < 0x10000u) ||
+            code > 0x10ffffu || (code >= 0xd800u && code <= 0xdfffu)) return false;
+    }
+    return true;
+}
+inline bool validate_hud_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n < 84 || !finite_f32_range(b, 8, 20) ||
+        !finite_f32_range(b, 36, 80)) return false;
+    const std::uint8_t* vertices = nullptr;
+    const std::uint8_t* patches = nullptr;
+    const std::uint8_t* runs = nullptr;
+    std::uint32_t vertex_bytes = 0, patch_bytes = 0, run_bytes = 0;
+    const auto vo = read_u32_le(b, 0), vc = read_u32_le(b, 4);
+    if (!nested_span(b, n, vo, vc, 36, &vertices, &vertex_bytes)) return false;
+    for (std::uint32_t at = 0; at < vertex_bytes; at += 36)
+        if (!finite_f32_range(vertices, at, at + 16) ||
+            !finite_f32_range(vertices, at + 20, at + 32)) return false;
+    if (!nested_span(b, n, read_u32_le(b, 20), read_u32_le(b, 24), 24, &patches, &patch_bytes)) return false;
+    for (std::uint32_t at = 0; at < patch_bytes; at += 24) {
+        const auto w = read_u32_le(patches + at, 8), h = read_u32_le(patches + at, 12);
+        if (!w || !h || static_cast<std::uint64_t>(w) * h * 4u > UINT32_MAX) return false;
+        const auto ro = read_u32_le(patches + at, 16), rb = read_u32_le(patches + at, 20);
+        const std::uint8_t* pixels = nullptr; std::uint32_t pixel_bytes = 0;
+        if (rb != w * h * 4u || !nested_span(b, n, ro, rb, 1, &pixels, &pixel_bytes)) return false;
+    }
+    if (!nested_span(b, n, read_u32_le(b, 28), read_u32_le(b, 32), 28, &runs, &run_bytes)) return false;
+    std::uint32_t previous_end = 0;
+    for (std::uint32_t at = 0; at < run_bytes; at += 28) {
+        const auto start = read_u32_le(runs + at, 0), end = read_u32_le(runs + at, 4);
+        const auto tag = read_u32_le(runs + at, 8);
+        if (start > end || end > vc || start < previous_end || tag > 5) return false;
+        previous_end = end;
+    }
+    return true;
+}
+inline bool validate_clouds_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n < 88) return false;
+    const auto w = read_u32_le(b, 0), h = read_u32_le(b, 4);
+    if (!w || !h || static_cast<std::uint64_t>(w) * h > 65536u) return false;
+    const std::uint8_t* bitmap = nullptr; std::uint32_t bitmap_bytes = 0;
+    if (!nested_span(b, n, read_u32_le(b, 8), read_u32_le(b, 12), 1, &bitmap, &bitmap_bytes) ||
+        bitmap_bytes != w * h) return false;
+    for (std::uint32_t i = 0; i < bitmap_bytes; ++i) if (bitmap[i] > 1) return false;
+    if (!finite_f32_range(b, 16, 24) || !finite_f32_range(b, 72, 88)) return false;
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        double v = 0; std::memcpy(&v, b + 24 + i * 8, 8);
+        if (!std::isfinite(v)) return false;
+    }
+    double partial = 0; std::memcpy(&partial, b + 56, 8);
+    return std::isfinite(partial) && read_u32_le(b, 68) <= 1;
+}
+inline bool validate_lightning_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n < 16 || !finite_f32_range(b, 8, 16)) return false;
+    const std::uint8_t* bolts = nullptr; std::uint32_t bolt_bytes = 0;
+    if (!nested_span(b, n, read_u32_le(b, 0), read_u32_le(b, 4), 32, &bolts, &bolt_bytes)) return false;
+    for (std::uint32_t at = 0; at < bolt_bytes; at += 32)
+        for (std::uint32_t axis = 0; axis < 3; ++axis) {
+            double v = 0; std::memcpy(&v, bolts + at + axis * 8, 8);
+            if (!std::isfinite(v)) return false;
+        }
+    return true;
+}
+inline bool validate_border_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n < 364 || read_u32_le(b, 320) > 1 ||
+        !finite_f32_range(b, 0, 320) || !finite_f32_range(b, 324, 356)) return false;
+    const std::uint8_t* sides = nullptr; std::uint32_t side_bytes = 0;
+    if (!nested_span(b, n, read_u32_le(b, 356), read_u32_le(b, 360), 4, &sides, &side_bytes)) return false;
+    for (std::uint32_t at = 0; at < side_bytes; at += 4)
+        if (read_u32_le(sides, at) >= 4) return false;
+    return true;
+}
+inline bool validate_post_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n < 52 || !finite_f32_range(b, 12, 16) ||
+        !finite_f32_range(b, 28, 48) || read_u32_le(b, 48) > 1) return false;
+    const auto count = read_u32_le(b, 4);
+    if (count > 32) return false;
+    const std::uint8_t* refs = nullptr; std::uint32_t ref_bytes = 0;
+    if (!nested_span(b, n, read_u32_le(b, 0), count, 8, &refs, &ref_bytes)) return false;
+    for (std::uint32_t at = 0; at < ref_bytes; at += 8) {
+        const auto off = read_u32_le(refs + at, 0), len = read_u32_le(refs + at, 4);
+        const std::uint8_t* value = nullptr; std::uint32_t value_bytes = 0;
+        if (!len || len > 128 || !nested_span(b, n, off, len, 1, &value, &value_bytes) ||
+            !valid_utf8(value, value_bytes)) return false;
+    }
+    return true;
+}
+inline bool validate_screen_quads(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (n % 200u) return false;
+    for (std::uint32_t at = 0; at < n; at += 200) {
+        if (!finite_f32_range(b + at, 0, 192) ||
+            read_u32_le(b + at, 192) > 1 || (read_u32_le(b + at, 196) & ~3u)) return false;
+    }
+    return true;
+}
+inline bool validate_composite_payload(std::uint32_t id, const std::uint8_t* b, std::uint32_t n) noexcept {
+    switch (id) {
+        case 35: return validate_hud_arena(b, n);
+        case 47: return validate_clouds_arena(b, n);
+        case 48: return validate_lightning_arena(b, n);
+        case 58: return validate_border_arena(b, n);
+        case 71: return validate_post_arena(b, n);
+        default: return true;
+    }
+}
+
 inline FrameValidation validate_frame(
     const PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation) noexcept {
@@ -247,13 +402,21 @@ inline FrameValidation validate_frame(
                                     static_cast<std::uint64_t>(payload.element_stride);
         if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         const bool composite = (expected_id == 35u || expected_id == 47u ||
-            expected_id == 48u || expected_id == 56u || expected_id == 58u ||
+            expected_id == 48u || expected_id == 58u ||
             expected_id == 71u);
         if (composite ? (payload.payload_bytes < bytes) : (payload.payload_bytes != bytes))
             return fail(FrameError::InvalidStride, expected_id);
         if (payload.payload_bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         if (payload.payload_bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
         total_bytes += payload.payload_bytes;
+        const auto* bytes_ptr = static_cast<const std::uint8_t*>(payload.data);
+        if ((expected_id == 35u || expected_id == 47u || expected_id == 48u ||
+             expected_id == 58u || expected_id == 71u) && payload.element_count == 1u &&
+            !validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes))
+            return fail(FrameError::InvalidCount, expected_id);
+        if (expected_id == 56u &&
+            !validate_screen_quads(bytes_ptr, payload.payload_bytes))
+            return fail(FrameError::InvalidCount, expected_id);
     }
     return fail(FrameError::Ok);
 }
