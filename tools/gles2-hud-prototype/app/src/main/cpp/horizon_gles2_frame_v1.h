@@ -452,6 +452,50 @@ inline bool validate_screen_quads(const std::uint8_t* b, std::uint32_t n) noexce
     }
     return true;
 }
+inline bool composite_has_nonfinite(std::uint32_t id, const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b) return false;
+    switch (id) {
+        case 35: {
+            if (n < 84) return false;
+            if (!finite_f32_range(b, 8, 20) || !finite_f32_range(b, 36, 80)) return true;
+            const std::uint8_t* vertices = nullptr; std::uint32_t bytes = 0;
+            if (!nested_span(b, n, read_u32_le(b, 0), read_u32_le(b, 4), 36, &vertices, &bytes)) return false;
+            for (std::uint32_t at = 0; at < bytes; at += 36)
+                if (!finite_f32_range(vertices, at, at + 16) ||
+                    !finite_f32_range(vertices, at + 20, at + 32)) return true;
+            return false;
+        }
+        case 47: {
+            if (n < 88) return false;
+            if (!finite_f32_range(b, 16, 24) || !finite_f64_range(b, 24, 48) ||
+                !finite_f64_range(b, 56, 64) || !finite_f32_range(b, 72, 88)) return true;
+            return false;
+        }
+        case 48: {
+            if (n < 16) return false;
+            if (!finite_f32_range(b, 8, 16)) return true;
+            const std::uint8_t* bolts = nullptr; std::uint32_t bytes = 0;
+            if (!nested_span(b, n, read_u32_le(b, 0), read_u32_le(b, 4), 32, &bolts, &bytes)) return false;
+            for (std::uint32_t at = 0; at < bytes; at += 32)
+                if (!finite_f64_range(bolts + at, 0, 24)) return true;
+            return false;
+        }
+        case 58:
+            return n >= 364 && (!finite_f32_range(b, 0, 320) ||
+                !finite_f32_range(b, 324, 356));
+        case 71:
+            return n >= 52 && (!finite_f32_range(b, 12, 16) ||
+                !finite_f32_range(b, 28, 48));
+        default:
+            return false;
+    }
+}
+inline bool screen_has_nonfinite(const std::uint8_t* b, std::uint32_t n) noexcept {
+    if (!b || n % 200u) return false;
+    for (std::uint32_t at = 0; at < n; at += 200)
+        if (!finite_f32_range(b + at, 0, 192)) return true;
+    return false;
+}
 inline bool validate_composite_payload(std::uint32_t id, const std::uint8_t* b, std::uint32_t n) noexcept {
     switch (id) {
         case 35: return validate_hud_arena(b, n);
@@ -516,12 +560,18 @@ inline FrameValidation validate_frame(
         total_bytes += payload.payload_bytes;
         const auto* bytes_ptr = static_cast<const std::uint8_t*>(payload.data);
         if ((expected_id == 35u || expected_id == 47u || expected_id == 48u ||
-             expected_id == 58u || expected_id == 71u) && payload.element_count == 1u &&
-            !validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes))
-            return fail(FrameError::InvalidCount, expected_id);
-        if (expected_id == 56u &&
-            !validate_screen_quads(bytes_ptr, payload.payload_bytes))
-            return fail(FrameError::InvalidCount, expected_id);
+             expected_id == 58u || expected_id == 71u) && payload.element_count == 1u) {
+            if (composite_has_nonfinite(expected_id, bytes_ptr, payload.payload_bytes))
+                return fail(FrameError::NonFinite, expected_id);
+            if (!validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes))
+                return fail(FrameError::InvalidCount, expected_id);
+        }
+        if (expected_id == 56u) {
+            if (screen_has_nonfinite(bytes_ptr, payload.payload_bytes))
+                return fail(FrameError::NonFinite, expected_id);
+            if (!validate_screen_quads(bytes_ptr, payload.payload_bytes))
+                return fail(FrameError::InvalidCount, expected_id);
+        }
         if (expected_id != 56u && expected_id != 35u && expected_id != 47u &&
             expected_id != 48u && expected_id != 58u && expected_id != 71u) {
             const auto finite = validate_finite_spans(
