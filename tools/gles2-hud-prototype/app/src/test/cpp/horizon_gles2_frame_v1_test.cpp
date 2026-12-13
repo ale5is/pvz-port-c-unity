@@ -318,6 +318,29 @@ int main() {
     fields[46].payload.element_count = 1u;
     fields[46].payload.payload_bytes = 89u;
     fields[46].payload.data = clouds_payload;
+
+    const std::uint8_t* border_arena = nullptr;
+    std::uint32_t border_arena_bytes = 0u;
+    bool border_present = false;
+    assert(view.read_optional_composite(
+        FrameFieldId::Border, kExpectedValueTypes[58], &border_arena,
+        &border_arena_bytes, &border_present));
+    assert(border_present && border_arena == border_payload &&
+        border_arena_bytes == kExpectedStrides[58]);
+    fields[57].payload.element_count = 0u;
+    fields[57].payload.payload_bytes = 0u;
+    fields[57].payload.data = nullptr;
+    border_arena = border_payload;
+    border_arena_bytes = 99u;
+    border_present = true;
+    assert(view.read_optional_composite(
+        FrameFieldId::Border, kExpectedValueTypes[58], &border_arena,
+        &border_arena_bytes, &border_present));
+    assert(!border_present && border_arena == nullptr &&
+        border_arena_bytes == 0u);
+    fields[57].payload.element_count = 1u;
+    fields[57].payload.payload_bytes = kExpectedStrides[58];
+    fields[57].payload.data = border_payload;
     HudBatchV1 hud_header{};
     assert(view.read_composite_header(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_header));
@@ -408,6 +431,65 @@ int main() {
     fields[23].payload.element_count = 1u;
     fields[23].payload.payload_bytes = sizeof(expected_end_sky);
     fields[23].payload.data = payload;
+
+    // The remaining optional fixed records share the same typed accessor.
+    const std::array<float, 2> expected_environment_fog{{12.0f, 96.0f}};
+    std::memcpy(payload, expected_environment_fog.data(), sizeof(expected_environment_fog));
+    fields[24].payload.data = payload;
+    fields[24].payload.element_count = 1u;
+    fields[24].payload.payload_bytes = sizeof(expected_environment_fog);
+    std::array<float, 2> decoded_environment_fog{};
+    bool environment_fog_present = false;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::EnvironmentFog, kExpectedValueTypes[25],
+        &decoded_environment_fog, &environment_fog_present));
+    assert(environment_fog_present && decoded_environment_fog == expected_environment_fog);
+
+    FogDataV1 expected_fog{};
+    expected_fog.color[0] = 0.25f;
+    expected_fog.color[3] = 1.0f;
+    expected_fog.environmental_start = 4.0f;
+    expected_fog.environmental_end = 48.0f;
+    expected_fog.render_distance_start = 8.0f;
+    expected_fog.render_distance_end = 128.0f;
+    expected_fog.sky_end = 160.0f;
+    expected_fog.cloud_end = 192.0f;
+    std::memcpy(payload, &expected_fog, sizeof(expected_fog));
+    fields[26].payload.data = payload;
+    fields[26].payload.element_count = 1u;
+    fields[26].payload.payload_bytes = sizeof(expected_fog);
+    FogDataV1 decoded_fog{};
+    bool fog_present = false;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::Fog, kExpectedValueTypes[27], &decoded_fog,
+        &fog_present));
+    assert(fog_present && std::memcmp(&decoded_fog, &expected_fog, sizeof(expected_fog)) == 0);
+
+    std::array<float, 17> expected_stars{};
+    expected_stars[0] = 1.0f;
+    expected_stars[16] = 0.75f;
+    std::memcpy(payload, expected_stars.data(), sizeof(expected_stars));
+    fields[52].payload.data = payload;
+    fields[52].payload.element_count = 1u;
+    fields[52].payload.payload_bytes = sizeof(expected_stars);
+    std::array<float, 17> decoded_stars{};
+    bool stars_present = false;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::Stars, kExpectedValueTypes[53], &decoded_stars,
+        &stars_present));
+    assert(stars_present && decoded_stars == expected_stars);
+
+    const float expected_menu_blur = 3.5f;
+    std::memcpy(payload, &expected_menu_blur, sizeof(expected_menu_blur));
+    fields[67].payload.data = payload;
+    fields[67].payload.element_count = 1u;
+    fields[67].payload.payload_bytes = sizeof(expected_menu_blur);
+    float decoded_menu_blur = 0.0f;
+    bool menu_blur_present = false;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::MenuBlur, kExpectedValueTypes[68],
+        &decoded_menu_blur, &menu_blur_present));
+    assert(menu_blur_present && decoded_menu_blur == expected_menu_blur);
 
     fields[17].payload.element_count = 2u;
     fields[17].payload.payload_bytes = sizeof(expected_water_plane) * 2u;
