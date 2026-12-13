@@ -1575,7 +1575,9 @@ mod tests {{
         assert_eq!(decoded.vertices[0].text, 1);
         assert_eq!(decoded.patches.len(), 1);
         assert_eq!(decoded.patches[0].rgba, vec![9, 8, 7, 6]);
-        assert_eq!(decoded.blends, vec![(0..1, crate::hud::Blend::Additive)]);
+        assert_eq!(decoded.blends.len(), 1);
+        assert_eq!(decoded.blends[0].0, 0..1);
+        assert!(matches!(decoded.blends[0].1, crate::hud::Blend::Additive));
         assert_eq!(decoded.end_portal.sprites[0][0], 0.25);
         assert_eq!(decoded.end_portal.game_time, 0.5);
         assert_eq!(decoded.glint_alpha, 0.75);
