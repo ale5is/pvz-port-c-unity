@@ -2133,7 +2133,7 @@ impl Runtime {
             return Err("End sky vertex cache was not initialized".to_owned());
         };
         self.renderer.draw_entity_batch(
-            vertices, mvp, &[0.0; 3], &[0.0; 4], &[1.0e20, 2.0e20],
+            vertices, mvp, &[0.0; 3], &[0.0; 4], &[1.0e20, 2.0e20, 1.0e20, 2.0e20],
             0.0, 0.0, false, false, false, false, false, true, false,
         )
     }
