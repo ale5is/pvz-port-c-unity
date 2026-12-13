@@ -80,7 +80,7 @@ void pavo_gles2_clear_sections(PavoGles2Handle* handle);
 int pavo_gles2_draw_sections(
     PavoGles2Handle* handle,
     const float mvp[16],
-    const float camera_position[3],
+    const double camera_position[3],
     const float fog_color[4],
     const float fog_range[4],
     float max_distance, int draw_solid, int draw_translucent);
