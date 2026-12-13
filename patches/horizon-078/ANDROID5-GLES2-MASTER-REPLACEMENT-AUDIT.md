@@ -4111,3 +4111,13 @@ The new host-side encoder test caught a stale field-53 conversion: the
 production encoder used `u32::from(bool)` while the generated ABI module and
 checker define the explicit `bool32` wire conversion. Field 53 now calls
 `bool32(frame.stars.is_some())`, matching the fixed-width BOOL32 schema.
+
+
+## 65. Host compilation of the complete Frame encoder
+
+The ABI patcher test fixture now provides minimal type-compatible upstream
+Frame modules and compiles the generated `gles2_frame_v1.rs` as a Rust test
+crate with the Android encoder helpers enabled under `cfg(test)`. CI confirms
+that the full source encoder compiles, and all Rust arena/layout tests pass.
+This is a host compile against exact field-shaped fixtures, not an ARMv7
+cross-compile or a substitute for compiling the pinned Horizon crate.
