@@ -57,6 +57,15 @@ struct HudBatchV1 {
     float glint_alpha, game_time;
     std::uint32_t blur_at;
 };
+struct FogDataV1 {
+    float color[4];
+    float environmental_start;
+    float environmental_end;
+    float render_distance_start;
+    float render_distance_end;
+    float sky_end;
+    float cloud_end;
+};
 struct CloudsInputV1 {
     std::uint32_t texture_width, texture_height;
     NestedSliceRefV1 bitmap;
@@ -100,6 +109,7 @@ static_assert(sizeof(FontPatchV1) == 24, "font patch wire size");
 static_assert(sizeof(HudBlendV1) == 20, "HUD blend wire size");
 static_assert(sizeof(HudBlendRunV1) == 28, "HUD blend run wire size");
 static_assert(sizeof(HudBatchV1) == 84, "HUD batch wire size");
+static_assert(sizeof(FogDataV1) == 40, "fog data wire size");
 static_assert(sizeof(CloudsInputV1) == 88, "cloud input wire size");
 static_assert(sizeof(LightningBoltV1) == 32, "lightning bolt wire size");
 static_assert(sizeof(LightningInputV1) == 16, "lightning input wire size");
