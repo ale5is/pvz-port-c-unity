@@ -49,7 +49,6 @@ camera_scope = """        let (far_distance, far_reduced) = self.far_terrain_cho
 if m.count(camera_scope) != 1:
     raise SystemExit("FAIL: resolved camera position must be declared in the terrain streaming upload scope")
 for marker in (
-    "renderer.upload_section(*key, mesh, eye_in_section)?;",
     "renderer.upload_section(key, &mesh, eye_in_section)",
     "let mut remaining_uploads = uploads.into_iter();",
     "let mut uploaded = Vec::new();",
