@@ -278,4 +278,6 @@
       "dependencies":["simple-voice-chat-api22-and-license"]
     }
   ]
+,
+  "cargo_graph": {"path":"patches/horizon-078/android5-cargo-path-graph.json","root_crate":"horizon-android","crates":26,"path_edges":82,"dev_path_edges_excluded":3,"upstream_commit":"68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29","state":"source-graph-inventoried; Android API-22 dependency/link closure remains unresolved"}
 }

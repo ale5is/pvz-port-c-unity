@@ -6185,3 +6185,45 @@ declaration. The source map and patcher graph in §87 cross-check its references
 Full ARMv7/API-22 linking, final APK capability metadata, live renderer passes,
 audio playback, input devices, context recovery and physical-device acceptance
 remain open.
+
+## 88. Pinned Cargo path dependency graph and Android feature activation (2026-12-13)
+
+The source map now links `android5-cargo-path-graph.json`, an inventory rebuilt
+from the pinned `upstream/horizon-078` crate manifests. Starting at
+`crates/horizon-android/Cargo.toml`, the graph contains 26 reachable crate
+manifests and 82 reachable normal, build or target-specific path-dependency
+edges. Three path edges declared only under `dev-dependencies` are excluded.
+The recorded totals are 26 crates and 82 path edges.
+Optional edges remain in the inventory and are explicitly marked, so the
+graph records the full manifest reachability while the feature notes describe
+which optional edges are enabled by Android's default feature selection.
+
+The feature boundary matters to the migration plan:
+
+- `horizon-android` defaults to `mods` and `audio`; its `controllers` feature
+  is empty. `horizon-client` is declared with `default-features = false`, and
+  Android forwards `audio` and `mods` to it. The client `controllers` feature
+  is therefore not enabled by the Android defaults.
+- `horizon-dualsense` is reachable only through optional path edges from
+  `horizon-client` and `horizon-client-input`; it is not activated by the
+  Android default feature set.
+- `horizon-shader-api` is part of the graph through direct, non-optional
+  dependencies from `horizon-android`, `horizon-client` and
+  `horizon-client-render`. The optional edge from `horizon-mods` is also
+  activated by the `index` feature declared on the direct Android/client
+  `horizon-mods` dependencies. It must not be described as outside the
+  Android compile graph.
+- `horizon-narrator` is also a direct, non-optional dependency of Android,
+  client and renderer crates. Its source has Windows, macOS and Linux speech
+  backends only; `speech::open` returns an unsupported-platform error on
+  Android. Its presence in the Cargo graph does not establish Android TTS.
+- Simple Voice Chat has no path edge from `horizon-android`; its local source
+  trees remain a separate optional integration/workflow concern.
+
+The checker reconstructs the reachable path graph from the pinned manifests
+and compares every node, manifest path, edge, alias, dependency section,
+optional flag, feature list and default-feature setting with the JSON
+inventory. It also checks the feature markers above. This establishes source
+graph inventory only: Android API-22 compatibility, target-specific WGPU
+removal, native GLES2 linkage and a successful ARMv7 dependency closure remain
+unresolved under `android-dependency-closure`. No Cargo build is implied.

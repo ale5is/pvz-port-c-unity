@@ -50,6 +50,7 @@ REQUIRED_SECTIONS = [
     "## 36. First-playable vanilla feature acceptance matrix",
     "## 86. Android platform, audio and input source closure (2026-12-13)",
     "## 87. Source map, patcher graph and unresolved migration dependencies (2026-12-13)",
+    "## 88. Pinned Cargo path dependency graph and Android feature activation (2026-12-13)",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -141,6 +142,12 @@ REQUIRED_EVIDENCE = [
     "48-byte Rust CPU staging",
     "60-byte VBO",
     "not referenced by either native stream/build patcher",
+    "android5-cargo-path-graph.json",
+    "26 crates",
+    "82 path edges",
+    "horizon-dualsense",
+    "horizon-shader-api",
+    "horizon-narrator",
 ]
 
 REQUIRED_FILES = [
@@ -167,6 +174,7 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-migration-source-map.json",
     "patches/horizon-078/android5-patcher-map.json",
     "patches/horizon-078/android5-migration-sequence.json",
+    "patches/horizon-078/android5-cargo-path-graph.json",
     "tools/android5_vendor.py",
     "tools/check_android5_audit_closure.py",
     "tools/check_android5_renderer_callsite_inventory.py",
@@ -199,7 +207,181 @@ def resolve_repo_reference(value: str, *, base: Path) -> Path:
     return (base / value).resolve()
 
 
-def check_source_map() -> tuple[int, int, int, int]:
+def check_cargo_path_graph(source_map: dict) -> tuple[int, int]:
+    """Rebuild the reachable Cargo path graph from pinned manifests and compare it."""
+    graph_ref = source_map.get("cargo_graph", {})
+    if graph_ref.get("path") != "patches/horizon-078/android5-cargo-path-graph.json":
+        fail("source map has no canonical Cargo path-graph reference")
+    graph_path = ROOT / graph_ref["path"]
+    graph_data = read_json(graph_path, "Cargo path graph")
+    if graph_data.get("schema_version") != 1 or graph_data.get("upstream_commit") != PIN:
+        fail("Cargo path graph schema/upstream pin mismatch")
+    root_crate = graph_data.get("root_crate")
+    if root_crate != "horizon-android" or graph_ref.get("root_crate") != root_crate:
+        fail("Cargo path graph root must be horizon-android")
+
+    vendor_root = ROOT / "upstream/horizon-078"
+    manifests: dict[str, Path] = {}
+    for manifest in (vendor_root / "crates").glob("**/Cargo.toml"):
+        source = manifest.read_text(encoding="utf-8")
+        section = ""
+        package_name = None
+        for line in source.splitlines():
+            header = re.match(r"^\s*\[([^]]+)\]\s*$", line)
+            if header:
+                section = header.group(1)
+            elif section == "package":
+                match = re.match(r'^\s*name\s*=\s*"([^\"]+)"', line)
+                if match:
+                    package_name = match.group(1)
+                    break
+        if package_name:
+            if package_name in manifests:
+                fail(f"duplicate Cargo package name in crate manifests: {package_name}")
+            manifests[package_name] = manifest
+
+    actual_edges: dict[tuple, dict] = {}
+    adjacency: dict[str, list[str]] = {name: [] for name in manifests}
+    for package_name, manifest in manifests.items():
+        section = ""
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            header = re.match(r"^\s*\[([^]]+)\]\s*$", line)
+            if header:
+                section = header.group(1)
+                continue
+            if section == "dev-dependencies":
+                continue
+            if not (section in {"dependencies", "build-dependencies"} or
+                    (section.startswith("target.") and section.endswith(".dependencies"))):
+                continue
+            match = re.match(r"^\s*([A-Za-z0-9_-]+)\s*=\s*\{(.*)\}\s*$", line)
+            if not match:
+                continue
+            alias, body = match.groups()
+            path_match = re.search(r'\bpath\s*=\s*"([^\"]+)"', body)
+            if not path_match:
+                continue
+            target = (manifest.parent / path_match.group(1)).resolve()
+            target_manifest = target if target.name == "Cargo.toml" else target / "Cargo.toml"
+            if not target_manifest.is_file():
+                fail(f"Cargo path dependency has no manifest: {manifest.relative_to(vendor_root)} -> {path_match.group(1)}")
+            target_source = target_manifest.read_text(encoding="utf-8")
+            target_match = re.search(r'(?ms)^\[package\]\s*.*?^name\s*=\s*"([^\"]+)"', target_source)
+            if not target_match:
+                fail(f"Cargo path dependency target has no package name: {target_manifest}")
+            target_name = target_match.group(1)
+            if target_name not in manifests or manifests[target_name].resolve() != target_manifest.resolve():
+                fail(f"Cargo path dependency target is outside the inventoried crate set: {target_name}")
+            feature_match = re.search(r"\bfeatures\s*=\s*\[([^]]*)\]", body)
+            features = tuple(re.findall(r'"([^\"]+)"', feature_match.group(1))) if feature_match else ()
+            default_match = re.search(r"\bdefault-features\s*=\s*(true|false)", body)
+            edge = {
+                "from": package_name,
+                "to": target_name,
+                "manifest": manifest.relative_to(vendor_root).as_posix(),
+                "alias": alias,
+                "section": section,
+                "optional": bool(re.search(r"\boptional\s*=\s*true", body)),
+                "features": list(features),
+                "default_features": None if default_match is None else default_match.group(1) == "true",
+            }
+            key = (package_name, target_name, section, alias)
+            if key in actual_edges:
+                fail(f"duplicate Cargo path edge: {key}")
+            actual_edges[key] = edge
+            adjacency[package_name].append(target_name)
+
+    if root_crate not in manifests:
+        fail("Cargo graph root manifest is missing")
+    reachable: set[str] = set()
+    pending = [root_crate]
+    while pending:
+        current = pending.pop()
+        if current in reachable:
+            continue
+        reachable.add(current)
+        pending.extend(adjacency[current])
+    dev_path_edges = 0
+    for package_name in reachable:
+        manifest = manifests[package_name]
+        section = ""
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            header = re.match(r"^\s*\[([^]]+)\]\s*$", line)
+            if header:
+                section = header.group(1)
+            elif section == "dev-dependencies" and re.match(r"^\s*[A-Za-z0-9_-]+\s*=\s*\{.*\bpath\s*=", line):
+                dev_path_edges += 1
+    expected_edges = {key: edge for key, edge in actual_edges.items() if edge["from"] in reachable}
+
+    nodes = graph_data.get("nodes", [])
+    node_names = [node.get("name") for node in nodes]
+    if len(node_names) != len(set(node_names)) or set(node_names) != reachable:
+        fail(f"Cargo graph node set differs from pinned manifests: missing={sorted(reachable - set(node_names))}, extra={sorted(set(node_names) - reachable)}")
+    for node in nodes:
+        expected_manifest = manifests[node["name"]].relative_to(vendor_root).as_posix()
+        if node.get("manifest") != expected_manifest:
+            fail(f"Cargo graph manifest path mismatch for {node['name']}")
+
+    recorded_edges = graph_data.get("edges", [])
+    recorded_by_key = {}
+    for edge in recorded_edges:
+        key = (edge.get("from"), edge.get("to"), edge.get("section"), edge.get("alias"))
+        if key in recorded_by_key:
+            fail(f"duplicate recorded Cargo path edge: {key}")
+        recorded_by_key[key] = edge
+    if recorded_by_key != expected_edges:
+        missing = sorted(set(expected_edges) - set(recorded_by_key))
+        extra = sorted(set(recorded_by_key) - set(expected_edges))
+        changed = sorted(key for key in set(expected_edges) & set(recorded_by_key)
+                         if recorded_by_key[key] != expected_edges[key])
+        fail(f"Cargo path graph drift: missing={missing}, extra={extra}, changed={changed}")
+
+    counts = graph_data.get("counts", {})
+    expected_counts = {"crates": len(reachable), "path_edges": len(expected_edges), "dev_path_edges_excluded": dev_path_edges}
+    if counts != expected_counts:
+        fail(f"Cargo path graph counts mismatch: expected {expected_counts}, got {counts}")
+    for key, value in expected_counts.items():
+        if graph_ref.get(key) != value:
+            fail(f"source map Cargo graph summary mismatch for {key}")
+
+    android_manifest = (vendor_root / "crates/horizon-android/Cargo.toml").read_text(encoding="utf-8")
+    client_manifest = (vendor_root / "crates/horizon-client/Cargo.toml").read_text(encoding="utf-8")
+    mods_manifest = (vendor_root / "crates/horizon-mods/Cargo.toml").read_text(encoding="utf-8")
+    narrator_source = (vendor_root / "crates/horizon-narrator/src/speech.rs").read_text(encoding="utf-8")
+    required_markers = (
+        (android_manifest, 'default = ["mods", "audio"]', "Android default features"),
+        (android_manifest, 'controllers = []', "Android controller feature boundary"),
+        (client_manifest, 'horizon-dualsense = { path = "../horizon-dualsense", optional = true }', "optional DualSense dependency"),
+        (client_manifest, 'controllers = ["dep:gilrs", "dep:horizon-dualsense", "horizon-client-input/controllers"]', "client controllers feature"),
+        (android_manifest, 'horizon-shader-api = { path = "../horizon-shader-api" }', "direct Android shader API dependency"),
+        (android_manifest, 'horizon-narrator = { path = "../horizon-narrator" }', "direct Android narrator dependency"),
+        (mods_manifest, 'index = ["dep:sha2", "dep:minisign-verify", "dep:horizon-shader-api", "dep:wasmparser"]', "mods index feature activation"),
+        (narrator_source, 'Err(format!("Unsupported platform {}", std::env::consts::OS))', "Android narrator backend absence"),
+    )
+    for source, marker, label in required_markers:
+        if marker not in source:
+            fail(f"Cargo graph feature evidence changed: {label}")
+
+    feature_notes = {item.get("crate"): item for item in graph_data.get("feature_resolution", [])}
+    expected_feature_notes = {"horizon-android", "horizon-client", "horizon-dualsense", "horizon-shader-api", "horizon-narrator", "simple-voice-chat"}
+    if set(feature_notes) != expected_feature_notes:
+        fail("Cargo graph feature-resolution notes are incomplete or duplicated")
+    if feature_notes["horizon-dualsense"].get("status") != "optional-only; inactive under Android default features":
+        fail("DualSense activation classification is incorrect")
+    if feature_notes["horizon-android"].get("default_features") != ["mods", "audio"]:
+        fail("Android default feature summary is incorrect")
+    if feature_notes["horizon-client"].get("enabled_from_android") != ["audio", "mods"] or feature_notes["horizon-client"].get("disabled_from_android") != ["controllers"]:
+        fail("Android-to-client feature forwarding summary is incorrect")
+    if feature_notes["horizon-shader-api"].get("status") != "active path dependency":
+        fail("shader-api activation classification is incorrect")
+    if feature_notes["horizon-narrator"].get("status") != "unconditional path dependency; Android speech backend unsupported":
+        fail("narrator dependency classification is incorrect")
+    if feature_notes["simple-voice-chat"].get("status") != "outside vanilla Cargo graph; separate optional workflow":
+        fail("Simple Voice Chat graph classification is incorrect")
+    return len(reachable), len(expected_edges)
+
+
+def check_source_map() -> tuple[int, int, int, int, int, int, int]:
     data = read_json(SOURCE_MAP, "migration source map")
     if data.get("schema_version") != 1:
         fail("unsupported migration source-map schema version")
@@ -216,6 +398,7 @@ def check_source_map() -> tuple[int, int, int, int]:
     upstream = data.get("upstream", {})
     if upstream.get("commit") != PIN or upstream.get("path") != "upstream/horizon-078":
         fail("source map upstream identity/path does not match the pinned vendor manifest")
+    cargo_crate_count, cargo_edge_count = check_cargo_path_graph(data)
 
     subsystem_items = data.get("subsystems", [])
     subsystem_ids = [item.get("id") for item in subsystem_items]
@@ -378,7 +561,7 @@ def check_source_map() -> tuple[int, int, int, int]:
     if referenced_dependencies != dependency_set:
         fail(f"unreferenced migration dependencies: {sorted(dependency_set - referenced_dependencies)}")
     document_path_count = check_document_path_references(generated_paths)
-    return len(scopes), len(subsystem_items), len(unresolved), len(vertex_abis), document_path_count
+    return len(scopes), len(subsystem_items), len(unresolved), len(vertex_abis), document_path_count, cargo_crate_count, cargo_edge_count
 
 
 def check_document_path_references(generated_paths: dict[str, dict]) -> int:
@@ -725,7 +908,7 @@ def main() -> None:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # Cross-check all source/caller symbols, patcher workflow states, dependency
     # IDs and the one-pass migration DAG against the actual repository tree.
-    scope_count, subsystem_count, unresolved_count, vertex_abi_count, document_path_count = check_source_map()
+    scope_count, subsystem_count, unresolved_count, vertex_abi_count, document_path_count, cargo_crate_count, cargo_edge_count = check_source_map()
     patcher_count, workflow_patcher_count = check_patcher_map()
     migration_step_count = check_migration_sequence()
     for schema_path in (FRAME_SCHEMA, WGSL_SCHEMA, WGSL_CORE_SCHEMA):
@@ -753,6 +936,7 @@ def main() -> None:
         f"({len(REQUIRED_SECTIONS)} required sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
         f"{scope_count} source scopes, {subsystem_count} classified subsystems, "
         f"{vertex_abi_count} verified terrain/entity vertex ABIs, "
+        f"{cargo_crate_count} Cargo crates/{cargo_edge_count} reachable path edges, "
         f"{document_path_count} literal documentation path references, "
         f"{unresolved_count} explicitly unresolved dependencies, "
         f"{patcher_count} classified patchers/{workflow_patcher_count} workflow patchers, "
