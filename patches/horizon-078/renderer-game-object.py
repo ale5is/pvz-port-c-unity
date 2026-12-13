@@ -68,8 +68,6 @@ if old_clear in source:
     if count != 3:
         raise SystemExit(f"Expected three world/dimension section-clear call sites, found {count}")
     source = source.replace(old_clear, new_clear)
-elif scope.count("self.renderer = Some(Box::new(r));") != 2 or scope.count("Ok(renderer) => self.renderer = Some(Box::new(renderer)),) != 1:
-    raise SystemExit("All three Game WGPU renderer construction paths must be boxed")
 if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
@@ -118,6 +116,8 @@ if old_statements or old_matches:
 elif (boxed_statements, boxed_matches) != (2, 1):
     raise SystemExit("Game renderer construction is neither pristine nor fully boxed")
 source = source[:game_impl] + scope + source[next_impl:]
+if scope.count("self.renderer = Some(Box::new(r));") != 2 or scope.count("Ok(renderer) => self.renderer = Some(Box::new(renderer)),") != 1:
+    raise SystemExit("All three Game WGPU renderer construction paths must be boxed")
 
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
@@ -133,7 +133,7 @@ for marker in (
     "fn lod_distance_capped(&self, distance: u32) -> u32",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
     "self.renderer = Some(Box::new(r));",
-    "Ok(r) => self.renderer = Some(Box::new(r)),",
+    "Ok(renderer) => self.renderer = Some(Box::new(renderer)),,
     boxed_handoff,
     "renderer: Option<Renderer>,",
 ):
