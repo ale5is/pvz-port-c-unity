@@ -1430,6 +1430,32 @@ mod tests {{
             OwnedFrameField::new(id as u32, count as u32, vec![0u8; count * FIELD_STRIDES[index] as usize]).unwrap()
         }}).collect::<Vec<_>>();
         let mut arena = FrameArena::new(7, 44, 320, 240, valid).unwrap();
+
+        // Reject unaligned descriptor and field-array pointers before either is dereferenced.
+        let mut unaligned_descriptor = vec![0u8; size_of::<PavoGles2FrameV1>() + 1];
+        unsafe {{
+            ptr::copy_nonoverlapping(
+                arena.descriptor() as *const PavoGles2FrameV1 as *const u8,
+                unaligned_descriptor.as_mut_ptr().add(1),
+                size_of::<PavoGles2FrameV1>(),
+            );
+        }}
+        let unaligned_ptr = unsafe {{
+            unaligned_descriptor.as_ptr().add(1).cast::<PavoGles2FrameV1>()
+        }};
+        assert_eq!(
+            unsafe {{ validate_frame(unaligned_ptr, 7) }}.error,
+            FrameError::MisalignedDescriptor
+        );
+        let mut misaligned_fields_descriptor = *arena.descriptor();
+        misaligned_fields_descriptor.fields = unsafe {{
+            arena.fields().as_ptr().cast::<u8>().add(1).cast::<PavoFrameFieldV1>()
+        }};
+        assert_eq!(
+            unsafe {{ validate_frame(&misaligned_fields_descriptor, 7) }}.error,
+            FrameError::MisalignedDescriptor
+        );
+
         let mut flagged_descriptor = *arena.descriptor();
         flagged_descriptor.frame_flags = 1;
         let flagged = unsafe {{ validate_frame(&flagged_descriptor, 7) }};
