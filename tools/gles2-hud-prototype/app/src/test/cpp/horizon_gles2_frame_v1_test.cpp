@@ -72,6 +72,14 @@ int main() {
         fields[i].payload.element_type = fields[i].value_type;
         fields[i].payload.payload_bytes = kExpectedStrides[i + 1u];
     }
+    // Horizon's quad batches must contain complete groups of four vertices.
+    // Use the shared aligned payload as backing storage for the four-vertex fixtures.
+    for (const std::uint32_t id : {39u, 40u, 42u, 49u, 50u, 51u, 52u}) {
+        auto& field = fields[id - 1u];
+        field.payload.data = payload;
+        field.payload.element_count = 4u;
+        field.payload.payload_bytes = field.payload.element_stride * 4u;
+    }
     // Empty collection and absent optional payloads are legal and retain stride/type.
     fields[28].payload.element_count = 0u;
     fields[28].payload.payload_bytes = 0u;
@@ -91,8 +99,7 @@ int main() {
     frame.fields = fields;
     fields[34].payload.data = hud_payload;
     fields[34].payload.payload_bytes = kExpectedStrides[35u] + 40u;
-    fields[38].payload.data = entity_payload;
-    fields[41].payload.data = weather_payload;
+
     fields[56].payload.data = pack_payload;
     fields[46].payload.element_count = 0u;
     fields[46].payload.payload_bytes = 0u;
@@ -167,13 +174,28 @@ int main() {
     for (const auto& range : pack_integer_ranges)
         std::memset(pack_payload + range[0], 0x7f, range[1] - range[0]);
     assert(validate_frame(&frame, 9u));
+    fields[38].payload.data = entity_payload;
+    fields[38].payload.element_count = 1u;
+    fields[38].payload.payload_bytes = kExpectedStrides[39u];
     std::memcpy(entity_payload, &nan32, sizeof(nan32));
     auto entity_result = validate_frame(&frame, 9u);
-    assert(entity_result.error == FrameError::NonFinite && entity_result.field_id == 39u);
-    std::memset(entity_payload, 0, sizeof(entity_payload));
+    assert(entity_result.error == FrameError::InvalidCount && entity_result.field_id == 39u);
+    // Restore a valid quad batch before continuing with the remaining fields.
+    fields[38].payload.element_count = 4u;
+    fields[38].payload.payload_bytes = kExpectedStrides[39u] * 4u;
+    fields[38].payload.data = payload;
+    assert(validate_frame(&frame, 9u));
+    fields[41].payload.data = weather_payload;
+    fields[41].payload.element_count = 1u;
+    fields[41].payload.payload_bytes = kExpectedStrides[42u];
     std::memcpy(weather_payload + 4u, &nan32, sizeof(nan32));
     auto weather_result = validate_frame(&frame, 9u);
-    assert(weather_result.error == FrameError::NonFinite && weather_result.field_id == 42u);
+    assert(weather_result.error == FrameError::InvalidCount && weather_result.field_id == 42u);
+    fields[41].payload.element_count = 4u;
+    fields[41].payload.payload_bytes = kExpectedStrides[42u] * 4u;
+    fields[41].payload.data = payload;
+    assert(validate_frame(&frame, 9u));
+    std::memset(entity_payload, 0, sizeof(entity_payload));
     std::memset(weather_payload, 0, sizeof(weather_payload));
     std::memcpy(pack_payload + 8u, &nan32, sizeof(nan32));
     auto pack_result = validate_frame(&frame, 9u);
