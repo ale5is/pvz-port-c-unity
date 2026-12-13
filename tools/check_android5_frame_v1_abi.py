@@ -228,6 +228,13 @@ def main() -> None:
         if marker not in native_renderer_cpp:
             raise SystemExit(f"Native see-through depth/blend semantics changed: {marker}")
     shader_pack_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
+    name_tag_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/names.rs").read_text(encoding="utf-8")
+    for marker in (
+        "FADED,\n                true,\n                2,\n                0,\n                NAME_TAG_UNIT,\n                see_through,",
+        "layer: text_layer,",
+    ):
+        if marker not in name_tag_source:
+            raise SystemExit(f"Pinned name-tag see-through layer contract changed: {marker}")
     for marker in (
         "if picked.is_empty() {",
         "return PackInputs::default();",
