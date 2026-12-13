@@ -443,6 +443,57 @@ else:
     counts = [supported_frame.count(marker) for marker in ordered_calls]
     if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1] * len(ordered_calls):
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
+
+    # The base Runtime source is rewritten by the HUD Frame v1 patcher. Verify
+    # the final draw source is the decoded batch, not the separately prepared
+    # template stream; the template is retained only for atlas/animation data.
+    hud_patcher = read_repo("patches/horizon-078/gles2-frame-v1-hud-check.py")
+    hud_adapter = read_repo("patches/horizon-078/gles2-hud-adapter.py")
+    hud_test = read_repo("tools/test_android5_hud_frame_consumer.py")
+    hud_patcher_markers = (
+        "pub(crate) fn decode_frame_v1_hud_batch(",
+        "decode_frame_v1_hud_batch(hud_field)?;",
+        "frame_hud_batch.blur_at != 0",
+        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
+        "runtime_source.replace(blur_gate, \"\", 1)",
+    )
+    missing_hud_patcher = [marker for marker in hud_patcher_markers if marker not in hud_patcher]
+    if missing_hud_patcher:
+        blockers.append("Frame v1 HUD draw-source patcher is incomplete: " + ", ".join(missing_hud_patcher))
+    hud_adapter_markers = (
+        "pub fn rebind_frame_v1<",
+        "wire_blends",
+        "base_patch_count",
+        "frame_v1_patches.len() != template.base_patch_count",
+        "_frame_v1_patches",
+        "_animation_source",
+        "animation_state_count: template.animation_state_count",
+    )
+    missing_hud_adapter = [marker for marker in hud_adapter_markers if marker not in hud_adapter]
+    if missing_hud_adapter:
+        blockers.append("GLES2 HUD adapter does not own/rebind Frame v1 draw data safely: " + ", ".join(missing_hud_adapter))
+    hud_runtime_order = (
+        "decode_frame_v1_hud_batch(hud_field)?;",
+        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
+    )
+    hud_runtime_positions = [hud_patcher.find(marker) for marker in hud_runtime_order]
+    if any(position < 0 for position in hud_runtime_positions) or hud_runtime_positions != sorted(hud_runtime_positions):
+        blockers.append("Frame v1 HUD decode, rebind, validation, initialization and draw order is invalid")
+    for marker in (
+        "decode_frame_v1_hud_batch(hud_field)?;",
+        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
+        'assert "frame.hud.blur_at" not in first_runtime',
+        'assert "frame_hud_batch.blur_at != 0" in first_runtime',
+    ):
+        if marker not in hud_test:
+            blockers.append("Frame v1 HUD regression test is missing " + marker)
     end_sky_start = native_build.find("fn draw_end_sky(")
     end_sky_end = native_build.find("pub(crate) fn render_terrain_and_hud(", end_sky_start)
     end_sky_body = native_build[end_sky_start:end_sky_end] if end_sky_start >= 0 and end_sky_end > end_sky_start else ""

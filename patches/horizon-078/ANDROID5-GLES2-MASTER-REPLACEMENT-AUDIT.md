@@ -5955,3 +5955,54 @@ The partial GLES2 transaction now has an explicit preflight branch that rejects 
 tools/check_android5_live_renderer_integration.py now asserts the exact gate and error text. This is a fail-closed correction, not a world portal or crumbling implementation; those material passes remain required in the complete GLES2 renderer. Do not add a non-zero check on fields 61/62 themselves because their atlas rectangles are populated even when no portal or breaking geometry is submitted.
 
 CI for the commit containing this guard must complete before treating the checker change as verified.
+
+## 85. Frame v1 HUD field 35 is now the actual GLES2 draw source (2026-12-13)
+
+This section supersedes the HUD-specific limitation recorded in §83. The
+field-35 consumer no longer only compares Frame v1 against a separately
+prepared draw list. The runtime now:
+
+1. validates the complete Frame v1 descriptor and obtains the borrowed field
+   view for HUD batch 35;
+2. decodes the 84-byte HUD header, vertex records (36-byte stride), patch
+   headers (24-byte stride), blend records (28-byte stride), and nested RGBA
+   ranges into an owned `HudBatch`;
+3. validates finite values, canonical BOOL/text values, checked counts and
+   offsets, 8-byte nested alignment, patch pixel sizes, blend range ordering,
+   atlas bounds, and the unsupported non-zero blur boundary before clear;
+4. rebinds that decoded batch into a `Gles2HudFrame`: decoded base glyph
+   buffers are owned by the returned frame, while atlas textures and animated
+   patch buffers remain borrowed from the prepared template for the draw's
+   lifetime;
+5. preserves exact serialized `HudBatch::blends` separately from the
+   expanded GLES2 draw runs (which include implicit Alpha gaps), then validates
+   the re-bound frame against the original Frame v1 bytes;
+6. initializes HUD resources and draws the re-bound Frame v1 data, not the
+   template's old vertices or base glyph patches.
+
+The adapter rejects a base-patch count mismatch with the prepared atlas batch;
+the validator also checks the decoded base-patch count, while animation patches
+remain an appended suffix backed by the template's owned animation pixels.
+The runtime checks `frame_hud_batch.blur_at` after decoding and before
+`begin_frame`; the old direct `frame.hud.blur_at` preflight is removed by
+the patcher. The original template now supplies only atlas/glint resources,
+custom-text-shader capability, and animation buffers/state.
+
+**Host verification:** workflow run
+[49127029683](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49127029683)
+on commit `278f56037364495e9e7beb8dc193ce60a5d039ae` completed successfully.
+Its `audit-closure` job compiled and ran the generated Frame v1 Rust tests,
+installed/compiled the safe HUD adapter, and ran `gles2_hud::tests`
+successfully. The `armv7-api22` job was skipped because validation is
+manual-dispatch-only. The separate native C++ renderer workflow run
+[49127194700](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49127194700)
+on descendant commit `fe2681e66226898ee49ed1e1fda6c004e0e830eb` also
+completed successfully.
+
+**Still incomplete:** this closes only HUD field 35. The native C++ bridge
+still lacks the single full-frame `pavo_gles2_submit_frame_v1` transaction;
+the other Frame fields are not all decoded into pass inputs; the sky,
+weather, water, lightning, cloud, hand, outline, screen/post-effect and
+resource-pack passes remain incomplete or fail-closed; Game still does not
+own a complete GLES2 backend through Loading → Game. No ARMv7/API-22 client
+compile or physical Philips QM152E gameplay validation is established.

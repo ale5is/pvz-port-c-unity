@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert "rebind_frame_v1(frame_hud_batch, hud)?;" in first_runtime
     assert "self.renderer.ensure_hud_initialized(&frame_hud)?;" in first_runtime
     assert "self.draw_hud(generation, &frame_hud, framebuffer_size)?;" in first_runtime
+    assert "frame.hud.blur_at" not in first_runtime
+    assert "frame_hud_batch.blur_at != 0" in first_runtime
     assert "frame_v1_hud_read_u32(vertices, at + 32)? != expected_text" in first_native
     assert "serialized_end > vertex_count as u32" in first_native
     assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native
