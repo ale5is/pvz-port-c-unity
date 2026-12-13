@@ -2232,12 +2232,12 @@ impl Runtime {
         self.renderer.ensure_hud_initialized(hud)?;
         let frame_clear = if frame.end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
+        self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         if frame.end_sky {
             if let Some(uv) = frame.end_sky_sprite {
                 self.draw_end_sky(uv, mvp)?;
             }
         }
-        self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
