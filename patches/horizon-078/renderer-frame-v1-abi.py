@@ -246,7 +246,7 @@ impl NestedArenaBuilder {{
     }}
 
     /// Appends a u32 little-endian byte length followed by UTF-8 bytes.
-    pub fn append_utf8(&mut self, value: &str) -> Result<u32, FrameError> {{
+    pub fn append_utf8_length_prefixed(&mut self, value: &str) -> Result<u32, FrameError> {{
         let length = u32::try_from(value.len()).map_err(|_| FrameError::FieldTooLarge)?;
         self.align_eight()?;
         let offset = u32::try_from(self.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
