@@ -246,6 +246,8 @@ def main() -> None:
             raise SystemExit(f"GLES2 HUD adapter loses custom text shader capability: {marker}")
     for marker in (
         "pub(crate) fn entity_quad_metadata_is_valid(",
+        "pub(crate) fn see_through_layers_supported(",
+        "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "layer & 0xfe00_0000 == 0",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "entity_scratch_capacity_for_batches(",
@@ -264,6 +266,7 @@ def main() -> None:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
+        "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
     ):
         if marker not in native_build:
             raise SystemExit(f"GLES2 entity quad preflight is missing {marker}")
