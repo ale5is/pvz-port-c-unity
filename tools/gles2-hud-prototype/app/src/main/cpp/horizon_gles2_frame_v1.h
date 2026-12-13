@@ -683,10 +683,10 @@ public:
         FrameFieldId id, std::uint32_t expected_value_type,
         const std::uint8_t** output, std::uint32_t* count,
         std::uint32_t* stride) const noexcept {
+        if (output) *output = nullptr;
+        if (count) *count = 0u;
+        if (stride) *stride = 0u;
         if (!output || !count || !stride) return false;
-        *output = nullptr;
-        *count = 0u;
-        *stride = 0u;
         const auto numeric_id = static_cast<std::uint32_t>(id);
         const auto* value = field(id);
         if (!value || numeric_id == 0u || !is_collection_field(numeric_id) ||
@@ -707,8 +707,8 @@ public:
         FrameFieldId id, std::uint32_t expected_value_type,
         std::uint32_t index, T* output, std::uint32_t* count) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
+        if (count) *count = 0u;
         if (!output || !count) return false;
-        *count = 0u;
         const std::uint8_t* bytes = nullptr;
         std::uint32_t element_count = 0u, stride = 0u;
         if (!read_array_bytes(id, expected_value_type, &bytes, &element_count, &stride) ||
@@ -726,9 +726,9 @@ public:
     bool read_composite(
         FrameFieldId id, std::uint32_t expected_value_type,
         const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
+        if (output) *output = nullptr;
+        if (byte_count) *byte_count = 0u;
         if (!output || !byte_count) return false;
-        *output = nullptr;
-        *byte_count = 0u;
         const auto numeric_id = static_cast<std::uint32_t>(id);
         const bool composite = numeric_id == 35u || numeric_id == 47u ||
             numeric_id == 48u || numeric_id == 58u ||
@@ -767,10 +767,10 @@ public:
         std::uint32_t offset, std::uint32_t count, std::uint32_t stride,
         std::uint32_t expected_stride,
         const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
-        if (!output || !byte_count) return false;
-        *output = nullptr;
-        *byte_count = 0u;
-        if (stride == 0u || stride != expected_stride) return false;
+        if (output) *output = nullptr;
+        if (byte_count) *byte_count = 0u;
+        if (!output || !byte_count || stride == 0u || stride != expected_stride)
+            return false;
         const std::uint8_t* arena = nullptr;
         std::uint32_t arena_bytes = 0u;
         if (!read_composite(id, expected_value_type, &arena, &arena_bytes)) return false;
