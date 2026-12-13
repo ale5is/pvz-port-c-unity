@@ -4835,3 +4835,52 @@ screen quads. This complements the per-span top-level tests and C++ nested
 fixtures. The test is required by the ABI checker and must pass in the next
 host test run; run #1380 predates this addition and cannot be used as its
 evidence.
+
+
+## 74. Two-pass FFI validation ordering — aggregate cap before payload reads
+
+The native finite-span tests exposed a real validation-ordering defect.
+The validator previously scanned each payload immediately after validating
+that field, before it had examined later descriptors and calculated the
+complete Frame byte total. A later field could therefore make the aggregate
+Frame exceed its 16 MiB cap only after an earlier declared payload had
+already been dereferenced.
+
+The C++ fixture intentionally uses a small backing buffer with large
+declared extents to prove the aggregate-cap rejection occurs before payload
+reads. The first finite-scanner integration failed this test with a
+segmentation fault. This was not a renderer issue; it was an ABI validator
+ordering bug.
+
+### Correction
+
+Both borrowed validators now use two passes:
+
+1. **Descriptor-only pass:** validate frame header, all 71 IDs/tags/strides,
+   counts, pointer presence/alignment, per-field byte extents, composite
+   extent rules and the aggregate 16 MiB cap. No payload bytes are read.
+2. **Semantic pass:** only after every descriptor passes, scan top-level
+   finite spans and nested composite/screen payloads for structure and
+   non-finite values.
+
+Files:
+- `patches/horizon-078/renderer-frame-v1-abi.py` — generated Rust
+  `validate_frame` now performs descriptor/aggregate validation before
+  constructing any payload slices.
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`
+  — native `validate_frame` performs the same two-pass sequence.
+- `tools/check_android5_frame_v1_abi_patch.py` — checks that aggregate
+  extent validation textually precedes the semantic payload-read pass.
+- `tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp`
+  — retains the large declared-payload aggregate-cap regression case.
+
+The FFI contract still requires the caller to keep each declared payload
+range readable for the synchronous call; a raw pointer cannot prove its
+allocation size. The two-pass order ensures the validator rejects invalid
+aggregate extents before dereferencing any of those pointers.
+
+The previous native run #701 compiled the native library and shaders but
+failed the C++ fixture with a segmentation fault in the large aggregate
+payload test. The two-pass fix is now in source; the next native workflow
+must pass the full descriptor/finite/composite fixture before this ordering
+correction is considered verified.
