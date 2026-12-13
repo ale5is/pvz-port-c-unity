@@ -381,6 +381,18 @@ pub(crate) fn decode_frame_v1_optional_fogdata(field: &NativeFrameFieldViewV1, e
         .map_err(|error| format!("Frame v1 FogData field {expected_id} decode failed: {error:?}"))
 }}
 
+pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
+    horizon_client_render::gles2_frame_v1::decode_f32x2(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 F32X2 field {expected_id} decode failed: {error:?}"))
+}}
+
+pub(crate) fn decode_frame_v1_sky(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<horizon_client_render::environment::Sky, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 128)?;
+    horizon_client_render::gles2_frame_v1::decode_sky_v1(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 Sky field {expected_id} decode failed: {error:?}"))
+}}
+
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -2462,6 +2474,11 @@ impl Runtime {
         let frame_environment_fog = super::gles2_native::decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)?;
         let frame_water_fog = super::gles2_native::decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)?;
         let frame_fog = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
+        let frame_sky = super::gles2_native::decode_frame_v1_sky(native_frame_fields.field(10)?, 10)?;
+        let frame_darkness = super::gles2_native::decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)?;
+        let frame_night_vision = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(65)?, 65)?;
+        let frame_block_flicker = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(66)?, 66)?;
+        let frame_boss_darken = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(67)?, 67)?;
         let native_fog_range = if let Some(fog) = frame_fog {
             [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end]
         } else if frame_underwater {
@@ -2498,7 +2515,7 @@ impl Runtime {
         self.renderer.ensure_hud_initialized(hud)?;
         let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
-        self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
+        self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         if frame_end_sky {
             if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, mvp)?;
@@ -2589,17 +2606,21 @@ impl Runtime {
     pub(crate) fn update_lightmap_from_frame(
         &mut self,
         generation: WindowGeneration,
-        frame: &horizon_client_render::gfx::Frame<'_>,
+        sky: &horizon_client_render::environment::Sky,
+        darkness: [f32; 2],
         gamma: f32,
+        night_vision: f32,
+        block_flicker: f32,
+        boss_darken: f32,
         fullbright: bool,
     ) -> Result<(), String> {
         let pixels = horizon_client_render::gles2_lightmap::build(
-            &frame.sky,
-            frame.darkness.0,
+            sky,
+            darkness,
             gamma,
-            frame.night_vision,
-            frame.block_flicker,
-            frame.boss_darken,
+            night_vision,
+            block_flicker,
+            boss_darken,
             fullbright,
         );
         self.update_lightmap(generation, &pixels)
