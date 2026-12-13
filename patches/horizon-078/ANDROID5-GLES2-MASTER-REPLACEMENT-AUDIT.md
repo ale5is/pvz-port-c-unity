@@ -5877,3 +5877,33 @@ one-sided validator change from silently returning.
 **Proof boundary:** canonical BOOL32 rejection closes this ABI validation
 slice. It does not implement the full native Frame submit, vanilla pass graph,
 or Loading → Game handoff. Keep the fail-closed migration guard.
+
+## 71. ARMv7/API-22 compile validation now runs on every migration push
+
+This section supersedes the obsolete manual-only trigger statements in
+§§10, 41, 53, 62 and any earlier workflow-status snapshot. The Android
+diagnostic workflow's `armv7-api22` job now runs for every push to
+`port/android-5-low-end`, as well as an explicit
+`workflow_dispatch` with `run_validation=true`. This is required because
+source-only audit closure cannot establish that generated Rust, the Frame v1
+FFI bridge, the actual HUD adapter, and the Android cdylib compile together
+for `armv7-linux-androideabi`.
+
+The job still does **not** build an APK on a normal push. Preparation,
+diagnostic APK packaging and artifact upload retain the independent manual
+condition requiring both `run_validation=true` and
+`build_diagnostic_apk=true`. No APK build or device test is authorized by
+this workflow change.
+
+The audit-closure checker was updated to enforce this policy: a migration
+push must schedule ARMv7/API-22 compilation, the old manual-only condition
+must be absent, and all diagnostic APK steps must remain explicitly gated.
+The native C++/GLSL workflow remains a separate check and does not substitute
+for the Rust ARMv7 job.
+
+**Current implementation boundary:** even a successful ARMv7 compile only
+proves source/link compatibility. It does not complete the live Frame
+consumer, the missing sky/opaque/cutout/translucent/weather/cloud/lightning/
+celestial/hand/outline/screen/post passes, resource-pack shader semantics,
+full Game ownership migration, Loading → Game transfer, or Philips QM152E
+gameplay acceptance. Unsupported passes must continue to fail closed.
