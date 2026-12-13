@@ -148,6 +148,69 @@ CPU data without stale-name reuse.
 6. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
 7. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
 
+## Frame v1 camera, projection and distance are not yet canonical in GLES2
+
+The wire schema already carries the complete camera/projection inputs:
+
+| Field | ID | Wire type | Upstream Rust type |
+|---|---:|---|---|
+| camera | 1 | F64X3 | `DVec3` |
+| yaw / pitch | 2 / 3 | F32 | `f32` |
+| FOV | 4 | F32 | `f32` |
+| eye / eye rotation | 5 / 6 | F64X3 / F32X2 | `DVec3` / `[f32; 2]` |
+| bob / spin | 8 / 9 | MAT4_F32_COL_MAJOR | `Mat4` |
+| render distance | 13 | F32 | `f32` |
+| detail distance / distant terrain | 14 / 15 | F32 / BOOL32 | `f32` / `bool` |
+| depth far | 16 | F32 | `f32` |
+
+The current partial Runtime decodes field 13, but its entry point still accepts
+`camera`, `mvp` and `max_distance` from its caller. It does not decode fields
+1–4, 8–9, 14–16. This leaves a second, external camera/projection source beside
+the validated Frame v1 packet. It is a correctness blocker, not just an API
+cleanup.
+
+The pinned WGPU reference is:
+
+1. `Renderer::views(frame)` creates the screen view from
+   `frame.fov_degrees`, `frame.yaw`, `frame.pitch` and
+   `frame.depth_far`, using the actual configured framebuffer aspect.
+2. `pose = frame.bob * frame.spin`.
+3. `view_proj = views.primary().view_proj(pose)`.
+4. The screen view uses the shared camera helpers
+   `camera::perspective(fov, width, height, 0.05, depth_far, true)` and
+   `camera::view_matrix(yaw, pitch)`; matrix data is column-major and the
+   projection uses reversed depth.
+
+The GLES2 implementation should add checked decoders for F64X3 and MAT4,
+decode fields 1–4, 8–9 and 13–16, and move the exact screen-view construction
+into a backend-neutral helper shared with WGPU. Do not hand-maintain a second
+projection formula. The camera's world coordinates must remain f64 until the
+same camera-relative origin subtraction used by terrain/section rendering is
+applied; casting large absolute world coordinates directly to f32 risks
+visible precision loss. The current native `draw_sections` camera parameter
+is f32, so its coordinate space and subtraction point must be verified before
+choosing the conversion boundary.
+
+Use decoded `frame.distance` for render-distance fog and the terrain draw
+limit, `frame.detail_distance` for detail/LOD policy, `frame.distant_terrain`
+to gate distant terrain, and `frame.depth_far` for projection. Do not use the
+separate `max_distance` parameter as a substitute for the Frame field.
+
+Fog and clear also have a precise WGPU source: fog color/ranges are selected
+from `frame.fog`, underwater water fog, or `frame.sky.fog_color` plus
+`frame.environment_fog` and `frame.distance`. The clear is the shader-pack
+sky clear when an active pack supplies one, black for title or visible End sky,
+otherwise the computed fog color. Since the partial GLES2 preflight rejects
+title, active shader packs and underwater frames, its supported path can derive
+clear directly from decoded fog color (or black for End sky). The existing
+external `fog_range` argument is redundant; the current method already builds
+the four native fog endpoints from Frame fields. Remove the external clear,
+fog-color and fog-range inputs when the shared Frame helper is wired.
+
+Gamma and fullbright remain renderer configuration rather than Frame v1
+fields; keep them in an explicit typed backend render-settings value. They
+must not be guessed from the camera/frame payload.
+
 ## Explicitly not done
 
 - No GLES2 implementation of the current `GameRenderBackend` handle.
