@@ -399,7 +399,7 @@ else:
         "let packet = horizon_client_render::gles2_frame_v1::encode_frame(",
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "self.renderer.ensure_hud_initialized(hud)?",
-        "let frame_clear = if frame.end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
+        "let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "if let Some(uv) = frame_end_sky_sprite",
@@ -448,6 +448,15 @@ else:
         "frame_nether_lighting",
         "if frame_end_sky",
         "if let Some(uv) = frame_end_sky_sprite",
+        "decode_frame_v1_f32(&native_frame_fields[35], 36)",
+        "decode_frame_v1_f32(&native_frame_fields[36], 37)",
+        "decode_frame_v1_bool32(&native_frame_fields[37], 38)",
+        "decode_frame_v1_bool32(&native_frame_fields[22], 23)",
+        "decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)",
+        "frame_glint_alpha, frame_glint_ticks",
+        "frame_nether_lighting",
+        "if frame_end_sky",
+        "if let Some(uv) = frame_end_sky_sprite",
         "fn frame_v1_field_bytes<'a>(",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
@@ -462,6 +471,11 @@ else:
         "const STRIDE: usize = 16;",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
         "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "pub fn decode_f32_scalar(",
+        "pub fn decode_bool32(",
+        "pub fn decode_optional_f32x4(",
+        "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
+        "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
         "pub fn decode_f32_scalar(",
         "pub fn decode_bool32(",
         "pub fn decode_optional_f32x4(",
@@ -503,9 +517,9 @@ else:
     ensure_hud_call = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
     if ensure_hud_call < 0 or begin_frame_call < 0 or ensure_hud_call >= begin_frame_call:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
-    if "frame.glint_alpha" not in supported_frame:
+    if "frame_glint_alpha" not in supported_frame:
         blockers.append("Entity draws must use the current frame's glint alpha")
-    if supported_frame.count("self.renderer.draw_entity_batch(") != supported_frame.count("frame.glint_alpha, frame.glint_ticks"):
+    if supported_frame.count("self.renderer.draw_entity_batch(") != supported_frame.count("frame_glint_alpha, frame_glint_ticks"):
         blockers.append("Every entity material pass must receive the current frame's glint strength and armour scroll clock")
     if "self.renderer.ensure_hud_initialized(hud)?" not in supported_frame:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
@@ -529,8 +543,8 @@ else:
         "see_through_layers_supported",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
-        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
-        "frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,",
+        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
+        "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
@@ -559,20 +573,20 @@ else:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
     opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;")
     entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
-    text_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,\n            false, frame.nether_lighting")
-    translucent_item_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]")
-    translucent_item_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,")
-    shadow_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]")
-    shadow_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,\n            false, frame.nether_lighting")
-    water_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]")
-    water_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,\n            false, frame.nether_lighting")
-    additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\n            frame.additive, frame.dynamic_lights")
+    text_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
+    text_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
+    translucent_item_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
+    translucent_item_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,")
+    shadow_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
+    shadow_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,\n            false, frame_nether_lighting")
+    water_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
+    water_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
+    additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights")
     translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;")
-    particle_stage = supported_frame.find("frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,\n            false, frame.nether_lighting", water_draw + 1)
-    see_through_stage = supported_frame.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,\n            false, frame.nether_lighting")
+    particle_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
+    particle_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
+    see_through_stage = supported_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
+    see_through_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,\n            false, frame_nether_lighting")
     hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
     if (opaque_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
         translucent_item_stage < 0 or translucent_item_draw < 0 or shadow_stage < 0 or
@@ -584,7 +598,7 @@ else:
         water_stage < water_draw < additive_stage < translucent_terrain_stage <
         particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*fog_color,\s*fog_range,\s*frame\.glint_alpha", supported_frame)) != 8:
+    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*fog_color,\s*fog_range,\s*frame_glint_alpha", supported_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -601,11 +615,11 @@ else:
         "fn entity_converter_reuses_existing_output_allocation()",
         "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
         "entity_scratch: Vec::new()",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
         "&[0, 7, 8, 36]",
         "&[35]",
-        "frame.additive, frame.dynamic_lights, &mut self.entity_scratch",
-        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
+        "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
+        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "see_through: bool,",
         "polygon_offset: bool,",
         "water_mask: bool,",
@@ -617,8 +631,8 @@ else:
         "i32::from(entity_shadow)",
         "i32::from(translucent_item)",
         "glint_alpha: f32,",
-        "frame.glint_alpha",
-        "frame.glint_ticks",
+        "frame_glint_alpha",
+        "frame_glint_ticks",
         "fn entity_converter_preserves_armor_glint_uv_when_filtered()",
         "frame.glint_armor_rgba",
         "glint_ticks: f32",
@@ -685,7 +699,7 @@ else:
     bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
     bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
     for source, markers, label in (
-        (native_build, ("frame.nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
+        (native_build, ("frame_nether_lighting", "nether_lighting: i32", "i32::from(nether_lighting)"), "Rust GLES2 adapter"),
         (bridge_header, ("int nether_lighting",), "GLES2 bridge ABI"),
         (bridge_cpp, ("nether_lighting != 0", "handle->hud_renderer.glint_texture()", "handle->hud_renderer.glint_armor_texture()", "float glint_alpha", "float glint_ticks", "translucent_item != 0", "draw_solid != 0, draw_translucent != 0"), "GLES2 bridge dispatch"),
         (terrain_renderer_cpp, ("u_nether_lighting", "normalize(vec3(0.2, 1.0, -0.7))", "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))"), "GLES2 entity shader"),
