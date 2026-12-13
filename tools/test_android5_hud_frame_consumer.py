@@ -54,7 +54,9 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert "serialized_end > vertex_count as u32" in first_native
     assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native
     assert "\\n" not in first_native
-    assert first_runtime.count("validate_frame_v1_hud_payload(hud_field, hud)?;") == 1
+    assert first_runtime.count("validate_frame_v1_hud_payload(hud_field, &frame_hud)?;") == 1
+    assert "validate_frame_v1_hud_payload(hud_field, hud)?;" not in first_runtime
+    assert first_runtime.index("decode_frame_v1_hud_batch(hud_field)?;") < first_runtime.index("rebind_frame_v1(frame_hud_batch, hud)?;") < first_runtime.index("validate_frame_v1_hud_payload(hud_field, &frame_hud)?;")
 
     apply()
     assert native.read_text(encoding="utf-8") == first_native
