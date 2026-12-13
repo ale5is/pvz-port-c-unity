@@ -576,7 +576,7 @@ const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, col
 const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];
 
 /// Validates borrowed ABI memory before any GL mutation. The caller must ensure
-/// the descriptor and its field array remain readable for this synchronous call.
+/// the descriptor, field array and every declared payload extent remain readable for this synchronous call.
 pub unsafe fn validate_frame(
     frame: *const PavoGles2FrameV1,
     expected_window_generation: u32,
@@ -643,6 +643,17 @@ pub unsafe fn validate_frame(
         }}
         if payload.element_count != 0 && (payload.data as usize & 7) != 0 {{
             return fail(FrameError::MisalignedPayload, id);
+        }}
+        if payload.element_count != 0 && (COMPOSITE_FIELD_IDS.contains(&id) || id == 56) {{
+            let data = unsafe {{
+                std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)
+            }};
+            let semantic = if id == 56 {{
+                validate_screen_quads(data)
+            }} else {{
+                validate_composite_payload(id, data)
+            }};
+            if let Err(error) = semantic {{ return fail(error, id); }}
         }}
         let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
             return fail(FrameError::FrameTooLarge, id);
