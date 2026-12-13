@@ -2902,6 +2902,9 @@
           }
         ]
       }
-    }
+    },
+    "error_code": "NonFinite",
+    "error_ordinal": 16,
+    "scalar_encoding": "little-endian IEEE-754 F32/F64"
   }
 }
