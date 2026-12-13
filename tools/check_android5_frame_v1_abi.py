@@ -276,13 +276,23 @@ def main() -> None:
         "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
         "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
         "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
-        "const STRIDE: u32 = 44;",
-        "const STRIDE: u32 = 16;",
-        "frame_v1_read_f32(vertex, 40)",
-        "frame_v1_read_u32(vertex, 28)",
+        "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
+        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
+    frame_abi_source = RUST_ABI_PATCHER.read_text(encoding="utf-8")
+    for marker in (
+        "pub fn decode_entity_vertices(",
+        "const STRIDE: usize = 44;",
+        "pub fn decode_dynamic_lights(",
+        "const STRIDE: usize = 16;",
+        "entity_vertex_decoder_round_trips_the_complete_wire_record",
+        "entity_vertex_decoder_rejects_wrong_count_and_truncated_records",
+        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+    ):
+        if marker not in frame_abi_source:
+            raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
     for marker in (
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "pub(crate) fn see_through_layers_supported(",
