@@ -2235,6 +2235,8 @@ impl Runtime {
             Some("HUD inline player-profile resolution")
         } else if frame.hud.blur_at != 0 {
             Some("HUD background blur boundary")
+        } else if hud.has_custom_text_shader {
+            Some("resource-pack core/text shader")
         } else if frame.end_sky_sprite.is_some() && !frame.end_sky {
             Some("an End sky sprite without the End sky flag")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
