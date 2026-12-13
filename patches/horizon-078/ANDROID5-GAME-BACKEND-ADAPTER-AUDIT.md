@@ -184,12 +184,7 @@ The pinned WGPU reference is:
 The GLES2 implementation should add checked decoders for F64X3 and MAT4,
 decode fields 1–4, 8–9 and 13–16, and move the exact screen-view construction
 into a backend-neutral helper shared with WGPU. Do not hand-maintain a second
-projection formula. The camera's world coordinates must remain f64 until the
-same camera-relative origin subtraction used by terrain/section rendering is
-applied; casting large absolute world coordinates directly to f32 risks
-visible precision loss. The current native `draw_sections` camera parameter
-is f32, so its coordinate space and subtraction point must be verified before
-choosing the conversion boundary.
+projection formula. The current native path already preserves this precision: `Backend::draw_sections` and the FFI use `&[f64; 3]` / `const double[3]`; `Gles2TerrainRenderer::draw_sections` computes section and LOD world origins in f64, subtracts the camera in f64, and only then casts camera-relative origins to f32 for the shader. The shader receives a zero relative-camera uniform. Preserve this design. The remaining mismatch is the source: `Runtime::render_terrain_and_hud` accepts `camera: &[f64; 3]` from its caller instead of decoding field 1 (F64X3) from the validated Frame v1 table. The Game adapter must bind it to the validated Frame field.
 
 Use decoded `frame.distance` for render-distance fog and the terrain draw
 limit, `frame.detail_distance` for detail/LOD policy, `frame.distant_terrain`
