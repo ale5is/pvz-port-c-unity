@@ -696,12 +696,12 @@ const _: () = {{
     assert!(offset_of!(PavoGles2FrameV1, fields) == 40);
 }};
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn bool32(value: bool) -> u32 {{
     if value {{ 1 }} else {{ 0 }}
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
     for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
     for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -712,7 +712,7 @@ fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
     for x in v.glint_uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {{
     for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
     for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -724,13 +724,13 @@ fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {{
     out.extend_from_slice(&v.snow.to_le_bytes());
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn write_nested_ref(header: &mut [u8], offset: usize, reference: NestedSliceV1) {{
     header[offset..offset + 4].copy_from_slice(&reference.offset.to_le_bytes());
     header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     let hud = frame.hud;
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
@@ -796,7 +796,7 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     Ok(out)
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u8>), FrameError> {{
     let Some(input) = input else {{ return Ok((0, Vec::new())); }};
     let (width, height, bitmap) = input.texture;
@@ -826,7 +826,7 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     Ok((1, out))
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {{
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
     let mut bolts = Vec::with_capacity(input.bolts.len() * 32);
@@ -844,7 +844,7 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
     Ok(out)
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8>), FrameError> {{
     let Some(border) = border else {{ return Ok((0, Vec::new())); }};
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 364])?;
@@ -871,7 +871,7 @@ fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8
     Ok((1, out))
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 fn encode_post_effects(
     request: &crate::post_chain::Request<'_>, root_token: u32,
 ) -> Result<Vec<u8>, FrameError> {{
@@ -901,7 +901,7 @@ fn encode_post_effects(
     Ok(out)
 }}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
     window_generation: u32,
