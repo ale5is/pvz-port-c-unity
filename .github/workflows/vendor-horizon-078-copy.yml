@@ -6,7 +6,7 @@ on:
     branches:
       - port/android-5-low-end
     paths:
-      - ".github/workflows/vendor-horizon-078.yml"
+      - ".github/workflows/vendor-horizon-078-copy.yml"
 
 permissions:
   contents: write
