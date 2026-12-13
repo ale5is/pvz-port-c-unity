@@ -4085,3 +4085,11 @@ Before Frame v1 encoding, Runtime now rejects a HUD batch whose
 `inline_profiles` list is nonempty. Those profile references are CPU-owned
 and must be resolved by Game before native submission; the encoder does not
 silently omit them. This check occurs before any EGL back-buffer clear.
+
+
+## 59. Re-run exact Game ownership patcher on ARMv7
+
+The pinned-source patcher now handles the actual `Ok(r)` match arm. Run the
+full Android API-22 validation on this exact branch head; the preceding
+`11d9df0` workflow only completed audit-closure because the ARMv7 job was
+not selected. This marker deliberately schedules the cross-compile gate.
