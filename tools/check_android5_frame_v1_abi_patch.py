@@ -2,11 +2,68 @@
 """Check that the one-shot Horizon patcher installed the Rust Frame v1 ABI."""
 from pathlib import Path
 import re
+import json
 import sys
 
 if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_frame_v1_abi_patch.py <horizon-source-root>")
 root = Path(sys.argv[1])
+repo_root = Path(__file__).resolve().parents[1]
+schema_path = repo_root / "patches/horizon-078/android5-frame-v1-wire-schema.json"
+schema = json.loads(schema_path.read_text(encoding="utf-8"))
+finite = schema.get("finite_validation", {}).get("fields")
+if not isinstance(finite, dict):
+    raise SystemExit("Frame v1 schema is missing finite_validation.fields")
+stride_by_type = {
+    "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
+    "F32X2": 8, "F32X3": 12, "F32X4": 16, "F32X8": 32, "F32X16": 64,
+    "F64X3": 24, "U64X2": 16, "MAT4_F32_COL_MAJOR": 64, "SKY_F32X32": 128,
+    "OPTIONAL_F32": 4, "OPTIONAL_F32X2": 8, "OPTIONAL_F32X4": 16,
+    "OPTIONAL_FOGDATA_V1": 40, "SLICE_F64X6": 48, "SLICE_F32X8": 32,
+    "HUD_BATCH_V1": 84, "SLICE_ENTITY_VERTEX_V1": 44, "SLICE_ENTITY_SPAN_V1": 28,
+    "SLICE_WEATHER_VERTEX_V1": 80, "WEATHER_TIME_V1": 16, "SLICE_F32X4": 16,
+    "SLICE_COLORED_LIGHT_V1": 32, "SLICE_U32X4": 16, "OPTIONAL_CLOUDS_INPUT_V1": 88,
+    "LIGHTNING_INPUT_V1": 16, "OPTIONAL_STARS_V1": 68, "SLICE_SCREEN_QUAD_V1": 200,
+    "PACK_INPUTS_V1": 208, "OPTIONAL_BORDER_DRAW_V1": 364, "POST_REQUEST_V1": 52,
+}
+collection_ids = {29, 32, 33, 34, 39, 40, 41, 42, 44, 45, 46, 49, 50, 51, 52, 54, 56}
+nested_ids = {35, 47, 48, 58, 71, 56}
+float_bearing = {
+    1, 2, 3, 4, 5, 6, 8, 9, 10, 13, 14, 16, 18, 24, 25, 26, 27,
+    29, 32, 33, 34, 36, 37, 39, 40, 42, 43, 44, 45, 49, 50, 51,
+    52, 53, 54, 55, 57, 59, 60, 61, 62, 64, 65, 66, 67, 68, 70,
+}
+expected_table_ids = float_bearing - nested_ids
+actual_table_ids = {int(field_id) for field_id in finite}
+if actual_table_ids != expected_table_ids:
+    raise SystemExit(
+        "Finite-span schema coverage mismatch: "
+        f"missing={sorted(expected_table_ids - actual_table_ids)}, "
+        f"unexpected={sorted(actual_table_ids - expected_table_ids)}"
+    )
+fields_by_id = {field["id"]: field for field in schema["fields"]}
+for field_id_text, entry in finite.items():
+    field_id = int(field_id_text)
+    field = fields_by_id.get(field_id)
+    if field is None:
+        raise SystemExit(f"Finite-span entry references unknown field {field_id}")
+    expected_stride = stride_by_type.get(field["value_type"])
+    if expected_stride is None or entry.get("element_stride") != expected_stride:
+        raise SystemExit(f"Finite-span stride mismatch for field {field_id}")
+    expected_repeat = "optional" if field["optional"] else ("elements" if field_id in collection_ids else "one")
+    if entry.get("repeat") != expected_repeat:
+        raise SystemExit(f"Finite-span repeat mode mismatch for field {field_id}")
+    spans = entry.get("spans")
+    if not isinstance(spans, list) or not spans:
+        raise SystemExit(f"Finite-span entry has no spans for field {field_id}")
+    for span in spans:
+        kind = span.get("kind")
+        scalar = {"f32": 4, "f64": 8}.get(kind)
+        offset, width = span.get("offset"), span.get("width")
+        if scalar is None or not isinstance(offset, int) or not isinstance(width, int):
+            raise SystemExit(f"Invalid finite-span descriptor for field {field_id}")
+        if offset < 0 or width <= 0 or offset + width > expected_stride or width % scalar:
+            raise SystemExit(f"Out-of-bounds finite span for field {field_id}")
 lib = root / "crates/horizon-client-render/src/lib.rs"
 module = root / "crates/horizon-client-render/src/gles2_frame_v1.rs"
 if not lib.is_file() or not module.is_file():
