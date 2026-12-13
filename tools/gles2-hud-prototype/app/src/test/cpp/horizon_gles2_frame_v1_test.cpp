@@ -341,6 +341,37 @@ int main() {
     float decoded_yaw = 0.0f;
     assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
     assert(decoded_yaw == expected_yaw);
+
+    // Optional scalar decoding distinguishes a legal absent value from a
+    // malformed descriptor and clears stale outputs on every failed read.
+    float water_plane = 123.0f;
+    bool water_plane_present = true;
+    assert(view.read_optional_scalar_typed(
+        FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
+        &water_plane_present));
+    assert(!water_plane_present && water_plane == 0.0f);
+    const float expected_water_plane = 63.25f;
+    std::memcpy(payload, &expected_water_plane, sizeof(expected_water_plane));
+    fields[17].payload.data = payload;
+    fields[17].payload.element_count = 1u;
+    fields[17].payload.payload_bytes = sizeof(expected_water_plane);
+    assert(view.bind(&frame, 9u));
+    assert(view.read_optional_scalar_typed(
+        FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
+        &water_plane_present));
+    assert(water_plane_present && water_plane == expected_water_plane);
+    fields[17].payload.element_count = 2u;
+    fields[17].payload.payload_bytes = sizeof(expected_water_plane) * 2u;
+    water_plane = 88.0f;
+    water_plane_present = true;
+    assert(!view.read_optional_scalar_typed(
+        FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
+        &water_plane_present));
+    assert(!water_plane_present && water_plane == 0.0f);
+    fields[17].payload.element_count = 0u;
+    fields[17].payload.payload_bytes = 0u;
+    fields[17].payload.data = nullptr;
+    assert(view.bind(&frame, 9u));
     // first_person and yaw both occupy four bytes, but have different ABI
     // value types. A size-only read must not permit cross-type reinterpretation.
     std::uint32_t first_person = 0u;
