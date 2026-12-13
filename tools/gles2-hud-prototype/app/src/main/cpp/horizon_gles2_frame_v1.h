@@ -151,6 +151,16 @@ struct FrameValidation {
     explicit operator bool() const { return error == FrameError::Ok; }
 };
 
+struct FrameFieldBytesV1 {
+    std::uint32_t field_id = 0;
+    std::uint32_t value_type = 0;
+    std::uint32_t element_count = 0;
+    std::uint32_t element_stride = 0;
+    std::uint32_t element_type = 0;
+    std::uint32_t payload_bytes = 0;
+    const std::uint8_t* data = nullptr;
+};
+
 // Index zero is unused; these arrays are emitted in schema field_id order.
 inline constexpr std::uint32_t kExpectedValueTypes[kFieldCount + 1] = {0, 12, 1, 1, 1, 12, 7, 6, 14, 14, 15, 13, 6, 1, 1, 6, 1, 6, 16, 6, 6, 6, 6, 6, 18, 17, 8, 19, 6, 20, 6, 6, 21, 21, 21, 22, 1, 1, 6, 23, 23, 24, 25, 26, 27, 28, 29, 30, 31, 23, 23, 23, 23, 32, 23, 1, 33, 34, 35, 1, 1, 10, 9, 5, 7, 1, 1, 1, 16, 6, 1, 36};
 inline constexpr std::uint32_t kExpectedStrides[kFieldCount + 1] = {0, 24, 4, 4, 4, 24, 8, 4, 64, 64, 128, 16, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 8, 12, 40, 4, 48, 4, 4, 32, 32, 32, 84, 4, 4, 4, 44, 44, 28, 80, 16, 16, 32, 16, 88, 16, 44, 44, 44, 44, 68, 44, 4, 200, 208, 364, 4, 4, 32, 16, 8, 8, 4, 4, 4, 4, 4, 4, 52};
@@ -676,6 +686,51 @@ public:
         const auto value = static_cast<std::uint32_t>(id);
         if (!frame_ || value == 0u || value > kFieldCount) return nullptr;
         return &frame_->fields[value - 1u];
+    }
+
+    // Unified, non-aliasing view used by the native frame consumer. It exposes
+    // every one of the 71 schema entries while preserving their exact wire
+    // metadata; callers must still decode records with typed readers below.
+    bool read_field_bytes(
+        FrameFieldId id, FrameFieldBytesV1* output) const noexcept {
+        if (output) *output = FrameFieldBytesV1{};
+        if (!output) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        const auto* source = field(id);
+        if (!source || numeric_id == 0u || numeric_id > kFieldCount ||
+            source->field_id != numeric_id ||
+            source->value_type != kExpectedValueTypes[numeric_id] ||
+            source->payload.element_type != source->value_type ||
+            source->payload.element_stride != kExpectedStrides[numeric_id] ||
+            source->payload.payload_bytes > kMaxFieldBytes ||
+            source->payload.payload_bytes <
+                static_cast<std::uint64_t>(source->payload.element_count) *
+                    source->payload.element_stride ||
+            (source->payload.element_count != 0u && !source->payload.data) ||
+            (source->payload.element_count == 0u &&
+                (source->payload.payload_bytes != 0u || source->payload.data != nullptr)))
+            return false;
+        output->field_id = source->field_id;
+        output->value_type = source->value_type;
+        output->element_count = source->payload.element_count;
+        output->element_stride = source->payload.element_stride;
+        output->element_type = source->payload.element_type;
+        output->payload_bytes = source->payload.payload_bytes;
+        output->data = static_cast<const std::uint8_t*>(source->payload.data);
+        return true;
+    }
+
+    std::uint64_t frame_id() const noexcept {
+        return frame_ ? frame_->frame_id : 0u;
+    }
+    std::uint32_t window_generation() const noexcept {
+        return frame_ ? frame_->window_generation : 0u;
+    }
+    std::uint32_t drawable_width() const noexcept {
+        return frame_ ? frame_->drawable_width : 0u;
+    }
+    std::uint32_t drawable_height() const noexcept {
+        return frame_ ? frame_->drawable_height : 0u;
     }
 
     // Typed reads require the schema value-type ID as well as the C++ size.

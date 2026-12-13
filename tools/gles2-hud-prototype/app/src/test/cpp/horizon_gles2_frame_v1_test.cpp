@@ -526,6 +526,25 @@ int main() {
     // original first float after exercising the optional water-plane value.
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(view.bind(&frame, 9u));
+    assert(view.frame_id() == 1u);
+    assert(view.window_generation() == 9u);
+    assert(view.drawable_width() == 320u && view.drawable_height() == 240u);
+    // The unified consumer view must enumerate all 71 fields without losing
+    // type/count/stride metadata, including canonical empty collections.
+    for (std::uint32_t id = 1u; id <= kFieldCount; ++id) {
+        FrameFieldBytesV1 bytes{};
+        assert(view.read_field_bytes(static_cast<FrameFieldId>(id), &bytes));
+        assert(bytes.field_id == id);
+        assert(bytes.value_type == kExpectedValueTypes[id]);
+        assert(bytes.element_type == bytes.value_type);
+        assert(bytes.element_stride == kExpectedStrides[id]);
+        assert(bytes.payload_bytes >=
+            static_cast<std::uint64_t>(bytes.element_count) * bytes.element_stride);
+    }
+    FrameFieldBytesV1 invalid_bytes{};
+    invalid_bytes.field_id = 99u;
+    assert(!view.read_field_bytes(static_cast<FrameFieldId>(0), &invalid_bytes));
+    assert(invalid_bytes.field_id == 0u && invalid_bytes.data == nullptr);
     // first_person and yaw both occupy four bytes, but have different ABI
     // value types. A size-only read must not permit cross-type reinterpretation.
     std::uint32_t first_person = 0u;
