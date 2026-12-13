@@ -272,21 +272,21 @@ def main() -> None:
     for marker in (
         "pub(crate) fn decode_frame_v1_entity_vertices(",
         "pub(crate) fn decode_frame_v1_dynamic_lights(",
-        "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
-        "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
-        "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
-        "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
+        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
     for marker in (
-        "decode_frame_v1_f32(&native_frame_fields[35], 36)",
-        "decode_frame_v1_f32(&native_frame_fields[36], 37)",
-        "decode_frame_v1_bool32(&native_frame_fields[37], 38)",
-        "decode_frame_v1_bool32(&native_frame_fields[22], 23)",
-        "decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)",
+        "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
+        "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
+        "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
+        "decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)",
+        "decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
