@@ -3920,3 +3920,14 @@ HUD reference passed through the top-level `validate_frame` path. Rust and
 native validators use the same five composite IDs; screen quads remain a
 flat fixed-stride array. This still validates data; it does not yet decode
 all fields into a complete renderer transaction.
+
+
+## 51. Typed native nested-array access
+
+`FrameViewV1::read_composite_header<T>` now requires `sizeof(T)` to equal
+the parent field's fixed schema stride. `read_nested_array<T>` additionally
+requires the caller's schema stride to equal `sizeof(T)`, validates the
+nested offset/count range and alignment, and only then returns a typed view.
+The HUD vertex fixture verifies the 36-byte record path and rejects a
+35-byte mismatch. This is a decoding primitive; field-specific decoders still
+need to populate renderer inputs and the native transaction.
