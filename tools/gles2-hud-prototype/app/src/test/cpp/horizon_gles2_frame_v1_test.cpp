@@ -24,6 +24,10 @@ int main() {
     alignas(8) static std::uint8_t clouds_payload[128] = {0};
     alignas(8) static std::uint8_t border_payload[384] = {0};
     alignas(8) static std::uint8_t screen_payload[200] = {0};
+    alignas(8) static std::uint8_t entity_payload[44] = {0};
+    alignas(8) static std::uint8_t weather_payload[80] = {0};
+    alignas(8) static std::uint8_t pack_payload[208] = {0};
+    alignas(8) static std::uint8_t repeated_outline_payload[144] = {0};
     assert(validate_hud_arena(hud_payload, 84u));
     hud_payload[0] = 80u;
     hud_payload[4] = 1u;
@@ -84,7 +88,10 @@ int main() {
     frame.field_count = kFieldCount;
     frame.fields = fields;
     fields[34].payload.data = hud_payload;
-    fields[34].payload.payload_bytes = kExpectedStrides[35u];
+    fields[34].payload.payload_bytes = kExpectedStrides[35u] + 40u;
+    fields[38].payload.data = entity_payload;
+    fields[41].payload.data = weather_payload;
+    fields[56].payload.data = pack_payload;
     fields[46].payload.element_count = 0u;
     fields[46].payload.payload_bytes = 0u;
     fields[46].payload.data = nullptr;
@@ -99,6 +106,89 @@ int main() {
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     std::memset(hud_payload, 0, sizeof(hud_payload));
     assert(validate_frame(&frame, 9u));
+
+    // Top-level F64/F32 scalar validation rejects NaN and both infinities.
+    const std::uint64_t nan64 = 0x7ff8000000000000ull;
+    const std::uint64_t positive_inf64 = 0x7ff0000000000000ull;
+    const std::uint64_t negative_inf64 = 0xfff0000000000000ull;
+    for (const auto bits : {nan64, positive_inf64, negative_inf64}) {
+        std::memcpy(payload, &bits, sizeof(bits));
+        const auto result = validate_frame(&frame, 9u);
+        assert(result.error == FrameError::NonFinite && result.field_id == 1u);
+    }
+    std::memset(payload, 0, sizeof(payload));
+    const std::uint32_t nan32 = 0x7fc00000u;
+    const std::uint32_t positive_inf32 = 0x7f800000u;
+    const std::uint32_t negative_inf32 = 0xff800000u;
+    for (const auto bits : {nan32, positive_inf32, negative_inf32}) {
+        std::memcpy(payload, &bits, sizeof(bits));
+        const auto result = validate_frame(&frame, 9u);
+        assert(result.error == FrameError::NonFinite && result.field_id == 2u);
+    }
+    std::memset(payload, 0, sizeof(payload));
+    std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
+
+    // The scanner checks repeated elements, not just the first element.
+    fields[28].payload.data = repeated_outline_payload;
+    fields[28].payload.element_count = 3u;
+    fields[28].payload.payload_bytes = sizeof(repeated_outline_payload);
+    const std::uint64_t repeated_nan = nan64;
+    std::memcpy(repeated_outline_payload + 48u + 16u, &repeated_nan, sizeof(repeated_nan));
+    auto repeated_result = validate_frame(&frame, 9u);
+    assert(repeated_result.error == FrameError::NonFinite && repeated_result.field_id == 29u);
+    std::memset(repeated_outline_payload, 0, sizeof(repeated_outline_payload));
+    fields[28].payload.data = payload;
+    fields[28].payload.element_count = 1u;
+    fields[28].payload.payload_bytes = kExpectedStrides[29u];
+
+    // Mixed records deliberately contain float-looking integer bit patterns.
+    std::memset(entity_payload, 0, sizeof(entity_payload));
+    std::memset(weather_payload, 0, sizeof(weather_payload));
+    std::memset(pack_payload, 0, sizeof(pack_payload));
+    std::memset(entity_payload + 20u, 0x7f, 16u);
+    std::memset(weather_payload + 52u, 0x7f, 28u);
+    for (const auto range : {std::array<std::uint32_t, 2>{0u, 8u},
+                             {16u, 20u}, {24u, 36u}, {40u, 52u}, {60u, 80u}})
+        std::memset(pack_payload + range[0], 0x7f, range[1] - range[0]);
+    assert(validate_frame(&frame, 9u));
+    std::memcpy(entity_payload, &nan32, sizeof(nan32));
+    auto entity_result = validate_frame(&frame, 9u);
+    assert(entity_result.error == FrameError::NonFinite && entity_result.field_id == 39u);
+    std::memset(entity_payload, 0, sizeof(entity_payload));
+    std::memcpy(weather_payload + 4u, &nan32, sizeof(nan32));
+    auto weather_result = validate_frame(&frame, 9u);
+    assert(weather_result.error == FrameError::NonFinite && weather_result.field_id == 42u);
+    std::memset(weather_payload, 0, sizeof(weather_payload));
+    std::memcpy(pack_payload + 8u, &nan32, sizeof(nan32));
+    auto pack_result = validate_frame(&frame, 9u);
+    assert(pack_result.error == FrameError::NonFinite && pack_result.field_id == 57u);
+    std::memset(pack_payload, 0, sizeof(pack_payload));
+
+    // Nested composite and screen records preserve the same typed error.
+    std::memcpy(hud_payload + 8u, &nan32, sizeof(nan32));
+    auto hud_result = validate_frame(&frame, 9u);
+    assert(hud_result.error == FrameError::NonFinite && hud_result.field_id == 35u);
+    std::memset(hud_payload, 0, sizeof(hud_payload));
+    std::memcpy(screen_payload, &nan32, sizeof(nan32));
+    fields[55].payload.data = screen_payload;
+    auto screen_result = validate_frame(&frame, 9u);
+    assert(screen_result.error == FrameError::NonFinite && screen_result.field_id == 56u);
+    std::memset(screen_payload, 0, sizeof(screen_payload));
+    fields[55].payload.data = payload;
+    std::memcpy(lightning_payload + 8u, &nan32, sizeof(nan32));
+    auto lightning_result = validate_frame(&frame, 9u);
+    assert(lightning_result.error == FrameError::NonFinite && lightning_result.field_id == 48u);
+    std::memset(lightning_payload, 0, sizeof(lightning_payload));
+    std::memcpy(border_payload, &nan32, sizeof(nan32));
+    auto border_result = validate_frame(&frame, 9u);
+    assert(border_result.error == FrameError::NonFinite && border_result.field_id == 58u);
+    std::memset(border_payload, 0, sizeof(border_payload));
+    std::memcpy(post_payload + 12u, &nan32, sizeof(nan32));
+    auto post_result = validate_frame(&frame, 9u);
+    assert(post_result.error == FrameError::NonFinite && post_result.field_id == 71u);
+    std::memset(post_payload, 0, sizeof(post_payload));
+    assert(validate_frame(&frame, 9u));
+
     fields[34].payload.payload_bytes = kExpectedStrides[35u] + 64u;
     assert(validate_frame(&frame, 9u));
     fields[1].payload.payload_bytes += 4u;
