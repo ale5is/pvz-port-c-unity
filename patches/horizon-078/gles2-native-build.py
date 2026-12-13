@@ -1202,6 +1202,12 @@ const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 /// Keep texture recovery copies bounded separately from terrain on 1 GiB devices.
 const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
+/// Reserve a monotonically increasing Frame v1 identity without permitting ABA wraparound.
+fn next_frame_sequence(current: u64) -> Result<u64, String> {
+    current.checked_add(1)
+        .ok_or_else(|| "GLES2 Frame v1 sequence exhausted; refusing identity wraparound".to_owned())
+}
+
 fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
     assets.animated_layers.values().try_fold(
         assets.sprite_pixels.len().checked_add(assets.lightmap.len())?,
@@ -2242,13 +2248,12 @@ impl Runtime {
         // Reserve the next value before encoding, but commit it only after both
         // serialization and native descriptor validation succeed.
         let frame_id = self.frame_sequence;
-        let next_frame_sequence = frame_id.checked_add(1)
-            .ok_or_else(|| "GLES2 Frame v1 sequence exhausted; refusing identity wraparound".to_owned())?;
+        let next_sequence = next_frame_sequence(frame_id)?;
         let packet = horizon_client_render::gles2_frame_v1::encode_frame(
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
-        self.frame_sequence = next_frame_sequence;
+        self.frame_sequence = next_sequence;
 
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
@@ -2453,6 +2458,13 @@ impl Runtime {
 mod detail_coverage_tests {
     use super::Runtime;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn frame_sequence_is_monotonic_and_never_wraps() {
+        assert_eq!(super::next_frame_sequence(0).unwrap(), 1);
+        assert_eq!(super::next_frame_sequence(u64::MAX - 1).unwrap(), u64::MAX);
+        assert!(super::next_frame_sequence(u64::MAX).is_err());
+    }
 
     #[test]
     fn only_columns_with_every_dimension_section_are_complete() {
