@@ -109,6 +109,10 @@ def main() -> None:
         "sizeof(HudBatchV1) == 84", "sizeof(CloudsInputV1) == 88",
         "sizeof(LightningInputV1) == 16", "sizeof(ScreenQuadV1) == 200",
         "sizeof(BorderDrawV1) == 364", "sizeof(PostRequestV1) == 52",
+        "offsetof(HudBatchV1, end_portal) == 36",
+        "offsetof(CloudsInputV1, camera) == 24",
+        "offsetof(BorderDrawV1, transforms) == 324",
+        "offsetof(PostRequestV1, globals) == 16",
     ):
         if marker not in header:
             raise SystemExit(f"native Frame view is missing {marker}")
