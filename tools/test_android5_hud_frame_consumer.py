@@ -27,12 +27,14 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     )
 
     def apply():
-        subprocess.run(
+        result = subprocess.run(
             [sys.executable, str(patcher), str(root)],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
         )
+        if result.returncode:
+            raise SystemExit(result.stdout + result.stderr)
 
     apply()
     first_native = native.read_text(encoding="utf-8")
