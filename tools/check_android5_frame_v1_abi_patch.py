@@ -39,7 +39,7 @@ render_end = native_patcher.find("pub(crate) fn update_lightmap_from_frame(", re
 render_body = native_patcher[render_start:render_end]
 encode_at = render_body.find("horizon_client_render::gles2_frame_v1::encode_frame(")
 validate_at = render_body.find("self.renderer.validate_frame_v1(packet.descriptor(), generation)?;")
-clear_at = render_body.find("self.begin_frame(generation, clear)?")
+clear_at = render_body.find("self.begin_frame(generation, frame_clear)?")
 if min(encode_at, validate_at, clear_at) < 0 or not encode_at < validate_at < clear_at:
     raise SystemExit("Frame v1 encode/native validation must complete before the EGL back-buffer clear")
 
