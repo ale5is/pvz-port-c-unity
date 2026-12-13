@@ -4647,9 +4647,13 @@ The finite-span map from §69.2 is now stored in the canonical schema file:
 
 ### 71.2 CI evidence for the schema commit
 
-- Native renderer run #657, ID `49049965064`: the schema metadata check
-  passed and native ARMv7 configuration passed. At the latest poll, native
-  C++ compilation was still in progress; no final result is claimed.
+- Native renderer run #657, ID `49049965064`: **success**. The schema metadata
+  check, native ARMv7 configuration/compile, embedded GLSL ES 1.00 compile,
+  native ABI/overlay/texture checks, HUD allocation limits, terrain shader
+  contract, Frame descriptor/fail-closed tests, glint and LOD tests all passed.
+  This validates the native diagnostic library and existing checks only; it
+  does not run the new finite-span scanner because that scanner is not yet
+  implemented.
 - Android 5 API-22 diagnostic run #1359, ID `49049965168`: audit-closure
   succeeded, including the static inventory, exact pinned Frame types,
   WGSL inventory, shader interfaces, Frame ABI metadata and patcher
