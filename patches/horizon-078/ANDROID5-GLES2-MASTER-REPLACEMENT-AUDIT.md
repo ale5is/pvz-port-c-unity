@@ -5085,3 +5085,68 @@ the correct status is:
 
 Do not remove the fail-closed Loading → Game guard, build a playable APK,
 or claim Android 5.1 gameplay readiness while any §77.2 item remains open.
+
+
+## 78. Live verification after audit reconciliation (2026-12-13)
+
+This section records the branch and CI state after §77 was committed. It
+supersedes the branch-head value stated in §77, which described its parent
+revision rather than the new live head.
+
+### 78.1 Repository and upstream identity
+
+- Repository: `ale5is/pvz-port-c-unity`.
+- Branch: `port/android-5-low-end`.
+- Verified branch head: `eca9bcd94d46cb1c08c8bafb103cae4803fa1b9e`.
+- Submodule gitlink: `upstream/horizon-078` resolves to
+  `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+- `.gitmodules` names `https://github.com/horizon-rust/horizon.git`,
+  while `UPSTREAM.md` names `https://github.com/starling-client/starling`.
+  GitHub resolves the pinned commit SHA in both repositories, and both commit
+  endpoints report the same commit object, message and parents. The URL
+  discrepancy is therefore a source-provenance/reproducibility discrepancy,
+  not evidence that the checked-out gitlink points to a different revision.
+  Keep the SHA authoritative; do not silently retarget the submodule.
+
+### 78.2 CI executed for the verified head
+
+Both workflows below were fetched by exact head SHA
+`eca9bcd94d46cb1c08c8bafb103cae4803fa1b9e`, event `push`, and their job
+steps were inspected:
+
+- Native GLES2 renderer workflow **#721**, run ID
+  `49057669335`: **success**. The ARMv7/API-22 NDK configuration and native
+  C++ compile passed; embedded GLSL ES 1.00 compilation, ABI metadata,
+  renderer/texture checks, HUD allocation checks, terrain shader contract,
+  Frame v1 native validation tests, armor-glint tests and LOD fade tests
+  passed.
+- Android 5 diagnostic workflow **#1413**, run ID
+  `49057669401`: **audit-closure success**. Static audit inventory,
+  pinned upstream Frame field/type verification, all 24 runtime WGSL
+  entry points/bindings, core WGSL interfaces, Frame v1 ABI metadata and
+  Rust Frame v1 patcher idempotence/conflict tests passed.
+- The separate `armv7-api22` job in #1413 was **skipped**. No target
+  `armeabi-v7a` / API-22 Rust Horizon cdylib compile or full application
+  link is established by these runs.
+
+### 78.3 Current implementation boundary
+
+The latest CI confirms the covered native renderer and audit tooling remain
+green after §77. It does not change the source-coverage facts in §77.2:
+there is still no complete native Frame consumer,
+`pavo_gles2_submit_frame_v1`, complete vanilla pass graph, or live
+Launcher → Loading → Game GLES2 owner transfer. The existing native bridge
+continues to expose validation and separate terrain/entity/HUD operations.
+
+Accordingly, the current verified status remains:
+
+- audit/source inventory and ABI specification: **closed for the pinned
+  source revision**;
+- covered native GLES2 C++ renderer and shaders: **compiled and checked by
+  run #721**;
+- static audit and Frame v1 patcher checks: **passed by run #1413**;
+- Rust ARMv7/API-22 cdylib and full app link: **not verified**;
+- complete playable GLES2 migration and device acceptance:
+  **not implemented/accepted**.
+
+No APK build or Philips QM152E device test is claimed by this update.
