@@ -1172,6 +1172,161 @@ pub fn decode_sky_v1(bytes: &[u8], element_count: u32) -> Result<crate::environm
     }})
 }}
 
+fn hud_v1_read_u32(bytes: &[u8], offset: usize) -> Result<u32, FrameError> {{
+    let end = offset.checked_add(4).ok_or(FrameError::FieldTooLarge)?;
+    let raw: [u8; 4] = bytes.get(offset..end)
+        .ok_or(FrameError::InvalidStride)?
+        .try_into().map_err(|_| FrameError::InvalidStride)?;
+    Ok(u32::from_le_bytes(raw))
+}}
+
+fn hud_v1_read_f32(bytes: &[u8], offset: usize) -> Result<f32, FrameError> {{
+    let value = f32::from_bits(hud_v1_read_u32(bytes, offset)?);
+    if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    Ok(value)
+}}
+
+fn hud_v1_nested(bytes: &[u8], ref_offset: usize, stride: usize) -> Result<&[u8], FrameError> {{
+    let offset = hud_v1_read_u32(bytes, ref_offset)? as usize;
+    let count = hud_v1_read_u32(bytes, ref_offset + 4)? as usize;
+    if stride == 0 {{ return Err(FrameError::InvalidStride); }}
+    if count == 0 {{
+        return if offset == 0 {{ Ok(&[]) }} else {{ Err(FrameError::InvalidCount) }};
+    }}
+    if offset < 84 || offset & 7 != 0 {{ return Err(FrameError::MisalignedPayload); }}
+    let length = count.checked_mul(stride).ok_or(FrameError::FieldTooLarge)?;
+    let end = offset.checked_add(length).ok_or(FrameError::FieldTooLarge)?;
+    bytes.get(offset..end).ok_or(FrameError::InvalidCount)
+}}
+
+/// Decode an owned Horizon HudBatch from the canonical field-35 payload.
+/// Every nested vertex, patch and blend record is copied before this call returns.
+pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, FrameError> {{
+    use crate::hud::{{Blend, EndPortalFill, HudBatch, HudVertex}};
+
+    if bytes.len() < 84 {{ return Err(FrameError::InvalidStride); }}
+    if bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    let scale = hud_v1_read_f32(bytes, 8)?;
+    let width = hud_v1_read_f32(bytes, 12)?;
+    let height = hud_v1_read_f32(bytes, 16)?;
+    if scale <= 0.0 || width <= 0.0 || height <= 0.0 {{
+        return Err(FrameError::InvalidDimensions);
+    }}
+    let end_portal = EndPortalFill {{
+        sprites: [
+            [
+                hud_v1_read_f32(bytes, 36)?,
+                hud_v1_read_f32(bytes, 40)?,
+                hud_v1_read_f32(bytes, 44)?,
+                hud_v1_read_f32(bytes, 48)?,
+            ],
+            [
+                hud_v1_read_f32(bytes, 52)?,
+                hud_v1_read_f32(bytes, 56)?,
+                hud_v1_read_f32(bytes, 60)?,
+                hud_v1_read_f32(bytes, 64)?,
+            ],
+        ],
+        game_time: hud_v1_read_f32(bytes, 68)?,
+    }};
+    let glint_alpha = hud_v1_read_f32(bytes, 72)?;
+    let game_time = hud_v1_read_f32(bytes, 76)?;
+
+    let vertex_count = hud_v1_read_u32(bytes, 4)? as usize;
+    let vertex_bytes = hud_v1_nested(bytes, 0, 36)?;
+    let expected_vertex_bytes = vertex_count.checked_mul(36).ok_or(FrameError::FieldTooLarge)?;
+    if vertex_bytes.len() != expected_vertex_bytes {{ return Err(FrameError::InvalidStride); }}
+    let mut vertices = Vec::new();
+    vertices.try_reserve_exact(vertex_count).map_err(|_| FrameError::FieldTooLarge)?;
+    for index in 0..vertex_count {{
+        let at = index.checked_mul(36).ok_or(FrameError::FieldTooLarge)?;
+        let text = hud_v1_read_u32(vertex_bytes, at + 32)?;
+        if text > 1 {{ return Err(FrameError::InvalidCount); }}
+        vertices.push(HudVertex {{
+            pos: [hud_v1_read_f32(vertex_bytes, at)?, hud_v1_read_f32(vertex_bytes, at + 4)?],
+            uv: [hud_v1_read_f32(vertex_bytes, at + 8)?, hud_v1_read_f32(vertex_bytes, at + 12)?],
+            color: hud_v1_read_u32(vertex_bytes, at + 16)?,
+            depth: hud_v1_read_f32(vertex_bytes, at + 20)?,
+            glint_uv: [hud_v1_read_f32(vertex_bytes, at + 24)?, hud_v1_read_f32(vertex_bytes, at + 28)?],
+            text,
+        }});
+    }}
+
+    let patch_count = hud_v1_read_u32(bytes, 24)? as usize;
+    let patch_bytes = hud_v1_nested(bytes, 20, 24)?;
+    let expected_patch_bytes = patch_count.checked_mul(24).ok_or(FrameError::FieldTooLarge)?;
+    if patch_bytes.len() != expected_patch_bytes {{ return Err(FrameError::InvalidStride); }}
+    let mut patches = Vec::new();
+    patches.try_reserve_exact(patch_count).map_err(|_| FrameError::FieldTooLarge)?;
+    for index in 0..patch_count {{
+        let at = index.checked_mul(24).ok_or(FrameError::FieldTooLarge)?;
+        let x = hud_v1_read_u32(patch_bytes, at)?;
+        let y = hud_v1_read_u32(patch_bytes, at + 4)?;
+        let patch_width = hud_v1_read_u32(patch_bytes, at + 8)?;
+        let patch_height = hud_v1_read_u32(patch_bytes, at + 12)?;
+        if patch_width == 0 || patch_height == 0 {{ return Err(FrameError::InvalidDimensions); }}
+        x.checked_add(patch_width).ok_or(FrameError::FieldTooLarge)?;
+        y.checked_add(patch_height).ok_or(FrameError::FieldTooLarge)?;
+        let expected_rgba = (patch_width as usize).checked_mul(patch_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4)).ok_or(FrameError::FieldTooLarge)?;
+        let rgba_offset = hud_v1_read_u32(patch_bytes, at + 16)? as usize;
+        let rgba_count = hud_v1_read_u32(patch_bytes, at + 20)? as usize;
+        if rgba_count != expected_rgba || rgba_offset < 84 || rgba_offset & 7 != 0 {{
+            return Err(FrameError::InvalidCount);
+        }}
+        let rgba_end = rgba_offset.checked_add(rgba_count).ok_or(FrameError::FieldTooLarge)?;
+        let rgba_source = bytes.get(rgba_offset..rgba_end).ok_or(FrameError::InvalidCount)?;
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(expected_rgba).map_err(|_| FrameError::FieldTooLarge)?;
+        rgba.extend_from_slice(rgba_source);
+        patches.push(crate::font::Patch {{
+            x, y, width: patch_width, height: patch_height, rgba,
+        }});
+    }}
+
+    let run_count = hud_v1_read_u32(bytes, 32)? as usize;
+    let run_bytes = hud_v1_nested(bytes, 28, 28)?;
+    let expected_run_bytes = run_count.checked_mul(28).ok_or(FrameError::FieldTooLarge)?;
+    if run_bytes.len() != expected_run_bytes || run_count > vertex_count {{
+        return Err(FrameError::InvalidCount);
+    }}
+    let mut blends = Vec::new();
+    blends.try_reserve_exact(run_count).map_err(|_| FrameError::FieldTooLarge)?;
+    let mut previous_end = 0u32;
+    for index in 0..run_count {{
+        let at = index.checked_mul(28).ok_or(FrameError::FieldTooLarge)?;
+        let start = hud_v1_read_u32(run_bytes, at)?;
+        let end = hud_v1_read_u32(run_bytes, at + 4)?;
+        if start >= end || end as usize > vertex_count || (index != 0 && start < previous_end) {{
+            return Err(FrameError::InvalidCount);
+        }}
+        previous_end = end;
+        let scissor = [
+            hud_v1_read_u32(run_bytes, at + 12)?,
+            hud_v1_read_u32(run_bytes, at + 16)?,
+            hud_v1_read_u32(run_bytes, at + 20)?,
+            hud_v1_read_u32(run_bytes, at + 24)?,
+        ];
+        let blend = match hud_v1_read_u32(run_bytes, at + 8)? {{
+            0 => Blend::Alpha,
+            1 => Blend::Invert,
+            2 => Blend::Additive,
+            3 => Blend::Depth(scissor),
+            4 => Blend::Vignette,
+            5 => Blend::EndPortal,
+            _ => return Err(FrameError::InvalidCount),
+        }};
+        blends.push((start..end, blend));
+    }}
+
+    let blur_at = hud_v1_read_u32(bytes, 80)?;
+    if blur_at as usize > vertex_count {{ return Err(FrameError::InvalidCount); }}
+    Ok(HudBatch {{
+        vertices, scale, width, height, patches, blends, end_portal,
+        glint_alpha, game_time, blur_at, inline_profiles: Vec::new(),
+    }})
+}}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1362,6 +1517,84 @@ pub fn encode_frame(
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    fn hud_v1_put_u32(bytes: &mut [u8], offset: usize, value: u32) {{
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+
+    fn hud_v1_put_f32(bytes: &mut [u8], offset: usize, value: f32) {{
+        hud_v1_put_u32(bytes, offset, value.to_bits());
+    }}
+
+    #[test]
+    fn hud_batch_decoder_owns_vertices_patches_and_blend_runs() {{
+        let mut bytes = vec![0u8; 188];
+        hud_v1_put_u32(&mut bytes, 0, 88);
+        hud_v1_put_u32(&mut bytes, 4, 1);
+        hud_v1_put_f32(&mut bytes, 8, 1.0);
+        hud_v1_put_f32(&mut bytes, 12, 320.0);
+        hud_v1_put_f32(&mut bytes, 16, 240.0);
+        hud_v1_put_u32(&mut bytes, 20, 128);
+        hud_v1_put_u32(&mut bytes, 24, 1);
+        hud_v1_put_u32(&mut bytes, 28, 160);
+        hud_v1_put_u32(&mut bytes, 32, 1);
+        hud_v1_put_f32(&mut bytes, 36, 0.25);
+        hud_v1_put_f32(&mut bytes, 68, 0.5);
+        hud_v1_put_f32(&mut bytes, 72, 0.75);
+        hud_v1_put_f32(&mut bytes, 76, 1.5);
+        hud_v1_put_u32(&mut bytes, 80, 1);
+
+        let vertex = 88;
+        for (offset, value) in [
+            (0, 1.0), (4, 2.0), (8, 0.25), (12, 0.5),
+            (20, 0.75), (24, 0.125), (28, 0.875),
+        ] {{
+            hud_v1_put_f32(&mut bytes, vertex + offset, value);
+        }}
+        hud_v1_put_u32(&mut bytes, vertex + 16, 0x4433_2211);
+        hud_v1_put_u32(&mut bytes, vertex + 32, 1);
+
+        let patch = 128;
+        for (offset, value) in [(0, 1), (4, 2), (8, 1), (12, 1), (16, 152), (20, 4)] {{
+            hud_v1_put_u32(&mut bytes, patch + offset, value);
+        }}
+        bytes[152..156].copy_from_slice(&[9, 8, 7, 6]);
+
+        let run = 160;
+        hud_v1_put_u32(&mut bytes, run, 0);
+        hud_v1_put_u32(&mut bytes, run + 4, 1);
+        hud_v1_put_u32(&mut bytes, run + 8, 2);
+
+        let decoded = decode_hud_batch_payload(&bytes).unwrap();
+        assert_eq!(decoded.vertices.len(), 1);
+        assert_eq!(decoded.vertices[0].pos, [1.0, 2.0]);
+        assert_eq!(decoded.vertices[0].uv, [0.25, 0.5]);
+        assert_eq!(decoded.vertices[0].color, 0x4433_2211);
+        assert_eq!(decoded.vertices[0].depth, 0.75);
+        assert_eq!(decoded.vertices[0].glint_uv, [0.125, 0.875]);
+        assert_eq!(decoded.vertices[0].text, 1);
+        assert_eq!(decoded.patches.len(), 1);
+        assert_eq!(decoded.patches[0].rgba, vec![9, 8, 7, 6]);
+        assert_eq!(decoded.blends, vec![(0..1, crate::hud::Blend::Additive)]);
+        assert_eq!(decoded.end_portal.sprites[0][0], 0.25);
+        assert_eq!(decoded.end_portal.game_time, 0.5);
+        assert_eq!(decoded.glint_alpha, 0.75);
+        assert_eq!(decoded.game_time, 1.5);
+        assert_eq!(decoded.blur_at, 1);
+        assert!(decoded.inline_profiles.is_empty());
+    }}
+
+    #[test]
+    fn hud_batch_decoder_rejects_truncated_misaligned_and_non_finite_payloads() {{
+        assert!(matches!(decode_hud_batch_payload(&[0u8; 83]), Err(FrameError::InvalidStride)));
+        let mut misaligned = vec![0u8; 120];
+        hud_v1_put_u32(&mut misaligned, 0, 84);
+        hud_v1_put_u32(&mut misaligned, 4, 1);
+        assert!(matches!(decode_hud_batch_payload(&misaligned), Err(FrameError::MisalignedPayload)));
+        let mut non_finite = vec![0u8; 84];
+        hud_v1_put_f32(&mut non_finite, 8, f32::NAN);
+        assert!(matches!(decode_hud_batch_payload(&non_finite), Err(FrameError::NonFinite)));
+    }}
 
     #[test]
     fn entity_vertex_decoder_round_trips_the_complete_wire_record() {{
