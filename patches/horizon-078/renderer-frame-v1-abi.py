@@ -103,6 +103,8 @@ pub enum FrameError {{
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+const _: () = assert!(FrameError::NonFinite as u32 == 16);
+
 pub struct FrameValidation {{
     pub error: FrameError,
     pub field_id: u32,
