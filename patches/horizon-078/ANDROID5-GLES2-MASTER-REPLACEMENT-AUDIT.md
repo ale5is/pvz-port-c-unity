@@ -4505,7 +4505,7 @@ The byte-offset investigation is now complete and the exact finite-span
 replacement map is specified. The following are still open implementation
 gates, not missing audit prose:
 
-- generated Rust/C++ finite-span tables and scanner integration; the schema metadata itself is now committed, but not yet consumed by either validator;
+- paired Rust/C++ finite-span scanners and typed error propagation are now implemented; final nested-composite fixtures and native test execution remain to be verified;
 - matching `NonFinite` errors and unaligned-safe scanners;
 - Rust/native shared malformed fixture matrix and pre-GL side-effect proof;
 - actual ARMv7/API22 Rust encoder and full cdylib cross-compile;
@@ -4825,3 +4825,13 @@ The latest code changes after run #1380 add the max-finite fixtures and
 stronger checker assertions. They still require a final workflow run on the
 same final branch head; do not carry forward the earlier Rust host-test
 success as proof for these later test-only changes.
+
+
+### 73.6 Nested Rust fixtures added after run #1380
+
+Added a generated Rust test covering typed `NonFinite` propagation from
+HUD, clouds, lightning F64 bolt coordinates, world border, post effects and
+screen quads. This complements the per-span top-level tests and C++ nested
+fixtures. The test is required by the ABI checker and must pass in the next
+host test run; run #1380 predates this addition and cannot be used as its
+evidence.
