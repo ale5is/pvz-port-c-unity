@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Exercise Frame v1 HUD patch installation and idempotence on isolated source fixtures."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[1]
+patcher = repo / "patches/horizon-078/gles2-frame-v1-hud-check.py"
+
+with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
+    root = Path(temporary)
+    native = root / "crates/horizon-android/gles2_native.rs"
+    runtime = root / "crates/horizon-client/src/android/gles2_egl.rs"
+    native.parent.mkdir(parents=True)
+    runtime.parent.mkdir(parents=True)
+    native.write_text(
+        "struct NativeFrameFieldViewV1;\n"
+        "pub(crate) fn decode_frame_v1_entity_vertices(\n",
+        encoding="utf-8",
+    )
+    runtime.write_text(
+        "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n",
+        encoding="utf-8",
+    )
+
+    def apply():
+        subprocess.run(
+            [sys.executable, str(patcher), str(root)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    apply()
+    first_native = native.read_text(encoding="utf-8")
+    first_runtime = runtime.read_text(encoding="utf-8")
+    assert first_native.count("pub(crate) fn validate_frame_v1_hud_payload(") == 1
+    assert first_native.count("frame_v1_hud_nested(bytes, 0, 36)?") == 1
+    assert first_native.count("frame_v1_hud_nested(bytes, 28, 28)?") == 1
+    assert first_native.count("frame_v1_hud_nested(bytes, 20, 24)?") == 1
+    assert "hud.wire_blends.iter().enumerate()" in first_native
+    assert "pub(crate) fn decode_frame_v1_hud_batch(" in first_native
+    assert "Frame v1 HUD blend tag is invalid" in first_native
+    assert "decode_frame_v1_hud_batch(hud_field)?;" in first_runtime
+    assert "rebind_frame_v1(frame_hud_batch, hud)?;" in first_runtime
+    assert "frame_v1_hud_read_u32(vertices, at + 32)? != expected_text" in first_native
+    assert "serialized_end > vertex_count as u32" in first_native
+    assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native
+    assert "\\n" not in first_native
+    assert first_runtime.count("validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;") == 1
+
+    apply()
+    assert native.read_text(encoding="utf-8") == first_native
+    assert runtime.read_text(encoding="utf-8") == first_runtime
+
+print("Frame v1 HUD patcher installs once and is idempotent.")

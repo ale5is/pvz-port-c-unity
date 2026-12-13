@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Extract and compile the exact GLSL ES shaders embedded in the native GLES2 renderer."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+if len(sys.argv) != 3:
+    raise SystemExit("usage: check_gles2_embedded_shaders.py <renderer.cpp> <glslangValidator>")
+
+source_path = Path(sys.argv[1]).resolve()
+validator = sys.argv[2]
+source = source_path.read_text(encoding="utf-8")
+pattern = re.compile(r'const char\* (k\w+) = R"GLSL\((.*?)\)GLSL";', re.DOTALL)
+shaders = dict(pattern.findall(source))
+expected = {
+    "kVertexShader": "vert",
+    "kSolidFragmentShader": "frag",
+    "kTranslucentFragmentShader": "frag",
+    "kWaterMaskFragmentShader": "frag",
+    "kEntityShadowFragmentShader": "frag",
+}
+missing = sorted(set(expected) - set(shaders))
+if missing:
+    raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
+
+with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
+    root = Path(directory)
+    for name, stage in expected.items():
+        variants = [("base", shaders[name])]
+        if stage == "frag":
+            shader_source = shaders[name]
+            if name == "kSolidFragmentShader" and ("dFdx(v_local)" not in shader_source or "dFdy(v_local)" not in shader_source or "#ifdef PAVO_NO_STANDARD_DERIVATIVES" not in shader_source):
+                raise SystemExit("Solid shader must retain derivative and GLES2 fallback shader paths")
+            if name == "kTranslucentFragmentShader" and ("lod_faded" in shader_source or "u_lod_fade_code" in shader_source):
+                raise SystemExit("Translucent terrain must not use solid-terrain LOD dithering")
+            if name == "kTranslucentFragmentShader":
+                for marker in (
+                    "uniform sampler2D u_glint_item;",
+                    "uniform float u_glint_alpha;",
+                    "varying mediump vec2 v_glint_uv;",
+                    "overlay == 7.0 || overlay == 8.0 || overlay == 33.0",
+                    "texture2D(u_glint_item, v_glint_uv)",
+                    "color.rgb += glint.rgb * glint.rgb;",
+                    "uniform sampler2D u_glint_armor;",
+                    "uniform float u_glint_offset_u;",
+                    "uniform float u_glint_offset_v;",
+                    "overlay == 36.0",
+                    "u_glint_offset_u",
+                    "u_glint_offset_v",
+                    "texture2D(u_glint_armor, armor_uv)",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Item-glint entity shader is missing " + marker)
+            if name == "kTranslucentFragmentShader":
+                item_glint = shader_source.find("if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0)")
+                armor_glint = shader_source.find("else if (overlay == 36.0")
+                fog = shader_source.find("float environmental_span =")
+                if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
+                    raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
+                for marker in (
+                    "vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);",
+                    "vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);",
+                    "color.rgb += glint.rgb * glint.rgb;",
+                    "color.a = max(color.a, u_glint_alpha);",
+                    "float alpha_cutoff = mix(0.01, 0.1, step(0.5, u_direct_uv));",
+                    "if (color.a < alpha_cutoff) discard;",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Entity glint composition is missing " + marker)
+                if "u_glint_ticks" in shader_source:
+                    raise SystemExit("GLES2 fragment shader must receive normalized CPU scroll phases, not large millisecond ticks")
+            if name == "kWaterMaskFragmentShader":
+                if "gl_FragColor = vec4(0.0);" not in shader_source:
+                    raise SystemExit("Water-mask fragment shader must write zero for a colour-masked depth-only pass")
+                if "discard" in shader_source or "texture2D" in shader_source:
+                    raise SystemExit("Water-mask fragment shader must not alpha-test or sample the atlas")
+            if name == "kEntityShadowFragmentShader":
+                if "discard;" in shader_source:
+                    raise SystemExit("Entity-shadow fragment shader must not alpha-discard its shadow silhouette")
+                for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range", "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));"):
+                    if marker not in shader_source:
+                        raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
+            version_end = shader_source.find("\n")
+            if version_end < 0:
+                raise SystemExit(f"{name} is missing its GLSL version line")
+            variants = [
+                ("derivatives", shader_source[:version_end + 1] +
+                 "#extension GL_OES_standard_derivatives : enable\n" +
+                 shader_source[version_end + 1:]),
+                ("fallback", shader_source[:version_end + 1] +
+                 "#define PAVO_NO_STANDARD_DERIVATIVES 1\n" +
+                 shader_source[version_end + 1:]),
+            ]
+        for variant, shader_source in variants:
+            path = root / f"{name}-{variant}.{stage}"
+            path.write_text(shader_source, encoding="utf-8")
+            subprocess.run([validator, "-S", stage, str(path)], check=True)
+            print(f"PASS: embedded {name} ({variant}) compiles as GLSL ES 1.00")
+
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
+    raise SystemExit("All four embedded fragment shaders must include the GLES2 precision fallback")
+print("PASS: all four embedded fragment shaders include the optional-highp fallback")
+
+renderer = source_path.read_text(encoding="utf-8")
+translucent_match = re.search(r'const char\* kTranslucentFragmentShader = R"GLSL\((.*?)\)GLSL";', renderer, re.DOTALL)
+if not translucent_match:
+    raise SystemExit("Missing translucent fragment shader")
+if "lod_faded" in translucent_match.group(1) or "u_lod_fade_code" in translucent_match.group(1):
+    raise SystemExit("Translucent water/glass must stay whole during the solid LOD dither transition")
+print("PASS: translucent terrain keeps Horizon's non-dithered fade path")

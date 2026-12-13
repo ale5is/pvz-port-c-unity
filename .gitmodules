@@ -1,0 +1,3 @@
+[submodule "sources/jade-horizon"]
+	path = sources/jade-horizon
+	url = https://github.com/Joeypc6/Jade-Horizon.git

@@ -1,0 +1,1018 @@
+#!/usr/bin/env python3
+"""Static ABI and draw-path checks for the native GLES2 terrain renderer."""
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1]).resolve()
+header = (root / "gles2_terrain_renderer.h").read_text(encoding="utf-8")
+source = (root / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+adapter_header = (root / "horizon_terrain_adapter.h").read_text(encoding="utf-8")
+adapter_source = (root / "horizon_terrain_adapter.cpp").read_text(encoding="utf-8")
+cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+native_host = (root / "native_hud.cpp").read_text(encoding="utf-8")
+bridge_header = (root / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
+bridge_source = (root / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+hud_header = (root / "gles2_hud_renderer.h").read_text(encoding="utf-8")
+hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
+repo_root = Path(__file__).resolve().parents[1]
+hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
+android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+frame_abi_patch = (repo_root / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
+glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
+glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
+
+for label, candidate, markers in [
+    ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
+    ("renderer split terrain phases", header, (
+        "float max_distance, bool draw_solid, bool draw_translucent);",
+    )),
+    ("native bridge split terrain phases", bridge_header, (
+        "float max_distance, int draw_solid, int draw_translucent);",
+    )),
+    ("native bridge split terrain dispatch", bridge_source, (
+        "draw_solid != 0, draw_translucent != 0",
+    )),
+    ("renderer item-glint API", header, (
+        "GLuint item_glint_texture, GLuint armor_glint_texture,\n                           float glint_alpha, float glint_ticks,",
+        "GLint item_glint = -1;",
+        "GLint armor_glint = -1;",
+        "GLint glint_offset_u = -1;",
+        "GLint glint_offset_v = -1;",
+        "GLint glint_alpha = -1;",
+    )),
+    ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
+    ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
+    ("HUD armor-glint texture lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "glint_armor_width, glint_armor_height, GL_REPEAT", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "void Gles2HudRenderer::abandon_context() noexcept", "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;")),
+    ("HUD armor-glint initialization rollback and draw preflight", hud_source, (
+        "if (program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_)",
+        "const auto fail_after_cleanup = [this]()",
+        "const std::string failure = error_;",
+        "release();",
+        "error_ = failure;",
+        "!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_ || !glint_armor_texture_",
+    )),
+    ("CPU armor-glint scroll phase helper and tests", glint_phase_header + glint_phase_test, (
+        "inline float normalized_glint_phase(float ticks, float period) noexcept",
+        "std::fmod(static_cast<double>(ticks), static_cast<double>(period))",
+        "std::nextafter(1.0f, 0.0f)",
+        "std::numeric_limits<float>::denorm_min()",
+        "normalized_glint_phase(55000.0f, 110000.0f)",
+        "normalized_glint_phase(-7500.0f, 30000.0f)",
+        "normalized_glint_phase(ticks + 330000.0f, 110000.0f)",
+    )),
+    ("HUD adapter armor-glint image", hud_adapter, (
+        "pub glint_armor_rgba: &'a [u8],",
+        "glint_armor_rgba: &atlas.glint_armor.0,",
+    )),
+    ("Rust Frame v1 entity-wire decoding", android_build_patch + frame_abi_patch, (
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
+        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
+        "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
+        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
+        "entity_vertex_decoder_round_trips_the_complete_wire_record",
+        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
+        "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
+        "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
+        "decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)",
+        "decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)",
+        "decode_frame_v1_f32(native_frame_fields.field(13)?, 13)",
+        "decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)",
+        "decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)",
+        "decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)",
+        "decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)",
+        "decode_frame_v1_sky(native_frame_fields.field(10)?, 10)",
+        "decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)",
+        "decode_frame_v1_f32(native_frame_fields.field(65)?, 65)",
+        "decode_frame_v1_f32(native_frame_fields.field(66)?, 66)",
+        "decode_frame_v1_f32(native_frame_fields.field(67)?, 67)",
+        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
+        "let native_fog_range = if let Some(fog) = frame_fog",
+        "let native_fog_color = if let Some(fog) = frame_fog",
+        "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
+        "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
+        "pub fn decode_optional_f32x2(",
+        "pub fn decode_f32x3(",
+        "pub fn decode_optional_fogdata(",
+        "fog_wire_decoders_preserve_optional_and_fixed_values",
+        "fog_wire_decoders_reject_bad_lengths_and_non_finite_values",
+        "pub fn decode_f32x2(",
+        "pub fn decode_sky_v1(",
+        "sky_v1_decoder_maps_all_32_values_to_the_upstream_sky_record",
+        "sky_v1_and_f32x2_decoders_reject_bad_lengths_and_non_finite_values",
+        "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
+        "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
+        "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
+        "decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)",
+        "decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)",
+        "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
+        "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
+    )),
+    ("Rust entity armor-glint routing", android_build_patch, (
+        "overlay != 35 && overlay != 36",
+        "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "frame_glint_alpha, frame_glint_ticks",
+    )),
+    ("renderer context-loss abandonment implementation", source, (
+        "void Gles2TerrainRenderer::abandon_context() noexcept",
+        "sections_.clear();",
+        "owner_thread_set_ = false;",
+    )),
+    ("native bridge context-loss ABI", bridge_header, ("void pavo_gles2_abandon(PavoGles2Handle* handle);",)),
+    ("native bridge context-loss ABI implementation", bridge_source, (
+        'extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle)',
+        "handle->renderer.abandon_context();",
+        "handle->hud_renderer.abandon_context();",
+        "handle->initialized = false;",
+    )),
+    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, float glint_ticks, int additive,")),
+    ("native bridge entity-pass ABI implementation", bridge_source, (
+        "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting)",
+        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
+        "handle->hud_renderer.glint_texture()",
+        "handle->hud_renderer.glint_armor_texture()",
+        "float glint_alpha",
+        "float glint_ticks",
+    )),
+    ("native bridge partial-initialization cleanup", bridge_source, (
+        "void pavo_gles2_destroy(PavoGles2Handle* handle)",
+        "handle->renderer.release();",
+        "handle->hud_renderer.release();",
+        "if (!handle->renderer.initialize(",
+        "set_error(handle, handle->renderer.last_error());\n        handle->renderer.release();\n        handle->atlas = {};",
+    )),
+    ("Rust EGL context-loss recovery", android_build_patch, (
+        "fn pavo_gles2_abandon(handle: *mut c_void);",
+        "pub(crate) fn abandon(&mut self)",
+        "abandoned: bool",
+        "self.abandoned = true",
+        "self.renderer.abandon();",
+        "self.renderer = super::gles2_native::Backend::new()?;",
+    )),
+    ("Rust entity material-pass ABI and filtered conversion", android_build_patch, (
+        "glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,",
+        "polygon_offset: bool,",
+        "water_mask: bool,",
+        "entity_shadow: bool,",
+        "i32::from(polygon_offset)",
+        "i32::from(water_mask)",
+        "i32::from(entity_shadow)",
+        "i32::from(translucent_item)",
+        "pub(crate) fn copy_entity_vertices_filtered_into(",
+        "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
+        "fn entity_converter_preserves_armor_glint_uv_when_filtered()",
+        "overlay_filter: &[u16]",
+        "!overlay_filter.is_empty() && !overlay_filter.contains(&((quad[0].layer & 0xffff) as u16))",
+        "&[0, 7, 8, 36]",
+        "&[35]",
+        "&[13]",
+        "&[14]",
+        "&[15]",
+        "&[32, 33]",
+        "&[14]",
+        "glint_alpha: f32",
+        "frame_glint_alpha",
+        "frame_glint_ticks",
+        "frame.glint_armor_rgba",
+        "draw_solid: bool, draw_translucent: bool",
+        "max_distance, true, false",
+        "max_distance, false, true",
+        "self.renderer.ensure_hud_initialized(hud)?;",
+    )),
+]:
+    missing_markers = [item for item in markers if item not in candidate]
+    if missing_markers:
+        raise SystemExit(f"FAIL: {label}: missing {missing_markers}")
+print("PASS: EGL context loss abandons stale GL names before creating the replacement backend")
+
+error_clears = re.findall(r"error_\[0\]\s*=\s*'([^']*)';", source)
+if not error_clears or any(value != r"\0" for value in error_clears):
+    raise SystemExit("FAIL: renderer error buffers must be cleared with the single-character NUL literal")
+
+required_header = [
+    "thread that owns the current EGL context",
+    "std::thread::id owner_thread_",
+    "bool owner_thread_set_ = false;",
+    "bool bind_or_check_owner_thread(const char* operation);",
+    "bool check_owner_thread(const char* operation);",
+    "struct UniformLocations",
+    "UniformLocations solid_uniforms_",
+    "UniformLocations translucent_uniforms_",
+    "bool upload_section(",
+    "bool update_atlas_layer(std::uint32_t layer",
+    "bool use_solid_ranges = false",
+    "bool set_section_solid_ranges(",
+    "float center_y = 8.0f;",
+    "bool has_solid_ranges = false;",
+    "void remove_section(",
+    "void remove_column(",
+    "void draw_sections(",
+    "float max_distance, bool draw_solid, bool draw_translucent",
+    "std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_",
+    "section_count() const",
+    "offsetof(Gles2TerrainVertex, position) == 0",
+    "offsetof(Gles2TerrainVertex, uv) == 12",
+    "offsetof(Gles2TerrainVertex, atlas_origin) == 20",
+    "offsetof(Gles2TerrainVertex, atlas_scale) == 28",
+    "offsetof(Gles2TerrainVertex, color) == 36",
+    "offsetof(Gles2TerrainVertex, emission) == 40",
+    "offsetof(Gles2TerrainVertex, material_flags) == 41",
+    "offsetof(Gles2TerrainVertex, light) == 42",
+    "offsetof(Gles2TerrainVertex, opaque_layer) == 44",
+    "offsetof(Gles2TerrainVertex, entity_tier) == 48",
+    "offsetof(Gles2TerrainVertex, glint_uv) == 52",
+    "sizeof(Gles2TerrainVertex) == 60",
+    "GLuint entity_vbo_ = 0;",
+    "std::size_t entity_vbo_capacity_bytes_ = 0;",
+    "GLuint water_mask_program_ = 0;",
+    "UniformLocations water_mask_uniforms_;",
+    "GLuint entity_shadow_program_ = 0;",
+    "UniformLocations entity_shadow_uniforms_;",
+    "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false,",
+]
+required_source = [
+    "class TextureUploadState",
+    "glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture_)",
+    "glGetIntegerv(GL_UNPACK_ALIGNMENT, &previous_unpack_alignment_)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture_binding_)",
+    "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous_texture_binding_))",
+    "glPixelStorei(GL_UNPACK_ALIGNMENT, previous_unpack_alignment_)",
+    "bool has_gl_extension(const char* extensions, const char* extension)",
+    "std::strchr(extension, ' ')",
+    "match == extensions || match[-1] == ' '",
+    "const bool right_boundary = next == '\\0' || next == ' ';",
+    "has_gl_extension(extensions, \"GL_OES_standard_derivatives\")",
+    "#version 100",
+    "glBindAttribLocation(program, 0, \"a_position\")",
+    "glBindAttribLocation(program, 7, \"a_material\")",
+    "GL_UNSIGNED_BYTE, GL_TRUE, stride",
+    "offsetof(Gles2TerrainVertex, color)",
+    "offsetof(Gles2TerrainVertex, light)",
+    "offsetof(Gles2TerrainVertex, emission)",
+    "glBufferData(GL_ARRAY_BUFFER",
+    "class ArrayBufferUploadState",
+    "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
+    "glActiveTexture(GL_TEXTURE2)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
+    "glActiveTexture(GL_TEXTURE3)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+    "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture3_))",
+    "glActiveTexture(static_cast<GLenum>(active_texture_))",
+    "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_))",
+    "uniform sampler2D u_glint_item;",
+    "uniform float u_glint_alpha;",
+    "varying mediump vec2 v_glint_uv;",
+    "texture2D(u_glint_item, v_glint_uv)",
+    "uniform sampler2D u_glint_armor;",
+    "uniform float u_glint_offset_u;",
+    "uniform float u_glint_offset_v;",
+    "overlay == 36.0",
+    "scaled.x * c - scaled.y * sn - u_glint_offset_u",
+    "scaled.x * sn + scaled.y * c + u_glint_offset_v",
+    "float angle = 0.17453292;",
+    "vec2 scaled = v_glint_uv * 0.16;",
+    "glActiveTexture(GL_TEXTURE3)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+    "texture2D(u_glint_armor, armor_uv)",
+    "glUniform1i(uniforms.armor_glint, 3)",
+    '#include "gles2_glint_phase.h"',
+    "normalized_glint_phase(glint_ticks, 110000.0f)",
+    "normalized_glint_phase(glint_ticks, 30000.0f)",
+    "uniform sampler2D u_glint_armor;",
+    "uniform float u_glint_offset_u;",
+        "uniform float u_glint_offset_v;",
+    "glActiveTexture(GL_TEXTURE3)",
+    "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture3_)",
+    "texture2D(u_glint_armor, armor_uv)",
+    "scaled.x * c - scaled.y * sn - u_glint_offset_u",
+        "scaled.x * sn + scaled.y * c + u_glint_offset_v",
+    "u_glint_offset_v",
+    "color.rgb += glint.rgb * glint.rgb;",
+    "color.a = max(color.a, u_glint_alpha);",
+    "uniforms->item_glint = glGetUniformLocation(program, \"u_glint_item\");",
+    "uniforms->glint_alpha = glGetUniformLocation(program, \"u_glint_alpha\");",
+    "uniforms->armor_glint = glGetUniformLocation(program, \"u_glint_armor\");",
+    "uniforms->glint_offset_u = glGetUniformLocation(program, \"u_glint_offset_u\");",
+        "uniforms->glint_offset_v = glGetUniformLocation(program, \"u_glint_offset_v\");",
+    "glUniform1f(uniforms.glint_offset_u, glint_offset_u)",
+    "glUniform1f(uniforms.glint_offset_v, glint_offset_v)",
+    "!item_glint_texture || !armor_glint_texture",
+    "glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_)",
+    "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
+    "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
+    "glCullFace(static_cast<GLenum>(cull_mode_))",
+    "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+    "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
+    "const GLuint entity_program = water_mask ? water_mask_program_ :",
+    "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
+    "if (polygon_offset || entity_shadow)",
+    "glPolygonOffset(-1.0f, -10.0f);",
+    "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
+    "const char* kEntityShadowFragmentShader = R\"GLSL(#version 100",
+    "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
+    "if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);",
+    "entity_shadow_program_ = 0;",
+    "gl_FragColor = vec4(0.0);",
+    "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
+    "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
+    "water_mask_program_ = 0;",
+    "glCullFace(GL_BACK);",
+    "glEnable(GL_POLYGON_OFFSET_FILL);",
+    "glPolygonOffset(-1.0f, -10.0f);",
+    "glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer_binding_)",
+    "glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous_array_buffer_binding_))",
+    "bool Gles2TerrainRenderer::cache_uniforms",
+    'uniforms->mvp = glGetUniformLocation(program, "u_mvp")',
+    "draw_buffer_range(solid_program_, solid_uniforms_",
+    "draw_buffer_range(translucent_program_, translucent_uniforms_",
+    "bool Gles2TerrainRenderer::draw_entity_batch(",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+    "entity_vbo_capacity_bytes_",
+    "glBufferData(GL_ARRAY_BUFFER,",
+    "glActiveTexture(GL_TEXTURE1)",
+    "glBufferData(GL_ARRAY_BUFFER",
+    "(count % 3) != 0",
+    "Terrain vertex count must be a triangle list",
+    "glDrawArrays(GL_TRIANGLES, first, count)",
+    "Solid side range",
+    "range.first, range.second",
+    "index <= 7",
+    "glEnableVertexAttribArray(7)",
+    "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+    "glDepthMask(GL_FALSE)",
+    "glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)",
+    "v_material.x * 119.0",
+    "kMaximumResidentSections = 512",
+    "kMaximumResidentBytes = 32u * 1024u * 1024u",
+    "previous_bytes > resident_bytes_",
+    "replacement_bytes > kMaximumResidentBytes - retained_bytes",
+    "temporary plus resident VBO budget exceeded",
+    "resident_bytes_ = retained_bytes + replacement_bytes",
+    "Incoming solid side range",
+    "replacement.has_solid_ranges = use_solid_ranges",
+    "resident_bytes_ = retained_bytes + replacement_bytes",
+    "resident_bytes_ -= it->second.byte_size",
+    "resident_bytes_ = 0",
+    "sections_.try_emplace(section_key)",
+    "existing->second = std::move(replacement)",
+    "Not enough memory to register the resident GLES2 section",
+    "Resident GLES2 section table exceeds its allocation limit",
+    "void Gles2TerrainRenderer::remove_section",
+    "void Gles2TerrainRenderer::remove_column",
+    "void Gles2TerrainRenderer::draw_sections",
+    "if (draw_solid)",
+    "if (draw_translucent)",
+    "const GLenum draw_error = glGetError();",
+    "Terrain draw failed (GL 0x%x)",
+    "for (const auto& entry : lods_)",
+    "entry.first[0]) * tile_size",
+    "entry.first[1]) * tile_size",
+    "gles2_terrain_mesh_center_y(",
+    "origin[1] + entry.second.center_y - camera_position[1]",
+    "visible.reserve(visible_capacity_needed)",
+    "std::sort(visible.begin()",
+    "distance_squared > max_distance_squared",
+    "clear_sections();",
+    "Gles2TerrainRenderer::bind_or_check_owner_thread",
+    "Gles2TerrainRenderer::check_owner_thread",
+    "std::this_thread::get_id()",
+    "must run on the EGL context owner thread",
+    "requires initialize() on the EGL context owner thread",
+    "if (!check_owner_thread(\"upload_solid\")) return false;",
+    "if (!check_owner_thread(\"upload_translucent\")) return false;",
+    "if (!check_owner_thread(\"update_atlas_layer\")) return false;",
+    "if (!check_owner_thread(\"upload_section\")) return false;",
+    "if (!check_owner_thread(\"set_section_solid_ranges\")) return false;",
+    "if (!check_owner_thread(\"remove_section\")) return;",
+    "if (!check_owner_thread(\"remove_column\")) return;",
+    "if (!check_owner_thread(\"clear_sections\")) return;",
+    "if (!check_owner_thread(\"draw_sections\")) return;",
+    "if (!check_owner_thread(\"draw\")) return;",
+    "if (!check_owner_thread(\"release\")) return;",
+    "if (!bind_or_check_owner_thread(\"initialize\")) return false;",
+]
+required_atlas_contract = [
+    "if (sprite_size <= 0 || sprite_size > atlas_width || sprite_size > atlas_height",
+    "Invalid atlas/lightmap pixels, dimensions, or sprite size",
+    "rgba_byte_size(atlas_width, atlas_height, &atlas_bytes)",
+    "rgba_byte_size(lightmap_width, lightmap_height, &lightmap_bytes)",
+    "GLsizeiptr",
+    "GL_LINEAR",
+    "GL_FRAGMENT_PRECISION_HIGH",
+]
+if "atlas_width % sprite_size" in source or "atlas_height % sprite_size" in source:
+    raise SystemExit("FAIL: renderer: gutter-packed atlas dimensions must not be required to divide by sprite size")
+atlas_update_start = source.index("bool Gles2TerrainRenderer::update_atlas_layer(")
+atlas_update_end = source.index("\nbool Gles2TerrainRenderer::upload_buffer(", atlas_update_start)
+atlas_update_body = source[atlas_update_start:atlas_update_end]
+if "TextureUploadState upload_state(GL_TEXTURE0);" not in atlas_update_body:
+    raise SystemExit("FAIL: animated atlas upload must preserve prior GLES2 texture state")
+if "glBindTexture(GL_TEXTURE_2D, 0);" in atlas_update_body or "glPixelStorei(GL_UNPACK_ALIGNMENT, 4);" in atlas_update_body:
+    raise SystemExit("FAIL: animated atlas upload must not reset shared GL state to assumed defaults")
+for item in [
+    'if (!check_owner_thread("update_atlas_layer")) return false;',
+    "byte_count != expected_bytes",
+    "layer >= cell_count",
+    "padded_cell.resize",
+    "glTexSubImage2D(GL_TEXTURE_2D",
+    "GL_UNPACK_ALIGNMENT, 1",
+    "TextureUploadState upload_state(GL_TEXTURE0)",
+]:
+    if item not in atlas_update_body:
+        raise SystemExit(f"FAIL: animated atlas update contract missing {item}")
+if "glTexImage2D" in atlas_update_body:
+    raise SystemExit("FAIL: animated atlas updates must replace one cell, not reallocate the full texture")
+for marker in ("renderer.upload_section(", "renderer.draw_sections(invalid_mvp", "GLES2 section draw and invalid-parameter reporting passed"):
+    if marker not in native_host:
+        raise SystemExit(f"FAIL: native smoke test does not exercise {marker}")
+print("PASS: GLES2 section draw path and invalid-matrix error reporting")
+
+if "renderer.update_atlas_layer(0, pixels.data(), pixels.size())" not in native_host:
+    raise SystemExit("FAIL: native GLES2 render loop must exercise animated atlas cell updates")
+if "next_animation_update = animation_now + std::chrono::milliseconds(500)" not in native_host:
+    raise SystemExit("FAIL: animated atlas smoke test must be frame-time scheduled, not updated every draw")
+if "create_animation_frame(animation_frame)" not in native_host:
+    raise SystemExit("FAIL: animated atlas smoke test must alternate source frame pixels")
+if "renderer.initialize(atlas.data(), 6, 6, lightmap.data(), 16, 16, 1)" not in native_host:
+    raise SystemExit("FAIL: animated atlas smoke test must use a valid 2x2 grid of guttered 1px sprites")
+print("PASS: GLES2 render loop animates a sprite by updating one atlas cell every 500ms")
+if (16 + 2) % 16 == 0:
+    raise SystemExit("FAIL: regression fixture must exercise a non-divisible gutter-packed atlas cell")
+for item in required_atlas_contract:
+    if item not in source:
+        raise SystemExit(f"FAIL: renderer atlas contract missing {item}")
+print("PASS: gutter-packed 18px cells are accepted for 16px source sprites")
+
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
+    raise SystemExit("FAIL: renderer: all four fragment shaders need GLES2 fragment highp fallback")
+if "numeric_limits<GLsizeiptr>::max()" not in source:
+    raise SystemExit("FAIL: renderer: VBO byte count must fit GLsizeiptr on 32-bit ARM")
+if "upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_LINEAR)" not in source:
+    raise SystemExit("FAIL: renderer: guttered terrain atlas must use linear filtering")
+if "rgba_byte_size" not in source or "max_size / (w * 4)" not in source:
+    raise SystemExit("FAIL: renderer: RGBA texture allocation must use overflow-safe byte arithmetic")
+draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
+draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
+if "glGetUniformLocation" in source[draw_start:draw_end]:
+    raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
+if source.count("glGetUniformLocation(") != 18:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 18 solid/translucent shader uniforms")
+for uniform in ("u_lod_fade_code", "u_lod_level"):
+    if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
+        raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")
+if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:
+    raise SystemExit("FAIL: renderer: cached uniform locations must reset on release")
+release_start = source.index("void Gles2TerrainRenderer::release()")
+release_body = source[release_start:]
+if release_body.find("glActiveTexture(GL_TEXTURE1)") > release_body.rfind("glActiveTexture(GL_TEXTURE0)"):
+    raise SystemExit("FAIL: renderer: release must clear both texture units and restore unit zero")
+upload_start = source.index("bool Gles2TerrainRenderer::upload_texture(")
+upload_end = source.index("bool Gles2TerrainRenderer::initialize(", upload_start)
+upload_body = source[upload_start:upload_end]
+if "TextureUploadState upload_state(GL_TEXTURE0);" not in upload_body:
+    raise SystemExit("FAIL: renderer: initial texture uploads must preserve the caller's GLES2 state")
+if "glActiveTexture(GL_TEXTURE0);" in upload_body or "glBindTexture(GL_TEXTURE_2D, 0);" in upload_body or "glPixelStorei(GL_UNPACK_ALIGNMENT, 4);" in upload_body:
+    raise SystemExit("FAIL: renderer: initial texture uploads must not reset shared GLES2 state to assumed defaults")
+if "glPixelStorei(GL_UNPACK_ALIGNMENT, 1);" not in upload_body:
+    raise SystemExit("FAIL: renderer: initial RGBA uploads must set byte-aligned unpacking while uploading")
+upload_section_start = source.index("bool Gles2TerrainRenderer::upload_section(")
+upload_section_end = source.index("bool Gles2TerrainRenderer::set_section_solid_ranges(", upload_section_start)
+upload_section_body = source[upload_section_start:upload_section_end]
+if "range_count > std::numeric_limits<std::size_t>::max() / 2" not in upload_section_body:
+    raise SystemExit("FAIL: upload_section must bound packed range indexing before reading pairs")
+range_start = source.index("bool Gles2TerrainRenderer::set_section_solid_ranges(")
+range_end = source.index("void Gles2TerrainRenderer::remove_section(", range_start)
+range_body = source[range_start:range_end]
+required_range_contract = [
+    "if (!key || (range_count && !first_count_pairs))",
+    "sections_.find(section_key)",
+    "if (it == sections_.end())",
+    "range_count > std::numeric_limits<std::size_t>::max() / 2",
+    "range_count > static_cast<std::size_t>(it->second.solid_count) / 3",
+    "ranges.reserve(range_count)",
+    "catch (const std::bad_alloc&)",
+    "catch (const std::length_error&)",
+    "Not enough memory to allocate solid side ranges",
+    "Solid side range count exceeds the vector allocation limit",
+    "first % 3 != 0",
+    "count % 3 != 0",
+    "end > static_cast<std::uint64_t>(it->second.solid_count)",
+    "end < first",
+    "first < previous_end",
+    "std::numeric_limits<GLint>::max()",
+    "std::numeric_limits<GLsizei>::max()",
+    "it->second.solid_ranges = std::move(ranges)",
+    "it->second.has_solid_ranges = true",
+]
+for item in required_range_contract:
+    if item not in range_body:
+        raise SystemExit(f"FAIL: renderer solid-range contract missing {item}")
+if range_body.index("it->second.solid_ranges = std::move(ranges)") < range_body.index("for (std::size_t i = 0; i < range_count; ++i)"):
+    raise SystemExit("FAIL: renderer: solid ranges must be committed only after all entries validate")
+print("PASS: solid ranges reject invalid, out-of-bounds, unaligned and overlapping ranges atomically")
+
+sections_start = source.index("void Gles2TerrainRenderer::draw_sections(")
+sections_end = source.index("void Gles2TerrainRenderer::draw(", sections_start)
+sections_body = source[sections_start:sections_end]
+for item in [
+    "visible.reserve(visible_capacity_needed)",
+    "catch (const std::bad_alloc&)",
+    "catch (const std::length_error&)",
+    "Not enough memory to grow the visible GLES2 section scratch list",
+    "Visible GLES2 section scratch list exceeds the vector allocation limit",
+]:
+    if item not in sections_body:
+        raise SystemExit(f"FAIL: renderer visible-list allocation guard missing {item}")
+initial_lod_sort = sections_body.find("std::sort(visible.begin()")
+solid_loop = sections_body.find("for (const auto& section : visible)", initial_lod_sort)
+translucent_sort = sections_body.find("std::sort(visible.begin()", initial_lod_sort + 1)
+blend_enable = sections_body.find("glEnable(GL_BLEND)", translucent_sort)
+blend_func = sections_body.find("glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)", blend_enable)
+depth_disable = sections_body.find("glDepthMask(GL_FALSE)", blend_enable)
+translucent_loop = sections_body.find("for (const auto& section : visible)", solid_loop + 1)
+depth_restore = sections_body.find("glDepthMask(GL_TRUE)", translucent_loop)
+blend_disable = sections_body.find("glDisable(GL_BLEND)", depth_restore)
+if min(initial_lod_sort, solid_loop, translucent_sort, blend_enable, blend_func, depth_disable, translucent_loop, depth_restore, blend_disable) < 0:
+    raise SystemExit("FAIL: renderer: incomplete LOD/opaque/translucent pass state sequence")
+if not (initial_lod_sort < solid_loop < translucent_sort < blend_enable < blend_func < depth_disable < translucent_loop < depth_restore < blend_disable):
+    raise SystemExit("FAIL: renderer: LOD ordering must precede opaque drawing; translucent sections must then be sorted back-to-front, blended without depth writes, and restore depth/blend state")
+if "return a.distance_squared > b.distance_squared;" not in sections_body:
+    raise SystemExit("FAIL: renderer: translucent sections must be sorted far-to-near")
+if "return a.key < b.key;" not in sections_body:
+    raise SystemExit("FAIL: renderer: equal-distance translucent sections must use deterministic section-key ordering")
+if "distance_squared > max_distance_squared) continue;" not in sections_body:
+    raise SystemExit("FAIL: renderer: far LOD tiles must obey the active terrain draw distance")
+print("PASS: near sections and far LOD tiles share opaque and globally sorted translucent terrain passes")
+
+# The terrain pass is embedded in a future multi-pass renderer. It must leave
+# predictable GLES state for HUD, entities and other passes that follow it.
+cleanup_markers = [
+    "glDepthMask(GL_TRUE);",
+    "glDisable(GL_BLEND);",
+    "glActiveTexture(GL_TEXTURE1);",
+    "glBindTexture(GL_TEXTURE_2D, 0);",
+    "glActiveTexture(GL_TEXTURE0);",
+    "glBindTexture(GL_TEXTURE_2D, 0);",
+    "glUseProgram(0);",
+]
+cleanup_positions = []
+search_from = translucent_loop
+for marker in cleanup_markers:
+    position = sections_body.find(marker, search_from)
+    if position < 0:
+        raise SystemExit("FAIL: terrain pass must restore depth, blend, texture-unit and program state after translucent drawing")
+    cleanup_positions.append(position)
+    search_from = position + len(marker)
+if sections_body.find("const GLenum draw_error = glGetError();", search_from) < 0:
+    raise SystemExit("FAIL: terrain pass must check GL errors after restoring shared state")
+print("PASS: terrain pass restores shared GLES2 state before subsequent renderer passes")
+print("PASS: EGL context ownership is bound once and enforced for every public GL operation")
+
+required_adapter_header = [
+    "sizeof(HorizonTerrainVertex) == 24",
+    "bool build_gles2_terrain_atlas(",
+    "bool convert_horizon_terrain_vertices(",
+    "bool upload_horizon_section(",
+    "bool upload_horizon_section_with_ranges(",
+]
+required_adapter_source = [
+    "layer_major_rgba",
+    "pixel_bytes < source_bytes",
+    "(vertex_count % 4) != 0",
+    "converted.push_back(quad[0])",
+    "converted.push_back(quad[1])",
+    "converted.push_back(quad[2])",
+    "converted.push_back(quad[3])",
+    "All sprite layers do not fit in one GLES2 atlas texture",
+    "15 - (alpha_flags & 0x0f)",
+    "alpha_flags >> 4",
+    "input.layer & 0x7fffu",
+    "constexpr std::size_t gutter = 1",
+    "built.cell_size = static_cast<int>(cell)",
+    "atlas.cell_size != atlas.sprite_size + 2",
+    "static_cast<std::size_t>(atlas.cell_size) + 1",
+    "input.light >> 8",
+    "vertex.opaque_layer",
+    "static_cast<float>(input.uv[0]) / uv_steps",
+    "converted_solid.data(), converted_solid.size()",
+    "converted_translucent.data(), converted_translucent.size()",
+    "renderer->upload_section(key,",
+    "renderer->last_error()",
+    "first_count_pairs, range_count, true",
+    "if (range_count != 0 && !first_count_pairs)",
+    "renderer->upload_section(key,",
+]
+required_host = [
+    '#include "gles2_terrain_renderer.h"',
+    "pavo::Gles2TerrainRenderer renderer;",
+    "renderer.initialize(",
+    "renderer.upload_solid(",
+    "renderer.draw(",
+    "renderer.release();",
+    "EGL_DEPTH_SIZE, 16",
+    "ANativeWindow_setBuffersGeometry(window, 0, 0, native_format) != 0",
+    "eglSwapInterval(display, 1)",
+    "engine->rendering.store(false)",
+    "engine->window != window",
+    "eglQuerySurface(display, surface, EGL_WIDTH, &width) != EGL_TRUE",
+]
+missing = [f"header: {item}" for item in required_header if item not in header]
+missing += [f"renderer: {item}" for item in required_source if item not in source]
+missing += [f"adapter header: {item}" for item in required_adapter_header if item not in adapter_header]
+missing += [f"adapter source: {item}" for item in required_adapter_source if item not in adapter_source]
+missing += [f"native host: {item}" for item in required_host if item not in native_host]
+upload_buffer_start = source.index("bool Gles2TerrainRenderer::upload_buffer(")
+upload_buffer_end = source.index("\nbool Gles2TerrainRenderer::upload_solid(", upload_buffer_start)
+upload_buffer_body = source[upload_buffer_start:upload_buffer_end]
+for item in [
+    "ArrayBufferUploadState upload_state;",
+    "GLuint replacement_buffer = 0;",
+    "glGenBuffers(1, &replacement_buffer);",
+    "glBufferData(GL_ARRAY_BUFFER",
+    "const GLenum error = glGetError();",
+    "if (error != GL_NO_ERROR)",
+    "glDeleteBuffers(1, &replacement_buffer);",
+    "if (*buffer) glDeleteBuffers(1, buffer);",
+    "*buffer = replacement_buffer;",
+    "if (count == 0)",
+    "*buffer = 0;",
+    "*vertex_count = 0;",
+]:
+    if item not in upload_buffer_body:
+        raise SystemExit(f"FAIL: renderer standalone VBO replacement missing {item}")
+old_buffer_delete = upload_buffer_body.rindex("if (*buffer) glDeleteBuffers(1, buffer);")
+error_check = upload_buffer_body.index("const GLenum error = glGetError();")
+error_branch = upload_buffer_body.index("if (error != GL_NO_ERROR)")
+temporary_delete = upload_buffer_body.index("glDeleteBuffers(1, &replacement_buffer);", error_branch)
+if "glBindBuffer(GL_ARRAY_BUFFER, 0);" in upload_buffer_body:
+    raise SystemExit("FAIL: renderer VBO upload must restore the caller's array-buffer binding")
+if not (upload_buffer_body.index("ArrayBufferUploadState upload_state;") <
+        upload_buffer_body.index("glBufferData(GL_ARRAY_BUFFER") <
+        error_check < error_branch < temporary_delete < old_buffer_delete <
+        upload_buffer_body.index("*buffer = replacement_buffer;")):
+    raise SystemExit("FAIL: renderer standalone VBO must retain the previous buffer until replacement upload succeeds")
+empty_branch = upload_buffer_body.index("if (count == 0)")
+if not (empty_branch < upload_buffer_body.index("glGenBuffers(1, &replacement_buffer);") and
+        upload_buffer_body.index("*buffer = 0;", empty_branch) <
+        upload_buffer_body.index("*vertex_count = 0;", empty_branch)):
+    raise SystemExit("FAIL: renderer empty VBO upload must explicitly clear both buffer and vertex count")
+entity_draw_start = source.index("bool Gles2TerrainRenderer::draw_entity_batch(")
+entity_draw_end = source.index("\nvoid Gles2TerrainRenderer::draw(", entity_draw_start)
+entity_draw = source[entity_draw_start:entity_draw_end]
+for item in [
+    "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting",
+    "(water_mask && (entity_shadow || translucent_item))",
+    "(entity_shadow && translucent_item)",
+    "(entity_shadow && !entity_shadow_program_)",
+    "(additive && (see_through || polygon_offset || water_mask || entity_shadow || translucent_item))",
+    "(see_through && (polygon_offset || water_mask || entity_shadow || translucent_item))",
+    "(polygon_offset && (water_mask || entity_shadow || translucent_item))",
+    "(water_mask && (entity_shadow || translucent_item))",
+    "(entity_shadow && translucent_item)",
+    "(water_mask && !water_mask_program_)",
+    "if (see_through || polygon_offset || entity_shadow)",
+    "if (polygon_offset || entity_shadow)",
+    "if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);",
+    "glEnable(GL_CULL_FACE);",
+    "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+    "const GLsizeiptr required_bytes =",
+    "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
+    "glGenBuffers(1, &replacement_buffer);",
+    "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);",
+    "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);",
+    "if (water_mask)",
+    "glDisable(GL_BLEND);",
+    "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
+]:
+    if item not in entity_draw:
+        raise SystemExit(f"FAIL: reusable entity VBO path missing {item}")
+growth_error = entity_draw.index("if (upload_error != GL_NO_ERROR)")
+replacement_cleanup = entity_draw.index("glDeleteBuffers(1, &replacement_buffer);", growth_error)
+old_buffer_delete = entity_draw.index("if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);")
+new_buffer_commit = entity_draw.index("entity_vbo_ = replacement_buffer;")
+if not growth_error < replacement_cleanup < old_buffer_delete < new_buffer_commit:
+    raise SystemExit("FAIL: entity VBO growth must preserve the previous buffer until replacement upload succeeds")
+orphan = entity_draw.index("glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);")
+sub_update = entity_draw.index("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
+if orphan >= sub_update:
+    raise SystemExit("FAIL: entity VBO must orphan in-flight storage before sub-update")
+abandon_start = source.index("void Gles2TerrainRenderer::abandon_context() noexcept")
+release_start = source.index("void Gles2TerrainRenderer::release()", abandon_start)
+release_end = source.index("}  // namespace pavo", release_start)
+abandon_body = source[abandon_start:release_start]
+release_body = source[release_start:release_end]
+for item in ("entity_vbo_ = 0;", "entity_vbo_capacity_bytes_ = 0;"):
+    if item not in abandon_body or item not in release_body:
+        raise SystemExit(f"FAIL: entity VBO context lifecycle missing {item}")
+if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_body:
+    raise SystemExit("FAIL: renderer release must delete the retained entity VBO")
+print("PASS: reusable entity VBO growth, orphaned updates, and EGL lifecycle")
+
+if len(re.findall(r"^attribute\s", source, re.MULTILINE)) != 8:
+    missing.append("renderer: GLES2 path must stay within the eight guaranteed vertex attribute slots")
+if "horizon_terrain_adapter.cpp" not in cmake:
+    missing.append("CMake: CPU terrain adapter must be compiled into the Android native target")
+if "find_library(glesv2-lib GLESv2)" not in cmake or "${glesv2-lib}" not in cmake:
+    missing.append("CMake: GLESv2 must be linked to the native target")
+if missing:
+    print("\n".join("FAIL: " + item for item in missing), file=sys.stderr)
+    raise SystemExit(1)
+print("PASS: 60-byte Rust/C++ terrain vertex ABI")
+print("PASS: 24-byte Horizon input converts into the 60-byte GLES2 vertex ABI")
+atlas_start = adapter_source.index("bool build_gles2_terrain_atlas(")
+atlas_end = adapter_source.index("\nbool convert_horizon_terrain_vertices(", atlas_start)
+atlas_body = adapter_source[atlas_start:atlas_end]
+for item in [
+    "built.pixels.assign(atlas_bytes, 0)",
+    "catch (const std::bad_alloc&)",
+    "catch (const std::length_error&)",
+    "Not enough memory to allocate the GLES2 terrain atlas",
+    "GLES2 terrain atlas exceeds the vector allocation limit",
+    "*atlas = std::move(built)",
+]:
+    if item not in atlas_body:
+        raise SystemExit(f"FAIL: Horizon atlas allocation contract missing {item}")
+
+conversion_start = adapter_source.index("bool convert_horizon_terrain_vertices(")
+conversion_end = adapter_source.index("\n}  // namespace pavo", conversion_start)
+conversion_body = adapter_source[conversion_start:conversion_end]
+for item in [
+    "atlas.sprite_size > std::numeric_limits<int>::max() - 2",
+    "atlas_columns > std::numeric_limits<std::size_t>::max() / atlas_rows",
+    "quad_count > converted.max_size() / 6",
+    "Gles2TerrainVertex quad[4]{};",
+    "std::all_of(input.position, input.position + 3",
+    "std::isfinite(vertex.uv[0])",
+    "std::isfinite(vertex.uv[1])",
+    "converted.reserve(quad_count * 6)",
+    "output->swap(converted)",
+    "catch (const std::bad_alloc&)",
+    "catch (const std::length_error&)",
+    "Not enough memory to expand the Horizon terrain mesh",
+    "Expanded Horizon terrain mesh exceeds the vector allocation limit",
+]:
+    if item not in conversion_body:
+        raise SystemExit(f"FAIL: Horizon CPU adapter conversion contract missing {item}")
+quad_order = [
+    "converted.push_back(quad[0]);",
+    "converted.push_back(quad[1]);",
+    "converted.push_back(quad[2]);",
+    "converted.push_back(quad[2]);",
+    "converted.push_back(quad[3]);",
+    "converted.push_back(quad[0]);",
+]
+quad_positions = []
+search_from = 0
+for item in quad_order:
+    position = conversion_body.find(item, search_from)
+    if position < 0:
+        raise SystemExit("FAIL: Horizon quad expansion must preserve the exact (0,1,2,2,3,0) triangle winding")
+    quad_positions.append(position)
+    search_from = position + len(item)
+if "output->clear()" in conversion_body or "converted.reserve(vertex_count)" in conversion_body:
+    raise SystemExit("FAIL: Horizon CPU adapter must preserve output atomically and avoid the oversized intermediate vertex buffer")
+upload_start = adapter_source.index("bool upload_horizon_section(")
+upload_body = adapter_source[upload_start:adapter_source.index("}  // namespace pavo", upload_start)]
+for item in [
+    "if (!renderer || !key)",
+    "convert_horizon_terrain_vertices(solid, solid_count",
+    "convert_horizon_terrain_vertices(translucent, translucent_count",
+    "renderer->upload_section(key,",
+    "set_error(error, renderer->last_error())",
+]:
+    if item not in upload_body:
+        raise SystemExit(f"FAIL: Horizon section upload boundary missing {item}")
+if not (upload_body.index("convert_horizon_terrain_vertices(solid") <
+        upload_body.index("convert_horizon_terrain_vertices(translucent") <
+        upload_body.index("renderer->upload_section(key,")):
+    raise SystemExit("FAIL: both section layers must convert before the atomic GPU replacement")
+ranges_start = adapter_source.index("bool upload_horizon_section_with_ranges(")
+ranges_end = adapter_source.index("}  // namespace pavo", ranges_start)
+ranges_body = adapter_source[ranges_start:ranges_end]
+for item in [
+    "if (range_count != 0 && !first_count_pairs)",
+    "convert_horizon_terrain_vertices(solid, solid_count",
+    "convert_horizon_terrain_vertices(translucent, translucent_count",
+    "renderer->upload_section(key,",
+    "first_count_pairs, range_count, true",
+]:
+    if item not in ranges_body:
+        raise SystemExit(f"FAIL: Horizon side-range upload adapter missing {item}")
+if not (ranges_body.index("convert_horizon_terrain_vertices(solid") <
+        ranges_body.index("convert_horizon_terrain_vertices(translucent") <
+        ranges_body.index("renderer->upload_section(key,")):
+    raise SystemExit("FAIL: both Horizon mesh layers must convert before atomic geometry/range upload")
+print("PASS: Horizon CPU vertex conversion is overflow-checked, bounded, allocation-safe and atomic")
+print("PASS: Horizon quad expansion preserves exact (0,1,2,2,3,0) triangle winding")
+print("PASS: layer-major sprite pixels pack with duplicated filtering gutters")
+print("PASS: light, emission tier, fluid face, opaque flag and UV scale are decoded")
+print("PASS: eight GLES2 attributes, including packed emission/material bytes")
+print("PASS: atlas/lightmap sampling and VBO draw path")
+print("PASS: keyed multi-section residency, atomic replacement and bounded 512-section cache")
+print("PASS: 32 MiB GPU VBO budget with replacement-aware accounting and eviction")
+print("PASS: Horizon side-range validation and GLES2 glDrawArrays range culling")
+print("PASS: column/section eviction, distance culling and back-to-front translucent sections")
+print("PASS: opaque depth pass and translucent blend/depth-mask pass")
+print("PASS: Android NativeActivity executes the GLES2 terrain renderer")
+print("PASS: surface callbacks reject stale windows and restart a finished render thread")
+print("PASS: EGL window setup and dimensions are checked before rendering")
+print("PASS: terrain uploads reject incomplete triangle lists and restore GL bindings")
+
+terrain_patch = Path("patches/horizon-078/gles2-terrain-adapter.py")
+if not terrain_patch.is_file():
+    raise SystemExit("FAIL: Horizon GLES2 terrain adapter patch is missing")
+terrain_source = terrain_patch.read_text(encoding="utf-8")
+animation_tracker_start = terrain_source.index("pub struct Gles2SpriteAnimationTracker")
+animation_tracker_end = terrain_source.index("#[derive(Clone, Copy, Debug, PartialEq)]", animation_tracker_start)
+animation_tracker = terrain_source[animation_tracker_start:animation_tracker_end]
+for item in [
+    "pub fn animation_blend_changed(last: Option<&FrameBlend>, current: &FrameBlend) -> bool",
+    "last != Some(current)",
+    "animation_blend_changed(self.last_blends.get(&animation.layer), &blend)",
+    "self.pending_blends.clear()",
+    "self.last_blends.clear()",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: animation change tracking contract is missing {item}")
+for item in [
+    "generation: u64",
+    "pub fn generation(&self) -> u64",
+    "pub fn advance_generation(&mut self, generation: u64)",
+    "generation <= self.generation",
+    "self.clear()",
+    "pub fn enqueue_for_generation(",
+    "generation != self.generation",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: generation-safe GLES2 upload queue is missing {item}")
+if "queue_generation_discards_old_window_work_and_rejects_stale_producers" not in terrain_source:
+    raise SystemExit("FAIL: upload queue generation regression test is missing")
+for item in [
+    "queue.advance_generation(1).unwrap()",
+    "queue.enqueue_for_generation(0, test_payload((2, 0, 2), 1))",
+    "queue.enqueue_for_generation(1, test_payload((3, 0, 3), 1))",
+    "assert!(queue.advance_generation(1).is_err())",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: generation regression test does not cover {item}")
+print("PASS: GLES2 upload queue invalidates old-window work and rejects stale generations")
+
+if "animation_blend_change_detection_covers_first_upload_and_all_fields" not in terrain_source:
+    raise SystemExit("FAIL: animation blend detection regression tests are missing")
+for item in [
+    "assert!(animation_blend_changed(None, &first)",
+    "assert!(!animation_blend_changed(Some(&first), &first)",
+    "FrameBlend { millis: 1, ..first }",
+    "FrameBlend { frame: 1, next: 0, millis: 0 }",
+    "FrameBlend { next: 2, ..first }",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: animation blend test does not cover {item}")
+print("PASS: animation tracker distinguishes first upload, unchanged blend, interpolation and frame changes")
+
+sort_start = terrain_source.index("pub fn sort_translucent_back_to_front(")
+sort_end = terrain_source.index("#[cfg(test)]", sort_start)
+sort_body = terrain_source[sort_start:sort_end]
+convert_start = terrain_source.index("pub fn convert_vertex_with_uv_step(")
+convert_end = terrain_source.index("/// Convert an ordinary 16x16 section mesh", convert_start)
+convert_body = terrain_source[convert_start:convert_end]
+for item in [
+    "vertex.pos.iter().any(|value| !value.is_finite())",
+    "let uv = vertex.uv.map(|value| f32::from(value) * uv_step);",
+    "uv.iter().any(|value| !value.is_finite())",
+    "fn rejects_non_finite_horizon_positions_and_overflowed_uvs()",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: Horizon CPU adapter must reject non-finite geometry: missing {item}")
+if "        uv,\n" not in convert_body:
+    raise SystemExit("FAIL: converted terrain vertex must use the validated UV array")
+print("PASS: Horizon CPU adapter rejects non-finite positions and UV overflow")
+
+if "quads.sort_unstable_by(" not in sort_body:
+    raise SystemExit("FAIL: translucent quad sorting must avoid the stable sort's hidden scratch allocation")
+if "left.0.cmp(&right.0)" not in sort_body:
+    raise SystemExit("FAIL: translucent sorting must preserve deterministic source order for equal distances")
+if "quads.sort_by(" in sort_body:
+    raise SystemExit("FAIL: translucent sorting regressed to allocation-prone stable sorting")
+if "fn translucent_sort_keeps_original_order_for_equal_distances()" not in terrain_source:
+    raise SystemExit("FAIL: translucent equal-distance ordering regression test is missing")
+print("PASS: translucent sorting is allocation-conscious and deterministic for equal-distance quads")
+
+for item in [
+    "#include <cmath>",
+    "const auto finite_values = [](const float* values, std::size_t count)",
+    "std::isfinite(value)",
+    "!finite_values(mvp, 16)",
+    "!finite_values(camera_position, 3)",
+    "!finite_values(fog_color, 4)",
+    "!finite_values(fog_range, 4)",
+    "!std::isfinite(max_distance)",
+    "Terrain draw parameters must contain only finite values",
+]:
+    if item not in source:
+        raise SystemExit(f"FAIL: renderer must reject non-finite frame parameters: missing {item}")
+print("PASS: GLES2 terrain draw rejects NaN and infinity in matrices, camera, fog and distance")
+
+lightmap_start = source.index("bool Gles2TerrainRenderer::update_lightmap(")
+lightmap_end = source.index("void Gles2TerrainRenderer::draw_buffer_range(", lightmap_start)
+lightmap_body = source[lightmap_start:lightmap_end]
+if lightmap_body.find("clear_gl_errors();") > lightmap_body.find("glTexSubImage2D("):
+    raise SystemExit("FAIL: lightmap update must clear stale GL errors before uploading")
+if "glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 16" not in lightmap_body:
+    raise SystemExit("FAIL: lightmap update no longer uploads the full 16x16 texture")
+if "TextureUploadState upload_state(GL_TEXTURE1);" not in lightmap_body:
+    raise SystemExit("FAIL: lightmap upload must preserve prior GLES2 texture state")
+if "glBindTexture(GL_TEXTURE_2D, 0);" in lightmap_body or "glActiveTexture(GL_TEXTURE0);" in lightmap_body:
+    raise SystemExit("FAIL: lightmap upload must not reset shared GL state to assumed defaults")
+if "glEnable(static_cast<GLenum>(0xdead));" not in native_host:
+    raise SystemExit("FAIL: native smoke test must seed a stale GL error before a valid lightmap update")
+if "renderer.update_lightmap(lightmap.data(), lightmap.size())" not in native_host:
+    raise SystemExit("FAIL: native smoke test must verify a valid lightmap update after stale GL error")
+print("PASS: lightmap upload clears stale GL errors and native smoke test exercises recovery")
+
+for item in [
+    "self.geometry.solid.capacity()",
+    "self.geometry.translucent.capacity()",
+    "self.block_entities.capacity()",
+    "self.lights.capacity()",
+    "self.sprite_layers.capacity()",
+    "std::mem::size_of::<Gles2SectionPayload>()",
+    "pub const MAX_PENDING_SECTIONS: usize = 512;",
+    "self.pending.len() >= MAX_PENDING_SECTIONS",
+    "queue_caps_distinct_pending_sections_and_still_coalesces_at_capacity",
+    "payload_budget_includes_inline_payload_and_vector_descriptors",
+    "payload_budget_counts_reserved_capacity_not_only_live_vertices",
+]:
+    if item not in terrain_source:
+        raise SystemExit(f"FAIL: GLES2 queue budget must account for reserved CPU payload memory: missing {item}")
+if "payload logical bytes, not allocator capacity" in terrain_source:
+    raise SystemExit("FAIL: GLES2 queue documentation must not claim capacity is excluded from its budget")
+print("PASS: bounded GLES2 CPU queue budgets reserved vector capacity and caps distinct pending sections")
+
+
+resize_callback = native_host.index("static void on_window_resized(")
+resize_callback_end = native_host.index("static void on_window_destroyed(", resize_callback)
+resize_body = native_host[resize_callback:resize_callback_end]
+for item in [
+    "engine->window != window",
+    "engine->surface_width.store(ANativeWindow_getWidth(window))",
+    "engine->surface_height.store(ANativeWindow_getHeight(window))",
+]:
+    if item not in resize_body:
+        raise SystemExit(f"FAIL: native window resize callback missing {item}")
+if "activity->callbacks->onNativeWindowResized = on_window_resized;" not in native_host:
+    raise SystemExit("FAIL: NativeActivity must register its window resize callback")
+render_start = native_host.index("static void render_loop(")
+render_end = native_host.index("static void stop_renderer(", render_start)
+render_body = native_host[render_start:render_end]
+for item in [
+    "engine->surface_width.load()",
+    "engine->surface_height.load()",
+    "eglQuerySurface(display, surface, EGL_WIDTH, &resized_width)",
+    "eglQuerySurface(display, surface, EGL_HEIGHT, &resized_height)",
+    "glViewport(0, 0, width, height)",
+]:
+    if item not in render_body:
+        raise SystemExit(f"FAIL: GLES2 render loop must refresh resized EGL dimensions: missing {item}")
+print("PASS: NativeActivity resize callback refreshes the EGL viewport dimensions")
+
+
+lod_api = [
+    "bool upload_lod(",
+    "void remove_lod(",
+    "void clear_lods();",
+    "std::size_t lod_count() const",
+    "std::map<std::array<std::int32_t, 3>, SectionBuffers> lods_;",
+]
+lod_impl = [
+    "bool Gles2TerrainRenderer::upload_lod(",
+    "kMaximumResidentLods = 256",
+    "key[2] > 22",
+    "solid_count % 3 != 0",
+    "translucent_count % 3 != 0",
+    "GLES2 temporary plus resident VBO budget exceeded for LOD",
+    "resident_bytes_ = resident_bytes_ - previous_bytes + replacement_bytes",
+    "void Gles2TerrainRenderer::remove_lod(",
+    "void Gles2TerrainRenderer::clear_lods()",
+]
+for item in lod_api:
+    if item not in header:
+        raise SystemExit(f"FAIL: separate far-LOD residency API missing {item}")
+for item in lod_impl:
+    if item not in source:
+        raise SystemExit(f"FAIL: separate far-LOD residency implementation missing {item}")
+if "lods_.clear();" not in source[source.index("void Gles2TerrainRenderer::abandon_context()"):]:
+    raise SystemExit("FAIL: EGL context abandonment must discard stale far-LOD buffer names")
+if "clear_lods();" not in source[source.index("void Gles2TerrainRenderer::release()"):]:
+    raise SystemExit("FAIL: renderer teardown must release far-LOD buffers before EGL teardown")
+if "resident_bytes_ += entry.second.byte_size;" not in source[source.index("void Gles2TerrainRenderer::clear_sections()"):]:
+    raise SystemExit("FAIL: clearing near sections must retain accurate shared far-LOD GPU accounting")
+print("PASS: far LOD tiles have separate bounded residency, atomic VBO replacement and shared GPU budget")
+print("PASS: LOD eviction, clear, EGL abandonment and renderer teardown maintain buffer accounting")

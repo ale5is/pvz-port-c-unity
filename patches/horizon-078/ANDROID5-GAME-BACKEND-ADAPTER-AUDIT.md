@@ -1,0 +1,160 @@
+# Android 5 Game backend adapter audit
+
+Status: **blocked at the Game/streaming boundary**. This audit describes concrete type and call-contract mismatches found in the current patch set; it does not claim a working GLES2 Game renderer.
+
+## Existing abstraction is not yet an adapter for Runtime
+
+The renderer extraction work has a useful backend-neutral shape:
+
+- `FrameFamily` and `GameRenderBackend` combine borrowed frame submission with terrain and LOD contracts.
+- The WGPU `Renderer` has implementations for `RenderBackend`, `TerrainStreamBackend<SectionMesh>`, and `LodStreamBackend<SectionMesh>`.
+- Game's intended handle can therefore be a lifetime-generic trait object, provided the concrete object remains on its owning thread.
+
+The legacy generic contracts still do not match Runtime. A separate native-only contract and concrete Runtime adapters have now been added by `gles2-native-stream-adapter.py`; that is a real adapter boundary, but it is not yet the composite Game backend and does not migrate Game's streaming loop.
+
+The C bridge now exposes `pavo_gles2_frame_v1_read_fields`: it binds the descriptor once, validates it, and fills a fixed 71-entry field-view table for native dispatch. The table contains only schema metadata and borrowed byte spans; it is not a typed `Frame` reconstruction, does not own payload memory, and does not imply any render pass is complete. The caller must keep the Rust `FrameArena` alive for the entire read/draw operation.
+
+## Backend-neutral frame-family and native composite contracts
+
+The borrowed `HorizonFrameFamily` identity now lives in
+`horizon-client-render/src/frame.rs`, beside the CPU-only `Frame<'a>`
+definition. The WGPU module re-exports that identity rather than owning it.
+This lets a future native implementation name the exact same lifetime-indexed
+frame family without importing WGPU implementation modules.
+
+A native-only `NativeGameRenderBackend` composition has also been added to
+`horizon-render-api`. It combines the generic frame/lifecycle contract with
+the native terrain and LOD contracts and deliberately has no `Send` or
+`Sync` supertrait. Its compile-time dispatch fixture now exercises the full
+frame/lifecycle surface (`render_frame`, resize, suspend, recreate, release
+and backend identity) as well as borrowed frames, terrain upload/eviction,
+dimension layout, revision-aware LOD upload/queue, queued removal, budgeted
+drain and clear. The static checker requires each lifecycle and streaming call in that
+fixture, rejects cross-thread ownership bounds, and verifies that the diagnostic
+workflow installs the frame, terrain, stream and LOD prerequisites before the
+composite backend patcher and its checker. The LOD recovery checker also guards
+queue-removal coalescing, byte/count preflight, stale-revision disposal, failed
+upload restoration and bounded drain progress. These are source-contract guards;
+they have not been executed as tests in this implementation pass.
+
+These are API-boundary improvements only. Game now stores a boxed,
+lifetime-generic `GameBackendHandle`; the existing WGPU renderer is coerced
+into that slot at the event-thread Loading-to-Game handoff, while Loading
+retains its concrete WGPU fallback owner. This removes the concrete WGPU type
+from Game's renderer field, but it does **not** mean that
+`gles2_egl::Runtime` implements `GameRenderBackend`, that the native frame
+pass graph exists, or that Game can yet receive a GLES2 runtime. The
+Loading-to-Game guard must remain in place until those implementations are
+real.
+
+## Exact incompatibilities
+
+### 1. Terrain upload omits data and errors required by GLES2
+
+Current neutral contract in `renderer-terrain-api.py`:
+
+- `upload_section(key, mesh)` has no eye position and returns no `Result`.
+- `evict_columns(columns)` returns no `Result`.
+
+Actual GLES2 staging method in `gles2-native-build.py`:
+
+- `Runtime::upload_horizon_section(generation, key, mesh, eye_in_section)` needs the current window generation and eye position to calculate visible solid face ranges.
+- Upload can fail on stale generation, detached surface, context loss, memory budget, allocation, or GL errors.
+- `Runtime::remove_column(generation, x, z)` can also fail and must not be silently ignored.
+
+The new `NativeTerrainStreamBackend` carries `WindowGeneration`, `SectionKey`, and `eye_in_section`, and returns `Result<(), RenderBackendError>`. `Runtime` implements it by forwarding to `upload_horizon_section`; column eviction is generation-scoped and propagates failures. The older `TerrainStreamBackend` remains unchanged for WGPU and must not be mistaken for the native contract.
+
+### 2. LOD contract does not express Runtime's upload queue
+
+Current neutral contract in `renderer-lod-api.py`:
+
+- `queue_lods` accepts meshes but has no generation or failure result.
+- `upload_lods(budget)` returns no result.
+- `clear_lods()` returns no result.
+- `lod_detail_columns()` returns a plain vector.
+
+GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing and replacement scheduling now exist in Runtime, but Game scheduling, cutout semantics, and frame-budget policy parity remain unimplemented.
+
+### 3. Bounded native LOD queue is now staged, but not connected to Game
+
+The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-owner Runtime:
+
+- Maximum 24 pending operations and 8 MiB of queued CPU mesh data.
+- Upload replacement coalesces older pending upload/removal operations for the same tile.
+- A rejected upload returns ownership of its original CPU mesh with the error; it is not silently dropped when the queue is full or the window generation is stale. The native trait expresses this as `Result<(), (RenderBackendError, Mesh)>`.
+- Removal coalesces pending operations for that tile and queues an explicit removal.
+- Queue capacity and byte limits are checked before mutating existing pending work.
+- Each operation carries its `WindowGeneration`; stale work is rejected.
+- Pending operations are discarded when the EGL window generation advances on resume; Game must resubmit current streaming work.
+- The 8 MiB limit accounts for the reserved capacity of both vertex vectors, not only their initialized lengths.
+- Upload scheduling uses a real elapsed-time budget and processes at least one operation when work exists.
+- Queue accounting is recomputed from each queued mesh's actual reserved vertex capacities before enqueue, removal and upload; the measured capacity must also match the per-operation recorded byte count, and the total must match the tracked counter and remain below the hard cap. Before an upload is popped or sent to GL, its byte subtraction is checked while the operation remains queued; the new counter is committed only after the GPU operation succeeds, so an accounting error cannot requeue an already-uploaded mesh.
+- Queue capacity calculations use checked count and byte arithmetic; impossible count underflow/overflow is surfaced rather than hidden by saturation. Successful dequeue also uses checked subtraction, so accounting underflow is never silently hidden.
+- Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
+- Clearing native LOD residency also clears pending operations and accounting.
+
+This is a native low-level queue, not proof of WGPU parity. The existing WGPU cutout-column policy and Game's nearest-first LOD selection are not yet connected. The native trait now exposes `supports_cutout_columns()`; Runtime explicitly returns `false`, so callers can gate cutout-dependent scheduling instead of assuming WGPU parity.
+
+### 3. Thread and window generation are part of the contract
+
+GLES2 `Runtime` owns EGL and a native backend that is deliberately `!Send + !Sync`. It is created, resumed, suspended, uploaded to, and drawn on the Android event thread. Every upload/draw operation must use the active `WindowGeneration`.
+
+Do not add `Send` or `Sync` bounds to the Game backend trait, put Runtime into the worker-owned `BackendContext`, or move it through a worker channel. The Loading-to-Game transfer must occur on the event thread. CPU mesh generation may remain on workers; GPU staging and GL calls may not.
+
+### 4. Current Game code still assumes WGPU-only services
+
+Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, device/HUD resources, screenshot state, occlusion, and renderer configuration. Those accesses must be classified and moved behind explicit neutral contracts or kept in a WGPU-only branch. In particular, never synthesize GPU wait timing for GLES2 just to satisfy the WGPU upload budget.
+
+## EGL suspend, context-loss and native-handle lifetime audit
+
+The current EGL/native ownership path has two distinct suspend outcomes; they must
+not be collapsed into one cleanup operation:
+
+- A normal suspend unbinds the current EGL context and destroys only the window
+  surface. The EGL context generation remains unchanged, so the GLES2 object
+  names and their CPU recovery data remain owned by the existing native backend.
+  On resume, the existing context is made current again and the renderer can
+  continue using those names after the new surface is attached.
+- If EGL reports `EGL_CONTEXT_LOST` while unbinding, the EGL owner invalidates
+  and destroys that context. The runtime detects the changed context generation
+  on resume, calls the native backend's `abandon()` before replacing it, and
+  recreates the renderer from retained CPU assets/section/LOD data. The old GL
+  names must only be zeroed; they must never be passed to `glDelete*` in the
+  replacement context.
+- The native bridge's `pavo_gles2_abandon()` invalidates both terrain and HUD
+  renderer names but deliberately retains the opaque C++ handle. Rust's
+  `Drop` subsequently calls `pavo_gles2_destroy()`, which can free that
+  handle without issuing GL calls against the lost context.
+- On ordinary destruction, Rust field order is intentional: the native GLES2
+  backend is dropped while the EGL context is still owned, then the EGL owner
+  destroys the surface/context/display. Destruction must remain on the Android
+  render thread.
+
+This is a source-level lifecycle audit, not a device test. The remaining
+validation must exercise both normal suspend/resume (same context generation)
+and forced context loss (new generation), including terrain, LOD, HUD and both
+glint textures. A successful resume alone is insufficient: verify that the
+normal path retains GPU objects and the lost-context path rebuilds them from
+CPU data without stale-name reuse.
+
+## Required implementation sequence
+
+1. The native-only terrain and LOD adapter contracts are now present; keep the WGPU convenience contracts intact until Game is migrated.
+2. Connect the bounded native queue to Game's event-thread streaming policy; preserve nearest-first ordering and removal semantics, and keep cutout-dependent scheduling disabled until its policy is migrated.
+3. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing. Route native queue submissions only on the EGL owner thread.
+4. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
+5. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
+6. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
+7. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
+
+## Explicitly not done
+
+- No GLES2 implementation of the current `GameRenderBackend` handle.
+- The low-level native terrain/LOD adapter exists, but it is not yet wired into Game's composite backend or streaming loop.
+- Native LOD queue rejection now returns the source mesh to its caller; the future Game adapter must retain or deliberately free it according to streaming ownership rules.
+- A bounded native LOD queue is staged; Game does not schedule it, and Runtime advertises cutout-column support as false.
+- No migration of the Game streaming loop to Runtime.
+- No complete Game frame pass graph or Loading-to-Game transfer.
+- No final build, APK, or TV gameplay validation.
+
+This document is a blocking engineering audit, not a claim of completion.

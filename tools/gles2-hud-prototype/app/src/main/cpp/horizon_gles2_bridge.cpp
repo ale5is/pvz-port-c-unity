@@ -1,0 +1,362 @@
+#include "horizon_gles2_bridge.h"
+
+#include "horizon_terrain_adapter.h"
+#include "gles2_hud_renderer.h"
+
+#include <GLES2/gl2.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <new>
+#include <string>
+
+struct PavoGles2Handle {
+    pavo::Gles2TerrainRenderer renderer;
+    pavo::Gles2HudRenderer hud_renderer;
+    pavo::Gles2TerrainAtlas atlas;
+    std::string error;
+    float uv_steps = 32768.0f;
+    bool initialized = false;
+};
+
+namespace {
+void set_error(PavoGles2Handle* handle, const char* message) {
+    if (handle) handle->error = message ? message : "Unknown GLES2 bridge error";
+}
+
+bool valid_handle(PavoGles2Handle* handle) {
+    if (handle) return true;
+    return false;
+}
+}
+
+extern "C" int pavo_gles2_validate_frame_v1(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id) {
+    const auto result = pavo::gles2::abi_v1::validate_frame(frame, expected_window_generation);
+    if (error_field_id) *error_field_id = result.field_id;
+    return static_cast<int>(result.error);
+}
+
+extern "C" int pavo_gles2_frame_v1_read_fields(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    PavoGles2FrameFieldViewV1* output,
+    std::uint32_t output_capacity,
+    std::uint32_t* error_field_id) {
+    using namespace pavo::gles2::abi_v1;
+    if (error_field_id) *error_field_id = 0u;
+    if (output) {
+        const auto clear_count = std::min(output_capacity, kFieldCount);
+        for (std::uint32_t index = 0; index < clear_count; ++index)
+            output[index] = PavoGles2FrameFieldViewV1{};
+    }
+    if (!output || output_capacity < kFieldCount) {
+        if (error_field_id) *error_field_id = output_capacity;
+        return static_cast<int>(FrameError::InvalidCount);
+    }
+
+    // Validate the complete packet exactly once. Rebinding for every field
+    // would repeatedly scan potentially megabytes of nested arena payloads.
+    FrameViewV1 view;
+    const auto validation = view.bind(frame, expected_window_generation);
+    if (!validation) {
+        if (error_field_id) *error_field_id = validation.field_id;
+        return static_cast<int>(validation.error);
+    }
+
+    std::array<FrameFieldBytesV1, kFieldCount> fields{};
+    std::uint32_t failed_field = 0u;
+    if (!view.read_all_fields(fields.data(), kFieldCount, &failed_field)) {
+        if (error_field_id) *error_field_id = failed_field;
+        return static_cast<int>(FrameError::InvalidStride);
+    }
+    for (std::uint32_t index = 0; index < kFieldCount; ++index) {
+        const auto& field = fields[index];
+        auto& destination = output[index];
+        destination.field_id = field.field_id;
+        destination.value_type = field.value_type;
+        destination.element_count = field.element_count;
+        destination.element_stride = field.element_stride;
+        destination.element_type = field.element_type;
+        destination.payload_bytes = field.payload_bytes;
+        destination.data = field.data;
+    }
+    return static_cast<int>(FrameError::Ok);
+}
+
+extern "C" PavoGles2Handle* pavo_gles2_create() {
+    try {
+        return new PavoGles2Handle();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
+    if (!handle) return;
+    // release() is safe before initialization and after partial initialization:
+    // it frees every GL name allocated before a later setup step failed.
+    handle->renderer.release();
+    handle->hud_renderer.release();
+    delete handle;
+}
+
+extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
+    if (!handle) return;
+    handle->renderer.abandon_context();
+    handle->hud_renderer.abandon_context();
+    handle->initialized = false;
+    // Keep the opaque handle alive. Rust still owns it and will call
+    // pavo_gles2_destroy() from Backend::drop(), which can now free the
+    // allocation without issuing GL deletes against the lost context.
+}
+
+extern "C" int pavo_gles2_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* sprite_layers_rgba,
+    std::size_t sprite_pixel_bytes,
+    std::size_t sprite_layer_count,
+    int sprite_size,
+    const std::uint8_t* lightmap_rgba,
+    int lightmap_width,
+    int lightmap_height,
+    float uv_steps) {
+    if (!valid_handle(handle) || !sprite_layers_rgba || !lightmap_rgba ||
+        lightmap_width != 16 || lightmap_height != 16 ||
+        !std::isfinite(uv_steps) || uv_steps <= 0.0f) {
+        set_error(handle, "GLES2 initialization requires valid pixels and an exact 16x16 lightmap");
+        return 0;
+    }
+    if (handle->initialized) {
+        set_error(handle, "GLES2 bridge is already initialized; release and recreate after context loss");
+        return 0;
+    }
+    GLint max_texture_size = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+    if (max_texture_size <= 0) {
+        set_error(handle, "Could not query GL_MAX_TEXTURE_SIZE from the current GLES2 context");
+        return 0;
+    }
+    if (!pavo::build_gles2_terrain_atlas(
+            sprite_layers_rgba, sprite_pixel_bytes, sprite_layer_count, sprite_size,
+            max_texture_size, &handle->atlas, &handle->error)) {
+        return 0;
+    }
+    if (!handle->renderer.initialize(
+            handle->atlas.pixels.data(), handle->atlas.width, handle->atlas.height,
+            lightmap_rgba, lightmap_width, lightmap_height, sprite_size)) {
+        set_error(handle, handle->renderer.last_error());
+        handle->renderer.release();
+        handle->atlas = {};
+        return 0;
+    }
+    handle->uv_steps = uv_steps;
+    handle->initialized = true;
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_upload_section(
+    PavoGles2Handle* handle,
+    const std::int32_t key[3],
+    const PavoHorizonTerrainVertex* solid,
+    std::size_t solid_count,
+    const PavoHorizonTerrainVertex* translucent,
+    std::size_t translucent_count,
+    const std::uint32_t* solid_first_count_pairs,
+    std::size_t solid_range_count) {
+    if (!valid_handle(handle) || !handle->initialized || !key ||
+        (solid_count && !solid) || (translucent_count && !translucent) ||
+        (solid_range_count && !solid_first_count_pairs)) {
+        set_error(handle, "Invalid or uninitialized GLES2 section upload");
+        return 0;
+    }
+    const bool ok = pavo::upload_horizon_section_with_ranges(
+        &handle->renderer, key, solid, solid_count, translucent, translucent_count,
+        solid_first_count_pairs, solid_range_count, handle->atlas, handle->uv_steps,
+        &handle->error);
+    return ok ? 1 : 0;
+}
+
+
+extern "C" int pavo_gles2_upload_lod(
+    PavoGles2Handle* handle,
+    const std::int32_t key[3],
+    const PavoHorizonTerrainVertex* solid,
+    std::size_t solid_count,
+    const PavoHorizonTerrainVertex* translucent,
+    std::size_t translucent_count) {
+    if (!valid_handle(handle) || !handle->initialized || !key ||
+        key[2] < 0 || key[2] > 22 ||
+        (solid_count && !solid) || (translucent_count && !translucent)) {
+        set_error(handle, "Invalid or uninitialized GLES2 LOD upload");
+        return 0;
+    }
+    const bool ok = pavo::upload_horizon_lod(
+        &handle->renderer, key, solid, solid_count, translucent, translucent_count,
+        handle->atlas, &handle->error);
+    return ok ? 1 : 0;
+}
+
+extern "C" void pavo_gles2_remove_lod(PavoGles2Handle* handle, const std::int32_t key[3]) {
+    if (!handle || !handle->initialized || !key) return;
+    handle->renderer.remove_lod(key);
+}
+
+extern "C" void pavo_gles2_clear_lods(PavoGles2Handle* handle) {
+    if (!handle || !handle->initialized) return;
+    handle->renderer.clear_lods();
+}
+
+extern "C" void pavo_gles2_remove_column(PavoGles2Handle* handle, std::int32_t x, std::int32_t z) {
+    if (!handle || !handle->initialized) return;
+    handle->renderer.remove_column(x, z);
+}
+
+extern "C" void pavo_gles2_clear_sections(PavoGles2Handle* handle) {
+    if (!handle || !handle->initialized) return;
+    handle->renderer.clear_sections();
+}
+
+extern "C" int pavo_gles2_draw_sections(
+    PavoGles2Handle* handle,
+    const float mvp[16],
+    const float camera_position[3],
+    const float fog_color[4],
+    const float fog_range[4],
+    float max_distance, int draw_solid, int draw_translucent) {
+    if (!handle || !handle->initialized || !mvp || !camera_position ||
+        !fog_color || !fog_range || !std::isfinite(max_distance)) {
+        set_error(handle, "Invalid or uninitialized GLES2 terrain draw");
+        return 0;
+    }
+    handle->renderer.draw_sections(mvp, camera_position, fog_color, fog_range, max_distance, draw_solid != 0, draw_translucent != 0);
+    const char* error = handle->renderer.last_error();
+    if (error && error[0]) {
+        set_error(handle, error);
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_entity_batch(
+    PavoGles2Handle* handle,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float mvp[16], const float camera_position[3],
+    const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
+    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices) ||
+        !mvp || !camera_position || !fog_color || !fog_range) {
+        set_error(handle, "Invalid or uninitialized GLES2 entity batch");
+        return 0;
+    }
+    if (!handle->renderer.draw_entity_batch(
+            vertices, vertex_count, mvp, camera_position, fog_color, fog_range,
+            handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
+            glint_alpha, glint_ticks,
+            additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0,
+            entity_shadow != 0, translucent_item != 0, nether_lighting != 0)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_update_lightmap(
+    PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count) {
+    if (!handle || !handle->initialized || !rgba) {
+        set_error(handle, "Invalid or uninitialized GLES2 lightmap update");
+        return 0;
+    }
+    if (!handle->renderer.update_lightmap(rgba, byte_count)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_update_atlas_layer(
+    PavoGles2Handle* handle,
+    std::uint32_t layer,
+    const std::uint8_t* rgba,
+    std::size_t byte_count) {
+    if (!handle || !handle->initialized || !rgba) {
+        set_error(handle, "Invalid or uninitialized GLES2 atlas update");
+        return 0;
+    }
+    if (!handle->renderer.update_atlas_layer(layer, rgba, byte_count)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+
+extern "C" int pavo_gles2_hud_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height) {
+    if (!handle || !atlas_rgba || !glint_rgba) {
+        set_error(handle, "Invalid GLES2 HUD initialization arguments");
+        return 0;
+    }
+    if (!handle->hud_renderer.initialize(atlas_rgba, atlas_width, atlas_height,
+                                         glint_rgba, glint_width, glint_height,
+                                         glint_armor_rgba, glint_armor_width, glint_armor_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_hud(
+    PavoGles2Handle* handle,
+    float gui_width, float gui_height, float scale, float glint_alpha,
+    const float end_portal[12],
+    const PavoGles2HudVertex* vertices, std::size_t vertex_count,
+    const PavoGles2HudRun* runs, std::size_t run_count,
+    const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height) {
+    if (!handle || !end_portal || (vertex_count && !vertices) ||
+        (run_count && !runs) || (patch_count && !patches)) {
+        set_error(handle, "Invalid GLES2 HUD frame arguments");
+        return 0;
+    }
+    pavo::Gles2HudFrame frame{};
+    frame.gui_width = gui_width;
+    frame.gui_height = gui_height;
+    frame.scale = scale;
+    frame.glint_alpha = glint_alpha;
+    std::copy(end_portal, end_portal + 12, frame.end_portal);
+    frame.vertices = vertices;
+    frame.vertex_count = vertex_count;
+    frame.runs = runs;
+    frame.run_count = run_count;
+    frame.patches = patches;
+    frame.patch_count = patch_count;
+    if (!handle->hud_renderer.draw(frame, framebuffer_width, framebuffer_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" void pavo_gles2_hud_release(PavoGles2Handle* handle) {
+    if (!handle) return;
+    handle->hud_renderer.release();
+}
+
+extern "C" const char* pavo_gles2_last_error(const PavoGles2Handle* handle) {
+    if (!handle) return "GLES2 bridge handle is null";
+    if (!handle->error.empty()) return handle->error.c_str();
+    return handle->renderer.last_error();
+}

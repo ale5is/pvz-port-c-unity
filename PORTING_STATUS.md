@@ -1,25 +1,38 @@
-# Port status — Horizon Port Pavo
+# PavoHorizonNightly — estado del port
 
-## Implemented
-- API-80 adapters for key, command, frame and Horizon native mod network hooks.
-- Added a raw `Clientbound::CustomPayload` hook in `Game::handle_packet` for standard `voicechat:*` packets from Java servers.
-- Added raw `Serverbound::CustomPayload` transmission through the 0.7.8 remote connection.
-- When the server advertises Horizon mod networking, control messages are also mirrored through `horizon:mod_net` for the Horizon `voicechat-server` relay.
-- Replaced server-only world lifecycle detection with remote-client login detection in the frame hook.
-- Added server-host resolution from the active remote session so an empty `voice_host` uses the actual game server address instead of localhost.
-- Reconnect requests are queued when the UDP session reports a dropped connection.
-- Imported the client protocol/session/audio Rust sources and 205 Opus C/H files under bundle `data/vendor/`; Horizon stages them under `native-data/simple-voice-chat/vendor/`.
-- Android build adapter requests runtime microphone permission and uses the pinned Horizon 0.7.8 Android build pipeline.
-- Linked the `svc_client` bundle crate into the Android game target and exposed the key-event bridge used by the API-80 hook.
+## Objetivo
 
-## Compatibility checks
-- Horizon 0.7.8 native hooks API: 80.
-- All named hook names and versions in the manifest are present in `native-hooks.json` at API 80.
-- CPAL 0.16.0, NDK 0.9.0, JNI 0.21.1 and cc 1.6.0 are present in the Horizon 0.7.8 Cargo.lock.
-- `horizon-mixins` is pinned to the 0.7.8 launcher revision.
-- GitHub Actions workflow `Horizon Android port check`, run [#16](https://github.com/ale5is/pvz-port-c-unity/actions/runs/43964323307), completed successfully on commit `cf056b374a5f91224703d57d2c30287f93809212`. This ran `horizon-mixins apply` and Android ARM64 `cargo check` against the pinned Horizon 0.7.8 source.
+- Horizon Nightly: `9ade5838fb9c2e89c85a914016adcc8ab5faa4b3`
+- horizon-mixins: `5a64af938ec86b00d53d16a408aabc0038fb3e57`
+- Rama de trabajo: `pavohorizonnightly`
+- APK previsto: `PavoHorizonNightly.apk`
+- Identificador Android previsto: `dev.pavo.horizonnightly`
+- Arquitectura inicial: ARM64 (`arm64-v8a`), perfil optimizado `fast`
 
-## Not yet verified
-- A release-profile Android APK has not yet been built from this commit.
-- No install/device test has verified microphone capture, playback, UDP, or server interoperability on a physical Android device.
-- Jade has not yet been integrated; its original port targets a different Horizon/hooks API and needs a separate API-80 adaptation.
+## Simple Voice Chat
+
+- El bundle se adaptó a la estructura de Horizon Nightly.
+- Se validaron los nueve hooks requeridos.
+- CI de compatibilidad: [run 43751754439](https://github.com/ale5is/pvz-port-c-unity/actions/runs/43751754439), resultado satisfactorio.
+- Esta validación compila y prueba el mod contra `horizon-client`; **no equivale a una compilación Android ni a una prueba en un teléfono**.
+
+## Port Android
+
+- Starling es la referencia para la capa Android, el empaquetado NativeActivity y la entrada JNI.
+- La rama `starling` está sincronizada con Horizon en una revisión anterior (la documentación de Starling registra la sincronización del 2 de noviembre de 2026).
+- Se probó la integración temporal de Starling sobre el commit Nightly objetivo, sin modificar la rama estable.
+- La fusión directa detectó **129 archivos en conflicto**, incluidos `Cargo.toml`, `Cargo.lock`, `horizon-client`, `horizon-client-render` y `horizon-client-input`.
+- No se aplicó una resolución masiva automática: podría reemplazar código reciente del motor, controles o renderizador y causar regresiones.
+- El SDK Android, NDK y toolchain Rust ARM64 se instalaron correctamente en CI. La compilación se detuvo en la etapa de integración, antes de compilar la biblioteca nativa o empaquetar el APK.
+
+## Rendimiento y estado de entrega
+
+- No hay todavía un APK Nightly.
+- No se ha probado el port Android en un dispositivo.
+- No se ha medido FPS, frametime, memoria ni temperatura frente a la versión estable.
+- No afirmar que el rendimiento se conserva hasta completar la compilación, las pruebas funcionales y una comparación en el mismo dispositivo.
+- La rama estable y su APK no se modifican.
+
+## Siguiente trabajo
+
+Resolver de forma selectiva la integración Android sobre Nightly, conservando las implementaciones actuales del motor cuando no sean necesarias para Android. Después: compilar ARM64 con Simple Voice Chat, verificar firma/paquete/permisos, instalar y probar arranque, mundo local, servidor, controles, micrófono y audio; finalmente medir rendimiento frente a la versión estable.

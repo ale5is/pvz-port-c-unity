@@ -1,30 +1,41 @@
-# Horizon Port Pavo
+# PavoHorizon
 
-Native Simple Voice Chat port for Horizon Android 0.7.8.
+Port de Horizon Android 0.7.8 con objetivo de Native Hooks API 359 y compatibilidad con mods nativos como Simple Voice Chat.
 
-The target is the Android APK, not a dynamically loaded desktop `.hnmod`. Horizon 0.7.8's `launcher/src/native_mods.rs` compiler builds a desktop `horizon-client` executable; its toolchain does not target Android. The Android app has its own `tools/android_build.py` pipeline. This port therefore uses the same pinned `horizon-mixins` source transformation directly on the Android source tree, then compiles `horizon-android`.
+## Base y referencias
 
-## Build
+- Runtime Android objetivo: Horizon 0.7.8, commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+- API nativa de referencia: Starling, commit `c4e44c1e0df785373572a479a9adb4fb99eff7fb`.
+- Las dos fuentes completas están fijadas como submódulos en `upstream/horizon-078` y `upstream/starling-api359`.
 
-1. Obtain a clean Horizon source checkout at tag `v0.7.8` (commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`).
-2. Install Rust/Cargo, Python, Android SDK, NDK `28.2.13676358`, build-tools `35.0.0`, and a JDK.
-3. Prepare the Android engine data in that checkout once with `python tools/android_prepare.py`.
-4. From this repository, run:
+Clonar el proyecto correctamente:
 
 ```sh
-python scripts/build_android_port.py --horizon-source /path/to/starling --abi arm64-v8a --sdk /path/to/Android/Sdk --java-home /path/to/jdk --trust-native-code
+git clone --recurse-submodules https://github.com/ale5is/pvz-port-c-unity.git
+cd pvz-port-c-unity
+git checkout port/horizon-078-hooks-359
+git submodule update --init --recursive
 ```
 
-The script installs the exact `horizon-mixins` revision used by Horizon 0.7.8 if it is not already on PATH, applies the API-80 bundle to a separate staged source tree, copies the prepared engine data, and invokes Horizon's own Android build script. Use `--check-only --trust-native-code` first to type-check without packaging an APK. The trust flag is required because Cargo executes the mod's reviewed build script.
+## Auditoría verificada
 
-The Opus C/H source is kept under `mod/data/vendor/` because Horizon mixin bundles only permit C/H files inside the `data/` payload area. The mixins staging process places it under `native-data/simple-voice-chat/vendor/`, where the crate build script reads it.
+- Horizon 0.7.8: API 80, 108 entradas de catálogo.
+- Starling actual: API 359, 386 entradas de catálogo.
+- 108 hooks compartidos, 278 nuevos y ninguno eliminado.
+- 219 métodos `native_*` en Horizon 0.7.8 y 498 en Starling; 283 nombres nuevos.
+- El catálogo y los métodos no bastan por sí solos: también hay que portar los puntos de llamada del motor y las dependencias.
 
-The build is not yet validated. Android microphone permission handling, audio-device capture/playback, UDP connection, and server interoperability still need runtime testing.
+## Estado
 
-## Source layout
-- `mod/`: adapted hooks, Rust client, protocol and audio implementation.
-- `mod/data/vendor/`: vendored libopus 1.4 C/H sources.
-- `scripts/build_android_port.py`: Android source-transform/build pipeline.
-- `scripts/package_hnmod.py`: packages a desktop native-mod bundle; it is not the Android APK builder.
+La rama ya incluye una adaptación específica de Simple Voice Chat para Horizon 0.7.8 / API 80: 24 pruebas Linux del crate pasaron, se añadió un puente de posiciones para audio de proximidad y se corrigió el filtrado de comandos. La integración del bundle en el código Horizon y la compilación Android ARM64 siguen en validación.
 
-See [port status](PORTING_STATUS.md) and [upstream pins](UPSTREAM.md).
+**El backport general de los 278 hooks API 359 todavía no está implementado. No hay APK funcional ni prueba en dispositivo; no se declara compatibilidad API 359.
+
+## Documentación
+
+- [Estado y tareas pendientes](PORTING_STATUS.md)
+- [Auditoría técnica API 359](HOOKS_API_359_PORT.md)
+- [Revisiones upstream](UPSTREAM.md)
+- [Workflow de auditoría](.github/workflows/native-hooks-audit.yml)
+- [Comparador de catálogos](tools/compare_native_hooks.py)
+- [Fuentes de referencia](reference/README.md)
