@@ -30,6 +30,17 @@ def rust_source(schema: dict) -> str:
     strides = ", ".join(str(strides_by_type[field["value_type"]]) for field in fields)
     optional = ", ".join("true" if field["optional"] else "false" for field in fields)
     names = ", ".join(json.dumps(field["name"]) for field in fields)
+    finite_entries = schema.get("finite_validation", {}).get("fields", {})
+    finite_rows = []
+    for field_id, entry in sorted(finite_entries.items(), key=lambda item: int(item[0])):
+        if entry.get("repeat") not in ("one", "optional", "elements"):
+            raise SystemExit(f"Invalid finite span repeat mode for field {field_id}")
+        for span in entry.get("spans", []):
+            kind = {"f32": 1, "f64": 2}.get(span.get("kind"))
+            if kind is None:
+                raise SystemExit(f"Invalid finite span scalar kind for field {field_id}")
+            finite_rows.append("    (" + str(int(field_id)) + ", " + str(int(span["offset"])) + ", " + str(int(span["width"])) + ", " + str(kind) + "),")
+    finite_table = "\\n".join(finite_rows)
     collections = [29, 32, 33, 34, 39, 40, 41, 42, 44, 45, 46, 49, 50, 51, 52, 54, 56]
     collection_expr = " || ".join(f"id == {value}" for value in collections)
     return f'''{MARKER}
@@ -79,6 +90,7 @@ pub const FIELD_VALUE_TYPES: [u32; FIELD_COUNT] = [{types}];
 pub const FIELD_STRIDES: [u32; FIELD_COUNT] = [{strides}];
 pub const FIELD_OPTIONAL: [bool; FIELD_COUNT] = [{optional}];
 pub const FIELD_NAMES: [&str; FIELD_COUNT] = [{names}];
+pub const FINITE_SPANS: &[(u32, u32, u32, u8)] = &[\n{finite_table}\n];
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +98,7 @@ pub enum FrameError {{
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge, InvalidCount,
+    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite,
 }}
 
 #[repr(C)]
@@ -315,6 +327,31 @@ fn nested_bytes<'a>(
     arena.get(start..end).ok_or(FrameError::InvalidStride)
 }}
 
+fn validate_finite_spans(field_id: u32, bytes: &[u8], count: u32, stride: u32) -> Result<(), FrameError> {{
+    if count == 0 {{ return Ok(()); }}
+    let stride = stride as usize;
+    let expected = (count as usize).checked_mul(stride).ok_or(FrameError::FieldTooLarge)?;
+    if stride == 0 || bytes.len() != expected {{ return Err(FrameError::InvalidStride); }}
+    for &(id, offset, width, kind) in FINITE_SPANS {{
+        if id != field_id {{ continue; }}
+        let scalar = match kind {{ 1 => 4usize, 2 => 8usize, _ => return Err(FrameError::InvalidStride) }};
+        let start = offset as usize;
+        let end = start.checked_add(width as usize).ok_or(FrameError::InvalidStride)?;
+        if end > stride || width as usize % scalar != 0 {{ return Err(FrameError::InvalidStride); }}
+        for element in bytes.chunks_exact(stride) {{
+            for raw in element[start..end].chunks_exact(scalar) {{
+                let finite = if scalar == 4 {{
+                    f32::from_bits(u32::from_le_bytes(raw.try_into().map_err(|_| FrameError::InvalidStride)?)).is_finite()
+                }} else {{
+                    f64::from_bits(u64::from_le_bytes(raw.try_into().map_err(|_| FrameError::InvalidStride)?)).is_finite()
+                }};
+                if !finite {{ return Err(FrameError::NonFinite); }}
+            }}
+        }}
+    }}
+    Ok(())
+}}
+
 fn finite_f32s(bytes: &[u8]) -> Result<(), FrameError> {{
     if bytes.len() % 4 != 0 {{ return Err(FrameError::InvalidStride); }}
     for chunk in bytes.chunks_exact(4) {{
@@ -514,6 +551,8 @@ impl FrameArena {{
                 validate_composite_payload(id, &payload.bytes)?;
             }} else if id == 56 {{
                 validate_screen_quads(&payload.bytes)?;
+            }} else {{
+                validate_finite_spans(id, &payload.bytes, payload.element_count, FIELD_STRIDES[index])?;
             }}
             total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
             offsets.push(total);
@@ -650,6 +689,11 @@ pub unsafe fn validate_frame(
                 validate_composite_payload(id, data)
             }};
             if let Err(error) = semantic {{ return fail(error, id); }}
+        }} else if payload.element_count != 0 {{
+            let data = unsafe {{ std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize) }};
+            if let Err(error) = validate_finite_spans(id, data, payload.element_count, payload.element_stride) {{
+                return fail(error, id);
+            }}
         }}
         let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
             return fail(FrameError::FrameTooLarge, id);
