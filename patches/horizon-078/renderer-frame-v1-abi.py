@@ -1458,7 +1458,9 @@ mod tests {{
     #[test]
     fn checked_wire_counts_and_byte_lengths_reject_overflow_and_caps() {{
         assert_eq!(checked_wire_count(u32::MAX as usize), Ok(u32::MAX));
-        assert_eq!(checked_wire_count(u32::MAX as usize + 1), Err(FrameError::FieldTooLarge));
+        if let Some(count) = (u32::MAX as usize).checked_add(1) {{
+            assert_eq!(checked_wire_count(count), Err(FrameError::FieldTooLarge));
+        }}
         assert_eq!(checked_wire_bytes(usize::MAX, 2), Err(FrameError::FieldTooLarge));
         assert_eq!(checked_wire_bytes(MAX_FIELD_BYTES as usize, 1), Ok(MAX_FIELD_BYTES as usize));
         assert_eq!(checked_wire_bytes(MAX_FIELD_BYTES as usize + 1, 1), Err(FrameError::FieldTooLarge));
