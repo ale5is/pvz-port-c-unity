@@ -137,6 +137,14 @@ def main() -> None:
 
     bridge_h = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
     bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+    for marker in (
+        "validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes)",
+        "validate_hud_arena(", "validate_clouds_arena(",
+        "validate_lightning_arena(", "validate_border_arena(",
+        "validate_post_arena(", "validate_screen_quads(",
+    ):
+        if marker not in header:
+            raise SystemExit(f"native nested Frame validation is missing {marker}")
     if "pavo_gles2_validate_frame_v1" not in bridge_h or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
         raise SystemExit("Frame v1 validator is not exposed through the native bridge")
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
