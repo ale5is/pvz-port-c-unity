@@ -1563,13 +1563,13 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
                 for (const auto& range : section.buffers->solid_ranges) {
                     draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
                                       range.first, range.second, mvp, section.origin,
-                                      camera_position, fog_color, fog_range,
+                                      relative_camera, fog_color, fog_range,
                                       section.fade_code, section.fade_level);
                 }
             } else {
                 draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
                                   0, section.buffers->solid_count, mvp, section.origin,
-                                  camera_position, fog_color, fog_range,
+                                  relative_camera, fog_color, fog_range,
                                   section.fade_code, section.fade_level);
             }
         }
@@ -1590,7 +1590,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
             draw_buffer_range(translucent_program_, translucent_uniforms_,
                               section.buffers->translucent_vbo, 0,
                               section.buffers->translucent_count, mvp, section.origin,
-                              camera_position, fog_color, fog_range,
+                              relative_camera, fog_color, fog_range,
                               section.fade_code, section.fade_level);
         }
         glDepthMask(GL_TRUE);
