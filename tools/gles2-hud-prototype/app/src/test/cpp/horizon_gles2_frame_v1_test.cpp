@@ -74,7 +74,7 @@ int main() {
     }
     // Horizon's quad batches must contain complete groups of four vertices.
     // Use the shared aligned payload as backing storage for the four-vertex fixtures.
-    for (const std::uint32_t id : {39u, 40u, 42u, 49u, 50u, 51u, 52u}) {
+    for (const std::uint32_t id : {39u, 40u, 42u, 49u, 50u, 51u, 52u, 54u}) {
         auto& field = fields[id - 1u];
         field.payload.data = payload;
         field.payload.element_count = 4u;
@@ -114,6 +114,18 @@ int main() {
     std::memcpy(hud_payload + 4, &bad_hud_count, sizeof(bad_hud_count));
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
     std::memset(hud_payload, 0, sizeof(hud_payload));
+    assert(validate_frame(&frame, 9u));
+
+    // Every array consumed as quads must reject counts that would make
+    // as_chunks<4>() silently ignore trailing vertices.
+    for (const std::uint32_t id : {39u, 40u, 42u, 49u, 50u, 51u, 52u, 54u}) {
+        auto& field = fields[id - 1u];
+        field.payload.element_count = 2u;
+        field.payload.payload_bytes = field.payload.element_stride * 2u;
+        assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+        field.payload.element_count = 4u;
+        field.payload.payload_bytes = field.payload.element_stride * 4u;
+    }
     assert(validate_frame(&frame, 9u));
 
     // Run these cases through the same public validator used by the C FFI bridge.
