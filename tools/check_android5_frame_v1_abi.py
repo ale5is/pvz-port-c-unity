@@ -351,7 +351,7 @@ def main() -> None:
     if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
         raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
     see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
-    see_through_draw_at = native_build.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,", see_through_copy_at)
+    see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
     hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", see_through_draw_at)
     if min(see_through_copy_at, see_through_draw_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hud_draw_at:
         raise SystemExit("GLES2 must draw validated see-through name tags after world passes and before HUD")
