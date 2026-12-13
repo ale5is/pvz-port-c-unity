@@ -11,12 +11,13 @@ root = Path(sys.argv[1])
 repo_root = Path(__file__).resolve().parents[1]
 schema_path = repo_root / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 schema = json.loads(schema_path.read_text(encoding="utf-8"))
-finite = schema.get("finite_validation", {}).get("fields")
+finite_contract = schema.get("finite_validation", {})
+finite = finite_contract.get("fields")
 if not isinstance(finite, dict):
     raise SystemExit("Frame v1 schema is missing finite_validation.fields")
-if finite.get("error_code") != "NonFinite" or finite.get("error_ordinal") != 16:
+if finite_contract.get("error_code") != "NonFinite" or finite_contract.get("error_ordinal") != 16:
     raise SystemExit("Frame v1 schema NonFinite error code/ordinal mismatch")
-if finite.get("scalar_encoding") != "little-endian IEEE-754 F32/F64":
+if finite_contract.get("scalar_encoding") != "little-endian IEEE-754 F32/F64":
     raise SystemExit("Frame v1 finite scalar encoding is not canonical little-endian IEEE-754")
 stride_by_type = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -40,7 +41,7 @@ float_bearing = {
 expected_table_ids = float_bearing - nested_ids
 actual_table_ids = {int(field_id) for field_id in finite}
 actual_span_count = sum(len(entry.get("spans", [])) for entry in finite.values())
-if finite.get("field_count") != len(finite) or finite.get("span_count") != actual_span_count:
+if finite_contract.get("field_count") != len(finite) or finite_contract.get("span_count") != actual_span_count:
     raise SystemExit("Frame v1 finite-span field/span count metadata mismatch")
 if actual_table_ids != expected_table_ids:
     raise SystemExit(
