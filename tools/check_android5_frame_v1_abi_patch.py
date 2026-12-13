@@ -187,6 +187,12 @@ if (sequence_at < 0 or commit_sequence_at < 0 or
     )
 if "wrapping_add(1)" in render_body or "wrapping_add(1)" in native_patcher:
     raise SystemExit("Frame v1 identity must never wrap around")
+for marker in (
+    "fn frame_sequence_is_monotonic_and_never_wraps()",
+    "next_frame_sequence(u64::MAX).is_err()",
+):
+    if marker not in native_patcher:
+        raise SystemExit(f"Frame v1 sequence regression coverage is missing: {marker}")
 
 for marker in (
     "InvalidFrameFlags",
