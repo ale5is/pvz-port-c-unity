@@ -190,6 +190,7 @@ if "wrapping_add(1)" in render_body or "wrapping_add(1)" in native_patcher:
 
 for marker in (
     "InvalidFrameFlags",
+    "FrameError::InvalidFrameFlags as u32 == 17",
     "if frame.frame_flags != 0",
     "flagged_descriptor.frame_flags = 1;",
 ):
