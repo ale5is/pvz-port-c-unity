@@ -1308,6 +1308,8 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
+    /// Cached camera-centered End sky mesh; only atlas UV changes rebuild it.
+    end_sky_cache: Option<([f32; 4], Vec<super::gles2_native::Gles2EntityVertex>)>,
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
     recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
@@ -1332,7 +1334,8 @@ impl Runtime {
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), recovery_cache_bytes: 0,
+            cached_assets: None, entity_scratch: Vec::new(), end_sky_cache: None,
+            recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
             detail_min_y: 0, detail_sections: 0,
             detail_columns: std::collections::HashMap::new(), detail_revision: 0,
@@ -2116,6 +2119,64 @@ impl Runtime {
     /// sky, water, weather, hand, outlines and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
+    fn draw_end_sky(&mut self, uv: [f32; 4], mvp: &[f32; 16]) -> Result<(), String> {
+        let rebuild = self.end_sky_cache.as_ref().map_or(true, |(old_uv, _)| *old_uv != uv);
+        if rebuild {
+            let mut source = Vec::with_capacity(6 * 16 * 16 * 4);
+            let step = 200.0f32 / 16.0;
+            for face in 0..6 {
+                for a in 0..16 {
+                    for b in 0..16 {
+                        let x0 = -100.0 + step * a as f32;
+                        let z0 = -100.0 + step * b as f32;
+                        let x1 = x0 + step;
+                        let z1 = z0 + step;
+                        let corners = [
+                            (x0, z0, [uv[0], uv[1]]),
+                            (x0, z1, [uv[0], uv[3]]),
+                            (x1, z1, [uv[2], uv[3]]),
+                            (x1, z0, [uv[2], uv[1]]),
+                        ];
+                        for (x, z, texcoord) in corners {
+                            let position = match face {
+                                0 => [x, -100.0, z],
+                                1 => [x, -z, -100.0],
+                                2 => [x, z, 100.0],
+                                3 => [x, 100.0, -z],
+                                4 => [100.0, x, z],
+                                _ => [-100.0, -x, z],
+                            };
+                            source.push(horizon_client_render::mesher::Vertex {
+                                normal: [0; 4],
+                                pos: position,
+                                uv: texcoord,
+                                layer: 0,
+                                color: 0xFF28_2828,
+                                // The Horizon celestial pipeline is unlit; the
+                                // GLES2 entity adapter uses the lightmap, so pin
+                                // both sky and block channels to full brightness.
+                                light: 0x0F0F,
+                                glint_uv: [0.0, 0.0],
+                            });
+                        }
+                    }
+                }
+            }
+            let mut native = Vec::new();
+            super::gles2_native::copy_entity_vertices_filtered_into(
+                &source, &[], &mut native, &[],
+            )?;
+            self.end_sky_cache = Some((uv, native));
+        }
+        let Some((_, vertices)) = self.end_sky_cache.as_ref() else {
+            return Err("End sky vertex cache was not initialized".to_owned());
+        };
+        self.renderer.draw_entity_batch(
+            vertices, mvp, &[0.0; 3], &[0.0; 4], &[1.0e20, 2.0e20],
+            0.0, 0.0, false, false, false, false, false, true, false,
+        )
+    }
+
     pub(crate) fn render_terrain_and_hud(
         &mut self,
         generation: WindowGeneration,
@@ -2139,8 +2200,8 @@ impl Runtime {
             Some("title panorama frames")
         } else if !frame.hud.inline_profiles.is_empty() {
             Some("HUD inline player-profile resolution")
-        } else if frame.end_sky || frame.end_sky_sprite.is_some() {
-            Some("the End skybox or End sky sprite")
+        } else if frame.end_sky_sprite.is_some() && !frame.end_sky {
+            Some("an End sky sprite without the End sky flag")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
             Some("the vanilla sky dome, sky occlusion, or dark disc")
         } else if frame.environment_fog.is_some() || frame.fog.is_some() {
@@ -2208,7 +2269,13 @@ impl Runtime {
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
         self.renderer.ensure_hud_initialized(hud)?;
-        let framebuffer_size = self.begin_frame(generation, clear)?;
+        let frame_clear = if frame.end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
+        let framebuffer_size = self.begin_frame(generation, frame_clear)?;
+        if frame.end_sky {
+            if let Some(uv) = frame.end_sky_sprite {
+                self.draw_end_sky(uv, mvp)?;
+            }
+        }
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
