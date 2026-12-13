@@ -468,7 +468,7 @@ fn validate_post_arena(bytes: &[u8]) -> Result<(), FrameError> {{
         if std::str::from_utf8(value).is_err() {{ return Err(FrameError::InvalidCount); }}
     }}
     finite_f32s(&bytes[12..16])?;
-    finite_f32s(&bytes[28..52])?;
+    finite_f32s(&bytes[28..48])?;
     if read_u32_le(bytes, 48)? > 1 {{ return Err(FrameError::InvalidCount); }}
     Ok(())
 }}
