@@ -435,6 +435,8 @@ else:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
         "let unsupported = if frame.title",
+        "else if frame.hud.blur_at != 0",
+        'Some("HUD background blur boundary")',
         "else if frame.cave_culling",
         "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
         "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
