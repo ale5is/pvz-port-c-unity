@@ -223,7 +223,11 @@ def main() -> None:
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "layer & 0xfe00_0000 == 0",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
+        "entity_scratch_capacity_for_batches(",
+        "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
+        'Some("see-through entity geometry (name tags without depth)")',
+        "else if !frame.see_through.is_empty()",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
@@ -235,6 +239,14 @@ def main() -> None:
     clear_at = native_build.find("self.begin_frame(generation, frame_clear)?", unsupported_at)
     if unsupported_at < 0 or entity_preflight_at < unsupported_at or clear_at < 0 or entity_preflight_at > clear_at:
         raise SystemExit("GLES2 entity quad metadata must be validated before the first framebuffer clear")
+    capacity_helper_at = native_build.find("pub(crate) fn entity_scratch_capacity_for_batches(")
+    capacity_test_at = native_build.find("fn entity_scratch_capacity_is_checked_before_frame_clear()")
+    capacity_reserve_at = native_build.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    hud_init_at = native_build.find("self.renderer.ensure_hud_initialized(hud)?", unsupported_at)
+    if min(capacity_helper_at, capacity_test_at, capacity_reserve_at, hud_init_at, clear_at) < 0:
+        raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
+    if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
+        raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
 
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
 
