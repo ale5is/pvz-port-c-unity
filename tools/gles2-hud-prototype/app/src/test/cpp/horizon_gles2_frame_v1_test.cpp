@@ -396,6 +396,9 @@ int main() {
     fields[17].payload.element_count = 0u;
     fields[17].payload.payload_bytes = 0u;
     fields[17].payload.data = nullptr;
+    // This shared fixture also backs debug-line records below; restore its
+    // original first float after exercising the optional water-plane value.
+    std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(view.bind(&frame, 9u));
     // first_person and yaw both occupy four bytes, but have different ABI
     // value types. A size-only read must not permit cross-type reinterpretation.
