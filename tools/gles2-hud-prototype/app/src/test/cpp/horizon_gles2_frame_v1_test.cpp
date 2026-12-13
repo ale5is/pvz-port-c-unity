@@ -164,6 +164,28 @@ int main() {
     assert(pack_result.error == FrameError::NonFinite && pack_result.field_id == 57u);
     std::memset(pack_payload, 0, sizeof(pack_payload));
 
+    // Clouds optional payload: UV, camera and partial tick are finite-checked.
+    clouds_payload[88] = 1u;
+    fields[46].payload.data = clouds_payload;
+    fields[46].payload.element_count = 1u;
+    fields[46].payload.payload_bytes = 89u;
+    std::memcpy(clouds_payload + 16u, &nan32, sizeof(nan32));
+    auto clouds_result = validate_frame(&frame, 9u);
+    assert(clouds_result.error == FrameError::NonFinite && clouds_result.field_id == 47u);
+    std::memset(clouds_payload + 16u, 0, 4u);
+    assert(validate_frame(&frame, 9u));
+    // Lightning nested bolt coordinates are F64 and must preserve NonFinite.
+    const std::uint32_t bolt_offset = 16u, bolt_count = 1u;
+    std::memcpy(lightning_payload, &bolt_offset, sizeof(bolt_offset));
+    std::memcpy(lightning_payload + 4u, &bolt_count, sizeof(bolt_count));
+    fields[47].payload.payload_bytes = 48u;
+    std::memcpy(lightning_payload + 16u, &nan64, sizeof(nan64));
+    auto lightning_bolt_result = validate_frame(&frame, 9u);
+    assert(lightning_bolt_result.error == FrameError::NonFinite && lightning_bolt_result.field_id == 48u);
+    std::memset(lightning_payload, 0, sizeof(lightning_payload));
+    fields[47].payload.payload_bytes = 16u;
+    assert(validate_frame(&frame, 9u));
+
     // Nested composite and screen records preserve the same typed error.
     std::memcpy(hud_payload + 8u, &nan32, sizeof(nan32));
     auto hud_result = validate_frame(&frame, 9u);
