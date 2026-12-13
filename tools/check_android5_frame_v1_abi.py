@@ -7,6 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 HEADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
+RUST_ABI_PATCHER = ROOT / "patches/horizon-078/renderer-frame-v1-abi.py"
+CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -177,6 +179,23 @@ def main() -> None:
             raise SystemExit(f"native nested Frame validation is missing {marker}")
     if "pavo_gles2_validate_frame_v1" not in bridge_h or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
         raise SystemExit("Frame v1 validator is not exposed through the native bridge")
+    rust_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
+    cpp_test = CPP_ABI_TEST.read_text(encoding="utf-8")
+    for marker in (
+        "fn nested_slice_rejects_noncanonical_empty_and_unaligned_references()",
+        "nested_bytes(&[0u8; 16], 8, 0, 4)",
+        "nested_bytes(&[0u8; 16], 4, 1, 4)",
+    ):
+        if marker not in rust_patcher:
+            raise SystemExit(f"Rust Frame v1 regression coverage is missing {marker}")
+    for marker in (
+        "nested_span(payload, sizeof(payload), 8u, 0u, 4u",
+        "nested_span(payload, sizeof(payload), 4u, 1u, 4u",
+        "nested_span(payload, sizeof(payload), 8u, 1u, 4u",
+    ):
+        if marker not in cpp_test:
+            raise SystemExit(f"native C++ Frame v1 regression coverage is missing {marker}")
+
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
 
 
