@@ -234,6 +234,19 @@ static void render_loop(Engine* engine, ANativeWindow* window) {
         0.0f, 0.0f, 0.0f, 1.0f
     };
     const float section_origin[3] = {0.0f, 0.0f, 0.0f};
+    // A 16-block offset at this world coordinate is smaller than one f32 ULP.
+    // The native boundary must subtract the f64 camera before narrowing.
+    const double large_world_origin[3] = {1600000000.0, 64.0, 1600000000.0};
+    const double large_camera_position[3] = {1599999984.0, 64.0, 1600000000.0};
+    float large_relative_origin[3] = {};
+    if (!gles2_camera_relative_origin(large_world_origin, large_camera_position, large_relative_origin) ||
+        large_relative_origin[0] != 16.0f || large_relative_origin[1] != 0.0f ||
+        large_relative_origin[2] != 0.0f) {
+        LOGE("GLES2 camera-relative conversion lost precision at large world coordinates");
+        renderer.release();
+        destroy_egl(display, surface, context);
+        return;
+    }
     const float camera_position[3] = {0.0f, 0.0f, 2.0f};
     const double section_camera_position[3] = {0.0, 0.0, 2.0};
     const float fog_color[4] = {0.055f, 0.075f, 0.11f, 0.0f};
