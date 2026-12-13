@@ -122,6 +122,10 @@ for marker in (
 ):
     if marker not in native_header:
         raise SystemExit(f"Native C++ Frame v1 validator is missing finite validation: {marker}")
+if source.index("if next_total > MAX_FRAME_BYTES") > source.index("// Do not dereference any payload"):
+    raise SystemExit("Rust Frame v1 payload scanning occurs before aggregate extent validation")
+if native_header.index("total_bytes += payload.payload_bytes") > native_header.index("// Validate every descriptor and the aggregate byte cap"):
+    raise SystemExit("Native Frame v1 payload scanning occurs before aggregate extent validation")
 if lib_text.count("pub mod gles2_frame_v1;") != 1:
     raise SystemExit("Frame v1 Rust module must be exported exactly once")
 
