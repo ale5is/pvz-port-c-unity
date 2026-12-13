@@ -4068,3 +4068,12 @@ This connects the encoder to the real Android frame path and makes malformed
 or unsupported serialized data fail before presentation. It is still only
 validation, not a native frame consumer or complete pass graph. The
 fail-closed unsupported-pass guard remains in place.
+
+
+## 58. Correct Game renderer Result-arm spelling from pinned source
+
+The ARMv7 run reached Game renderer ownership and exposed a patcher inventory
+assumption: the third upstream construction path is spelled
+`Ok(r) => self.renderer = Some(r)`, not `Ok(renderer)`. The source patcher
+and its checker now match the exact pinned Horizon 0.7.8 source spelling and
+still require two direct assignments plus one Result match arm to be boxed.
