@@ -341,6 +341,8 @@ else:
     ordered_calls = (
         "self.renderer.ensure_hud_initialized(hud)?",
         "self.begin_frame(generation, clear)?",
+        "let packet = horizon_client_render::gles2_frame_v1::encode_frame(",
+        "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
