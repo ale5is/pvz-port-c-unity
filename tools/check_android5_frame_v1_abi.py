@@ -240,6 +240,8 @@ def main() -> None:
         'Some("HUD background blur boundary")',
         "else if hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
+        "else if frame.pack.biome != 0 || frame.pack.biome_known",
+        'Some("active shader-pack uniforms and custom render stages")',
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
