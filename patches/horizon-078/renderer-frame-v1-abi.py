@@ -810,7 +810,7 @@ mod tests {{
                 assert_eq!(
                     validate_composite_payload(payload.field_id, &payload.bytes),
                     Ok(()),
-                    "invalid default composite field {}",
+                    "invalid default composite field {{}}",
                     payload.field_id
                 );
             }} else if payload.field_id == 56 {{
