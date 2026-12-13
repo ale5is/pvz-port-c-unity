@@ -5757,10 +5757,13 @@ bool read_optional_value_typed(
 }
 ```
 
-The native fixture covers `water_plane` (field 18) absent/present and rejects
-a two-element optional scalar while clearing stale outputs. It also decodes
-`end_sky_sprite` (field 24) as a four-float fixed record, checks its absent
-case and verifies that the caller's old values are cleared.
+The native fixture covers all eight optional schema fields:
+`water_plane` (18), `end_sky_sprite` (24), `environment_fog` (25),
+`fog` (27), `clouds` (47), `stars` (53), `border` (58), and
+`menu_blur` (68). It tests present values for every family, canonical absence
+for water plane/end-sky/clouds/border, an invalid two-element water-plane
+descriptor, and clearing of stale output values. `FogDataV1` is pinned to its
+40-byte layout with size and offset assertions.
 
 ### 81.2 Optional composite arenas
 
@@ -5814,7 +5817,7 @@ their own offset, count, stride and extent checks.
 
 ### 81.3 Verification
 
-- [GLES2 native renderer checks — run 49090893058](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49090893058): **success**. The ARMv7 Android NDK native EGL/GLES2 library compiled; embedded GLSL ES 1.00 checks passed; the Frame v1 ABI test executable passed with the new optional fixed-value and composite-arena fixtures; terrain/HUD ABI, allocation, glint and LOD checks passed.
+- [GLES2 native renderer checks — run 49091072274](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49091072274): **success**. The ARMv7 Android NDK native EGL/GLES2 library compiled; embedded GLSL ES 1.00 checks passed; the Frame v1 ABI test executable passed with fixtures covering all eight optional fields; terrain/HUD ABI, allocation, glint and LOD checks passed.
 - [Android 5 API-22 audit closure — run 49090879035](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49090879035): **success**. Exact pinned Frame schema, WGSL inventory/interface, ABI metadata and patcher idempotence checks passed. The separate ARMv7 Rust cdylib validation job was skipped.
 
 **Proof boundary:** this closes the optional-value and optional-composite
@@ -5822,3 +5825,50 @@ decoder slice only. It does not implement `pavo_gles2_submit_frame_v1`, the
 complete vanilla pass graph, live Game resource lifecycle, or same-owner
 Loading → Game transfer. The eight blockers in §79.4 remain; keep the
 fail-closed handoff and do not claim playable migration.
+
+
+## 82. Canonical BOOL32 validation — C++ and Rust parity
+
+The Frame v1 schema defines value-type ID 6 as `BOOL32`; all 14 top-level
+boolean fields must encode exactly little-endian `0` or `1`. Four-byte
+length and correct type tags alone are insufficient. The native C++ validator
+now checks the payload before semantic consumers can branch on it and returns
+`FrameError::InvalidCount` for any value greater than one:
+
+```cpp
+if (kExpectedValueTypes[expected_id] == 6u &&
+    read_u32_le(bytes_ptr, 0u) > 1u)
+    return fail(FrameError::InvalidCount, expected_id);
+```
+
+The C++ regression fixture independently corrupts every BOOL32 field:
+`first_person` (7), `shadow_cache` (12), `distant_terrain` (15),
+`underwater` (17), `cave_culling` (19), `title` (20),
+`sky_blocked` (21), `skybox` (22), `end_sky` (23), `dark_disc` (28),
+`outline_after_terrain` (30), `outline_high_contrast` (31),
+`nether_lighting` (38), and `menu_blur_cache` (69). Each malformed value
+must fail on its own field ID; canonical zero-backed values must still validate.
+
+The schema-derived Rust validator in
+`patches/horizon-078/renderer-frame-v1-abi.py` mirrors the same check
+before dispatching composite, screen-quad or finite-span validation:
+
+```rust
+if field.value_type == 6 &&
+    read_u32_le(data, 0).map_or(true, |value| value > 1) {
+    return fail(FrameError::InvalidCount, id);
+}
+```
+
+A Rust unit test, `frame_v1_rejects_noncanonical_bool32_fields`, constructs
+a valid 71-field arena and corrupts each of the same 14 fields in turn. The
+ABI source checker now requires both implementations, the optional-value
+accessors, the FogData layout and the regression fixtures, preventing a
+one-sided validator change from silently returning.
+
+- [GLES2 native renderer checks — run 49091337911](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49091337911): **success**. ARMv7 native renderer compilation and the C++ Frame v1 validator test, including all 14 malformed BOOL32 cases, passed.
+- The Rust regression test is included in the generated module; its execution remains subject to the Rust test/build workflow and is not claimed as passed here.
+
+**Proof boundary:** canonical BOOL32 rejection closes this ABI validation
+slice. It does not implement the full native Frame submit, vanilla pass graph,
+or Loading → Game handoff. Keep the fail-closed migration guard.

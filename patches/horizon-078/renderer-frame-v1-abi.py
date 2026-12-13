@@ -709,6 +709,10 @@ pub unsafe fn validate_frame(
         let data = unsafe {{
             std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)
         }};
+        // ABI value type 6 is BOOL32 and only canonical little-endian 0/1 is valid.
+        if field.value_type == 6 && read_u32_le(data, 0).map_or(true, |value| value > 1) {{
+            return fail(FrameError::InvalidCount, id);
+        }}
         let semantic = if COMPOSITE_FIELD_IDS.contains(&id) {{
             validate_composite_payload(id, data)
         }} else if id == 56 {{
@@ -1291,6 +1295,28 @@ mod tests {{
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
         assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
         assert_eq!(offset_of!(PavoGles2FrameV1, fields), 40);
+    }}
+
+    #[test]
+    fn frame_v1_rejects_noncanonical_bool32_fields() {{
+        for field_id in [7u32, 12, 15, 17, 19, 20, 21, 22, 23, 28, 30, 31, 38, 69] {{
+            let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+                let index = id - 1;
+                let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+                OwnedFrameField::new(
+                    id as u32, count as u32,
+                    vec![0u8; count * FIELD_STRIDES[index] as usize]
+                ).unwrap()
+            }}).collect::<Vec<_>>();
+            payloads[field_id as usize - 1].bytes[..4]
+                .copy_from_slice(&2u32.to_le_bytes());
+            assert_eq!(
+                FrameArena::new(1, 1, 320, 240, payloads).err(),
+                Some(FrameError::InvalidCount),
+                "field {{}} must reject a noncanonical BOOL32 value",
+                field_id
+            );
+        }}
     }}
 
     #[test]

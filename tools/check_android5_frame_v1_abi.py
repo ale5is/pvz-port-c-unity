@@ -120,6 +120,9 @@ def main() -> None:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
     for marker in (
         "class FrameViewV1", "FrameValidation bind(", "read_scalar(",
+        "read_optional_value_typed(", "read_optional_composite(", "struct FogDataV1",
+        "sizeof(FogDataV1) == 40", "offsetof(FogDataV1, environmental_start) == 16",
+        "kExpectedValueTypes[expected_id] == 6u",
         "FrameError::InvalidFrameFlags", "frame->frame_flags != 0u",
         "FrameError::MisalignedDescriptor", "alignof(PavoGles2FrameV1)",
         "alignof(PavoFrameFieldV1)", "read_array_bytes(", "read_array_element_typed(",
@@ -191,6 +194,8 @@ def main() -> None:
     cpp_test = CPP_ABI_TEST.read_text(encoding="utf-8")
     for marker in (
         "fn nested_slice_rejects_noncanonical_empty_and_unaligned_references()",
+        "fn frame_v1_rejects_noncanonical_bool32_fields()",
+        "field.value_type == 6 && read_u32_le(data, 0).map_or(true, |value| value > 1)",
         "nested_bytes(&[0u8; 16], 8, 0, 4)",
         "nested_bytes(&[0u8; 16], 4, 1, 4)",
     ):
@@ -198,6 +203,8 @@ def main() -> None:
             raise SystemExit(f"Rust Frame v1 regression coverage is missing {marker}")
     for marker in (
         "frame.frame_flags = 1u;",
+        "const std::array<std::uint32_t, 14> boolean_fields",
+        "invalid_bool = 2u",
         "FrameError::InvalidFrameFlags",
         "assert(!view.bind(&invalid_rebind, 9u));",
         "assert(view.field(FrameFieldId::Yaw) == nullptr);",
