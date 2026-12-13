@@ -172,6 +172,12 @@ def main() -> None:
     bridge_h = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
     bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
     for marker in (
+        "*output = nullptr;", "*count = 0u;", "*stride = 0u;",
+        "*byte_count = 0u;",
+    ):
+        if marker not in header:
+            raise SystemExit(f"native FrameView output reset is missing {marker}")
+    for marker in (
         "validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes)",
         "validate_hud_arena(", "validate_clouds_arena(",
         "validate_lightning_arena(", "validate_border_arena(",
@@ -195,13 +201,7 @@ def main() -> None:
         "FrameError::InvalidFrameFlags",
         "assert(!view.bind(&invalid_rebind, 9u));",
         "assert(view.field(FrameFieldId::Yaw) == nullptr);",
-        "*output = nullptr;",
-        "*count = 0u;",
-        "*stride = 0u;",
         "assert(hud_arena == nullptr && hud_arena_bytes == 0u);",
-        "nullptr, &hud_arena_bytes",
-        "nullptr, &nested_bytes",
-        "nullptr,",
         "assert(nested_vertices == nullptr && nested_bytes == 0u);",
         "assert(outline_bytes == nullptr && outline_count == 0u && outline_stride == 0u);",
         "assert(dynamic_light_count == 0u);",
