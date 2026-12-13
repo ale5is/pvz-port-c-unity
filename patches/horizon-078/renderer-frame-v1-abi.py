@@ -954,14 +954,14 @@ pub fn encode_frame(
     fields.push(OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?);
     let fog_bytes = frame.fog.as_ref().map(|fog| {{
         let mut out = Vec::with_capacity(40);
-        for x in fog.color { out.extend_from_slice(&x.to_le_bytes()); }
-        for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] { out.extend_from_slice(&x.to_le_bytes()); }
+        for x in fog.color {{ out.extend_from_slice(&x.to_le_bytes()); }}
+        for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] {{ out.extend_from_slice(&x.to_le_bytes()); }}
         out
     }}).unwrap_or_default();
     fields.push(OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?);
     fields.push(OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?);
     // 29..34 outlines and debug geometry
-    bytes.clear(); for item in &frame.outline { for x in item { bytes.extend_from_slice(&x.to_le_bytes()); } }
+    bytes.clear(); for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
     fields.push(OwnedFrameField::new(29, frame.outline.len() as u32, bytes.clone())?);
     fields.push(OwnedFrameField::new(30, 1, u32::from(frame.outline_after_terrain).to_le_bytes().to_vec())?);
     fields.push(OwnedFrameField::new(31, 1, u32::from(frame.outline_high_contrast).to_le_bytes().to_vec())?);
