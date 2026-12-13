@@ -200,7 +200,7 @@ int main() {
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
     fields[4].payload.element_stride = kExpectedStrides[5u];
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u] + 1u;
-    fields[28].payload.payload_bytes = kMaxFieldBytes;
+    fields[28].payload.payload_bytes = fields[28].payload.element_count * kExpectedStrides[29u];
     fields[28].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FieldTooLarge);
     fields[28].payload.element_count = 0u;
@@ -222,7 +222,7 @@ int main() {
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u];
     fields[28].payload.payload_bytes = kMaxFieldBytes;
     fields[31].payload.element_count = kMaxFieldBytes / kExpectedStrides[32u];
-    fields[31].payload.payload_bytes = kMaxFieldBytes;
+    fields[31].payload.payload_bytes = fields[31].payload.element_count * kExpectedStrides[32u];
     fields[28].payload.data = payload;
     fields[31].payload.data = payload;
     assert(validate_frame(&frame, 9u).error == FrameError::FrameTooLarge);
