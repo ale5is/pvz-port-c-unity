@@ -78,7 +78,7 @@ for marker in (
     "fn encode_post_effects(",
     "OwnedFrameField::new(1, 1",
     "OwnedFrameField::new(35, 1",
-    "OwnedFrameField::new(53, u32::from(frame.stars.is_some())",
+    "OwnedFrameField::new(53, bool32(frame.stars.is_some())",
     "OwnedFrameField::new(54, frame.hand.len() as u32",
     "OwnedFrameField::new(71, 1",
     "FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)",
