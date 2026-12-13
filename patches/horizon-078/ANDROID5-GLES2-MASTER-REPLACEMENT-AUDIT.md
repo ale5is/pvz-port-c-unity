@@ -4799,3 +4799,29 @@ Even when these five checks pass, this only closes the Frame finite-value
 validator. The native Frame consumer, full render-pass graph, complete
 vanilla feature parity, Game/Loading single-owner handoff and device
 acceptance remain separate migration blockers.
+
+
+### 73.5 Boundary and final fixture expansion
+
+The generated Rust tests now check maximum finite F32 and F64 values in every
+declared span, in addition to NaN and both infinities. The native C++ fixture
+also accepts maximum finite F32/F64 values and isolates the F64 camera record
+from the shared yaw fixture so one field cannot mask another field's result.
+
+The native fixture additionally covers:
+- repeated three-element F64 outline arrays with a non-finite value in the
+  middle record;
+- integer bit patterns that would resemble NaN/Inf if incorrectly scanned
+  in EntityVertex, WeatherVertex and PackInputs;
+- optional CloudsInput and nested LightningBolt F64 coordinates;
+- nested HUD, screen, border and post-effect non-finite values.
+
+The schema now records `error_code=NonFinite`, `error_ordinal=16`,
+little-endian IEEE-754 encoding, 47 finite-bearing field entries and 58
+individual spans. The schema checker validates those counts and the
+C++ table's exact row-for-row parity.
+
+The latest code changes after run #1380 add the max-finite fixtures and
+stronger checker assertions. They still require a final workflow run on the
+same final branch head; do not carry forward the earlier Rust host-test
+success as proof for these later test-only changes.
