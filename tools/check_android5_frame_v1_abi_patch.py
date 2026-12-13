@@ -25,8 +25,8 @@ encoder_end = native_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
     raise SystemExit("Frame v1 source encoder body is missing or unterminated")
 encoder = native_patcher[encoder_start:encoder_end]
-direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\\((\\d+),", encoder)]
-loop_ids = [int(value) for value in re.findall(r"\\((\\d+)(?:u32)?,\\s*frame\\.\\w+\\)", encoder)]
+direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),", encoder)]
+loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
 encoded_ids = direct_ids + loop_ids
 if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
     missing = sorted(set(range(1, 72)) - set(encoded_ids))
