@@ -371,7 +371,7 @@ int main() {
     // malformed descriptor and clears stale outputs on every failed read.
     float water_plane = 123.0f;
     bool water_plane_present = true;
-    assert(view.read_optional_scalar_typed(
+    assert(view.read_optional_value_typed(
         FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
         &water_plane_present));
     assert(!water_plane_present && water_plane == 0.0f);
@@ -381,15 +381,38 @@ int main() {
     fields[17].payload.element_count = 1u;
     fields[17].payload.payload_bytes = sizeof(expected_water_plane);
     assert(view.bind(&frame, 9u));
-    assert(view.read_optional_scalar_typed(
+    assert(view.read_optional_value_typed(
         FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
         &water_plane_present));
     assert(water_plane_present && water_plane == expected_water_plane);
+
+    // Fixed-size optional records use the same typed path as scalar options.
+    const std::array<float, 4> expected_end_sky{{1.0f, 2.0f, 3.0f, 4.0f}};
+    std::memcpy(payload, expected_end_sky.data(), sizeof(expected_end_sky));
+    std::array<float, 4> decoded_end_sky{{99.0f, 99.0f, 99.0f, 99.0f}};
+    bool end_sky_present = false;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::EndSkySprite, kExpectedValueTypes[24],
+        &decoded_end_sky, &end_sky_present));
+    assert(end_sky_present && decoded_end_sky == expected_end_sky);
+    fields[23].payload.element_count = 0u;
+    fields[23].payload.payload_bytes = 0u;
+    fields[23].payload.data = nullptr;
+    decoded_end_sky.fill(99.0f);
+    end_sky_present = true;
+    assert(view.read_optional_value_typed(
+        FrameFieldId::EndSkySprite, kExpectedValueTypes[24],
+        &decoded_end_sky, &end_sky_present));
+    assert(!end_sky_present && decoded_end_sky == std::array<float, 4>{});
+    fields[23].payload.element_count = 1u;
+    fields[23].payload.payload_bytes = sizeof(expected_end_sky);
+    fields[23].payload.data = payload;
+
     fields[17].payload.element_count = 2u;
     fields[17].payload.payload_bytes = sizeof(expected_water_plane) * 2u;
     water_plane = 88.0f;
     water_plane_present = true;
-    assert(!view.read_optional_scalar_typed(
+    assert(!view.read_optional_value_typed(
         FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
         &water_plane_present));
     assert(!water_plane_present && water_plane == 0.0f);
