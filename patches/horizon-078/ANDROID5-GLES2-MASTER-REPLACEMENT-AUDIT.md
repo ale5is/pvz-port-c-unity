@@ -4662,11 +4662,7 @@ The finite-span map from §69.2 is now stored in the canonical schema file:
 
 ### 71.3 Current branch and honest closure boundary
 
-The schema change and the audit implementation-seam addendum are committed
-on `port/android-5-low-end`. The next concrete finite-validation code work
-is still the paired Rust/C++ scanner, typed `NonFinite` propagation and
-malformed-packet fixtures described in §§69–70. No source code has yet
-implemented those scanners.
+The schema change, Rust/C++ scanners, typed `NonFinite` propagation and initial malformed-packet fixtures are committed on `port/android-5-low-end`. The remaining proof is to run the generated Rust host test suite, the expanded native C++ test suite, the schema-parity checker and the explicit ARMv7/API22 cross-compile. The finite validation is implemented in source but is not yet verified by CI.
 
 The broader migration remains blocked independently by the native Frame
 consumer, complete render-pass graph, terrain visibility/streaming parity,
@@ -4710,3 +4706,87 @@ table.
    collapsing non-finite input into `InvalidCount`.
 5. Add shared malformed-packet fixtures and run native tests plus the
    explicit ARMv7/API22 cross-compile.
+
+
+## 73. Frame v1 finite-span scanner implementation and paired fixtures (2026-12-13)
+
+This section supersedes the earlier statements in §§69–72 that the scanners
+were still only specified. The implementation now exists in the branch;
+the tests must still complete successfully before the ABI is considered
+verified.
+
+### 73.1 Committed implementation
+
+- Schema source of truth:
+  `patches/horizon-078/android5-frame-v1-wire-schema.json` now contains
+  `finite_validation.fields` for 47 top-level float-bearing fields.
+- Rust generator:
+  `patches/horizon-078/renderer-frame-v1-abi.py` emits the finite-span
+  table from the schema and scans each declared scalar using
+  `from_le_bytes`/bit conversion. The scan is connected to both
+  `FrameArena::new` and borrowed `validate_frame`.
+- C++ validator:
+  `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`
+  contains the corresponding flattened span table, uses `memcpy` for
+  unaligned F32/F64 decoding, scans repeated records and returns
+  `FrameError::NonFinite`.
+- Both Rust and C++ append `NonFinite` as ordinal 16 and assert the ABI
+  value at compile time.
+- Composite and screen validation now distinguish non-finite values from
+  malformed structure. The C++ preflight checks nested HUD, clouds,
+  lightning, border, post and screen float regions before the existing
+  structural validators collapse malformed payloads to their structural
+  error.
+- The post-effect finite range was narrowed to bytes 28..48 so the integer
+  `use_rgss` flag at 48..52 is not interpreted as an F32.
+- Rust fixtures exercise every scalar in every top-level span with NaN,
+  positive infinity and negative infinity; repeated elements, empty
+  optionals, mixed integer fields, owned FrameArena and borrowed FFI
+  validation are also covered.
+- Native C++ fixtures cover F32/F64, repeated records, mixed EntityVertex,
+  WeatherVertex and PackInputs integer ranges, plus nested HUD/cloud/
+  lightning/border/post and screen data.
+
+### 73.2 Schema and source parity checker
+
+`tools/check_android5_frame_v1_abi_patch.py` now checks:
+- exact top-level float-field coverage (47 fields);
+- field IDs, stride, repeat mode and in-bounds spans;
+- C++ table parity against the JSON schema;
+- generated Rust scanner and negative-fixture test presence;
+- C++ F32/F64 scanners, composite/screen finite checks and error ordinal.
+
+The JSON table was independently inspected: 47 entries, no missing or
+unexpected IDs, and no out-of-bounds ranges.
+
+### 73.3 Validation status — do not overstate
+
+Native renderer run #677, ID `49050404301`, was triggered by the first
+paired native fixture commit. At the latest poll it was still installing
+the Android NDK; its C++ compile/test result is therefore pending. That run
+does not include the subsequent clouds/lightning F64 fixture additions and
+the final explicit PackInputs fixture initializer correction.
+
+The generated Rust test suite has not yet been observed passing with the
+new finite-span tests. The schema-parity checker has not yet been observed
+passing in CI after its latest changes. The manual ARMv7/API22 job has not
+been run with `run_validation=true`; do not treat the skipped job in the
+earlier audit closure as cross-compile evidence.
+
+### 73.4 Remaining acceptance work for this correction
+
+1. Run the audit-closure workflow after these commits and require
+   `tools/test_android5_frame_v1_abi_patcher.py` to compile and execute
+   every generated Rust test.
+2. Require the native workflow to compile the updated C++ header and run
+   `tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp`
+   including the latest cloud/lightning cases.
+3. Require the checker to prove the C++ span table equals the schema.
+4. Fix any failures, then rerun both workflows on the same branch head.
+5. Run the explicit ARMv7/API22 Rust encoder + Horizon cdylib cross-compile
+   with diagnostic APK creation disabled.
+
+Even when these five checks pass, this only closes the Frame finite-value
+validator. The native Frame consumer, full render-pass graph, complete
+vanilla feature parity, Game/Loading single-owner handoff and device
+acceptance remain separate migration blockers.
