@@ -3969,3 +3969,12 @@ guarded Runtime paths). The source guards themselves all passed their
 individual checks. The checker now expects 18; a second marker-triggered run
 will continue through the Android renderer patch, Rust ARMv7 cross-check and
 cdylib link so the new Frame encoder can be compiled rather than inferred.
+
+
+## 55. LOD checker correction before ARMv7 compile
+
+The second ARMv7 run passed the EGL lifecycle audit and native backend
+integration steps, then stopped at a stale LOD ordering assertion: the renderer
+intentionally uses allocation-free `std::sort` with a total ordering instead
+of `std::stable_sort` on the 1 GB target. The checker now validates the
+current total-order comparator (coarse LOD, fade level, then map key).
