@@ -336,7 +336,7 @@ int main() {
     assert(view.read_array_element_typed(
         FrameFieldId::DebugLines, kExpectedValueTypes[32], 0u,
         &debug_line, &debug_line_count));
-    assert(debug_line_count == 1u && debug_line[0] == 0.0f);
+    assert(debug_line_count == 1u && debug_line[0] == expected_yaw);
     // Dynamic-light and End-portal entries are both 16 bytes but are not
     // interchangeable ABI records.
     std::array<float, 4> dynamic_light{};
