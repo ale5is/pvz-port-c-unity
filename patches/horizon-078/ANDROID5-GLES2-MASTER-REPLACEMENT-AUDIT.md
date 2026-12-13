@@ -1,14 +1,14 @@
 # Android 5.1 GLES2 — master replacement audit
 
-Status: **complete migration audit maintained; implementation remains blocked until the full replacement matrix and live-frame gate are satisfied**.
+Status: **source inventory is extensive; one-pass replacement code package is still incomplete**.
 This document is the authoritative replacement map for the Android 5.1 / API 22 / ARMv7 / GLES 2.0 port. It is not a claim that the listed GLES2 implementations already exist.
 
 ## Fixed scope and upstream
 
 - Product: PavoHorizon Minecraft Android 5.1 low-memory port.
 - Repository/branch: `ale5is/pvz-port-c-unity`, `port/android-5-low-end`.
-- Current branch head re-audited: `90ff7ad51000a94dd613996aebac8359e6deae9f` (2026-12-12).
-- Upstream: `starling-client/starling`, pinned commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+- Latest verified branch head for this audit update: `c1f5f8d909b61ee69e70dcb0e2e10361d1d82087` (2026-12-13).
+- Vendored upstream: `horizon-rust/horizon`, pinned commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 - Device target: Philips QM152E, MT5861, Mali-450 MP, Android 5.1/API 22, ARMv7 32-bit, GLES 2.0, 1 GB physical RAM; application memory can be around 192 MB.
 - Desktop WGPU must remain intact for non-Android targets. Do not globally replace WGPU, remove desktop functionality, or change unrelated Android/ARM64/PvZ/Unity/JourneyMap work.
 
@@ -5150,3 +5150,131 @@ Accordingly, the current verified status remains:
   **not implemented/accepted**.
 
 No APK build or Philips QM152E device test is claimed by this update.
+
+
+## 79. Physical upstream vendoring and current replacement-package boundary — 2026-12-13
+
+### 79.1 Vendored source is now present in the branch
+
+The complete pinned Horizon source tree was copied into this repository by
+GitHub Actions run **49059168298**, which completed with conclusion
+`success`. The resulting commit is
+`c1f5f8d909b61ee69e70dcb0e2e10361d1d82087`.
+
+The committed Git tree was queried recursively at that exact commit and
+returned:
+
+| Check | Verified result |
+|---|---:|
+| Entries under `upstream/horizon-078/` | 5,301 |
+| Ordinary file blobs | 4,529 |
+| Directories | 772 |
+| Git submodule entries below that path | 0 |
+| `Cargo.toml` | Present |
+| `tools/android_build.py` | Present |
+| Upstream `LICENSE` | Present |
+
+The path is therefore ordinary tracked source, not a gitlink. The vendored
+revision is pinned to
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`; do not update it implicitly
+while preparing the GLES2 migration. The exact source URL used by the
+vendoring workflow is `https://github.com/horizon-rust/horizon.git`.
+Earlier references to `starling-client/starling` resolve the same pinned
+commit object, but the vendoring workflow's repository URL is the provenance
+to record for this copy.
+
+### 79.2 The last native-check run is not a code result
+
+Native renderer workflow run **49059168153** failed in its environment
+installation step before any renderer validation or compilation step ran.
+The log reports:
+
+`Error on ZipFile unknown archive`
+
+while `sdkmanager` was downloading/unpacking Android NDK
+`28.2.13676358`. All later validation and compile steps were skipped.
+The run checked out parent commit
+`5ebf065bc04bb1e401d60e27970a8aba1ea79934`, not the subsequent vendoring
+commit. It must not be cited as either a renderer source failure or a
+successful validation of the current vendored tree.
+
+### 79.3 Executable patcher inventory versus complete replacement code
+
+The diagnostic workflow contains the ordered patcher sequence for the
+current source transformation. The implementation scripts are individually
+stored under `patches/horizon-078/`; the workflow is the executable order
+and the paired checks are under `tools/`. The principal stages include:
+
+1. API-22 platform/dependency adaptation and native EGL/GLES2 linking:
+   `android5_patch.py`, `platform-dependency-split.py`,
+   `gles2-egl-diagnostics.py`, `gles2-native-build.py`,
+   `gles2-probe-bootstrap.py`.
+2. CPU HUD/terrain adapters and neutral renderer types:
+   `gles2-hud-adapter.py`, `gles2-terrain-adapter.py`,
+   `renderer-hud-boundary.py`, `renderer-gles2-event-thread.py`,
+   `renderer-frame-contract.py`, `renderer-frame-inputs.py`,
+   `renderer-types-crate.py`.
+3. Frame/lifecycle/streaming backend contracts:
+   `renderer-backend-api.py`, `renderer-terrain-api.py`,
+   `renderer-unified-backend.py`, `renderer-frame-family-neutral.py`,
+   `renderer-frame-v1-abi.py`, `renderer-game-dispatch.py`,
+   `renderer-game-lifecycle.py`, `renderer-debug-timing.py`,
+   `renderer-query-api.py`, `renderer-metrics-api.py`,
+   `renderer-capabilities-api.py`, `renderer-feature-api.py`,
+   `renderer-visible-block-entities.py`, `renderer-lod-api.py`,
+   `renderer-unified-lod-backend.py`,
+   `gles2-native-stream-adapter.py`,
+   `gles2-native-lod-queue.py`, `renderer-native-game-backend.py`,
+   `renderer-frustum-api.py`, `renderer-frustum-followup.py`,
+   `renderer-opaque-context.py`, `renderer-game-object.py`.
+4. Launcher/loading integration:
+   `launcher-gles2-ui.py` and `renderer-loading-gles2.py`.
+5. Validation:
+   the `check_android5_*.py` and `check_gles2_*.py` scripts named in
+   `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
+
+This list identifies the actual checked-in transformation code; it does not
+convert a source checker or interface declaration into a completed renderer.
+The workflow's live-frame gate intentionally rejects the current incomplete
+Game path.
+
+### 79.4 Code that still has to exist before the audit can be called complete
+
+The following eight replacement groups remain implementation blockers. They
+are not satisfied by the vendored upstream tree, the interface patchers, the
+Frame v1 schema, or a successful source-inventory check:
+
+1. **Frame submission:** implement the native complete-frame consumer,
+   including `pavo_gles2_submit_frame_v1`, complete typed decoding of the
+   71-field Frame contract and all nested records, retained-resource policy,
+   and one synchronous transaction with typed errors.
+2. **Pass graph:** implement every mandatory first-playable vanilla pass
+   with concrete GLES2 shaders, geometry, state setup/restoration and resource
+   bindings. A list of passes or an interface is not their implementation.
+3. **World and dimensions:** implement Overworld/Nether/End sky and
+   celestial rendering, fog, clouds, weather, lightning, fluids, underwater
+   effects, particles, border and portal/screen effects.
+4. **Entity/material pipeline:** implement all ten upstream material/render
+   groups, entity spans, block entities, overlays, emissive/HDR behavior and
+   the declared OIT policy; unsupported optional combinations must be
+   rejected before any framebuffer clear.
+5. **Visibility/terrain metadata:** connect the live cave-visibility graph
+   and section fade metadata through upload, replacement, eviction and
+   context recovery.
+6. **HUD/assets:** connect live Game text, chat, inventory and menus; font
+   and glyph patches; sprite animation; atlas updates; and transactional
+   local/server resource-pack install, reload and replay.
+7. **Single-owner app integration:** transfer the same EGL Runtime from
+   Loading to Game on the Android event thread, migrate every Game renderer
+   consumer and prove the Android path does not construct or fall back to
+   WGPU.
+8. **Target proof:** execute patchers on a clean checkout of this vendored
+   revision, compile the complete Rust `armeabi-v7a` / API-22 cdylib and
+   native link, and run positive/negative fixtures. Philips QM152E device
+   acceptance remains a separate later step.
+
+Until these groups have concrete source replacements, deterministic
+patcher/fixture coverage and successful clean-checkout CI, the audit is
+**not complete as a one-pass replacement package**. Keep the fail-closed
+Loading → Game guard. Do not build or publish a playable APK during this
+audit phase.
