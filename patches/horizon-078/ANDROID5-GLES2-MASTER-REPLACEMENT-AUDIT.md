@@ -5341,6 +5341,13 @@ then check the field-array pointer alignment before creating a slice or iteratin
 misaligned inputs return `MisalignedDescriptor` (ordinal 18). Rust and C++ tests
 exercise both malformed pointer cases before any payload access.
 
+The C++ `FrameViewV1` byte/span accessors now clear every supplied output
+(pointer, byte count, element count and stride) before attempting a read. A
+failed read therefore cannot leave a stale pointer or stale count from a prior
+successful call, including when one of the peer output arguments is null.
+Regression coverage checks wrong field types, invalid nested ranges and
+partially-null output argument lists.
+
 - `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h/.cpp`:
   exports `pavo_gles2_validate_frame_v1` and independent terrain/entity/HUD
   operations, but no full-frame submit export.
