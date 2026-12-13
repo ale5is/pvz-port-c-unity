@@ -559,6 +559,15 @@ inline FrameValidation validate_frame(
         if (payload.payload_bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         if (payload.payload_bytes > kMaxFrameBytes - total_bytes) return fail(FrameError::FrameTooLarge, expected_id);
         total_bytes += payload.payload_bytes;
+    }
+
+    // Validate every descriptor and the aggregate byte cap before reading
+    // any payload. The ABI caller guarantees declared payload ranges remain
+    // readable for this synchronous call.
+    for (std::uint32_t index = 0; index < kFieldCount; ++index) {
+        const std::uint32_t expected_id = index + 1u;
+        const auto& payload = frame->fields[index].payload;
+        if (!payload.element_count) continue;
         const auto* bytes_ptr = static_cast<const std::uint8_t*>(payload.data);
         if ((expected_id == 35u || expected_id == 47u || expected_id == 48u ||
              expected_id == 58u || expected_id == 71u) && payload.element_count == 1u) {
@@ -566,15 +575,12 @@ inline FrameValidation validate_frame(
                 return fail(FrameError::NonFinite, expected_id);
             if (!validate_composite_payload(expected_id, bytes_ptr, payload.payload_bytes))
                 return fail(FrameError::InvalidCount, expected_id);
-        }
-        if (expected_id == 56u) {
+        } else if (expected_id == 56u) {
             if (screen_has_nonfinite(bytes_ptr, payload.payload_bytes))
                 return fail(FrameError::NonFinite, expected_id);
             if (!validate_screen_quads(bytes_ptr, payload.payload_bytes))
                 return fail(FrameError::InvalidCount, expected_id);
-        }
-        if (expected_id != 56u && expected_id != 35u && expected_id != 47u &&
-            expected_id != 48u && expected_id != 58u && expected_id != 71u) {
+        } else {
             const auto finite = validate_finite_spans(
                 expected_id, bytes_ptr, payload.element_count, payload.element_stride);
             if (finite != FrameError::Ok) return fail(finite, expected_id);
