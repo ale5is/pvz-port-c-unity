@@ -270,6 +270,20 @@ def main() -> None:
         if marker not in hud_adapter:
             raise SystemExit(f"GLES2 HUD adapter loses custom text shader capability: {marker}")
     for marker in (
+        "pub(crate) fn decode_frame_v1_entity_vertices(",
+        "pub(crate) fn decode_frame_v1_dynamic_lights(",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
+        "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
+        "const STRIDE: u32 = 44;",
+        "const STRIDE: u32 = 16;",
+        "frame_v1_read_f32(vertex, 40)",
+        "frame_v1_read_u32(vertex, 28)",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
+    for marker in (
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "pub(crate) fn see_through_layers_supported(",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
@@ -278,7 +292,7 @@ def main() -> None:
         "entity_scratch_capacity_for_batches(",
         "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
-        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
+        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,",
 
 
@@ -308,7 +322,7 @@ def main() -> None:
         raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
     if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
         raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
-    see_through_copy_at = native_build.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
+    see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
     see_through_draw_at = native_build.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,", see_through_copy_at)
     hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", see_through_draw_at)
     if min(see_through_copy_at, see_through_draw_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hud_draw_at:
