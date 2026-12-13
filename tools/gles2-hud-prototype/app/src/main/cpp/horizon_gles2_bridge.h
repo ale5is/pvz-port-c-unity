@@ -33,9 +33,8 @@ int pavo_gles2_validate_frame_v1(
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
     std::uint32_t* error_field_id);
-// Reads one schema field through the validated non-aliasing FrameViewV1.
- // The returned data pointer is borrowed and must not be retained beyond the
- // synchronous lifetime of the Rust-owned FrameArena packet.
+// Reads all 71 schema fields through one validated, non-aliasing FrameViewV1.
+// Returned data pointers are borrowed and must not outlive the Rust FrameArena.
 int pavo_gles2_frame_v1_read_fields(
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
