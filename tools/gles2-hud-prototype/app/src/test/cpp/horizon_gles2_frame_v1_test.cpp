@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 using namespace pavo::gles2::abi_v1;
 
@@ -117,6 +118,14 @@ int main() {
         const auto result = validate_frame(&frame, 9u);
         assert(result.error == FrameError::NonFinite && result.field_id == 1u);
     }
+    std::memset(payload, 0, sizeof(payload));
+    const double max_finite64 = std::numeric_limits<double>::max();
+    std::memcpy(payload, &max_finite64, sizeof(max_finite64));
+    assert(validate_frame(&frame, 9u));
+    std::memset(payload, 0, sizeof(payload));
+    const float max_finite32 = std::numeric_limits<float>::max();
+    std::memcpy(payload, &max_finite32, sizeof(max_finite32));
+    assert(validate_frame(&frame, 9u));
     std::memset(payload, 0, sizeof(payload));
     const std::uint32_t nan32 = 0x7fc00000u;
     const std::uint32_t positive_inf32 = 0x7f800000u;
