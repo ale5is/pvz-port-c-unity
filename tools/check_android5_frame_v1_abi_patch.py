@@ -76,6 +76,8 @@ lib_text = lib.read_text(encoding="utf-8")
 source = module.read_text(encoding="utf-8")
 native_header_path = repo_root / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
 native_header = native_header_path.read_text(encoding="utf-8")
+native_test_path = repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
+native_test = native_test_path.read_text(encoding="utf-8")
 schema_spans = []
 for field_id_text, entry in sorted(finite.items(), key=lambda item: int(item[0])):
     for span in entry["spans"]:
@@ -90,6 +92,14 @@ native_spans = [
 ]
 if native_spans != schema_spans:
     raise SystemExit("Native C++ finite-span table differs from canonical JSON schema")
+for marker in (
+    "FrameError::NonFinite", "max_finite64", "max_finite32",
+    "repeated_outline_payload", "entity_payload", "weather_payload",
+    "pack_payload", "clouds_payload", "lightning_payload",
+    "hud_payload", "screen_payload", "border_payload", "post_payload",
+):
+    if marker not in native_test:
+        raise SystemExit(f"Native Frame v1 finite-value fixture is missing: {marker}")
 for marker in (
     "FINITE_SPANS:", "fn validate_finite_spans(", "FrameError::NonFinite",
     "finite_span_table_rejects_nan_and_both_infinities_for_every_field_family",
