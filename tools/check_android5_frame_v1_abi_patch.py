@@ -107,6 +107,7 @@ for marker in (
     "FINITE_SPANS:", "fn validate_finite_spans(", "FrameError::NonFinite",
     "finite_span_table_rejects_nan_and_both_infinities_for_every_field_family",
     "finite_span_scanner_handles_repeated_and_empty_optional_records",
+    "nested_composite_and_screen_validators_preserve_nonfinite_error",
     "finite_span_scanner_does_not_interpret_mixed_integer_bytes_as_floats",
     "frame_arena_rejects_nonfinite_owned_and_borrowed_payloads",
     "FrameError::NonFinite as u32 == 16",
