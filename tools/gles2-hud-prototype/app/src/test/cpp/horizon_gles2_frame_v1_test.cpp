@@ -147,8 +147,10 @@ int main() {
     std::memset(pack_payload, 0, sizeof(pack_payload));
     std::memset(entity_payload + 20u, 0x7f, 16u);
     std::memset(weather_payload + 52u, 0x7f, 28u);
-    for (const auto range : {std::array<std::uint32_t, 2>{0u, 8u},
-                             {16u, 20u}, {24u, 36u}, {40u, 52u}, {60u, 80u}})
+    const std::array<std::array<std::uint32_t, 2>, 5> pack_integer_ranges{{
+        {{0u, 8u}}, {{16u, 20u}}, {{24u, 36u}}, {{40u, 52u}}, {{60u, 80u}}
+    }};
+    for (const auto& range : pack_integer_ranges)
         std::memset(pack_payload + range[0], 0x7f, range[1] - range[0]);
     assert(validate_frame(&frame, 9u));
     std::memcpy(entity_payload, &nan32, sizeof(nan32));
