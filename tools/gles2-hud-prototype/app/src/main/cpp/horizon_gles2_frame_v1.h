@@ -508,6 +508,24 @@ inline bool validate_composite_payload(std::uint32_t id, const std::uint8_t* b, 
     }
 }
 
+inline bool is_quad_vertex_field(std::uint32_t field_id) noexcept {
+    // Horizon stores these render batches as complete four-vertex quads.
+    // Downstream EntityBatch/Weather paths use as_chunks<4>(); reject partial
+    // quads here instead of silently dropping trailing vertices.
+    switch (field_id) {
+        case 39u: // entities
+        case 40u: // glowing
+        case 42u: // weather
+        case 49u: // additive
+        case 50u: // see_through
+        case 51u: // shadow_only
+        case 52u: // celestial
+            return true;
+        default:
+            return false;
+    }
+}
+
 inline FrameValidation validate_frame(
     const PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation) noexcept {
@@ -540,6 +558,8 @@ inline FrameValidation validate_frame(
             expected_id == 45u || expected_id == 46u || expected_id == 49u ||
             expected_id == 50u || expected_id == 51u || expected_id == 52u ||
             expected_id == 54u || expected_id == 56u);
+        if (is_quad_vertex_field(expected_id) && (payload.element_count % 4u) != 0u)
+            return fail(FrameError::InvalidCount, expected_id);
         if (kOptionalFields[expected_id] && payload.element_count > 1u)
             return fail(FrameError::InvalidCount, expected_id);
         if (!kOptionalFields[expected_id] && !collection && payload.element_count != 1u)
