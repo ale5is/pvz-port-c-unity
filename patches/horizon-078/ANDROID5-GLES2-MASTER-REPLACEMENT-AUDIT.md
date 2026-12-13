@@ -3999,3 +3999,13 @@ paths (two direct assignments and one match arm), while the object-safe owner
 patcher only boxed one. The patcher and checker now require all three
 construction paths to produce the `Box<dyn GameRendererBackend>`; Loading's
 separate concrete WGPU fallback remains unchanged.
+
+
+## 58. Box the post-GLES2 WGPU fallback binding
+
+The ownership patcher was still matching the pre-GLES2 name `Ok(r)`, while
+the loading-GLES2 patcher deliberately renames the fallback binding to
+`Ok(renderer)`. The three Game construction paths are now matched against
+the actual post-loading-patcher source: two direct `self.renderer` statements
+and one `Ok(renderer)` match arm. All three are boxed; Loading's own renderer
+remains concrete.
