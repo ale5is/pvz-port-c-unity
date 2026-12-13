@@ -81,6 +81,13 @@ for label, candidate, markers in [
         "decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)",
         "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
         "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
+        "decode_frame_v1_f32(&native_frame_fields[35], 36)",
+        "decode_frame_v1_f32(&native_frame_fields[36], 37)",
+        "decode_frame_v1_bool32(&native_frame_fields[37], 38)",
+        "decode_frame_v1_bool32(&native_frame_fields[22], 23)",
+        "decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)",
+        "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
+        "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
     )),
     ("Rust entity armor-glint routing", android_build_patch, (
         "overlay != 35 && overlay != 36",
