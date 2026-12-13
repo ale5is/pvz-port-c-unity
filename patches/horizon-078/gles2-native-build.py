@@ -2233,6 +2233,8 @@ impl Runtime {
             Some("title panorama frames")
         } else if !frame.hud.inline_profiles.is_empty() {
             Some("HUD inline player-profile resolution")
+        } else if frame.hud.blur_at != 0 {
+            Some("HUD background blur boundary")
         } else if frame.end_sky_sprite.is_some() && !frame.end_sky {
             Some("an End sky sprite without the End sky flag")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
