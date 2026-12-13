@@ -3959,3 +3959,13 @@ marked run is intended to compile the Android-only 71-field encoder against
 the pinned Horizon source for ARMv7/API22. The job must pass before the
 encoder can be treated as build-verified; it does not validate device
 rendering or replace the remaining Runtime/native pass-graph integration.
+
+
+## 54. Re-run Android 5 compile after EGL guard checker correction
+
+The first marker-triggered ARMv7 run reached the EGL ownership audit but stopped
+because its expected guard-call count was stale (17 versus the 18 actual
+guarded Runtime paths). The source guards themselves all passed their
+individual checks. The checker now expects 18; a second marker-triggered run
+will continue through the Android renderer patch, Rust ARMv7 cross-check and
+cdylib link so the new Frame encoder can be compiled rather than inferred.
