@@ -1016,3 +1016,25 @@ if "resident_bytes_ += entry.second.byte_size;" not in source[source.index("void
     raise SystemExit("FAIL: clearing near sections must retain accurate shared far-LOD GPU accounting")
 print("PASS: far LOD tiles have separate bounded residency, atomic VBO replacement and shared GPU budget")
 print("PASS: LOD eviction, clear, EGL abandonment and renderer teardown maintain buffer accounting")
+
+# Frame::view_proj contains projection, bob/spin and camera rotation, but no
+# camera translation. Horizon's section/LOD keys remain world-space, so both
+# clip-space transforms and AABB tests must subtract the frame camera. Keep
+# absolute origins for fog distance and stable section identity.
+for item in [
+    "gl_Position = u_mvp * vec4(world_position - u_camera_position, 1.0);",
+    "const float relative_origin[3] = {",
+    "origin[0] - camera_position[0]",
+    "origin[1] - camera_position[1]",
+    "origin[2] - camera_position[2]",
+    "gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)",
+    "v_distance = length(world_position - u_camera_position);",
+]:
+    if item not in source:
+        raise SystemExit(f"FAIL: terrain/LOD must use camera-relative clip coordinates: missing {item}")
+if source.count("gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)") != 2:
+    raise SystemExit("FAIL: both near sections and far LOD tiles must cull in camera-relative space")
+if "gl_Position = u_mvp * vec4(world_position, 1.0);" in source:
+    raise SystemExit("FAIL: absolute world-space terrain origin is still sent to a camera-relative view-projection matrix")
+print("PASS: near terrain and far LOD transform/cull relative to the live camera while retaining world-space fog distance")
+
