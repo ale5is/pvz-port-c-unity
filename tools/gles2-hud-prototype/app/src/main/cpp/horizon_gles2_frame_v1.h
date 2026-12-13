@@ -125,7 +125,7 @@ enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge, InvalidCount
+    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite
 };
 
 struct FrameValidation {
@@ -139,6 +139,69 @@ inline constexpr std::uint32_t kExpectedValueTypes[kFieldCount + 1] = {0, 12, 1,
 inline constexpr std::uint32_t kExpectedStrides[kFieldCount + 1] = {0, 24, 4, 4, 4, 24, 8, 4, 64, 64, 128, 16, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 8, 12, 40, 4, 48, 4, 4, 32, 32, 32, 84, 4, 4, 4, 44, 44, 28, 80, 16, 16, 32, 16, 88, 16, 44, 44, 44, 44, 68, 44, 4, 200, 208, 364, 4, 4, 32, 16, 8, 8, 4, 4, 4, 4, 4, 4, 52};
 inline constexpr std::uint8_t kOptionalFields[kFieldCount + 1] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 inline constexpr const char* kFieldNames[kFieldCount + 1] = {nullptr, "camera", "yaw", "pitch", "fov_degrees", "eye", "eye_rotation", "first_person", "bob", "spin", "sky", "shadow_scene_revision", "shadow_cache", "distance", "detail_distance", "distant_terrain", "depth_far", "underwater", "water_plane", "cave_culling", "title", "sky_blocked", "skybox", "end_sky", "end_sky_sprite", "environment_fog", "water_fog", "fog", "dark_disc", "outline", "outline_after_terrain", "outline_high_contrast", "debug_lines", "debug_lines_on_top", "debug_crosshair", "hud", "glint_alpha", "glint_ticks", "nether_lighting", "entities", "glowing", "entity_spans", "weather", "weather_time", "dynamic_lights", "colored_lights", "emissive_layers", "clouds", "lightning", "additive", "see_through", "shadow_only", "celestial", "stars", "hand", "hand_fov_degrees", "screen", "pack", "border", "game_time", "shader_game_time", "end_portal_sprites", "crumbling_sprite", "ticks", "darkness", "night_vision", "block_flicker", "boss_darken", "menu_blur", "menu_blur_cache", "chunk_fade", "post_effects"};
+
+struct FiniteSpanV1 { std::uint32_t field_id, offset, width, scalar_bytes; };
+inline constexpr FiniteSpanV1 kFiniteSpans[] = {
+    {1u, 0u, 24u, 8u},
+    {2u, 0u, 4u, 4u},
+    {3u, 0u, 4u, 4u},
+    {4u, 0u, 4u, 4u},
+    {5u, 0u, 24u, 8u},
+    {6u, 0u, 8u, 4u},
+    {8u, 0u, 64u, 4u},
+    {9u, 0u, 64u, 4u},
+    {10u, 0u, 128u, 4u},
+    {13u, 0u, 4u, 4u},
+    {14u, 0u, 4u, 4u},
+    {16u, 0u, 4u, 4u},
+    {18u, 0u, 4u, 4u},
+    {24u, 0u, 16u, 4u},
+    {25u, 0u, 8u, 4u},
+    {26u, 0u, 12u, 4u},
+    {27u, 0u, 40u, 4u},
+    {29u, 0u, 48u, 8u},
+    {32u, 0u, 32u, 4u},
+    {33u, 0u, 32u, 4u},
+    {34u, 0u, 32u, 4u},
+    {36u, 0u, 4u, 4u},
+    {37u, 0u, 4u, 4u},
+    {39u, 0u, 20u, 4u},
+    {39u, 36u, 8u, 4u},
+    {40u, 0u, 20u, 4u},
+    {40u, 36u, 8u, 4u},
+    {42u, 0u, 52u, 4u},
+    {43u, 0u, 16u, 4u},
+    {44u, 0u, 16u, 4u},
+    {45u, 0u, 32u, 4u},
+    {49u, 0u, 20u, 4u},
+    {49u, 36u, 8u, 4u},
+    {50u, 0u, 20u, 4u},
+    {50u, 36u, 8u, 4u},
+    {51u, 0u, 20u, 4u},
+    {51u, 36u, 8u, 4u},
+    {52u, 0u, 20u, 4u},
+    {52u, 36u, 8u, 4u},
+    {53u, 0u, 68u, 4u},
+    {54u, 0u, 20u, 4u},
+    {54u, 36u, 8u, 4u},
+    {55u, 0u, 4u, 4u},
+    {57u, 8u, 8u, 4u},
+    {57u, 20u, 4u, 4u},
+    {57u, 36u, 4u, 4u},
+    {57u, 52u, 8u, 4u},
+    {57u, 80u, 128u, 4u},
+    {59u, 0u, 4u, 4u},
+    {60u, 0u, 4u, 4u},
+    {61u, 0u, 32u, 4u},
+    {62u, 0u, 16u, 4u},
+    {64u, 0u, 8u, 4u},
+    {65u, 0u, 4u, 4u},
+    {66u, 0u, 4u, 4u},
+    {67u, 0u, 4u, 4u},
+    {68u, 0u, 4u, 4u},
+    {70u, 0u, 4u, 4u},
+};
+
 
 enum class FrameFieldId : std::uint32_t {
     Camera = 1,
@@ -227,6 +290,38 @@ inline bool finite_f32_range(const std::uint8_t* bytes, std::uint32_t begin, std
         if (!std::isfinite(value)) return false;
     }
     return true;
+}
+inline bool finite_f64_range(const std::uint8_t* bytes, std::uint32_t begin, std::uint32_t end) noexcept {
+    if ((end - begin) % 8u) return false;
+    for (std::uint32_t at = begin; at < end; at += 8u) {
+        double value = 0.0;
+        std::memcpy(&value, bytes + at, sizeof(value));
+        if (!std::isfinite(value)) return false;
+    }
+    return true;
+}
+inline FrameError validate_finite_spans(
+    std::uint32_t field_id, const std::uint8_t* bytes,
+    std::uint32_t element_count, std::uint32_t element_stride) noexcept {
+    if (!element_count) return FrameError::Ok;
+    if (!bytes || !element_stride) return FrameError::InvalidStride;
+    for (const auto& span : kFiniteSpans) {
+        if (span.field_id != field_id) continue;
+        if (span.offset > element_stride || span.width > element_stride - span.offset ||
+            !span.scalar_bytes || span.width % span.scalar_bytes) return FrameError::InvalidStride;
+        for (std::uint32_t element = 0; element < element_count; ++element) {
+            const std::uint64_t base = static_cast<std::uint64_t>(element) * element_stride;
+            if (base > UINT32_MAX) return FrameError::FieldTooLarge;
+            const auto* current = bytes + static_cast<std::uint32_t>(base);
+            const bool finite = span.scalar_bytes == 4u
+                ? finite_f32_range(current, span.offset, span.offset + span.width)
+                : span.scalar_bytes == 8u
+                    ? finite_f64_range(current, span.offset, span.offset + span.width)
+                    : false;
+            if (!finite) return FrameError::NonFinite;
+        }
+    }
+    return FrameError::Ok;
 }
 inline bool nested_span(
     const std::uint8_t* arena, std::uint32_t arena_bytes,
@@ -427,6 +522,12 @@ inline FrameValidation validate_frame(
         if (expected_id == 56u &&
             !validate_screen_quads(bytes_ptr, payload.payload_bytes))
             return fail(FrameError::InvalidCount, expected_id);
+        if (expected_id != 56u && expected_id != 35u && expected_id != 47u &&
+            expected_id != 48u && expected_id != 58u && expected_id != 71u) {
+            const auto finite = validate_finite_spans(
+                expected_id, bytes_ptr, payload.element_count, payload.element_stride);
+            if (finite != FrameError::Ok) return fail(finite, expected_id);
+        }
     }
     return fail(FrameError::Ok);
 }
