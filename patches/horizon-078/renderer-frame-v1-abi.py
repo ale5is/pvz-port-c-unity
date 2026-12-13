@@ -1295,7 +1295,12 @@ mod tests {{
         assert_eq!(decode_optional_f32x2(&[0u8; 7], 1), Err(FrameError::InvalidStride));
         assert_eq!(decode_f32x3(&[0u8; 12], 0), Err(FrameError::InvalidCount));
         assert_eq!(decode_optional_fogdata(&[0u8; 39], 1), Err(FrameError::InvalidStride));
-        assert_eq!(decode_f32x3(&f32::NAN.to_le_bytes(), 1), Err(FrameError::InvalidStride));
+        let non_finite_rgb = [f32::NAN, 0.0, 0.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_f32x3(&non_finite_rgb, 1), Err(FrameError::NonFinite));
+        let mut non_finite_fog = [0.1f32, 0.2, 0.3, 1.0, 10.0, 96.0, 20.0, 128.0, 160.0, 192.0]
+            .into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        non_finite_fog[0..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert_eq!(decode_optional_fogdata(&non_finite_fog, 1), Err(FrameError::NonFinite));
     }}
 
     #[test]
