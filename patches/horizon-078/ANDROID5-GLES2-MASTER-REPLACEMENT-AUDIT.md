@@ -5907,3 +5907,21 @@ consumer, the missing sky/opaque/cutout/translucent/weather/cloud/lightning/
 celestial/hand/outline/screen/post passes, resource-pack shader semantics,
 full Game ownership migration, Loading → Game transfer, or Philips QM152E
 gameplay acceptance. Unsupported passes must continue to fail closed.
+
+## 72. ARMv7/API-22 full-source validation restored to manual-only
+
+This section supersedes §71. The repository owner restored the
+`armv7-api22` job condition to explicit
+`workflow_dispatch` with `run_validation=true`. Respect that decision:
+ordinary source pushes run the static audit closure and native GLES2 checks,
+but do not launch the long ARMv7 full-source job. The full Android client and
+cdylib cross-compilation must be requested explicitly when ready.
+
+The diagnostic APK remains separately gated by both
+`run_validation=true` and `build_diagnostic_apk=true`; no APK is produced
+by this policy. The audit-closure checker now enforces the manual-only ARMv7
+condition and rejects reintroduction of the push trigger.
+
+This is a validation scheduling decision only. It does not establish that the
+generated HUD Rust consumer compiles for ARMv7, nor that the Game backend,
+complete Frame consumer, pass graph, or Loading → Game handoff is finished.
