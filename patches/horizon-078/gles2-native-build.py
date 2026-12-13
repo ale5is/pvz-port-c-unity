@@ -320,6 +320,57 @@ pub(crate) fn entity_scratch_capacity_for_batches(
         .ok_or_else(|| "Horizon entity staging capacity overflow".to_owned())
 }
 
+fn frame_v1_field_bytes<'a>(field: &'a NativeFrameFieldViewV1, expected_id: u32, expected_stride: u32) -> Result<&'a [u8], String> {
+    if field.field_id != expected_id || field.element_stride != expected_stride {
+        return Err(format!("Frame v1 field {expected_id} has an unexpected ID or stride"));
+    }
+    let expected_bytes = (field.element_count as usize).checked_mul(expected_stride as usize)
+        .ok_or_else(|| format!("Frame v1 field {expected_id} byte count overflow"))?;
+    if expected_bytes != field.payload_bytes as usize {
+        return Err(format!("Frame v1 field {expected_id} payload length does not match its element count"));
+    }
+    if expected_bytes == 0 { return Ok(&[]); }
+    if field.data.is_null() { return Err(format!("Frame v1 field {expected_id} has a null non-empty payload")); }
+    Ok(unsafe { std::slice::from_raw_parts(field.data, expected_bytes) })
+}
+
+fn frame_v1_read_f32(bytes: &[u8], offset: usize) -> f32 {
+    let mut raw = [0u8; 4]; raw.copy_from_slice(&bytes[offset..offset + 4]); f32::from_le_bytes(raw)
+}
+fn frame_v1_read_u32(bytes: &[u8], offset: usize) -> u32 {
+    let mut raw = [0u8; 4]; raw.copy_from_slice(&bytes[offset..offset + 4]); u32::from_le_bytes(raw)
+}
+
+pub(crate) fn decode_frame_v1_entity_vertices(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Vec<horizon_client_render::mesher::Vertex>, String> {
+    const STRIDE: u32 = 44;
+    let bytes = frame_v1_field_bytes(field, expected_id, STRIDE)?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(field.element_count as usize).map_err(|_| format!("Not enough memory to decode Frame v1 entity field {expected_id}"))?;
+    for vertex in bytes.chunks_exact(STRIDE as usize) {
+        output.push(horizon_client_render::mesher::Vertex {
+            pos: [frame_v1_read_f32(vertex, 0), frame_v1_read_f32(vertex, 4), frame_v1_read_f32(vertex, 8)],
+            uv: [frame_v1_read_f32(vertex, 12), frame_v1_read_f32(vertex, 16)],
+            layer: frame_v1_read_u32(vertex, 20),
+            color: frame_v1_read_u32(vertex, 24),
+            light: frame_v1_read_u32(vertex, 28),
+            normal: [vertex[32] as i8, vertex[33] as i8, vertex[34] as i8, vertex[35] as i8],
+            glint_uv: [frame_v1_read_f32(vertex, 36), frame_v1_read_f32(vertex, 40)],
+        });
+    }
+    Ok(output)
+}
+
+pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
+    const STRIDE: u32 = 16;
+    let bytes = frame_v1_field_bytes(field, 44, STRIDE)?;
+    let count = (field.element_count as usize).min(16);
+    let mut output = Vec::new();
+    output.try_reserve_exact(count).map_err(|_| "Not enough memory to decode Frame v1 dynamic lights".to_owned())?;
+    for record in bytes.chunks_exact(STRIDE as usize).take(count) {
+        output.push([frame_v1_read_f32(record, 0), frame_v1_read_f32(record, 4), frame_v1_read_f32(record, 8), frame_v1_read_f32(record, 12)]);
+    }
+    Ok(output)
+}
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -735,14 +786,14 @@ pub(crate) fn visible_solid_ranges(
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct NativeFrameFieldViewV1 {
-    field_id: u32,
-    value_type: u32,
-    element_count: u32,
-    element_stride: u32,
-    element_type: u32,
-    payload_bytes: u32,
-    data: *const u8,
+pub(crate) struct NativeFrameFieldViewV1 {
+    pub(crate) field_id: u32,
+    pub(crate) value_type: u32,
+    pub(crate) element_count: u32,
+    pub(crate) element_stride: u32,
+    pub(crate) element_type: u32,
+    pub(crate) payload_bytes: u32,
+    pub(crate) data: *const u8,
 }
 
 const _: () = assert!(std::mem::offset_of!(NativeFrameFieldViewV1, data) == 24);
@@ -878,7 +929,7 @@ impl Backend {
         &self,
         frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
         generation: WindowGeneration,
-    ) -> Result<(), String> {
+    ) -> Result<[NativeFrameFieldViewV1; 71], String> {
         let _handle = self.check_owner()?;
         if self.active_generation != Some(generation) {
             return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
@@ -929,7 +980,7 @@ impl Backend {
                 ));
             }
         }
-        Ok(())
+        Ok(native_fields)
     }
 
     pub(crate) fn initialize(
@@ -2389,14 +2440,18 @@ impl Runtime {
         let packet = horizon_client_render::gles2_frame_v1::encode_frame(
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
-        self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)?;
+        let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)?;
+        let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)?;
+        let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(&native_frame_fields[43])?;
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before
         // touching HUD/world GL resources. This prevents a later try_reserve failure
         // from leaving a freshly-cleared but only partially-rendered back buffer.
         let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([
-            frame.entities.len(), frame.additive.len(), frame.see_through.len(),
+            frame_entities.len(), frame_additive.len(), frame_see_through.len(),
         ])?;
         if self.entity_scratch.capacity() < required_entity_capacity {
             let additional = required_entity_capacity - self.entity_scratch.len();
@@ -2422,7 +2477,7 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
@@ -2432,7 +2487,7 @@ impl Runtime {
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
@@ -2441,7 +2496,7 @@ impl Runtime {
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range,
@@ -2450,7 +2505,7 @@ impl Runtime {
         )?;
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
@@ -2458,7 +2513,7 @@ impl Runtime {
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
@@ -2466,7 +2521,7 @@ impl Runtime {
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
         super::gles2_native::copy_entity_vertices_into(
-            frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
+            frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
@@ -2475,7 +2530,7 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15],
+            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
@@ -2484,7 +2539,7 @@ impl Runtime {
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
         super::gles2_native::copy_entity_vertices_into(
-            frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
+            frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,
