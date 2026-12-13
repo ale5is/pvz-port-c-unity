@@ -68,6 +68,7 @@ jobs:
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_frame_family_neutral.py \
             tools/test_android5_hud_frame_consumer.py \
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py
@@ -76,6 +77,8 @@ jobs:
 
       - name: Extract backend-neutral Frame contract into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream
+      - name: Verify backend-neutral Frame family is installed
+        run: python3 tools/check_android5_frame_family_neutral.py /tmp/pavo-horizon-upstream
       - name: Install generated Frame v1 ABI into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-v1-abi.py /tmp/pavo-horizon-upstream
       - name: Run generated Frame v1 Rust validator tests

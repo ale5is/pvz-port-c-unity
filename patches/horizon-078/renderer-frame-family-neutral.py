@@ -13,7 +13,8 @@ for path in (frame_path, gfx_path):
         raise SystemExit("Missing CPU Frame or renderer module: " + str(path))
 frame = frame_path.read_text(encoding="utf-8")
 gfx = gfx_path.read_text(encoding="utf-8")
-old = """/// The borrowed Horizon frame type, expressed as a lifetime-indexed family.
+family = """/// The borrowed Horizon frame type, expressed independently of any renderer.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct HorizonFrameFamily;
 
 impl horizon_render_api::FrameFamily for HorizonFrameFamily {
@@ -21,8 +22,7 @@ impl horizon_render_api::FrameFamily for HorizonFrameFamily {
 }
 
 """
-family = """/// The borrowed Horizon frame type, expressed independently of any renderer.
-#[derive(Clone, Copy, Debug, Default)]
+old = """/// The borrowed Horizon frame type, expressed as a lifetime-indexed family.
 pub struct HorizonFrameFamily;
 
 impl horizon_render_api::FrameFamily for HorizonFrameFamily {
@@ -43,6 +43,7 @@ elif "pub struct HorizonFrameFamily;" in gfx:
     raise SystemExit("Frame family declaration has an unexpected shape in gfx.rs")
 else:
     raise SystemExit("Could not locate the existing HorizonFrameFamily declaration")
+
 if "pub fn as_game_backend_handle<'a>(" not in gfx:
     raise SystemExit("WGPU coercion helper disappeared during frame-family migration")
 if "pub use crate::frame::HorizonFrameFamily;" not in gfx:
@@ -56,6 +57,7 @@ if frame.count("pub struct HorizonFrameFamily;") != 1 or frame.count("impl horiz
     raise SystemExit("CPU frame module does not own exactly one FrameFamily implementation")
 if "wgpu::" in frame or "winit::" in frame or "EGL" in frame:
     raise SystemExit("Frame family extraction introduced a platform/renderer dependency")
+
 frame_path.write_text(frame, encoding="utf-8")
 gfx_path.write_text(gfx, encoding="utf-8")
-print("Moved HorizonFrameFamily into frame.rs; WGPU and native backends share the CPU frame identity.")
+print("Moved HorizonFrameFamily into frame.rs; both WGPU and native backends now share the CPU frame identity.")

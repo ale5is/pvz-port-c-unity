@@ -22,8 +22,10 @@ for marker in (
         raise SystemExit("CPU frame family contract is missing: " + marker)
 if f.count("pub struct HorizonFrameFamily;") != 1 or f.count("impl horizon_render_api::FrameFamily for HorizonFrameFamily") != 1:
     raise SystemExit("CPU frame family declaration is duplicated")
-if "pub use crate::frame::HorizonFrameFamily;" not in g or "pub fn as_game_backend_handle<'a>(" not in g:
-    raise SystemExit("WGPU adapter does not expose the shared CPU frame family and coercion helper")
+if "pub use crate::frame::HorizonFrameFamily;" not in g:
+    raise SystemExit("WGPU adapter does not re-export the shared CPU frame family")
+if "pub fn as_game_backend_handle<'a>(" not in g:
+    raise SystemExit("WGPU Game backend coercion helper is missing")
 if "pub struct HorizonFrameFamily;" in g or "impl horizon_render_api::FrameFamily for HorizonFrameFamily" in g:
     raise SystemExit("WGPU module still owns a duplicate frame-family identity")
 if any(token in f for token in ("wgpu::", "winit::", "EGLDisplay", "EGLContext", "GLuint")):
