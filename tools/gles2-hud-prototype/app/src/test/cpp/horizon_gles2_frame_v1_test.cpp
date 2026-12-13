@@ -107,6 +107,7 @@ int main() {
     std::memset(hud_payload, 0, sizeof(hud_payload));
     assert(validate_frame(&frame, 9u));
 
+    // Run these cases through the same public validator used by the C FFI bridge.
     // Top-level F64/F32 scalar validation rejects NaN and both infinities.
     const std::uint64_t nan64 = 0x7ff8000000000000ull;
     const std::uint64_t positive_inf64 = 0x7ff0000000000000ull;
