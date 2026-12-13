@@ -638,6 +638,12 @@ inline FrameValidation validate_frame(
         const auto& payload = frame->fields[index].payload;
         if (!payload.element_count) continue;
         const auto* bytes_ptr = static_cast<const std::uint8_t*>(payload.data);
+        // ABI value type 6 is BOOL32. The schema requires canonical 0/1,
+        // not merely a four-byte integer. Reject malformed booleans before
+        // any consumer can branch on attacker-controlled noncanonical bits.
+        if (kExpectedValueTypes[expected_id] == 6u &&
+            read_u32_le(bytes_ptr, 0u) > 1u)
+            return fail(FrameError::InvalidCount, expected_id);
         if ((expected_id == 35u || expected_id == 47u || expected_id == 48u ||
              expected_id == 58u || expected_id == 71u) && payload.element_count == 1u) {
             if (composite_has_nonfinite(expected_id, bytes_ptr, payload.payload_bytes))
