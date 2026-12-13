@@ -5925,3 +5925,22 @@ condition and rejects reintroduction of the push trigger.
 This is a validation scheduling decision only. It does not establish that the
 generated HUD Rust consumer compiles for ARMv7, nor that the Game backend,
 complete Frame consumer, pass graph, or Loading → Game handoff is finished.
+
+
+## 83. Frame v1 encoder bounded-allocation correction (2026-12-13)
+
+The generated Rust Frame v1 serializer previously used infallible Vec::with_capacity and unchecked len() * stride arithmetic in several nested payload builders. This was inconsistent with the 8 MiB per-field / 16 MiB per-frame limits and the 32-bit low-memory target: a malformed or unexpectedly large upstream batch could overflow a byte count or trigger an allocator abort before FrameArena::new had a chance to reject it.
+
+The generator patches/horizon-078/renderer-frame-v1-abi.py now emits the following concrete protections:
+
+- checked_wire_count converts every encoded collection count to the ABI's u32 with try_from.
+- checked_wire_bytes computes count * stride with checked_mul and rejects any individual collection above MAX_FIELD_BYTES before its buffer is grown.
+- reserve_wire_bytes and reserve_wire_records call try_reserve_exact and propagate allocation failure as FrameError::FieldTooLarge instead of using unchecked vector capacity arithmetic.
+- HUD vertices, patch headers and blend runs, cloud bitmap bytes, lightning bolts, border sides, post-effect references, outlines, debug lines, entity/glowing vertices, entity spans, weather vertices, dynamic/colored lights, emissive layers, additive/see-through/shadow/celestial vertices, hand vertices and screen quads now preflight their counts and byte capacities before serialization.
+- NestedArenaBuilder::with_header, alignment growth and bounded extension reserve fallibly before copying or resizing nested data.
+- FrameArena::new reserves offset metadata, descriptor fields and aligned payload storage fallibly; the final aggregate 16 MiB check remains authoritative.
+- A generated Rust regression test covers count conversion, multiplication overflow and the per-field byte cap, including a 32-bit-portable count-overflow branch.
+
+The machine checker tools/check_android5_frame_v1_abi.py now asserts the allocation helpers, nested-arena fallible growth, FrameArena fallible allocations, representative collection reservations and the new regression fixture. The generated Rust test and CI result for the current commit must be checked before treating this correction as validated.
+
+This closes a serializer allocation/overflow hazard only. It does not make the 71-field Frame consumer complete: the active renderer still decodes only a subset of fields, the HUD field remains compared against a separately prepared stream rather than decoded into it, and the full GLES2 pass graph plus Loading → Game handoff remain outstanding. ARMv7/API-22 compilation remains manual-dispatch-only; a static audit or host-side generated-code test is not a substitute for that target build.
