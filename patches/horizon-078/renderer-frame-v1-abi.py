@@ -1133,8 +1133,8 @@ mod tests {{
 
     #[test]
     fn entity_vertex_decoder_rejects_wrong_count_and_truncated_records() {{
-        assert_eq!(decode_entity_vertices(&[0u8; 43], 1).unwrap_err(), FrameError::InvalidStride);
-        assert_eq!(decode_entity_vertices(&[0u8; 44], 0).unwrap_err(), FrameError::InvalidStride);
+        assert!(matches!(decode_entity_vertices(&[0u8; 43], 1), Err(FrameError::InvalidStride)));
+        assert!(matches!(decode_entity_vertices(&[0u8; 44], 0), Err(FrameError::InvalidStride)));
     }}
 
     #[test]
