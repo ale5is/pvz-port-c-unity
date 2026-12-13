@@ -76,7 +76,7 @@ public:
     void remove_column(std::int32_t section_x, std::int32_t section_z);
     void clear_sections();
     std::size_t section_count() const { return sections_.size(); }
-    void draw_sections(const float* mvp, const float camera_position[3],
+    void draw_sections(const float* mvp, const double camera_position[3],
                        const float fog_color[4], const float fog_range[4],
                        float max_distance, bool draw_solid, bool draw_translucent);
     // Draw a camera-relative entity batch after terrain using the retained frame VBO.
@@ -116,7 +116,7 @@ private:
     // Reused per-frame visibility records. Entries only borrow map nodes while
     // draw_sections is active; clear before rebuilding after every frame.
     struct VisibleSection {
-        float distance_squared;
+        double distance_squared;
         const SectionBuffers* buffers;
         float origin[3];
         std::array<std::int32_t, 3> key;
