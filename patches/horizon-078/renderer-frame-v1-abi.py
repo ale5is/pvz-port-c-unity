@@ -101,10 +101,10 @@ pub enum FrameError {{
     FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite,
 }}
 
-#[repr(C)]
-#[derive(Clone, Copy)]
 const _: () = assert!(FrameError::NonFinite as u32 == 16);
 
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct FrameValidation {{
     pub error: FrameError,
     pub field_id: u32,
