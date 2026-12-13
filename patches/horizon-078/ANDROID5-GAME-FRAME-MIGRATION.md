@@ -186,3 +186,8 @@ the complete Game Frame graph therefore remain partial; Loading → Game stays
 blocked. The patcher has an isolated idempotence test. Its generated Rust code
 still requires the full Android ARMv7/API-22 compile path before it can be
 considered compile-verified.
+
+
+## Frame v1 atlas rectangle validation (partial)
+
+Fields 61 and 62 are decoded from the validated Frame v1 field table as finite F32 arrays before any framebuffer clear. A zero rectangle is the canonical missing-sprite sentinel; otherwise width/height must be positive and the rectangle must remain within the normalized atlas. These are atlas configuration values, not portal/crack presence flags: upstream Game always looks up the sprites. Actual world portal overlays 9/10 and crumbling overlays 11/12 remain rejected by the entity material preflight until their draw passes exist.

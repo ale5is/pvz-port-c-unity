@@ -1056,6 +1056,21 @@ pub fn decode_optional_f32x2(bytes: &[u8], element_count: u32) -> Result<Option<
     }}
 }}
 
+pub fn decode_f32_array<const N: usize>(bytes: &[u8], element_count: u32) -> Result<[f32; N], FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    let expected = N.checked_mul(4).ok_or(FrameError::FieldTooLarge)?;
+    if bytes.len() != expected {{ return Err(FrameError::InvalidStride); }}
+    let mut values = [0.0f32; N];
+    for (index, value) in values.iter_mut().enumerate() {{
+        let offset = index * 4;
+        let mut raw = [0u8; 4];
+        raw.copy_from_slice(&bytes[offset..offset + 4]);
+        *value = f32::from_le_bytes(raw);
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    }}
+    Ok(values)
+}}
+
 pub fn decode_f32x3(bytes: &[u8], element_count: u32) -> Result<[f32; 3], FrameError> {{
     if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
     if bytes.len() != 12 {{ return Err(FrameError::InvalidStride); }}
@@ -1370,6 +1385,18 @@ mod tests {{
         assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
         assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
         assert_eq!(decode_dynamic_lights(&bytes[..bytes.len() - 1], 20).unwrap_err(), FrameError::InvalidStride);
+    }}
+
+    #[test]
+    fn fixed_frame_f32_arrays_validate_extent_and_finiteness() {{
+        let values = [0.0f32, 0.25, 0.5, 0.75, 1.0, 0.125, 0.375, 0.625];
+        let bytes = values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_f32_array::<8>(&bytes, 1), Ok(values));
+        assert_eq!(decode_f32_array::<8>(&bytes[..31], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_f32_array::<8>(&bytes, 0), Err(FrameError::InvalidCount));
+        let mut non_finite = bytes.clone();
+        non_finite[..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert_eq!(decode_f32_array::<8>(&non_finite, 1), Err(FrameError::NonFinite));
     }}
 
     #[test]
