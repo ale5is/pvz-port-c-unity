@@ -191,11 +191,15 @@ def main() -> None:
     if "pavo_gles2_validate_frame_v1" not in bridge_h or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
         raise SystemExit("Frame v1 validator is not exposed through the native bridge")
     rust_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
+    rust_patcher_test = (ROOT / "tools/test_android5_frame_v1_abi_patcher.py").read_text(encoding="utf-8")
+    if "unsafe" in rust_patcher or "validate_frame(" in rust_patcher or "#![forbid(unsafe_code)]" not in rust_patcher_test:
+        raise SystemExit("Rust FrameArena must stay safe and compile under forbid(unsafe_code)")
     cpp_test = CPP_ABI_TEST.read_text(encoding="utf-8")
     for marker in (
         "fn nested_slice_rejects_noncanonical_empty_and_unaligned_references()",
         "fn frame_v1_rejects_noncanonical_bool32_fields()",
         "payload.value_type == 6 &&\n                read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1)",
+        "if payload.element_count == 0 && !payload.bytes.is_empty()",
         "nested_bytes(&[0u8; 16], 8, 0, 4)",
         "nested_bytes(&[0u8; 16], 4, 1, 4)",
     ):

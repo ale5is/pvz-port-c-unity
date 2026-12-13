@@ -110,7 +110,7 @@ for marker in (
     "finite_span_scanner_handles_repeated_and_empty_optional_records",
     "nested_composite_and_screen_validators_preserve_nonfinite_error",
     "finite_span_scanner_does_not_interpret_mixed_integer_bytes_as_floats",
-    "frame_arena_rejects_nonfinite_owned_and_borrowed_payloads",
+    "frame_arena_rejects_nonfinite_owned_payloads",
     "FrameError::NonFinite as u32 == 16",
 ):
     if marker not in source:
@@ -122,8 +122,14 @@ for marker in (
 ):
     if marker not in native_header:
         raise SystemExit(f"Native C++ Frame v1 validator is missing finite validation: {marker}")
-if source.index("if next_total > MAX_FRAME_BYTES") > source.index("// Do not dereference any payload"):
-    raise SystemExit("Rust Frame v1 payload scanning occurs before aggregate extent validation")
+if "#![forbid(unsafe_code)]" not in lib_text or "unsafe" in source or "validate_frame(" in source:
+    raise SystemExit("Rust Frame v1 arena must remain safe; raw pointer validation belongs to C++")
+for marker in (
+    "struct AlignedBytes", "base.wrapping_add(offsets[index])",
+    "payload.value_type == 6", "frame_arena_rejects_noncanonical_empty_optional_payloads",
+):
+    if marker not in source:
+        raise SystemExit(f"Safe Rust Frame v1 arena is missing {marker}")
 if native_header.index("total_bytes += payload.payload_bytes") > native_header.index("// Validate every descriptor and the aggregate byte cap"):
     raise SystemExit("Native Frame v1 payload scanning occurs before aggregate extent validation")
 if lib_text.count("pub mod gles2_frame_v1;") != 1:

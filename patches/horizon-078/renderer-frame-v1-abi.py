@@ -549,6 +549,9 @@ impl FrameArena {{
                 !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
                 return Err(FrameError::NullPayload);
             }}
+            if payload.element_count == 0 && !payload.bytes.is_empty() {{
+                return Err(FrameError::InvalidCount);
+            }}
             if payload.element_count != 0 && payload.value_type == 6 &&
                 read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1) {{
                 return Err(FrameError::InvalidCount);
@@ -1208,6 +1211,23 @@ mod tests {{
                 field_id
             );
         }}
+    }}
+
+    #[test]
+    fn frame_arena_rejects_noncanonical_empty_optional_payloads() {{
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
+        }}).collect::<Vec<_>>();
+        payloads[46] = OwnedFrameField::new(47, 0, vec![0u8]).unwrap();
+        assert_eq!(
+            FrameArena::new(1, 1, 320, 240, payloads).err(),
+            Some(FrameError::InvalidCount)
+        );
     }}
 
     #[test]
