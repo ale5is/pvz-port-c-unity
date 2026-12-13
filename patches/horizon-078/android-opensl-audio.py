@@ -310,6 +310,59 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+def move_cpal_to_non_android(manifest: str) -> str:
+    """Keep the optional CPAL feature available on desktop, never Android.
+
+    This patcher runs after platform-dependency-split.py, which has already
+    introduced an Android target section.  Presence of that section must not
+    be mistaken for CPAL having been moved out of the global dependency table.
+    """
+    target_header = '[target.\'cfg(not(target_os = "android"))\'.dependencies]'
+    sections = list(re.finditer(r"(?m)^\[([^\]]+)\]\s*$", manifest))
+
+    def bounds(header: str) -> tuple[int, int] | None:
+        match = next((item for item in sections if item.group(0) == header), None)
+        if match is None:
+            return None
+        end = next((item.start() for item in sections if item.start() > match.start()), len(manifest))
+        return match.end(), end
+
+    base = bounds("[dependencies]")
+    if base is None:
+        raise SystemExit("horizon-client-render Cargo.toml has no [dependencies] section")
+    target = bounds(target_header)
+    cpal_line = re.compile(r"(?m)^cpal\s*=\s*\{[^\n]*\}\s*$")
+    base_matches = list(cpal_line.finditer(manifest, *base))
+    target_matches = list(cpal_line.finditer(manifest, *target)) if target else []
+    if len(base_matches) > 1 or len(target_matches) > 1:
+        raise SystemExit("horizon-client-render Cargo.toml has duplicate CPAL declarations")
+    if base_matches and target_matches:
+        raise SystemExit("CPAL is declared both globally and for non-Android targets")
+    if target_matches:
+        if "optional = true" not in target_matches[0].group(0):
+            raise SystemExit("non-Android CPAL dependency must remain optional for the audio feature")
+        return manifest
+    if not base_matches:
+        raise SystemExit("cannot find the optional CPAL dependency to move off Android")
+
+    declaration = base_matches[0].group(0)
+    start, end = base_matches[0].span()
+    manifest = manifest[:start] + manifest[end:]
+    # Recompute section offsets after removing the global declaration; the
+    # non-Android target may follow [dependencies] in the manifest.
+    sections = list(re.finditer(r"(?m)^\[([^\]]+)\]\s*$", manifest))
+    target = bounds(target_header)
+    if target:
+        target_end = target[1]
+        manifest = manifest[:target_end].rstrip() + "\n" + declaration + "\n\n" + manifest[target_end:].lstrip("\n")
+    else:
+        feature_header = re.search(r"(?m)^\[features\]\s*$", manifest)
+        insertion = feature_header.start() if feature_header else len(manifest)
+        section_text = target_header + "\n" + declaration + "\n\n"
+        manifest = manifest[:insertion].rstrip() + "\n\n" + section_text + manifest[insertion:]
+    return manifest
+
+
 def main() -> None:
     root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "upstream/horizon-078"
     crate = root / "crates/horizon-client-render"
@@ -333,6 +386,20 @@ def main() -> None:
             "use crate::Result;\n#[cfg(all(feature = \"audio\", target_os = \"android\"))]\n#[allow(unsafe_code)]\n#[path = \"audio_opensl.rs\"]\nmod opensl;",
             "audio module insertion",
         )
+        source = replace_once(
+            source,
+            """pub struct Audio {
+    _stream: Option<Stream>,
+    device_name: String,
+""",
+            """pub struct Audio {
+    _stream: Option<Stream>,
+    device_name: String,
+    /// Distinguishes an intentionally silent Audio from a failed output open.
+    output_requested: bool,
+""",
+            "Audio output-request state",
+        )
         source = source.replace('#[cfg(feature = "audio")]', '#[cfg(all(feature = "audio", not(target_os = "android")))]')
         source = replace_once(source, 'type Stream = cpal::Stream;', 'type Stream = cpal::Stream;', "CPAL stream alias")
         source = source.replace(
@@ -342,7 +409,30 @@ def main() -> None:
         )
         source = replace_once(source, '\n#[cfg(not(feature = "audio"))]\npub fn output_devices()', '\n#[cfg(all(feature = "audio", target_os = "android"))]\npub fn output_devices() -> Vec<String> { vec!["OpenSL ES".to_owned()] }\n\n#[cfg(not(feature = "audio"))]\npub fn output_devices()', "silent output_devices")
         source = replace_once(source, '\n    #[cfg(not(feature = "audio"))]\n    fn open_named', '\n    #[cfg(all(feature = "audio", target_os = "android"))]\n    fn open_named(mixer: Arc<Mutex<Mixer>>, name: &str) -> Result<Stream> {\n        if !name.is_empty() && name != "OpenSL ES" { return Err("OpenSL ES exposes only the default Android output device".into()); }\n        if let Some(reason) = output_disabled(|name| std::env::var_os(name)) { return Err(reason.into()); }\n        opensl::OpenSlStream::new(mixer).map_err(Into::into)\n    }\n    #[cfg(not(feature = "audio"))]\n    fn open_named', "silent open_named")
-        source = replace_once(source, '\n    #[cfg(not(feature = "audio"))]\n    pub fn set_device', '\n    #[cfg(all(feature = "audio", target_os = "android"))]\n    pub fn set_device(&mut self, name: &str) -> Result<()> {\n        if !self.backend.live && self._stream.is_none() && !self.engine.loaded { self.device_name = name.to_owned(); return Ok(()); }\n        if !name.is_empty() && name != "OpenSL ES" { return Err("OpenSL ES exposes only the default Android output device".into()); }\n        // Android supports one OpenSL ES engine per process. Tear down the old\n        // stream before constructing its replacement.\n        self._stream = None;\n        match Self::open_named(self.backend.mixer.clone(), name) {\n            Ok(stream) => { self._stream = Some(stream); self.device_name = name.to_owned(); self.backend.live = true; self.engine.loaded = true; Ok(()) }\n            Err(error) => { self.backend.live = false; self.engine.loaded = false; Err(error) }\n        }\n    }\n    #[cfg(not(feature = "audio"))]\n    pub fn set_device', "silent set_device")
+        source = replace_once(
+            source,
+            '\n    #[cfg(not(feature = "audio"))]\n    pub fn set_device',
+            '\n    #[cfg(all(feature = "audio", target_os = "android"))]\n    pub fn set_device(&mut self, name: &str) -> Result<()> {\n        if !self.output_requested { self.device_name = name.to_owned(); return Ok(()); }\n        if !name.is_empty() && name != "OpenSL ES" { return Err("OpenSL ES exposes only the default Android output device".into()); }\n        // Android supports one OpenSL ES engine per process. Tear down the old\n        // stream before constructing its replacement. Keep the requested name\n        // even on failure so settings do not trigger a reopen on every frame.\n        self.device_name = name.to_owned();\n        self._stream = None;\n        match Self::open_named(self.backend.mixer.clone(), name) {\n            Ok(stream) => { self._stream = Some(stream); self.backend.live = true; self.engine.loaded = true; Ok(()) }\n            Err(error) => { self.backend.live = false; self.engine.loaded = false; Err(error) }\n        }\n    }\n    #[cfg(not(feature = "audio"))]\n    pub fn set_device',
+            "silent set_device",
+        )
+        source = replace_once(
+            source,
+            """            device_name: target_device.to_owned(),
+            engine,""",
+            """            device_name: target_device.to_owned(),
+            output_requested: output,
+            engine,""",
+            "Audio output-request initialization",
+        )
+        source = replace_once(
+            source,
+            """            device_name: self.device_name.clone(),
+            engine,""",
+            """            device_name: self.device_name.clone(),
+            output_requested: false,
+            engine,""",
+            "Shared Audio output-request initialization",
+        )
         source = replace_once(
             source,
             """        self.sync_volumes();
@@ -378,9 +468,7 @@ def main() -> None:
         section = manifest.split("[build-dependencies]", 1)[1].split("\n[", 1)[0]
         if not re.search(r"(?m)^\s*cc\s*=", section):
             manifest = replace_once(manifest, "[build-dependencies]", '[build-dependencies]\ncc = "1"', "build dependencies")
-    if "target_os = \"android\"" not in manifest:
-        manifest = replace_once(manifest, 'cpal = { version = "0.16", optional = true }', '', "CPAL dependency")
-        manifest = replace_once(manifest, "[target.'cfg(unix)'.dependencies]", "[target.'cfg(not(target_os = \"android\"))'.dependencies]\ncpal = { version = \"0.16\", optional = true }\n\n[target.'cfg(unix)'.dependencies]", "platform dependency insertion")
+    manifest = move_cpal_to_non_android(manifest)
     cargo.write_text(manifest, encoding="utf-8", newline="\n")
 
     lock_source = lock.read_text(encoding="utf-8")

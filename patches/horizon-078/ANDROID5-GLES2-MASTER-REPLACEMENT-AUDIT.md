@@ -6239,8 +6239,9 @@ The feature boundary matters to the migration plan:
   Android compile graph.
 - `horizon-narrator` is also a direct, non-optional dependency of Android,
   client and renderer crates. Its source has Windows, macOS and Linux speech
-  backends only; `speech::open` returns an unsupported-platform error on
-  Android. Its presence in the Cargo graph does not establish Android TTS.
+  backends only; the API-22 patch explicitly returns
+  `Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated`.
+  Its presence in the Cargo graph does not establish Android TTS.
 - Simple Voice Chat has no path edge from `horizon-android`; its local source
   trees remain a separate optional integration/workflow concern.
 
@@ -6251,3 +6252,61 @@ inventory. It also checks the feature markers above. This establishes source
 graph inventory only: Android API-22 compatibility, target-specific WGPU
 removal, native GLES2 linkage and a successful ARMv7 dependency closure remain
 unresolved under `android-dependency-closure`. No Cargo build is implied.
+
+## 89. API-22 source integration, audio retry and optional narrator policy (2026-12-13)
+
+The manually dispatched `armv7-api22` job is a **source-integration gate**;
+it performs no ARMv7 cross-compilation. It clones the pinned Horizon source, applies the ordered
+API-22, dependency-split, EGL/GLES2, Frame, terrain, Loading/Launcher, input and
+OpenSL patchers, and runs static/host integration checkers. It does not install
+the Android SDK/NDK, add `armv7-linux-androideabi`, invoke `cargo build` or
+`tools/android_build.py`, run Gradle, link an Android cdylib, or produce an APK.
+Its display name and `run_validation` description now say this explicitly.
+The separate migration step `armv7-api22-build` remains
+`authorization-required`; no target build was started by this source-only pass.
+
+The OpenSL dependency patch now handles the real patcher order:
+`android5_patch.py` → `platform-dependency-split.py` →
+`android-opensl-audio.py`. The dependency splitter's Android target section no
+longer fools the audio patcher into leaving CPAL global. The patcher moves the
+optional CPAL declaration with `move_cpal_to_non_android()` to
+`cfg(not(target_os = "android"))`; the checker
+replays the complete order and parses the resulting TOML and Cargo.lock. The
+workflow's checker also accepts its actual patched source root and verifies
+that the generated Rust/C++/build files are present and connected there.
+
+The Android `Audio` adapter now records `output_requested` at construction.
+An explicit `set_device` can reopen after an initial OpenSL failure or a failed
+queue-recovery attempt, while `Audio::silent` and shared split-screen Audio
+instances retain `output_requested = false` and cannot create another OpenSL
+engine. The previous early-return condition that made a failed requested
+output permanently unretryable is removed from the Android method.
+
+The narrator remains an optional, unavailable feature on API 22. The source
+patch returns the explicit error `Narrator unavailable on Android: no API-22
+TextToSpeech backend is integrated`; the existing inactive-sink path surfaces
+`options.narrator.notavailable`. No Android TTS/JNI implementation or
+API-26-only dependency is claimed. A future TTS backend remains a separate
+feature project, not a first-playable vanilla blocker.
+
+The migration source map now records `audio` as source-integrated with target
+validation pending, `android-audio-output` as `partial`, and
+`android-narrator-tts` as `unsupported-explicitly`. The Cargo feature graph
+records the OpenSL/CPAL target policy and the explicit narrator policy; the
+ordered migration step 13 remains pending until target build and runtime proof.
+
+The Frame v1 checker was also aligned with the current native fog consumer:
+`native_frame_fog` resolves explicit `FogData`, underwater water-fog defaults,
+and dry environment/sky fog ranges, and its result is passed to the GLES2
+terrain draw. The checker now validates that resolver and its regression-test
+cases instead of requiring the obsolete direct `frame_sky.fog_color` conversion.
+This closes the stale checker expectation only; it does not claim all 71 Frame
+fields or the complete world-pass graph are rendered.
+
+**Host/static verification in this pass:**
+`check_android5_opensl_audio.py` (full patcher-order fixture plus installed-root
+validation), `test_android5_opensl_audio_patcher.py`,
+`check_android5_platform_dependencies.py` within that fixture,
+`check_android5_frame_v1_abi.py`, `check_android5_audit_closure.py`, and Python
+`py_compile` passed. No Rust/C++ compile, ARMv7/API-22 build, APK, or Philips
+QM152E test was run. The live renderer integration gate remains open.

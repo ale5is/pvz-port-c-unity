@@ -3,8 +3,9 @@
   "diagnostic_workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
   "separate_feature_workflow": ".github/workflows/svc-client-check.yml",
   "preparatory_tools": [
-    {"file":"tools/android5_patch.py","purpose":"API-22 diagnostic patch: API-26 DocumentsProvider removal, minSdk override, GLES2 diagnostic manifest, no-default-feature ARMv7 profile and getifaddrs dependency split."},
-    {"file":"tools/check_android5_platform_dependencies.py","purpose":"Checks the target-split dependency graph after platform-dependency-split.py."}
+    {"file":"tools/android5_patch.py","purpose":"API-22 source policy: API-26 DocumentsProvider removal, minSdk override, GLES2 diagnostic manifest, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."},
+    {"file":"tools/check_android5_platform_dependencies.py","purpose":"Checks Android target GPU isolation, explicit ARMv7 audio feature activation and the API-22 narrator-unavailable policy."},
+    {"file":"tools/check_android5_opensl_audio.py","purpose":"Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."}
   ],
   "diagnostic_workflow_order": [
     "renderer-frame-contract.py",

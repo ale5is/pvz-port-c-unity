@@ -106,6 +106,14 @@ replace_once(
     "Avoid Android API-24 getifaddrs during native library loading",
 )
 
+speech = root / "crates/horizon-narrator/src/speech.rs"
+replace_once(
+    speech,
+    '    #[allow(unreachable_code)]\n    Err(format!("Unsupported platform {}", std::env::consts::OS))',
+    '    #[cfg(target_os = "android")]\n    return Err("Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated".to_owned().into());\n    #[allow(unreachable_code)]\n    Err(format!("Unsupported platform {}", std::env::consts::OS))',
+    "Declare narrator unavailable on Android API 22 without adding an incompatible TTS dependency",
+)
 
 
-print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
+
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; narrator explicitly unavailable; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")

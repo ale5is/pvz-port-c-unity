@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert that the Android dependency closure does not enable desktop GPU APIs."""
+"""Check Android target isolation, API-22 audio feature wiring and narrator policy."""
 import sys
 from pathlib import Path
 
@@ -17,6 +17,7 @@ render = read("crates/horizon-client-render/Cargo.toml")
 client = read("crates/horizon-client/Cargo.toml")
 android = read("crates/horizon-android/Cargo.toml")
 android_build = read("tools/android_build.py")
+narrator_speech = read("crates/horizon-narrator/src/speech.rs")
 
 def section(source: str, header: str) -> str:
     start = source.find(header)
@@ -51,4 +52,9 @@ print("PASS: wgpu GLES remains a transitional backend; native GLES2 is not yet t
 expected_audio_features = "features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else"
 if expected_audio_features not in android_build:
     raise SystemExit("FAIL: ARMv7/API22 build must explicitly enable the OpenSL ES audio feature while keeping other defaults disabled")
-print("PASS: ARMv7/API22 build enables only the explicit audio feature on top of no-default-features")
+print("PASS: ARMv7/API22 build configuration enables only the explicit audio feature on top of no-default-features")
+
+narrator_policy = 'return Err("Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated".to_owned().into());'
+if '#[cfg(target_os = "android")]' not in narrator_speech or narrator_policy not in narrator_speech:
+    raise SystemExit("FAIL: Android API22 narrator must fail closed with an explicit unavailable policy, not link a newer TTS backend")
+print("PASS: Android API22 narrator is explicitly unavailable; no unsupported TTS backend is assumed")

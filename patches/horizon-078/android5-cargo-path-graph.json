@@ -977,9 +977,14 @@
       "evidence": "Direct non-optional dependencies from horizon-android, horizon-client and horizon-client-render; horizon-mods optional edge is activated by index."
     },
     {
+      "crate": "horizon-client-render",
+      "status": "Android audio feature uses generated OpenSL ES; CPAL is target-gated to non-Android; ARMv7 build unverified",
+      "evidence": "android5_patch.py enables audio for armeabi-v7a; android-opensl-audio.py moves optional CPAL under cfg(not(target_os = \"android\")) and generates the OpenSL ES mixer backend."
+    },
+    {
       "crate": "horizon-narrator",
-      "status": "unconditional path dependency; Android speech backend unsupported",
-      "evidence": "Direct non-optional dependencies from horizon-android, horizon-client and horizon-client-render; speech::open returns Unsupported platform android."
+      "status": "unconditional path dependency; Android narrator explicitly unavailable by API-22 policy",
+      "evidence": "Direct non-optional dependencies from horizon-android, horizon-client and horizon-client-render; android5_patch.py makes speech::open return the API-22 narrator-unavailable error before the generic unsupported-platform branch."
     },
     {
       "crate": "simple-voice-chat",

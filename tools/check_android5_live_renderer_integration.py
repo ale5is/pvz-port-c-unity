@@ -541,8 +541,9 @@ else:
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
-        "let native_fog_range = if let Some(fog) = frame_fog",
-        "let native_fog_color = if let Some(fog) = frame_fog",
+        "let resolved_frame_fog = native_frame_fog(",
+        "let native_fog_range = resolved_frame_fog.range;",
+        "let native_fog_color = resolved_frame_fog.color;",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
@@ -1960,10 +1961,10 @@ else:
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
     fog_contract = (
-        "let frame_fog = native_frame_fog(",
+        "let resolved_frame_fog = native_frame_fog(",
         "frame_underwater, frame_environment_fog, frame_water_fog",
-        "let native_fog_range = frame_fog.range",
-        "let native_fog_color = frame_fog.color",
+        "let native_fog_range = resolved_frame_fog.range;",
+        "let native_fog_color = resolved_frame_fog.color;",
         "&native_fog_color, &native_fog_range",
     )
     missing_fog = [marker for marker in fog_contract if marker not in partial_frame]

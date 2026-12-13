@@ -51,6 +51,7 @@ REQUIRED_SECTIONS = [
     "## 86. Android platform, audio and input source closure (2026-12-13)",
     "## 87. Source map, patcher graph and unresolved migration dependencies (2026-12-13)",
     "## 88. Pinned Cargo path dependency graph and Android feature activation (2026-12-13)",
+    "## 89. API-22 source integration, audio retry and optional narrator policy (2026-12-13)",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -148,6 +149,11 @@ REQUIRED_EVIDENCE = [
     "horizon-dualsense",
     "horizon-shader-api",
     "horizon-narrator",
+    "no ARMv7 cross-compilation",
+    "move_cpal_to_non_android",
+    "output_requested",
+    "Narrator unavailable on Android",
+    "native_frame_fog",
 ]
 
 REQUIRED_FILES = [
@@ -363,7 +369,7 @@ def check_cargo_path_graph(source_map: dict) -> tuple[int, int]:
             fail(f"Cargo graph feature evidence changed: {label}")
 
     feature_notes = {item.get("crate"): item for item in graph_data.get("feature_resolution", [])}
-    expected_feature_notes = {"horizon-android", "horizon-client", "horizon-dualsense", "horizon-shader-api", "horizon-narrator", "simple-voice-chat"}
+    expected_feature_notes = {"horizon-android", "horizon-client", "horizon-client-render", "horizon-dualsense", "horizon-shader-api", "horizon-narrator", "simple-voice-chat"}
     if set(feature_notes) != expected_feature_notes:
         fail("Cargo graph feature-resolution notes are incomplete or duplicated")
     if feature_notes["horizon-dualsense"].get("status") != "optional-only; inactive under Android default features":
@@ -374,7 +380,9 @@ def check_cargo_path_graph(source_map: dict) -> tuple[int, int]:
         fail("Android-to-client feature forwarding summary is incorrect")
     if feature_notes["horizon-shader-api"].get("status") != "active path dependency":
         fail("shader-api activation classification is incorrect")
-    if feature_notes["horizon-narrator"].get("status") != "unconditional path dependency; Android speech backend unsupported":
+    if feature_notes["horizon-client-render"].get("status") != "Android audio feature uses generated OpenSL ES; CPAL is target-gated to non-Android; ARMv7 build unverified":
+        fail("Android renderer audio feature classification is incorrect")
+    if feature_notes["horizon-narrator"].get("status") != "unconditional path dependency; Android narrator explicitly unavailable by API-22 policy":
         fail("narrator dependency classification is incorrect")
     if feature_notes["simple-voice-chat"].get("status") != "outside vanilla Cargo graph; separate optional workflow":
         fail("Simple Voice Chat graph classification is incorrect")
@@ -423,6 +431,17 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         if not subsystem.get("migration_state"):
             fail(f"subsystem {sid} has no explicit migration state")
 
+    subsystem_by_id = {item["id"]: item for item in subsystem_items}
+    audio_subsystem = subsystem_by_id.get("audio", {})
+    if audio_subsystem.get("migration_state") != "opensl-es-source-adapter-integrated-target-validation-pending" or not {
+        "patches/horizon-078/android-opensl-audio.py", "tools/check_android5_opensl_audio.py"
+    }.issubset(set(audio_subsystem.get("local_targets", []))):
+        fail("audio source-map state must describe the integrated OpenSL adapter and pending target validation")
+    narrator_subsystem = subsystem_by_id.get("narrator", {})
+    if narrator_subsystem.get("migration_state") != "explicitly-unavailable-optional-api22-policy" or not {
+        "tools/android5_patch.py", "tools/check_android5_platform_dependencies.py"
+    }.issubset(set(narrator_subsystem.get("local_targets", []))):
+        fail("narrator source-map state must describe the verified API-22 unavailable policy")
     scopes = data.get("coverage_scopes", [])
     scope_ids = [item.get("id") for item in scopes]
     if len(scope_ids) != len(set(scope_ids)):
@@ -500,6 +519,11 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
     if len(dependency_ids) != len(set(dependency_ids)):
         fail("duplicate dependency IDs in source map")
     dependency_set = set(dependency_ids)
+    dependency_by_id = {item["id"]: item for item in dependency_items}
+    if dependency_by_id.get("android-audio-output", {}).get("state") != "partial":
+        fail("Android audio output dependency must remain partial until ARMv7 build and device acceptance")
+    if dependency_by_id.get("android-narrator-tts", {}).get("state") != "unsupported-explicitly":
+        fail("Android narrator dependency must be explicitly unsupported for the API-22 vanilla profile")
     unresolved = []
     allowed_dependency_states = {"resolved", "partial", "missing", "candidate", "blocked", "unsupported-explicitly"}
     for dependency in dependency_items:
@@ -764,6 +788,18 @@ def main() -> None:
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if manual_armv7_gate not in workflow or push_armv7_gate in workflow or "[armv7-validation]" in workflow:
         fail("ARMv7/API-22 full-source compilation must remain explicit workflow_dispatch validation until the live GLES2 Game renderer is complete")
+    source_job_header = "  armv7-api22:\n"
+    if source_job_header not in workflow:
+        fail("missing Android 5 API-22 source-integration job")
+    source_job = workflow.split(source_job_header, 1)[1]
+    if "name: Android 5 API-22 source integration (no ARMv7 cross-compilation)" not in source_job:
+        fail("the manual API-22 job must identify itself as source integration, not a completed ARMv7 build")
+    forbidden_cross_build_steps = (
+        "rustup target add", "cargo build", "cargo check", "tools/android_build.py",
+        "gradle/actions/setup-gradle", "Install Android SDK and NDK", "Configure Android NDK compiler",
+    )
+    if any(marker.lower() in source_job.lower() for marker in forbidden_cross_build_steps):
+        fail("the API-22 source-integration job must not start an ARMv7/NDK/Gradle build before authorization")
     apk_build_markers = (
         "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
         "actions/upload-artifact", "name: Build diagnostic APK",
@@ -795,7 +831,8 @@ def main() -> None:
         "sound_cache_budget",
         "android_gamepad.rs",
         "audio-permission.patch",
-        "Unsupported platform android",
+        "Narrator unavailable on Android",
+        "explicitly unavailable optional feature",
         "first-playable vanilla blocker",
     ):
         if evidence.lower() not in platform_document.lower():

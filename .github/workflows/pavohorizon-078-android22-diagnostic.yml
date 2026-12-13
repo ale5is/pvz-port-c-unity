@@ -21,12 +21,12 @@ on:
   workflow_dispatch:
     inputs:
       run_validation:
-        description: Run the full ARMv7 validation workflow (includes compilation)
+        description: Run Android 5 API-22 source integration checks only (no ARMv7 compile or APK)
         required: false
         default: false
         type: boolean
       build_diagnostic_apk:
-        description: Build the diagnostic APK (not playable; requires run_validation)
+        description: Reserved for a separately authorized APK workflow; this workflow currently builds no APK
         required: false
         default: false
         type: boolean
@@ -110,52 +110,17 @@ jobs:
 
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
+    name: Android 5 API-22 source integration (no ARMv7 cross-compilation)
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     env:
       HORIZON_REV: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
-      ABI: armeabi-v7a
-      RUST_TARGET: armv7-linux-androideabi
-      CARGO_BUILD_JOBS: 2
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.14"
-
-      - name: Install Android SDK and NDK
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$sdkmanager" ]]; then
-            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
-          fi
-          test -x "$sdkmanager"
-          "$sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
-
-      - name: Configure Android NDK compiler for Rust ARMv7
-        run: |
-          set -euo pipefail
-          toolchain="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$toolchain/armv7a-linux-androideabi22-clang"
-          test -x "$toolchain/llvm-ar"
-          {
-            echo "CC_armv7_linux_androideabi=$toolchain/armv7a-linux-androideabi22-clang"
-            echo "CXX_armv7_linux_androideabi=$toolchain/armv7a-linux-androideabi22-clang++"
-            echo "AR_armv7_linux_androideabi=$toolchain/llvm-ar"
-            echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$toolchain/armv7a-linux-androideabi22-clang"
-          } >> "$GITHUB_ENV"
 
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |

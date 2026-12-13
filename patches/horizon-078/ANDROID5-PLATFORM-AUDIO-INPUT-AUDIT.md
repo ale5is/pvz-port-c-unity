@@ -83,14 +83,18 @@ buffer callback only drains that ring; it does not lock the mixer, allocate or
 run the mixer. Queue-enqueue failure is published atomically and the owner
 Audio tick attempts to recreate the stream on the game thread. `set_device`
 destroys the previous stream before opening another because OpenSL ES permits
-one engine per application.
+one engine per application. `Audio.output_requested` distinguishes a failed
+requested output from `Audio::silent`: an explicit device change can retry an
+initial-open or recovery failure, while dedicated-server/shared Audio values
+remain silent and never create a second OpenSL engine.
 
 The implementation currently exposes only the Android default output (label
 `OpenSL ES`), fixed at 44.1 kHz stereo PCM16. It does not provide Android route
 selection or background/lifecycle audio recovery. The mixer worker still uses
 the existing mixer internals and must be profiled for CPU and lock contention.
 If automatic stream recreation fails, the backend remains disabled until an
-explicit `set_device` retry.
+explicit `set_device` retry; the retry path is kept distinct from intentional
+silent/server instances.
 The source patcher and checker are
 `patches/horizon-078/android-opensl-audio.py`,
 `tools/check_android5_opensl_audio.py` and
@@ -109,16 +113,20 @@ merely to obtain sound; keep optional mods/controllers independent.
 ## 3. Narrator: separate missing Android implementation
 
 `crates/horizon-narrator/src/speech.rs` only registers Windows SAPI, macOS
-`NSSpeechSynthesizer` and Linux Flite. On Android, `open()` returns
-`Unsupported platform android`; the narrator thread cannot become active.
+`NSSpeechSynthesizer` and Linux Flite. No Android `TextToSpeech`/JNI backend is
+integrated. The API-22 source patch explicitly returns
+`Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated`;
+the existing narrator thread reports inactive and the UI uses the
+`options.narrator.notavailable` toast path. No newer Android TTS dependency is
+assumed or linked.
 
-Classification: **missing Android backend**, not a CPAL playback bug. If
-Android screen narration is part of the required feature set, add an Android
-`Speech` implementation using `android.speech.tts.TextToSpeech` through the
-existing JNI/Activity infrastructure, preserving the `Speech::{say, clear,
-idle}` queue contract and doing all JNI work on a suitable attached thread.
-Otherwise explicitly mark narrator unavailable on Android and do not count it
-as a blocker for the first playable vanilla client.
+Classification: **explicitly unavailable optional feature**, not a first-playable
+vanilla blocker. If Android screen narration becomes a release requirement,
+add an Android `Speech` implementation using
+`android.speech.tts.TextToSpeech` through the existing JNI/Activity
+infrastructure, preserving the `Speech::{say, clear, idle}` queue contract and
+doing all JNI work on a suitable attached thread; until then the unavailable
+policy is intentional and verified by `check_android5_platform_dependencies.py`.
 
 ## 4. Touch, keyboard and controller input: reuse the existing Android path
 

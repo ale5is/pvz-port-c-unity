@@ -308,7 +308,10 @@ def main() -> None:
         "decode_frame_v1_f32(native_frame_fields.field(16)?, 16)",
         "horizon_client_render::gfx::View::screen(",
         "frame_view.view_proj(frame_bob * frame_spin)",
-        "[frame_sky.fog_color[0], frame_sky.fog_color[1], frame_sky.fog_color[2], 1.0]",
+        "frame_sky.fog_color, frame_distance,",
+        "let resolved_frame_fog = native_frame_fog(",
+        "let native_fog_range = resolved_frame_fog.range;",
+        "let native_fog_color = resolved_frame_fog.color;",
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 camera/projection consumer is missing {marker}")
@@ -338,8 +341,6 @@ def main() -> None:
         "decode_frame_v1_f32(native_frame_fields.field(66)?, 66)",
         "decode_frame_v1_f32(native_frame_fields.field(67)?, 67)",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
-        "let native_fog_range = if let Some(fog) = frame_fog",
-        "let native_fog_color = if let Some(fog) = frame_fog",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
@@ -347,6 +348,20 @@ def main() -> None:
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 scalar field consumer is missing {marker}")
+    for marker in (
+        "fn native_frame_fog(",
+        "if let Some(fog) = fog",
+        "fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end",
+        "else if underwater",
+        "[water_fog[0], water_fog[1], water_fog[2], 1.0]",
+        "[sky_fog[0], sky_fog[1], sky_fog[2], 1.0]",
+        "fn underwater_frames_use_water_fog_without_requiring_a_water_plane()",
+        "fn explicit_fog_data_takes_precedence_over_underwater_defaults()",
+        "fn dry_frames_use_environment_and_render_distance_fog()",
+        "&native_fog_color, &native_fog_range",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Frame v1 fog semantics or renderer consumption is missing {marker}")
     frame_abi_source = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     for marker in (
         "pub fn decode_entity_vertices(",
