@@ -5849,16 +5849,21 @@ The C++ regression fixture independently corrupts every BOOL32 field:
 `nether_lighting` (38), and `menu_blur_cache` (69). Each malformed value
 must fail on its own field ID; canonical zero-backed values must still validate.
 
-The schema-derived Rust validator in
-`patches/horizon-078/renderer-frame-v1-abi.py` mirrors the same check
-before dispatching composite, screen-quad or finite-span validation:
+The Rust `FrameArena` validates its owned byte slices before constructing
+the borrowed ABI descriptor, using no unsafe code inside the client-render
+crate:
 
 ```rust
-if field.value_type == 6 &&
-    read_u32_le(data, 0).map_or(true, |value| value > 1) {
-    return fail(FrameError::InvalidCount, id);
+if payload.element_count != 0 && payload.value_type == 6 &&
+    read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1) {
+    return Err(FrameError::InvalidCount);
 }
 ```
+
+Raw descriptor and pointer validation remains in the native C++ bridge, where
+the ABI boundary is actually crossed. The Rust crate keeps
+`#![forbid(unsafe_code)]`; the patcher test harness now compiles the generated
+module under the same forbid lint.
 
 A Rust unit test, `frame_v1_rejects_noncanonical_bool32_fields`, constructs
 a valid 71-field arena and corrupts each of the same 14 fields in turn. The

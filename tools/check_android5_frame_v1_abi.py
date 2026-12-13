@@ -195,7 +195,7 @@ def main() -> None:
     for marker in (
         "fn nested_slice_rejects_noncanonical_empty_and_unaligned_references()",
         "fn frame_v1_rejects_noncanonical_bool32_fields()",
-        "field.value_type == 6 && read_u32_le(data, 0).map_or(true, |value| value > 1)",
+        "payload.value_type == 6 &&\n                read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1)",
         "nested_bytes(&[0u8; 16], 8, 0, 4)",
         "nested_bytes(&[0u8; 16], 4, 1, 4)",
     ):

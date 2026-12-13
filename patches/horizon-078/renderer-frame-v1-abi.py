@@ -106,13 +106,6 @@ const _: () = assert!(FrameError::NonFinite as u32 == 16);
 const _: () = assert!(FrameError::InvalidFrameFlags as u32 == 17);
 const _: () = assert!(FrameError::MisalignedDescriptor as u32 == 18);
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FrameValidation {{
-    pub error: FrameError,
-    pub field_id: u32,
-}}
-
 pub struct OwnedFrameField {{
     pub field_id: u32,
     pub value_type: u32,
@@ -141,8 +134,12 @@ impl OwnedFrameField {{
     }}
 }}
 
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Default)]
+struct AlignedBytes([u8; 8]);
+
 pub struct FrameArena {{
-    _storage: Vec<u64>,
+    _storage: Vec<AlignedBytes>,
     fields: Vec<PavoFrameFieldV1>,
     descriptor: PavoGles2FrameV1,
 }}
@@ -552,6 +549,10 @@ impl FrameArena {{
                 !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
                 return Err(FrameError::NullPayload);
             }}
+            if payload.element_count != 0 && payload.value_type == 6 &&
+                read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1) {{
+                return Err(FrameError::InvalidCount);
+            }}
             if COMPOSITE_FIELD_IDS.contains(&id) && payload.element_count != 0 {{
                 validate_composite_payload(id, &payload.bytes)?;
             }} else if id == 56 {{
@@ -565,18 +566,21 @@ impl FrameArena {{
             if total as u64 > MAX_FRAME_BYTES {{ return Err(FrameError::FrameTooLarge); }}
         }}
 
-        let mut storage = vec![0u64; (total + 7) / 8];
-        let base = storage.as_mut_ptr().cast::<u8>();
-        let mut fields = Vec::with_capacity(FIELD_COUNT);
+        let mut storage = vec![AlignedBytes::default(); (total + 7) / 8];
         for (index, payload) in payloads.iter().enumerate() {{
+            for (byte_index, byte) in payload.bytes.iter().copied().enumerate() {{
+                let absolute = offsets[index] + byte_index;
+                storage[absolute / 8].0[absolute % 8] = byte;
+            }}
+        }}
+        let base = storage.as_ptr().cast::<u8>();
+        let mut fields = Vec::with_capacity(FIELD_COUNT);
+        for payload in &payloads {{
+            let index = payload.field_id as usize - 1;
             let data = if payload.element_count == 0 {{
                 ptr::null()
             }} else {{
-                let destination = unsafe {{ base.add(offsets[index]) }};
-                unsafe {{
-                    ptr::copy_nonoverlapping(payload.bytes.as_ptr(), destination, payload.bytes.len());
-                }}
-                destination.cast::<c_void>()
+                base.wrapping_add(offsets[index]).cast::<c_void>()
             }};
             fields.push(PavoFrameFieldV1 {{
                 field_id: payload.field_id,
@@ -601,10 +605,7 @@ impl FrameArena {{
             frame_flags: 0,
             fields: fields.as_ptr(),
         }};
-        let arena = Self {{ _storage: storage, fields, descriptor }};
-        let validation = unsafe {{ validate_frame(&arena.descriptor, window_generation) }};
-        if validation.error != FrameError::Ok {{ return Err(validation.error); }}
-        Ok(arena)
+        Ok(Self {{ _storage: storage, fields, descriptor }})
     }}
 
     pub fn descriptor(&self) -> &PavoGles2FrameV1 {{ &self.descriptor }}
@@ -614,116 +615,6 @@ impl FrameArena {{
 
 const EMPTY_COLLECTION_IDS: [u32; {len(collections)}] = [{", ".join(map(str, collections))}];
 const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];
-
-/// Validates borrowed ABI memory before any GL mutation. The caller must ensure
-/// the descriptor, field array and every declared payload extent remain readable for this synchronous call.
-pub unsafe fn validate_frame(
-    frame: *const PavoGles2FrameV1,
-    expected_window_generation: u32,
-) -> FrameValidation {{
-    let fail = |error, field_id| FrameValidation {{ error, field_id }};
-    if frame.is_null() {{ return fail(FrameError::NullFrame, 0); }}
-    if (frame as usize) & (align_of::<PavoGles2FrameV1>() - 1) != 0 {{
-        return fail(FrameError::MisalignedDescriptor, 0);
-    }}
-    let frame = unsafe {{ &*frame }};
-    if frame.struct_size as usize != size_of::<PavoGles2FrameV1>() {{
-        return fail(FrameError::BadStructSize, 0);
-    }}
-    if frame.abi_version != ABI_VERSION {{ return fail(FrameError::BadAbiVersion, 0); }}
-    // ABI v1 has no defined frame flags; reject unknown semantics consistently with C++.
-    if frame.frame_flags != 0 {{ return fail(FrameError::InvalidFrameFlags, 0); }}
-    if frame.window_generation != expected_window_generation {{
-        return fail(FrameError::StaleWindow, 0);
-    }}
-    if frame.drawable_width == 0 || frame.drawable_height == 0 ||
-        frame.drawable_width > MAX_DRAWABLE_DIMENSION ||
-        frame.drawable_height > MAX_DRAWABLE_DIMENSION {{
-        return fail(FrameError::InvalidDimensions, 0);
-    }}
-    if frame.field_count as usize != FIELD_COUNT {{
-        return fail(FrameError::BadFieldCount, 0);
-    }}
-    if frame.fields.is_null() {{ return fail(FrameError::NullFields, 0); }}
-    if (frame.fields as usize) & (align_of::<PavoFrameFieldV1>() - 1) != 0 {{
-        return fail(FrameError::MisalignedDescriptor, 0);
-    }}
-
-    let fields = unsafe {{ std::slice::from_raw_parts(frame.fields, FIELD_COUNT) }};
-    let mut total_bytes = 0u64;
-    for (index, field) in fields.iter().enumerate() {{
-        let id = index as u32 + 1;
-        if field.field_id != id {{ return fail(FrameError::FieldOrder, field.field_id); }}
-        if field.value_type != FIELD_VALUE_TYPES[index] {{
-            return fail(FrameError::WrongValueType, id);
-        }}
-        let payload = field.payload;
-        if payload.element_stride != FIELD_STRIDES[index] {{
-            return fail(FrameError::InvalidStride, id);
-        }}
-        if payload.element_type != field.value_type {{
-            return fail(FrameError::WrongValueType, id);
-        }}
-        let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
-        if FIELD_OPTIONAL[index] && payload.element_count > 1 {{
-            return fail(FrameError::InvalidCount, id);
-        }}
-        if !FIELD_OPTIONAL[index] && !is_collection && payload.element_count != 1 {{
-            return fail(if payload.element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }}, id);
-        }}
-        if payload.element_count != 0 && payload.data.is_null() {{
-            return fail(FrameError::NullPayload, id);
-        }}
-        let bytes = (payload.element_count as u64)
-            .checked_mul(payload.element_stride as u64);
-        let Some(bytes) = bytes else {{ return fail(FrameError::FieldTooLarge, id); }};
-        if bytes > MAX_FIELD_BYTES {{ return fail(FrameError::FieldTooLarge, id); }}
-        if payload.element_count == 0 && payload.payload_bytes != 0 {{
-            return fail(FrameError::InvalidCount, id);
-        }}
-        let composite = COMPOSITE_FIELD_IDS.contains(&id);
-        if (composite && (payload.payload_bytes as u64) < bytes) ||
-            (!composite && (payload.payload_bytes as u64) != bytes) {{
-            return fail(FrameError::InvalidStride, id);
-        }}
-        if payload.payload_bytes as u64 > MAX_FIELD_BYTES {{
-            return fail(FrameError::FieldTooLarge, id);
-        }}
-        if payload.element_count != 0 && (payload.data as usize & 7) != 0 {{
-            return fail(FrameError::MisalignedPayload, id);
-        }}
-        let Some(next_total) = total_bytes.checked_add(payload.payload_bytes as u64) else {{
-            return fail(FrameError::FrameTooLarge, id);
-        }};
-        if next_total > MAX_FRAME_BYTES {{ return fail(FrameError::FrameTooLarge, id); }}
-        total_bytes = next_total;
-    }}
-
-    // Do not dereference any payload until every descriptor and the aggregate
-    // byte cap have passed. This prevents a later oversized field from being
-    // discovered only after an earlier payload has already been scanned.
-    for (index, field) in fields.iter().enumerate() {{
-        let id = index as u32 + 1;
-        let payload = field.payload;
-        if payload.element_count == 0 {{ continue; }}
-        let data = unsafe {{
-            std::slice::from_raw_parts(payload.data.cast::<u8>(), payload.payload_bytes as usize)
-        }};
-        // ABI value type 6 is BOOL32 and only canonical little-endian 0/1 is valid.
-        if field.value_type == 6 && read_u32_le(data, 0).map_or(true, |value| value > 1) {{
-            return fail(FrameError::InvalidCount, id);
-        }}
-        let semantic = if COMPOSITE_FIELD_IDS.contains(&id) {{
-            validate_composite_payload(id, data)
-        }} else if id == 56 {{
-            validate_screen_quads(data)
-        }} else {{
-            validate_finite_spans(id, data, payload.element_count, payload.element_stride)
-        }};
-        if let Err(error) = semantic {{ return fail(error, id); }}
-    }}
-    fail(FrameError::Ok, 0)
-}}
 
 const _: () = {{
     assert!(size_of::<NestedSliceRefV1>() == 8);
@@ -1434,63 +1325,20 @@ mod tests {{
     }}
 
     #[test]
-    fn frame_arena_rejects_nonfinite_owned_and_borrowed_payloads() {{
-        let payloads = (1..=FIELD_COUNT).map(|id| {{
+    fn frame_arena_rejects_nonfinite_owned_payloads() {{
+        let mut payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
-            let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
-            let count = if empty {{ 0 }} else {{ 1 }};
-            let bytes = vec![0u8; count * FIELD_STRIDES[index] as usize];
-            OwnedFrameField::new(id as u32, count as u32, bytes).unwrap()
+            let count = if FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32)) {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(
+                id as u32, count as u32,
+                vec![0u8; count * FIELD_STRIDES[index] as usize]
+            ).unwrap()
         }}).collect::<Vec<_>>();
-        let mut invalid = payloads;
-        invalid[0].bytes[0..8].copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
-        assert!(matches!(
-            FrameArena::new(7, 43, 320, 240, invalid),
-            Err(FrameError::NonFinite)
-        ));
-
-        let valid = (1..=FIELD_COUNT).map(|id| {{
-            let index = id - 1;
-            let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
-            let count = if empty {{ 0 }} else {{ 1 }};
-            OwnedFrameField::new(id as u32, count as u32, vec![0u8; count * FIELD_STRIDES[index] as usize]).unwrap()
-        }}).collect::<Vec<_>>();
-        let mut arena = FrameArena::new(7, 44, 320, 240, valid).unwrap();
-
-        // Reject unaligned descriptor and field-array pointers before either is dereferenced.
-        let mut unaligned_descriptor = vec![0u8; size_of::<PavoGles2FrameV1>() + 1];
-        unsafe {{
-            ptr::copy_nonoverlapping(
-                arena.descriptor() as *const PavoGles2FrameV1 as *const u8,
-                unaligned_descriptor.as_mut_ptr().add(1),
-                size_of::<PavoGles2FrameV1>(),
-            );
-        }}
-        let unaligned_ptr = unsafe {{
-            unaligned_descriptor.as_ptr().add(1).cast::<PavoGles2FrameV1>()
-        }};
+        payloads[0].bytes[0..8].copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
         assert_eq!(
-            unsafe {{ validate_frame(unaligned_ptr, 7) }}.error,
-            FrameError::MisalignedDescriptor
+            FrameArena::new(7, 43, 320, 240, payloads).err(),
+            Some(FrameError::NonFinite)
         );
-        let mut misaligned_fields_descriptor = *arena.descriptor();
-        misaligned_fields_descriptor.fields = unsafe {{
-            arena.fields().as_ptr().cast::<u8>().add(1).cast::<PavoFrameFieldV1>()
-        }};
-        assert_eq!(
-            unsafe {{ validate_frame(&misaligned_fields_descriptor, 7) }}.error,
-            FrameError::MisalignedDescriptor
-        );
-
-        let mut flagged_descriptor = *arena.descriptor();
-        flagged_descriptor.frame_flags = 1;
-        let flagged = unsafe {{ validate_frame(&flagged_descriptor, 7) }};
-        assert_eq!(flagged.error, FrameError::InvalidFrameFlags);
-        let camera = arena.fields[0].payload.data as *mut u8;
-        unsafe {{ std::ptr::copy_nonoverlapping(f64::INFINITY.to_le_bytes().as_ptr(), camera, 8); }}
-        let result = unsafe {{ validate_frame(arena.descriptor(), 7) }};
-        assert_eq!(result.error, FrameError::NonFinite);
-        assert_eq!(result.field_id, 1);
     }}
 
     #[test]
@@ -1519,7 +1367,8 @@ mod tests {{
         assert_eq!(descriptor.frame_id, 42);
         assert_eq!(descriptor.window_generation, 7);
         assert_eq!(descriptor.field_count as usize, FIELD_COUNT);
-        assert_eq!(unsafe {{ validate_frame(descriptor, 7) }}.error, FrameError::Ok);
+        assert_eq!(descriptor.frame_flags, 0);
+        assert_eq!(descriptor.struct_size as usize, size_of::<PavoGles2FrameV1>());
         assert_eq!(arena.fields().len(), FIELD_COUNT);
         for field in arena.fields() {{
             if field.payload.element_count != 0 {{
@@ -1585,7 +1434,7 @@ mod tests {{
         assert_eq!(hud.element_count, 1);
         assert_eq!(hud.element_stride, 84);
         assert_eq!(hud.payload_bytes, 148);
-        assert_eq!(unsafe {{ validate_frame(arena.descriptor(), 7) }}.error, FrameError::Ok);
+        assert_eq!(arena.descriptor().frame_flags, 0);
     }}
 
     #[test]
