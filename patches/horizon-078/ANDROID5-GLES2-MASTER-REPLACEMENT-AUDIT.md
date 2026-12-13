@@ -5944,3 +5944,14 @@ The generator patches/horizon-078/renderer-frame-v1-abi.py now emits the followi
 The machine checker tools/check_android5_frame_v1_abi.py now asserts the allocation helpers, nested-arena fallible growth, FrameArena fallible allocations, representative collection reservations and the new regression fixture. The generated Rust test and CI result for the current commit must be checked before treating this correction as validated.
 
 This closes a serializer allocation/overflow hazard only. It does not make the 71-field Frame consumer complete: the active renderer still decodes only a subset of fields, the HUD field remains compared against a separately prepared stream rather than decoded into it, and the full GLES2 pass graph plus Loading → Game handoff remain outstanding. ARMv7/API-22 compilation remains manual-dispatch-only; a static audit or host-side generated-code test is not a substitute for that target build.
+
+
+## 84. Explicit fail-closed gate for world portal and crumbling materials (2026-12-13)
+
+Frame fields 61 and 62 are not optional feature flags. Upstream Game fills them from atlas sprite metadata on ordinary frames, so rejecting every non-zero value would reject normal gameplay. Their use is conditional on material overlays: End portal/gateway overlays 9 and 10 consume end_portal_sprites; block-breaking/crumbling overlays 11 and 12 consume crumbling_sprite. The pinned source confirms END_PORTAL_LAYER = 9 and the entity shader routes overlays 9/10 to portal sampling and the breaking path to crumbling_uv.
+
+The partial GLES2 transaction now has an explicit preflight branch that rejects any entity vertex whose low 16-bit overlay is in 9..=12, with an actionable error identifying Frame fields 61–62. It runs before the generic overlay allow-list, before begin_frame, and therefore before framebuffer clear or GL mutation. The generic allow-list also continues to exclude these overlays.
+
+tools/check_android5_live_renderer_integration.py now asserts the exact gate and error text. This is a fail-closed correction, not a world portal or crumbling implementation; those material passes remain required in the complete GLES2 renderer. Do not add a non-zero check on fields 61/62 themselves because their atlas rectangles are populated even when no portal or breaking geometry is submitted.
+
+CI for the commit containing this guard must complete before treating the checker change as verified.
