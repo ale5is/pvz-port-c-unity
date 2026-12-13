@@ -18,9 +18,29 @@ extern "C" {
 
 typedef struct PavoGles2Handle PavoGles2Handle;
 
+typedef struct PavoGles2FrameFieldViewV1 {
+    std::uint32_t field_id;
+    std::uint32_t value_type;
+    std::uint32_t element_count;
+    std::uint32_t element_stride;
+    std::uint32_t element_type;
+    std::uint32_t payload_bytes;
+    const std::uint8_t* data; // Borrowed from the Frame packet; valid only while it remains alive.
+} PavoGles2FrameFieldViewV1;
+
+
 int pavo_gles2_validate_frame_v1(
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id);
+// Reads one schema field through the validated non-aliasing FrameViewV1.
+ // The returned data pointer is borrowed and must not be retained beyond the
+ // synchronous lifetime of the Rust-owned FrameArena packet.
+int pavo_gles2_frame_v1_read_field(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t field_id,
+    PavoGles2FrameFieldViewV1* output,
     std::uint32_t* error_field_id);
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);

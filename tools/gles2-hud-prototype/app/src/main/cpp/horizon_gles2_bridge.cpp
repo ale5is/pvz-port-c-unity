@@ -38,6 +38,46 @@ extern "C" int pavo_gles2_validate_frame_v1(
     return static_cast<int>(result.error);
 }
 
+extern "C" int pavo_gles2_frame_v1_read_field(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t field_id,
+    PavoGles2FrameFieldViewV1* output,
+    std::uint32_t* error_field_id) {
+    using namespace pavo::gles2::abi_v1;
+    if (output) *output = PavoGles2FrameFieldViewV1{};
+    if (error_field_id) *error_field_id = 0u;
+    if (!output) {
+        if (error_field_id) *error_field_id = field_id;
+        return static_cast<int>(FrameError::NullFrame);
+    }
+
+    FrameViewV1 view;
+    const auto validation = view.bind(frame, expected_window_generation);
+    if (!validation) {
+        if (error_field_id) *error_field_id = validation.field_id;
+        return static_cast<int>(validation.error);
+    }
+    if (field_id == 0u || field_id > kFieldCount) {
+        if (error_field_id) *error_field_id = field_id;
+        return static_cast<int>(FrameError::InvalidCount);
+    }
+
+    FrameFieldBytesV1 field{};
+    if (!view.read_field_bytes(static_cast<FrameFieldId>(field_id), &field)) {
+        if (error_field_id) *error_field_id = field_id;
+        return static_cast<int>(FrameError::InvalidStride);
+    }
+    output->field_id = field.field_id;
+    output->value_type = field.value_type;
+    output->element_count = field.element_count;
+    output->element_stride = field.element_stride;
+    output->element_type = field.element_type;
+    output->payload_bytes = field.payload_bytes;
+    output->data = field.data;
+    return static_cast<int>(FrameError::Ok);
+}
+
 extern "C" PavoGles2Handle* pavo_gles2_create() {
     try {
         return new PavoGles2Handle();
