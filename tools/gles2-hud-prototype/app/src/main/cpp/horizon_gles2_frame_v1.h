@@ -550,16 +550,16 @@ public:
     bool read_nested_array(
         FrameFieldId id, std::uint32_t expected_value_type,
         std::uint32_t offset, std::uint32_t count,
-        const T** output) const noexcept {
+        std::uint32_t expected_stride, const T** output) const noexcept {
         static_assert(std::is_trivially_copyable_v<T>, "Nested element must be trivially copyable");
         static_assert(alignof(T) <= 8, "Nested wire records may not require alignment above eight");
-        if (!output) return false;
+        if (!output || expected_stride != sizeof(T)) return false;
         const std::uint8_t* bytes = nullptr;
         std::uint32_t byte_count = 0u;
         if (!read_nested_span(
                 id, expected_value_type, offset, count,
                 static_cast<std::uint32_t>(sizeof(T)),
-                static_cast<std::uint32_t>(sizeof(T)), &bytes, &byte_count))
+                expected_stride, &bytes, &byte_count))
             return false;
         const std::uint64_t expected = static_cast<std::uint64_t>(count) * sizeof(T);
         if (expected != byte_count ||
