@@ -62,7 +62,7 @@ jobs:
         run: python3 tools/test_android5_frame_v1_abi_patcher.py
 
   armv7-api22:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_validation) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
