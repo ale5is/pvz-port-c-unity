@@ -197,7 +197,8 @@ def main() -> None:
     cpp_test = CPP_ABI_TEST.read_text(encoding="utf-8")
     for marker in (
         "fn nested_slice_rejects_noncanonical_empty_and_unaligned_references()",
-        "fn frame_v1_rejects_noncanonical_bool32_fields()",        "payload.value_type == 6 &&\n                read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1)",
+        "fn frame_v1_rejects_noncanonical_bool32_fields()",
+        "payload.value_type == 6 &&\n                read_u32_le(&payload.bytes, 0).map_or(true, |value| value > 1)",
         "if payload.element_count == 0 && !payload.bytes.is_empty()",
         "nested_bytes(&[0u8; 16], 8, 0, 4)",
         "nested_bytes(&[0u8; 16], 4, 1, 4)",
@@ -407,3 +408,18 @@ def main() -> None:
     capacity_test_at = native_build.find("fn entity_scratch_capacity_is_checked_before_frame_clear()")
     capacity_reserve_at = native_build.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
     hud_init_at = native_build.find("self.renderer.ensure_hud_initialized(hud)?", unsupported_at)
+    if min(capacity_helper_at, capacity_test_at, capacity_reserve_at, hud_init_at, clear_at) < 0:
+        raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
+    if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
+        raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
+    see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
+    see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
+    hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", see_through_draw_at)
+    if min(see_through_copy_at, see_through_draw_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hud_draw_at:
+        raise SystemExit("GLES2 must draw validated see-through name tags after world passes and before HUD")
+
+    print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
+
+
+if __name__ == "__main__":
+    main()
