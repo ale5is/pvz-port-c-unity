@@ -5701,34 +5701,37 @@ publish a playable APK as part of this audit.
 
 
 
-## 81. Optional scalar Frame v1 decoding — implemented source and regression fixture (2026-12-13)
+## 81. Typed optional Frame v1 values and composite arenas — implementation and ARMv7 proof (2026-12-13)
 
-This increment adds a concrete decoder primitive required by the native Frame
-consumer. It is source code, not a proposed interface.
+This increment adds concrete native decoder code for optional fixed-size
+records and optional nested arenas. It is not a proposed interface.
 
-**Changed files**
+**Changed source files**
 
 - `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`
-  — `FrameViewV1::read_optional_scalar_typed<T>`.
+  — `FrameViewV1::read_optional_value_typed<T>` and
+  `FrameViewV1::read_optional_composite`.
 - `tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp`
-  — absent, present, malformed-count and stale-output regression cases.
+  — positive, absent, malformed-count and stale-output fixtures.
 
-The method accepts only schema-declared optional fields, checks the field's
-value-type tag, stride and element tag, and treats absence as exactly
-`count=0, payload_bytes=0, data=nullptr`. Presence must be exactly one
-element with an exact `sizeof(T)` payload. It clears both caller outputs
-before any validation, so a failed read cannot leak the previous frame's
-optional value.
+### 81.1 Fixed-size optional values
+
+The generic method handles all optional fixed-size values whose schema stride
+matches the caller's wire type: scalar floats, fixed float tuples, matrices,
+and fixed records such as `FogData`. It requires the field's optional flag,
+value-type tag, element tag and exact byte extent to match the schema.
+Absence is canonical: zero elements, zero payload bytes and a null pointer.
+Outputs are reset before every read.
 
 Exact implementation:
 
 ```cpp
 template <typename T>
-bool read_optional_scalar_typed(
+bool read_optional_value_typed(
     FrameFieldId id, std::uint32_t expected_value_type,
     T* output, bool* present) const noexcept {
     static_assert(std::is_trivially_copyable_v<T>,
-                  "Optional scalar must be trivially copyable");
+                  "Optional value must be trivially copyable");
     if (output) *output = T{};
     if (present) *present = false;
     if (!output || !present) return false;
@@ -5754,12 +5757,68 @@ bool read_optional_scalar_typed(
 }
 ```
 
-The fixture exercises the optional `water_plane` field (ID 18): absent
-value, present `63.25f`, invalid two-element descriptor, and output clearing
-after the invalid read. The exact native C++ test is in the file listed above.
+The native fixture covers `water_plane` (field 18) absent/present and rejects
+a two-element optional scalar while clearing stale outputs. It also decodes
+`end_sky_sprite` (field 24) as a four-float fixed record, checks its absent
+case and verifies that the caller's old values are cleared.
 
-**Proof boundary:** the source files were committed, but this turn did not
-produce a successful native test run for these new cases. This decoder
-primitive does not implement the native full-frame submit, pass graph, or
-Loading → Game transfer. The eight blockers in §79.4 and the incomplete
-migration status in §80.10 remain open; keep the fail-closed guard.
+### 81.2 Optional composite arenas
+
+Clouds (field 47) and world border (field 58) are the optional composite
+arenas in ABI v1. They need a different accessor because a present arena
+contains a fixed header plus bounded nested data. The accessor deliberately
+accepts only those two optional composite IDs, returns the full byte extent,
+and leaves the output pointer/length empty for a canonical absent value.
+
+Exact implementation:
+
+```cpp
+bool read_optional_composite(
+    FrameFieldId id, std::uint32_t expected_value_type,
+    const std::uint8_t** output, std::uint32_t* byte_count,
+    bool* present) const noexcept {
+    if (output) *output = nullptr;
+    if (byte_count) *byte_count = 0u;
+    if (present) *present = false;
+    if (!output || !byte_count || !present) return false;
+    const auto numeric_id = static_cast<std::uint32_t>(id);
+    const bool composite = numeric_id == 47u || numeric_id == 58u;
+    const auto* value = field(id);
+    if (!composite || !value || numeric_id == 0u ||
+        numeric_id > kFieldCount || !kOptionalFields[numeric_id] ||
+        value->value_type != expected_value_type ||
+        value->payload.element_type != expected_value_type ||
+        kExpectedValueTypes[numeric_id] != expected_value_type ||
+        value->payload.element_stride != kExpectedStrides[numeric_id])
+        return false;
+    if (value->payload.element_count == 0u) {
+        if (value->payload.payload_bytes != 0u ||
+            value->payload.data != nullptr) return false;
+        return true;
+    }
+    if (value->payload.element_count != 1u ||
+        value->payload.payload_bytes < value->payload.element_stride ||
+        value->payload.payload_bytes > kMaxFieldBytes ||
+        !value->payload.data) return false;
+    *output = static_cast<const std::uint8_t*>(value->payload.data);
+    *byte_count = value->payload.payload_bytes;
+    *present = true;
+    return true;
+}
+```
+
+The fixture checks a present Clouds arena and its complete 89-byte bounded
+extent, then checks canonical absence and output clearing. Nested record reads
+continue through `read_nested_span` / `read_nested_element`, which perform
+their own offset, count, stride and extent checks.
+
+### 81.3 Verification
+
+- [GLES2 native renderer checks — run 49090893058](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49090893058): **success**. The ARMv7 Android NDK native EGL/GLES2 library compiled; embedded GLSL ES 1.00 checks passed; the Frame v1 ABI test executable passed with the new optional fixed-value and composite-arena fixtures; terrain/HUD ABI, allocation, glint and LOD checks passed.
+- [Android 5 API-22 audit closure — run 49090879035](https://github.com/ale5is/pvz-port-c-unity/actions/runs/49090879035): **success**. Exact pinned Frame schema, WGSL inventory/interface, ABI metadata and patcher idempotence checks passed. The separate ARMv7 Rust cdylib validation job was skipped.
+
+**Proof boundary:** this closes the optional-value and optional-composite
+decoder slice only. It does not implement `pavo_gles2_submit_frame_v1`, the
+complete vanilla pass graph, live Game resource lifecycle, or same-owner
+Loading → Game transfer. The eight blockers in §79.4 remain; keep the
+fail-closed handoff and do not claim playable migration.
