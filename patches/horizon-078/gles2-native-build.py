@@ -913,7 +913,7 @@ impl Backend {
 
     pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f32; 3],
-        fog_color: &[f32; 4], fog_range: &[f32; 2], max_distance: f32,
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
@@ -933,7 +933,7 @@ impl Backend {
         mvp: &[f32; 16],
         camera: &[f32; 3],
         fog_color: &[f32; 4],
-        fog_range: &[f32; 2],
+        fog_range: &[f32; 4],
         glint_alpha: f32,
         glint_ticks: f32,
         additive: bool,
@@ -1986,7 +1986,7 @@ impl Runtime {
 
     pub(crate) fn draw_sections(
         &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f32; 3],
-        fog_color: &[f32; 4], fog_range: &[f32; 2], max_distance: f32,
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
@@ -2155,6 +2155,25 @@ impl Runtime {
         // NOT a complete Horizon Frame renderer: this path intentionally omits
         // unsupported Horizon passes and must remain fail-closed until Game uses
         // the complete backend-neutral frame graph.
+        let native_fog_range = if let Some(fog) = frame.fog {
+            [fog.environmental_start, fog.environmental_end,
+             fog.render_distance_start, fog.render_distance_end]
+        } else if frame.underwater {
+            [-8.0, 96.0, -8.0, 96.0]
+        } else {
+            let (environmental_start, environmental_end) =
+                frame.environment_fog.unwrap_or((1.0e20, 2.0e20));
+            let distance_end = frame.distance;
+            let distance_start = (distance_end - distance_end.min(64.0) * 0.25).max(0.0);
+            [environmental_start, environmental_end, distance_start, distance_end]
+        };
+        let native_fog_color = if let Some(fog) = frame.fog {
+            fog.color
+        } else if frame.underwater {
+            [frame.water_fog[0], frame.water_fog[1], frame.water_fog[2], 1.0]
+        } else {
+            *fog_color
+        };
         // Reject unsupported frame inputs before begin_frame clears the surface.
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
@@ -2242,7 +2261,7 @@ impl Runtime {
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
         let relative_origin = [0.0f32; 3];
-        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?;
+        self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
@@ -2250,7 +2269,7 @@ impl Runtime {
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
             false, frame.nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
@@ -2258,7 +2277,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
             false, frame.nether_lighting,
         )?;
         // Translucent item quads follow the solid entity/text batches and precede
@@ -2267,7 +2286,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range,
             frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,
             frame.nether_lighting,
         )?;
@@ -2276,7 +2295,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
             false, frame.nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
@@ -2284,7 +2303,7 @@ impl Runtime {
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
             false, frame.nether_lighting,
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
@@ -2292,16 +2311,16 @@ impl Runtime {
             frame.additive, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
             false, frame.nether_lighting,
         )?;
-        self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, false, true)?;
+        self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
             frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
             false, frame.nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -2310,7 +2329,7 @@ impl Runtime {
             frame.see_through, frame.dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, fog_color, fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,
             false, frame.nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
