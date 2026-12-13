@@ -18,6 +18,7 @@ hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
 hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+frame_abi_patch = (repo_root / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
 glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
 glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
 
@@ -64,12 +65,15 @@ for label, candidate, markers in [
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
     )),
-    ("Rust Frame v1 entity-wire decoding", android_build_patch, (
+    ("Rust Frame v1 entity-wire decoding", android_build_patch + frame_abi_patch, (
         "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
         "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
         "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
         "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
-        "frame_v1_read_f32(vertex, 40)",
+        "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
+        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
+        "entity_vertex_decoder_round_trips_the_complete_wire_record",
+        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
     )),
     ("Rust entity armor-glint routing", android_build_patch, (
         "overlay != 35 && overlay != 36",
