@@ -110,6 +110,16 @@ static_assert(sizeof(BorderDrawV1) == 364, "border draw wire size");
 static_assert(sizeof(PostGlobalsV1) == 36, "post globals wire size");
 static_assert(sizeof(Utf8RefV1) == 8, "UTF-8 reference wire size");
 static_assert(sizeof(PostRequestV1) == 52, "post request wire size");
+static_assert(offsetof(HudBatchV1, vertices) == 0, "HUD vertices ref offset");
+static_assert(offsetof(HudBatchV1, patches) == 20, "HUD patches ref offset");
+static_assert(offsetof(HudBatchV1, blend_runs) == 28, "HUD blend ref offset");
+static_assert(offsetof(HudBatchV1, end_portal) == 36, "HUD portal offset");
+static_assert(offsetof(CloudsInputV1, bitmap) == 8, "cloud bitmap ref offset");
+static_assert(offsetof(CloudsInputV1, camera) == 24, "cloud camera offset");
+static_assert(offsetof(LightningInputV1, uv) == 8, "lightning UV offset");
+static_assert(offsetof(BorderDrawV1, transforms) == 324, "border transforms offset");
+static_assert(offsetof(BorderDrawV1, sides) == 356, "border sides ref offset");
+static_assert(offsetof(PostRequestV1, globals) == 16, "post globals offset");
 
 enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
