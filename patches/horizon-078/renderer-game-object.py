@@ -97,9 +97,9 @@ if game_impl < 0 or next_impl < 0:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 scope = source[game_impl:next_impl]
 old_statement = "self.renderer = Some(r);"
-old_match = "Ok(renderer) => self.renderer = Some(renderer),"
+old_match = "Ok(r) => self.renderer = Some(r),"
 boxed_statement = "self.renderer = Some(Box::new(r));"
-boxed_match = "Ok(renderer) => self.renderer = Some(Box::new(renderer)),"
+boxed_match = "Ok(r) => self.renderer = Some(Box::new(r)),"
 old_statements = scope.count(old_statement)
 old_matches = scope.count(old_match)
 boxed_statements = scope.count(boxed_statement)
@@ -133,7 +133,7 @@ for marker in (
     "fn lod_distance_capped(&self, distance: u32) -> u32",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
     "self.renderer = Some(Box::new(r));",
-    "Ok(renderer) => self.renderer = Some(Box::new(renderer)),",
+    "Ok(r) => self.renderer = Some(Box::new(r)),",
     boxed_handoff,
     "renderer: Option<Renderer>,",
 ):
