@@ -2237,6 +2237,8 @@ impl Runtime {
             Some("HUD background blur boundary")
         } else if hud.has_custom_text_shader {
             Some("resource-pack core/text shader")
+        // Game::shader_pack_inputs returns PackInputs::default only when no pack is picked;
+        // an active pack always sets biome=-1 when unknown or biome_known=true when resolved.
         } else if frame.pack.biome != 0 || frame.pack.biome_known {
             Some("active shader-pack uniforms and custom render stages")
         } else if frame.end_sky_sprite.is_some() && !frame.end_sky {
