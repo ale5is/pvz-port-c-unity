@@ -1,0 +1,89 @@
+name: Vendor Horizon 0.7.8 source
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - port/android-5-low-end
+    paths:
+      - ".github/workflows/vendor-horizon-078.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vendor-horizon-078
+  cancel-in-progress: false
+
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Fetch the exact Horizon 0.7.8 source revision
+        env:
+          HORIZON_REV: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/horizon-rust/horizon.git "$RUNNER_TEMP/horizon-078"
+          git -C "$RUNNER_TEMP/horizon-078" checkout --detach "$HORIZON_REV"
+          test "$(git -C "$RUNNER_TEMP/horizon-078" rev-parse HEAD)" = "$HORIZON_REV"
+          test -s "$RUNNER_TEMP/horizon-078/LICENSE"
+
+      - name: Replace the submodule pointer with the complete vendored source tree
+        run: |
+          set -euo pipefail
+          mkdir -p upstream
+          # Remove the gitlink from the index before adding ordinary tracked files.
+          git rm --cached -f upstream/horizon-078
+          rm -rf "$RUNNER_TEMP/horizon-078/.git"
+          rm -rf upstream/horizon-078
+          cp -a "$RUNNER_TEMP/horizon-078" upstream/horizon-078
+
+          if git config --file .gitmodules --get-regexp '^submodule\.upstream/horizon-078\.' >/dev/null 2>&1; then
+            git config --file .gitmodules --remove-section submodule.upstream/horizon-078
+          fi
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("UPSTREAM.md")
+          s = p.read_text()
+          marker = "\n## Horizon 0.7.8 vendorizado\n"
+          section = (
+              marker
+              + "\nEl árbol completo de Horizon Android 0.7.8 está copiado en "
+                "`upstream/horizon-078/` desde el commit "
+                "`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. "
+                "Se conserva el LICENSE upstream. El código se mantiene como "
+                "fuente vendorizada para aplicar los parches GLES2 y compilar ARMv7/API 22.\n"
+          )
+          if marker.strip() not in s:
+              s += section
+          p.write_text(s)
+          PY
+
+          test -s upstream/horizon-078/LICENSE
+          test -f upstream/horizon-078/Cargo.toml
+          test -f upstream/horizon-078/tools/android_build.py
+          files=$(find upstream/horizon-078 -type f | wc -l)
+          test "$files" -gt 4000
+          printf 'Vendored files: %s\n' "$files"
+
+      - name: Commit the vendored Horizon source
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .gitmodules UPSTREAM.md
+          git add -f -A upstream/horizon-078
+          if git diff --cached --quiet; then
+            echo "Horizon source is already vendored."
+            exit 0
+          fi
+          git commit -m "Vendor Horizon 0.7.8 source for GLES2 migration"
+          git push origin "HEAD:$GITHUB_REF_NAME"
