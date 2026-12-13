@@ -767,7 +767,11 @@ fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Resul
 
 #[cfg(any(target_os = "android", test))]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
-    let hud = frame.hud;
+    encode_hud_batch(frame.hud)
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {{
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
 
@@ -1610,6 +1614,69 @@ mod tests {{
         assert_eq!(decoded.game_time, 1.5);
         assert_eq!(decoded.blur_at, 1);
         assert!(decoded.inline_profiles.is_empty());
+    }}
+
+    #[test]
+    fn hud_batch_encoder_round_trips_multiple_patches_and_ordered_blend_runs() {{
+        use crate::hud::{{Blend, EndPortalFill, HudBatch, HudVertex, rgba}};
+        let mut batch = HudBatch::new([640, 480]);
+        batch.scale = 2.0;
+        batch.width = 320.0;
+        batch.height = 240.0;
+        batch.glint_alpha = 0.625;
+        batch.game_time = 123.5;
+        batch.blur_at = 18;
+        batch.end_portal = EndPortalFill {{
+            sprites: [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.2, 0.3]],
+            game_time: 42.25,
+        }};
+        for index in 0..24u32 {{
+            batch.vertices.push(HudVertex {{
+                pos: [index as f32 + 0.25, index as f32 + 0.5],
+                uv: [index as f32 / 32.0, index as f32 / 48.0],
+                color: rgba(index as u8, 255 - index as u8, 17, 231),
+                depth: index as f32 / 24.0,
+                glint_uv: [index as f32 / 64.0, index as f32 / 80.0],
+                text: u32::from(index % 2 == 0),
+            }});
+        }}
+        batch.patches.push(crate::font::Patch {{
+            x: 3, y: 5, width: 2, height: 1, rgba: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        }});
+        batch.patches.push(crate::font::Patch {{
+            x: 11, y: 13, width: 1, height: 2, rgba: vec![9, 10, 11, 12, 13, 14, 15, 16],
+        }});
+        batch.blends.push((6..12, Blend::Depth([10, 20, 30, 40])));
+        batch.blends.push((18..24, Blend::Additive));
+
+        let encoded = encode_hud_batch(&batch).unwrap();
+        let decoded = decode_hud_batch_payload(&encoded).unwrap();
+
+        assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));
+        assert_eq!(decoded.glint_alpha, 0.625);
+        assert_eq!(decoded.game_time, 123.5);
+        assert_eq!(decoded.blur_at, 18);
+        assert_eq!(decoded.end_portal.sprites, batch.end_portal.sprites);
+        assert_eq!(decoded.end_portal.game_time, 42.25);
+        assert_eq!(decoded.vertices.len(), batch.vertices.len());
+        for (actual, expected) in decoded.vertices.iter().zip(&batch.vertices) {{
+            assert_eq!(actual.pos, expected.pos);
+            assert_eq!(actual.uv, expected.uv);
+            assert_eq!(actual.color, expected.color);
+            assert_eq!(actual.depth, expected.depth);
+            assert_eq!(actual.glint_uv, expected.glint_uv);
+            assert_eq!(actual.text, expected.text);
+        }}
+        assert_eq!(decoded.patches.len(), 2);
+        assert_eq!((decoded.patches[0].x, decoded.patches[0].y, decoded.patches[0].width, decoded.patches[0].height), (3, 5, 2, 1));
+        assert_eq!(decoded.patches[0].rgba, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!((decoded.patches[1].x, decoded.patches[1].y, decoded.patches[1].width, decoded.patches[1].height), (11, 13, 1, 2));
+        assert_eq!(decoded.patches[1].rgba, vec![9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(decoded.blends.len(), 2);
+        assert_eq!(decoded.blends[0].0, 6..12);
+        assert!(matches!(decoded.blends[0].1, Blend::Depth([10, 20, 30, 40])));
+        assert_eq!(decoded.blends[1].0, 18..24);
+        assert!(matches!(decoded.blends[1].1, Blend::Additive));
     }}
 
     #[test]

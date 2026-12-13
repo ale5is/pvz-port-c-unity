@@ -1,4 +1,5 @@
 #include "gles2_hud_renderer.h"
+#include "gles2_hud_runs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -441,11 +442,14 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             return false;
         }
     }
+    if (!gles2_hud_runs_cover_vertices(frame.runs, frame.run_count, frame.vertex_count)) {
+        error_ = "HUD draw runs must be ordered, non-overlapping and cover the complete vertex stream";
+        return false;
+    }
     // Validate the complete draw list before touching GL state. A malformed
     // late run must not leave vertex attributes, depth or blending enabled.
     for (std::size_t i = 0; i < frame.run_count; ++i) {
         const Gles2HudRun& run = frame.runs[i];
-        if (run.vertex_count == 0) continue;
         if (run.first_vertex > frame.vertex_count ||
             run.vertex_count > frame.vertex_count - run.first_vertex ||
             run.vertex_count > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())) {

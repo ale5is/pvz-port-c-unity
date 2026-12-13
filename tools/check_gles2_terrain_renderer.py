@@ -7,6 +7,7 @@ import sys
 root = Path(sys.argv[1]).resolve()
 header = (root / "gles2_terrain_renderer.h").read_text(encoding="utf-8")
 source = (root / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+mesh_bounds = (root / "gles2_mesh_bounds.h").read_text(encoding="utf-8")
 adapter_header = (root / "horizon_terrain_adapter.h").read_text(encoding="utf-8")
 adapter_source = (root / "horizon_terrain_adapter.cpp").read_text(encoding="utf-8")
 cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
@@ -15,6 +16,7 @@ bridge_header = (root / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
 bridge_source = (root / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
 hud_header = (root / "gles2_hud_renderer.h").read_text(encoding="utf-8")
 hud_source = (root / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
+hud_runs = (root / "gles2_hud_runs.h").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
 hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
@@ -907,18 +909,44 @@ print("PASS: translucent sorting is allocation-conscious and deterministic for e
 
 for item in [
     "#include <cmath>",
-    "const auto finite_values = [](const float* values, std::size_t count)",
+    "const auto finite_floats = [](const float* values, std::size_t count)",
+    "const auto finite_doubles = [](const double* values, std::size_t count)",
     "std::isfinite(value)",
-    "!finite_values(mvp, 16)",
-    "!finite_values(camera_position, 3)",
-    "!finite_values(fog_color, 4)",
-    "!finite_values(fog_range, 4)",
+    "!finite_floats(mvp, 16)",
+    "!finite_doubles(camera_position, 3)",
+    "!finite_floats(fog_color, 4)",
+    "!finite_floats(fog_range, 4)",
     "!std::isfinite(max_distance)",
     "Terrain draw parameters must contain only finite values",
 ]:
     if item not in source:
         raise SystemExit(f"FAIL: renderer must reject non-finite frame parameters: missing {item}")
 print("PASS: GLES2 terrain draw rejects NaN and infinity in matrices, camera, fog and distance")
+
+for item in [
+    "gles2_hud_runs_cover_vertices(frame.runs, frame.run_count, frame.vertex_count)",
+    "HUD draw runs must be ordered, non-overlapping and cover the complete vertex stream",
+]:
+    if item not in hud_source:
+        raise SystemExit(f"FAIL: native HUD must validate complete ordered run coverage: missing {item}")
+for item in [
+    "inline bool gles2_hud_runs_cover_vertices(",
+    "first != next_vertex",
+    "count > vertex_count - first",
+    "first % 3 != 0 || count % 3 != 0",
+    "return next_vertex == vertex_count;",
+]:
+    if item not in hud_runs:
+        raise SystemExit(f"FAIL: HUD run coverage validator is incomplete: missing {item}")
+for item in [
+    "gles2_hud_runs_cover_vertices(complete_hud_runs, 2, 12)",
+    "gles2_hud_runs_cover_vertices(gapped_hud_runs, 2, 12)",
+    "gles2_hud_runs_cover_vertices(overlapping_hud_runs, 2, 9)",
+    "gles2_hud_runs_cover_vertices(incomplete_hud_runs, 1, 9)",
+]:
+    if item not in (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lod_fade_test.cpp").read_text(encoding="utf-8"):
+        raise SystemExit(f"FAIL: native HUD run regression fixture is missing: {item}")
+print("PASS: native HUD rejects gaps, overlaps and incomplete triangle-run coverage before GL state changes")
 
 lightmap_start = source.index("bool Gles2TerrainRenderer::update_lightmap(")
 lightmap_end = source.index("void Gles2TerrainRenderer::draw_buffer_range(", lightmap_start)
@@ -1029,8 +1057,6 @@ for item in [
     "static_cast<double>(entry.first[1]) * kSectionSize",
     "static_cast<double>(entry.first[2]) * kSectionSize",
     "gles2_camera_relative_origin(world_origin, camera_position, relative_origin)",
-    "const double relative = world_origin[axis] - camera_position[axis]",
-    "static_cast<float>(relative)",
     "const float relative_camera[3] = {0.0f, 0.0f, 0.0f};",
     "double distance_squared",
     "gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)",
@@ -1040,10 +1066,20 @@ for item in [
         raise SystemExit(f"FAIL: terrain/LOD must use camera-relative clip coordinates: missing {item}")
 if source.count("gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)") != 2:
     raise SystemExit("FAIL: both near sections and far LOD tiles must cull in camera-relative space")
+if source.count("gles2_camera_relative_origin(world_origin, camera_position, relative_origin)") != 2:
+    raise SystemExit("FAIL: both near sections and far LOD tiles must validate f64 subtraction before narrowing to f32")
 if "gl_Position = u_mvp * vec4(world_position, 1.0);" in source:
     raise SystemExit("FAIL: absolute world-space terrain origin is still sent to a camera-relative view-projection matrix")
-if "inline bool gles2_camera_relative_origin(" not in (root / "gles2_mesh_bounds.h").read_text(encoding="utf-8"):
-    raise SystemExit("FAIL: checked f64 camera-relative origin helper is missing")
+for item in [
+    "inline bool gles2_camera_relative_origin(",
+    "const double relative = world_origin[axis] - camera_position[axis];",
+    "std::abs(relative) > static_cast<double>(std::numeric_limits<float>::max())",
+    "relative_origin[axis] = static_cast<float>(relative);",
+]:
+    if item not in mesh_bounds:
+        raise SystemExit(f"FAIL: checked f64 camera-relative origin helper is incomplete: missing {item}")
+if "LOD camera-relative origin is outside the finite GLES2 coordinate range" not in source:
+    raise SystemExit("FAIL: LOD must reject camera-relative origins that cannot be represented by GLES2 floats")
 if "const double large_world_origin[3] = {1600000000.0, 64.0, 1600000000.0}" not in native_host or "large_relative_origin[0] != 16.0f" not in native_host:
     raise SystemExit("FAIL: native smoke test must prove a 16-block offset survives large-world f64 subtraction")
 if "const double camera_position[3]" not in bridge_header or "const double camera_position[3]" not in bridge_source:

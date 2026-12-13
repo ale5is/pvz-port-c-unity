@@ -178,6 +178,13 @@ glyph patch rectangle and RGBA byte. Animated atlas patches appended by
 `prepare_animated` are intentionally allowed after the serialized base-patch
 prefix; the base prefix must still match exactly.
 
+The Rust ABI patch now exposes the field-35 writer as `encode_hud_batch` and
+adds a real writer→decoder round-trip test with 24 vertices, two differently
+sized RGBA glyph patches, a depth/scissor run, an additive run, and portal/time
+parameters. This exercises the nested arena writer's actual patch-pixel and
+record offsets rather than only a hand-built decoder fixture. The test is
+present in the host Rust test suite; it still needs execution in CI.
+
 Field 35 is now decoded into an owned `HudBatch` by
 `decode_hud_batch_payload` in `renderer-frame-v1-abi.py`. The decoder
 validates and copies the 36-byte vertex records, glyph patch headers and RGBA
@@ -194,6 +201,10 @@ now decodes field 35, rebinds it to the prepared atlas template, validates the
 result and passes the rebound frame to HUD initialization/draw. Thus the
 serialized Frame v1 batch—not the parallel pre-serialization HUD vertex/run/
 patch arrays—is the source of the submitted HUD geometry and glyph updates.
+The native HUD now also checks that the expanded run list is ordered,
+non-overlapping, triangle-aligned and covers every vertex exactly once before
+changing GL state. Regression fixtures cover valid coverage, gaps, overlaps,
+missing tails, empty runs, partial triangles and null run storage.
 
 This is still a **partial HUD migration**, not shader/material parity or a
 complete Game frame. HUD background blur remains explicitly rejected, and the
@@ -201,9 +212,26 @@ atlas textures, animated sprite resources and custom text-shader capability
 remain separate CPU assets. The partial Runtime entry point still has no live
 Game call site; Loading → Game stays blocked until Runtime implements the
 complete backend contract and all required world/UI passes exist. The patcher
-has an isolated idempotence test and Rust decoder/rebind tests; generated Rust
-still needs the Android ARMv7/API-22 compile path before it can be considered
-compile-verified.
+has an isolated idempotence test and Rust decoder/rebind/encoder-round-trip
+tests; generated Rust still needs the Android ARMv7/API-22 compile path before
+it can be considered compile-verified. The diagnostic host workflow now
+compiles and runs the native C++ camera-relative and HUD-run contract fixtures;
+that workflow result is still pending.
+
+## Camera-relative LOD range validation
+
+Near terrain sections already used `gles2_camera_relative_origin` to subtract
+the `f64` Frame camera before narrowing to GLES2 `f32`. Far LOD tiles had kept
+an inline cast, allowing an out-of-range difference to become infinity; the
+AABB helper deliberately fails open for invalid bounds, so that tile could
+then reach the draw list with invalid coordinates. LOD now uses the same
+checked helper and aborts the frame with an explicit error if its relative
+origin is non-finite or outside the `f32` range. The native regression fixture
+covers a large-world 16-block delta, a finite value beyond `f32`, `f64`
+subtraction overflow and NaN. The static terrain checker now follows the
+current `finite_floats`/`finite_doubles` implementation and verifies both
+near-section and LOD conversions. These checks have not yet been compiled in
+this local Windows environment.
 
 
 ## Frame v1 atlas rectangle validation (partial)

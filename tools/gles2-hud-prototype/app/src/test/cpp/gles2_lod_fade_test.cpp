@@ -1,9 +1,12 @@
 #include "gles2_lod_fade.h"
 #include "gles2_mesh_bounds.h"
+#include "gles2_hud_runs.h"
 
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 
 int main() {
     using Fade = pavo::Gles2LodFade;
@@ -145,5 +148,55 @@ int main() {
     assert(pavo::gles2_aabb_intersects_clip(identity, outside_origin, empty_bounds));
     assert(pavo::gles2_terrain_mesh_center_y(static_cast<const TestVertex*>(nullptr), 0,
            static_cast<const TestVertex*>(nullptr), 0, 8.0f) == 8.0f);
+
+    const double large_world_origin[3] = {1600000000.0, 64.0, 1600000000.0};
+    const double large_camera_position[3] = {1599999984.0, 64.0, 1600000000.0};
+    float relative_origin[3] = {};
+    assert(pavo::gles2_camera_relative_origin(
+        large_world_origin, large_camera_position, relative_origin));
+    assert(relative_origin[0] == 16.0f);
+    assert(relative_origin[1] == 0.0f);
+    assert(relative_origin[2] == 0.0f);
+
+    const double beyond_float_range[3] = {
+        static_cast<double>(std::numeric_limits<float>::max()) * 2.0, 0.0, 0.0
+    };
+    const double zero_camera[3] = {0.0, 0.0, 0.0};
+    assert(!pavo::gles2_camera_relative_origin(
+        beyond_float_range, zero_camera, relative_origin));
+
+    const double overflowing_origin[3] = {
+        std::numeric_limits<double>::max(), 0.0, 0.0
+    };
+    const double overflowing_camera[3] = {
+        -std::numeric_limits<double>::max(), 0.0, 0.0
+    };
+    assert(!pavo::gles2_camera_relative_origin(
+        overflowing_origin, overflowing_camera, relative_origin));
+
+    const double non_finite_origin[3] = {
+        std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0
+    };
+    assert(!pavo::gles2_camera_relative_origin(
+        non_finite_origin, zero_camera, relative_origin));
+
+    struct TestHudRun {
+        std::uint32_t first_vertex;
+        std::uint32_t vertex_count;
+    };
+    const TestHudRun complete_hud_runs[] = {{0, 6}, {6, 6}};
+    assert(pavo::gles2_hud_runs_cover_vertices(complete_hud_runs, 2, 12));
+    const TestHudRun gapped_hud_runs[] = {{0, 3}, {6, 6}};
+    assert(!pavo::gles2_hud_runs_cover_vertices(gapped_hud_runs, 2, 12));
+    const TestHudRun overlapping_hud_runs[] = {{0, 6}, {3, 6}};
+    assert(!pavo::gles2_hud_runs_cover_vertices(overlapping_hud_runs, 2, 9));
+    const TestHudRun incomplete_hud_runs[] = {{0, 6}};
+    assert(!pavo::gles2_hud_runs_cover_vertices(incomplete_hud_runs, 1, 9));
+    const TestHudRun empty_hud_run[] = {{0, 0}};
+    assert(!pavo::gles2_hud_runs_cover_vertices(empty_hud_run, 1, 0));
+    const TestHudRun partial_triangle_hud_run[] = {{0, 4}};
+    assert(!pavo::gles2_hud_runs_cover_vertices(partial_triangle_hud_run, 1, 4));
+    assert(!pavo::gles2_hud_runs_cover_vertices(
+        static_cast<const TestHudRun*>(nullptr), 1, 3));
     return 0;
 }
