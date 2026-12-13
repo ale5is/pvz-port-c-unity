@@ -64,10 +64,17 @@ for label, candidate, markers in [
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
     )),
+    ("Rust Frame v1 entity-wire decoding", android_build_patch, (
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
+        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
+        "frame_v1_read_f32(vertex, 40)",
+    )),
     ("Rust entity armor-glint routing", android_build_patch, (
         "overlay != 35 && overlay != 36",
         "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "frame.glint_alpha, frame.glint_ticks",
     )),
     ("renderer context-loss abandonment implementation", source, (
