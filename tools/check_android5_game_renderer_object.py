@@ -27,7 +27,7 @@ required = {
     "WGPU implements the section/layout operation": "Renderer::clear_sections(self, layout);" in game,
     "WGPU implements the LOD distance operation": "Renderer::lod_distance_capped(self, distance)" in game,
     "Both direct Game construction paths box the WGPU fallback": game.count("self.renderer = Some(Box::new(r));") == 2,
-    "The match-arm Game construction path also boxes the WGPU fallback": "Ok(r) => self.renderer = Some(Box::new(r))," in game,
+    "The match-arm Game construction path also boxes the WGPU fallback": "Ok(renderer) => self.renderer = Some(Box::new(renderer))," in game,
     "Loading handoff boxes the WGPU fallback": "game.renderer = Some(Box::new(renderer));" in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
