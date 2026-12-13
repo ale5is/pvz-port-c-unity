@@ -178,14 +178,32 @@ glyph patch rectangle and RGBA byte. Animated atlas patches appended by
 `prepare_animated` are intentionally allowed after the serialized base-patch
 prefix; the base prefix must still match exactly.
 
-This closes a data-divergence hole between the Frame v1 packet and the
-separately prepared HUD stream. It is **not** yet a decoder that constructs the
-GLES2 draw stream from field 35, does not replace the atlas/animation adapter,
-and does not complete the HUD shader/blend parity contract. The HUD pass and
-the complete Game Frame graph therefore remain partial; Loading → Game stays
-blocked. The patcher has an isolated idempotence test. Its generated Rust code
-still requires the full Android ARMv7/API-22 compile path before it can be
-considered compile-verified.
+Field 35 is now decoded into an owned `HudBatch` by
+`decode_hud_batch_payload` in `renderer-frame-v1-abi.py`. The decoder
+validates and copies the 36-byte vertex records, glyph patch headers and RGBA
+pixels, ordered blend/depth runs, End-portal parameters, glint/time values and
+blur boundary. It uses checked byte/count arithmetic and fallible reservations;
+malformed nested references, invalid tags, non-finite values and out-of-range
+runs fail before draw.
+
+`gles2-hud-adapter.py` adds `rebind_frame_v1`: it builds the GLES2 vertex
+and explicit run arrays from that decoded batch, owns the decoded base glyph
+pixels for the duration of the draw, and retains the prepared atlas-animation
+buffers and texture references from the template frame. The runtime patcher
+now decodes field 35, rebinds it to the prepared atlas template, validates the
+result and passes the rebound frame to HUD initialization/draw. Thus the
+serialized Frame v1 batch—not the parallel pre-serialization HUD vertex/run/
+patch arrays—is the source of the submitted HUD geometry and glyph updates.
+
+This is still a **partial HUD migration**, not shader/material parity or a
+complete Game frame. HUD background blur remains explicitly rejected, and the
+atlas textures, animated sprite resources and custom text-shader capability
+remain separate CPU assets. The partial Runtime entry point still has no live
+Game call site; Loading → Game stays blocked until Runtime implements the
+complete backend contract and all required world/UI passes exist. The patcher
+has an isolated idempotence test and Rust decoder/rebind tests; generated Rust
+still needs the Android ARMv7/API-22 compile path before it can be considered
+compile-verified.
 
 
 ## Frame v1 atlas rectangle validation (partial)
