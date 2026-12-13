@@ -247,7 +247,8 @@ const _: () = assert!(std::mem::size_of::<horizon_client_render::gles2_hud::Gles
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct HorizonTerrainVertex {    pub position: [f32; 3],
+pub(crate) struct HorizonTerrainVertex {
+    pub position: [f32; 3],
     pub uv: [u16; 2],
     pub layer: u16,
     pub light: u16,
@@ -496,7 +497,8 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 ],
                 atlas_scale: [
                     vertex.normal[2] as f32 / 127.0,
-                    vertex.normal[3] as f32 / 127.0,                ],
+                    vertex.normal[3] as f32 / 127.0,
+                ],
                 color: vertex.color.to_le_bytes(),
                 // This entity material pass does not consume the terrain emission
                 // byte. Entity emissive tier is packed independently in Vertex::layer.
@@ -745,7 +747,8 @@ mod entity_vertex_tests {
         let allocation = output.as_ptr();
         copy_entity_vertices_into(&source, &[], &mut output).unwrap();
         assert_eq!(output.len(), 6);
-        assert_eq!(output.as_ptr(), allocation);        copy_entity_vertices_into(&[], &[], &mut output).unwrap();
+        assert_eq!(output.as_ptr(), allocation);
+        copy_entity_vertices_into(&[], &[], &mut output).unwrap();
         assert!(output.is_empty());
         assert_eq!(output.as_ptr(), allocation);
         let invalid = [horizon_client_render::mesher::Vertex {
@@ -993,7 +996,8 @@ impl Backend {
         if pointer.is_null() {
             return "Native GLES2 operation failed without an error message".to_owned();
         }
-        unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()    }
+        unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+    }
 
     /// Bind the actual Frame v1 packet in the native consumer and compare
     /// every returned field view with Rust's descriptor before any GL mutation.
@@ -1241,7 +1245,8 @@ impl Backend {
         Ok(())
     }
 
-    pub(crate) fn draw_hud(        &mut self,
+    pub(crate) fn draw_hud(
+        &mut self,
         frame: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
         framebuffer_size: [u32; 2],
     ) -> Result<(), String> {
@@ -1739,7 +1744,8 @@ impl Runtime {
         } else {
             Err(format!(
                 "Stale GLES2 window work: expected generation {}, active generation {}",
-                expected.get(),                self.window_generation.active().get(),
+                expected.get(),
+                self.window_generation.active().get(),
             ))
         }
     }
@@ -1988,7 +1994,8 @@ impl Runtime {
         let cached = match self.cached_lods.get(&key) {
             Some(tile) => lod_recovery_bytes(tile)
                 .ok_or_else(|| "Existing Horizon LOD recovery-cache size overflow".to_owned())?,
-            None => 0,        };
+            None => 0,
+        };
         let retiring = match self.retiring_lods.get(&key) {
             Some((tile, _)) => lod_recovery_bytes(tile)
                 .ok_or_else(|| "Retiring Horizon LOD recovery-cache size overflow".to_owned())?,
@@ -2486,7 +2493,8 @@ impl Runtime {
         if let Some(pass) = unsupported {
             return Err(format!("GLES2 partial frame cannot render {pass} yet"));
         }
-        // Serialize and validate the exact upstream Frame before the back buffer is cleared.        // The native validator borrows this packet synchronously and retains no Rust pointers.
+        // Serialize and validate the exact upstream Frame before the back buffer is cleared.
+        // The native validator borrows this packet synchronously and retains no Rust pointers.
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         self.ensure_context_current()?;
@@ -2735,7 +2743,8 @@ impl Runtime {
             .ok_or_else(|| "Animated GLES2 atlas layer size overflow".to_owned())?;
         if rgba.len() != expected_layer_bytes {
             return Err("Animated GLES2 atlas layer must contain exactly sprite_size × sprite_size × 4 RGBA bytes".to_owned());
-        }        let previous_layer_bytes = assets.animated_layers.get(&layer).map_or(0, |pixels| pixels.len());
+        }
+        let previous_layer_bytes = assets.animated_layers.get(&layer).map_or(0, |pixels| pixels.len());
         let next_asset_bytes = asset_recovery_bytes(assets)
             .and_then(|used| used.checked_sub(previous_layer_bytes))
             .and_then(|used| used.checked_add(rgba.len()))
