@@ -351,6 +351,7 @@ int main() {
     assert(!view.read_array_element_typed(
         FrameFieldId::DynamicLights, kExpectedValueTypes[61], 0u,
         &dynamic_light, &dynamic_light_count));
+    assert(dynamic_light_count == 1u);
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
