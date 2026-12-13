@@ -4884,3 +4884,76 @@ failed the C++ fixture with a segmentation fault in the large aggregate
 payload test. The two-pass fix is now in source; the next native workflow
 must pass the full descriptor/finite/composite fixture before this ordering
 correction is considered verified.
+
+
+## 75. Final finite-validator verification and audit handoff status (2026-12-13)
+
+### 75.1 Final CI results on the finite-span/two-pass correction
+
+The latest code/schema head used for verification is
+`91c48ac412853e2b2f6df5b3122f837079517ac7`.
+
+- Native renderer run #708, ID `49051301434`: **success**. It passed
+  schema/ABI metadata verification, Android NDK ARMv7 native configuration,
+  native GLES2 C++ compilation, GLSL ES 1.00 compilation, renderer ABI and
+  texture checks, HUD allocation limits, terrain shader contract, the
+  complete Frame v1 native ABI/finite-span/fail-closed test executable,
+  armor-glint tests and LOD fade tests. This includes the two-pass
+  aggregate-before-payload-read correction.
+- Android 5 diagnostic/audit run #1400, ID `49051301444`: audit-closure
+  **success**. It passed static inventory integrity, exact pinned upstream
+  Frame field/type verification, all 24 runtime WGSL entry points/bindings,
+  core shader interfaces, native Frame ABI metadata, and the Rust Frame v1
+  patcher host compile/unit tests, including the finite-span tests and
+  schema/C++ table parity checker.
+- The separate `armv7-api22` job in #1400 was **skipped**. The Rust encoder
+  and full Horizon cdylib therefore still lack target ARMv7/API22
+  cross-compile evidence. The native C++ GLES2 library did compile for
+  ARMv7 in #708.
+
+### 75.2 Audit deliverables closed
+
+For the inspected pinned source revision, the audit now provides the
+handoff specification required to implement the port as one coordinated
+migration rather than piecemeal renderer-call substitutions:
+
+- pinned upstream revision and exact Game/Launcher/renderer source ownership;
+- 71-field Frame v1 schema, field IDs/types/strides, composite layouts,
+  finite spans, Rust/C++ ABI/error parity and validation order;
+- all 24 runtime WGSL entry points and bindings, core shader interfaces,
+  terrain/HUD/entity shader contracts, texture and render-target policy;
+- Game/Loading/Launcher call-site map and backend ownership/handoff contract;
+- EGL thread ownership, surface/context generations, suspend/resume and
+  context-loss recovery requirements;
+- terrain streaming, LOD scheduling, mesh ownership/retry and visibility
+  contracts;
+- atlas, fonts, HUD, entities/material groups, world passes, weather,
+  fluids, hand, screen effects and resource-pack lifecycle replacement units;
+- memory/allocation limits, capability negotiation and explicit
+  fail-closed behavior for unsupported stages;
+- ordered implementation units, dependency relationships, source patcher
+  locations, negative/positive fixture requirements and acceptance gates.
+
+The detailed one-pass contract is in §39 and the source-level replacement
+maps and later corrections throughout this document. No architecture choice
+for the inspected scope is intentionally deferred to the integration step.
+
+### 75.3 What this closure does not claim
+
+**The audit specification is closed; the GLES2 gameplay migration is not.**
+The following are implementation/acceptance work, not missing source
+inventory:
+
+1. implement the native Frame consumer and complete pass graph;
+2. finish all vanilla world/entity/material/HUD/resource passes and connect
+   them to the live Game frame and streaming lifecycle;
+3. transfer one EGL Runtime from Loading to Game and remove the fail-closed
+   guard only after the complete feature matrix passes;
+4. run the manual ARMv7/API22 Rust encoder + Horizon cdylib cross-compile;
+5. validate gameplay on a Philips QM152E or representative Mali-450/API22
+   device with measured memory and rendering evidence.
+
+No playable APK was built or claimed. No device result is inferred from CI.
+The audit can now serve as the single implementation handoff, but the
+existing Loading → Game fail-closed guard must remain until all five
+implementation/acceptance gates pass.
