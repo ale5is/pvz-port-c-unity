@@ -4674,3 +4674,39 @@ all entity/material groups, complete HUD/resource-pack lifecycle, and one
 event-thread EGL owner spanning Launcher → Loading → Game. The audit does
 not authorize removing the fail-closed guard or claiming a playable
 Android 5.1 build.
+
+
+## 72. Finite-span schema integrity checker added (2026-12-13)
+
+A machine-checkable schema gate was added to
+`tools/check_android5_frame_v1_abi_patch.py` in commit
+`f646c8aecc477d8f59880212dae964988f191852`.
+
+It now reads the canonical JSON schema and checks:
+
+- every expected top-level float-bearing field is represented exactly once;
+- nested composite fields and the separately validated screen-quad field
+  are not accidentally duplicated in the flat span table;
+- every field ID exists in the 71-field schema;
+- every span's stride matches the field's wire type;
+- optional, scalar and repeated-array modes match the field's schema;
+- scalar kind, positive width, alignment-to-scalar-width and byte bounds
+  are valid.
+
+A direct validation of the committed JSON metadata found 47 finite-span
+field entries, no missing or extra IDs, and no out-of-bounds spans. This
+checks the metadata only. It does not prove the Python checker itself has
+passed CI, because no workflow run was returned for the checker-only
+commit, and it does not prove that either runtime validator consumes the
+table.
+
+### Remaining finite-validation work after this checker
+
+1. Make `renderer-frame-v1-abi.py` validate and emit the schema spans.
+2. Add the Rust scanner to both `FrameArena::new` and borrowed
+   `validate_frame`, with the same typed `NonFinite` result.
+3. Add C++ span descriptors and an unaligned-safe F32/F64 scanner.
+4. Refactor nested C++ validators to preserve typed errors rather than
+   collapsing non-finite input into `InvalidCount`.
+5. Add shared malformed-packet fixtures and run native tests plus the
+   explicit ARMv7/API22 cross-compile.
