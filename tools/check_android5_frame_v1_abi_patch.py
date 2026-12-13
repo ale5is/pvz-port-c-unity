@@ -14,6 +14,10 @@ schema = json.loads(schema_path.read_text(encoding="utf-8"))
 finite = schema.get("finite_validation", {}).get("fields")
 if not isinstance(finite, dict):
     raise SystemExit("Frame v1 schema is missing finite_validation.fields")
+if finite.get("error_code") != "NonFinite" or finite.get("error_ordinal") != 16:
+    raise SystemExit("Frame v1 schema NonFinite error code/ordinal mismatch")
+if finite.get("scalar_encoding") != "little-endian IEEE-754 F32/F64":
+    raise SystemExit("Frame v1 finite scalar encoding is not canonical little-endian IEEE-754")
 stride_by_type = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
     "F32X2": 8, "F32X3": 12, "F32X4": 16, "F32X8": 32, "F32X16": 64,
