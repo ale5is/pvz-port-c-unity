@@ -4051,3 +4051,20 @@ renderer. The ARMv7/API-22 job again requires an explicit manual
 `workflow_dispatch` with `run_validation=true`; diagnostic APK preparation,
 packaging and upload remain additionally gated by `build_diagnostic_apk`.
 No gate was removed and no diagnostic APK was produced.
+
+
+## 63. Runtime now exercises the source Frame v1 encoder before clearing
+
+The partial GLES2 Runtime now obtains the current EGL drawable size, converts
+the active 64-bit window generation to the ABI's checked 32-bit generation,
+increments a monotonic frame sequence, encodes all 71 source Frame fields,
+and synchronously calls the native `validate_frame_v1` entry point before
+`begin_frame` clears the surface. The packet remains alive for the complete
+native validation call and is then dropped; native code retains no Rust
+pointers. Post-effect root token is zero because the current partial path
+rejects post effects before reaching the encoder.
+
+This connects the encoder to the real Android frame path and makes malformed
+or unsupported serialized data fail before presentation. It is still only
+validation, not a native frame consumer or complete pass graph. The
+fail-closed unsupported-pass guard remains in place.
