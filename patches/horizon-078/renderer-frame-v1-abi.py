@@ -786,16 +786,9 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     header[72..76].copy_from_slice(&hud.glint_alpha.to_le_bytes());
     header[76..80].copy_from_slice(&hud.game_time.to_le_bytes());
     header[80..84].copy_from_slice(&hud.blur_at.to_le_bytes());
-    // Rebuild the arena with the final header; nested offsets are relative to byte zero.
-    let mut final_arena = NestedArenaBuilder::with_header(&header)?;
-    let nested = arena.finish();
-    final_arena.append_slice(&nested[84..], ((nested.len() - 84) / 8) as u32, 8, 0)
-        .or_else(|_| {{
-            let mut raw = NestedArenaBuilder::with_header(&header)?;
-            raw.append_bytes_ref(&nested[84..])?;
-            Ok(NestedSliceV1 {{ offset: 84, element_count: (nested.len() - 84) as u32, element_stride: 1, element_type: 0 }})
-        }})?;
-    Ok(final_arena.finish())
+    let mut out = arena.finish();
+    out[..84].copy_from_slice(&header);
+    Ok(out)
 }}
 
 #[cfg(target_os = "android")]
@@ -823,8 +816,8 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     for (i, x) in input.color.iter().enumerate() {{
         header[72 + i * 4..76 + i * 4].copy_from_slice(&x.to_le_bytes());
     }}
-    let mut out = header.to_vec();
-    out.extend_from_slice(&bitmap_bytes);
+    let mut out = arena.finish();
+    out[..88].copy_from_slice(&header);
     Ok((1, out))
 }}
 
@@ -841,8 +834,8 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
     write_nested_ref(&mut header, 0, bolt_ref);
     header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
     header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
-    let mut out = header.to_vec();
-    out.extend_from_slice(&arena.finish()[16..]);
+    let mut out = arena.finish();
+    out[..16].copy_from_slice(&header);
     Ok(out)
 }}
 
@@ -868,8 +861,8 @@ fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8
     }}
     header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
     write_nested_ref(&mut header, 356, side_ref);
-    let mut out = header.to_vec();
-    out.extend_from_slice(&side_bytes);
+    let mut out = arena.finish();
+    out[..364].copy_from_slice(&header);
     Ok((1, out))
 }}
 
@@ -898,8 +891,8 @@ fn encode_post_effects(
     }}
     header[44..48].copy_from_slice(&request.globals.game_time.to_le_bytes());
     header[48..52].copy_from_slice(&(u32::from(request.globals.use_rgss)).to_le_bytes());
-    let mut out = header.to_vec();
-    out.extend_from_slice(&arena.finish()[52..]);
+    let mut out = arena.finish();
+    out[..52].copy_from_slice(&header);
     Ok(out)
 }}
 
@@ -959,12 +952,12 @@ pub fn encode_frame(
     fields.push(OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?);
     fields.push(OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?);
     fields.push(OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?);
-    let fog_bytes = frame.fog.map(|fog| {
+    let fog_bytes = frame.fog.as_ref().map(|fog| {{
         let mut out = Vec::with_capacity(40);
         for x in fog.color { out.extend_from_slice(&x.to_le_bytes()); }
         for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] { out.extend_from_slice(&x.to_le_bytes()); }
         out
-    }).unwrap_or_default();
+    }}).unwrap_or_default();
     fields.push(OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?);
     fields.push(OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?);
     // 29..34 outlines and debug geometry
