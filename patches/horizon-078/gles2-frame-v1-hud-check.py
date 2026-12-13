@@ -12,9 +12,11 @@ if not native.is_file() or not runtime.is_file():
     raise SystemExit("Native GLES2 backend must be installed before the Frame v1 HUD consumer")
 
 def once(source: str, old: str, new: str, label: str) -> str:
-    count = source.count(old)
-    if count == 0 and new in source:
+    if new in source:
+        if source.count(new) != 1:
+            raise SystemExit(f"{label}: duplicate installed block")
         return source
+    count = source.count(old)
     if count != 1:
         raise SystemExit(f"{label}: expected one insertion anchor, found {count}")
     return source.replace(old, new, 1)
