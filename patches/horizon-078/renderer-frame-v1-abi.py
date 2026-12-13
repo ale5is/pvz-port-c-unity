@@ -901,7 +901,7 @@ mod tests {{
         assert_eq!(slice.offset, 8);
         assert_eq!(slice.element_count, 2);
         assert_eq!(slice.element_stride, 8);
-        let string_offset = nested.append_utf8("pavo").unwrap();
+        let string_offset = nested.append_utf8_length_prefixed("pavo").unwrap();
         assert_eq!(string_offset % 8, 0);
         let bytes = nested.finish();
         assert_eq!(&bytes[string_offset as usize..string_offset as usize + 4], &4u32.to_le_bytes());
