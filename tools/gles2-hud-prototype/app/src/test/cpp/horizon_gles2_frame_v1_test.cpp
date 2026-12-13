@@ -89,6 +89,12 @@ int main() {
     assert(view.read_composite(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_arena, &hud_arena_bytes));
     assert(hud_arena == hud_payload && hud_arena_bytes == kExpectedStrides[35u] + 40u);
+    HudBatchV1 hud_header{};
+    assert(view.read_composite_header(
+        FrameFieldId::Hud, kExpectedValueTypes[35], &hud_header));
+    assert(hud_header.vertices.offset == 0u && hud_header.vertices.element_count == 0u);
+    assert(!view.read_composite_header(
+        FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_header));
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
     const std::uint8_t* nested_vertices = nullptr;
