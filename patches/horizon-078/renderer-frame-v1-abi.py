@@ -1271,7 +1271,6 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
     let patch_bytes = hud_v1_nested(bytes, 20, 24)?;
     let expected_patch_bytes = patch_count.checked_mul(24).ok_or(FrameError::FieldTooLarge)?;
     if patch_bytes.len() != expected_patch_bytes {{ return Err(FrameError::InvalidStride); }}
-    hud_v1_track_span(bytes.len(), &mut last_nested_end, patch_offset, expected_patch_bytes)?;
     let mut patches = Vec::new();
     patches.try_reserve_exact(patch_count).map_err(|_| FrameError::FieldTooLarge)?;
     let mut total_patch_rgba_bytes = 0usize;
@@ -1304,6 +1303,7 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
             x, y, width: patch_width, height: patch_height, rgba,
         }});
     }}
+    hud_v1_track_span(bytes.len(), &mut last_nested_end, patch_offset, expected_patch_bytes)?;
 
     let run_count = hud_v1_read_u32(bytes, 32)? as usize;
     let run_offset = hud_v1_read_u32(bytes, 28)? as usize;
@@ -1557,7 +1557,7 @@ mod tests {{
         hud_v1_put_f32(&mut bytes, 8, 1.0);
         hud_v1_put_f32(&mut bytes, 12, 320.0);
         hud_v1_put_f32(&mut bytes, 16, 240.0);
-        hud_v1_put_u32(&mut bytes, 20, 128);
+        hud_v1_put_u32(&mut bytes, 20, 136);
         hud_v1_put_u32(&mut bytes, 24, 1);
         hud_v1_put_u32(&mut bytes, 28, 160);
         hud_v1_put_u32(&mut bytes, 32, 1);
@@ -1580,11 +1580,11 @@ mod tests {{
         hud_v1_put_u32(&mut bytes, vertex + 16, 0x4433_2211);
         hud_v1_put_u32(&mut bytes, vertex + 32, 1);
 
-        let patch = 128;
-        for (offset, value) in [(0, 1), (4, 2), (8, 1), (12, 1), (16, 152), (20, 4)] {{
+        let patch = 136;
+        for (offset, value) in [(0, 1), (4, 2), (8, 1), (12, 1), (16, 128), (20, 4)] {{
             hud_v1_put_u32(&mut bytes, patch + offset, value);
         }}
-        bytes[152..156].copy_from_slice(&[9, 8, 7, 6]);
+        bytes[128..132].copy_from_slice(&[9, 8, 7, 6]);
 
         let run = 160;
         hud_v1_put_u32(&mut bytes, run, 0);
@@ -1620,7 +1620,7 @@ mod tests {{
         hud_v1_put_f32(&mut overlapping, 8, 1.0);
         hud_v1_put_f32(&mut overlapping, 12, 320.0);
         hud_v1_put_f32(&mut overlapping, 16, 240.0);
-        hud_v1_put_u32(&mut overlapping, 20, 128);
+        hud_v1_put_u32(&mut overlapping, 20, 136);
         hud_v1_put_u32(&mut overlapping, 24, 1);
         hud_v1_put_u32(&mut overlapping, 28, 160);
         hud_v1_put_u32(&mut overlapping, 32, 1);
@@ -1628,7 +1628,7 @@ mod tests {{
         hud_v1_put_f32(&mut overlapping, 44, 0.5);
         hud_v1_put_f32(&mut overlapping, 48, 0.5);
         for (offset, value) in [(0, 1), (4, 2), (8, 1), (12, 1), (16, 112), (20, 4)] {{
-            hud_v1_put_u32(&mut overlapping, 128 + offset, value);
+            hud_v1_put_u32(&mut overlapping, 136 + offset, value);
         }}
         hud_v1_put_u32(&mut overlapping, 160, 0);
         hud_v1_put_u32(&mut overlapping, 164, 1);
@@ -1636,9 +1636,9 @@ mod tests {{
         assert!(matches!(decode_hud_batch_payload(&overlapping), Err(FrameError::MisalignedPayload)));
 
         let mut over_budget = overlapping.clone();
-        hud_v1_put_u32(&mut over_budget, 128 + 16, 184);
-        hud_v1_put_u32(&mut over_budget, 128 + 12, 3_000_000);
-        hud_v1_put_u32(&mut over_budget, 128 + 20, 12_000_000);
+        hud_v1_put_u32(&mut over_budget, 136 + 16, 184);
+        hud_v1_put_u32(&mut over_budget, 136 + 12, 3_000_000);
+        hud_v1_put_u32(&mut over_budget, 136 + 20, 12_000_000);
         assert!(matches!(decode_hud_batch_payload(&over_budget), Err(FrameError::FieldTooLarge)));
 
         let mut too_many_patches = overlapping;
