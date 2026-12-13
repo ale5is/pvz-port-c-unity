@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert first_native.count("frame_v1_hud_nested(bytes, 0, 36)?") == 1
     assert first_native.count("frame_v1_hud_nested(bytes, 28, 28)?") == 1
     assert first_native.count("frame_v1_hud_nested(bytes, 20, 24)?") == 1
-    assert "hud.runs.iter().filter(|run| run.blend != 0)" in first_native
+    assert "hud.wire_blends.iter().enumerate()" in first_native
     assert "frame_v1_hud_read_u32(vertices, at + 32)? != expected_text" in first_native
     assert "serialized_end > vertex_count as u32" in first_native
     assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native

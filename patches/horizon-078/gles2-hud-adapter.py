@@ -83,6 +83,8 @@ pub struct Gles2HudFrame<'a> {
     pub glint_armor_rgba: &'a [u8],
     pub vertices: Vec<Gles2HudVertex>,
     pub runs: Vec<Gles2DrawRun>,
+    /// Exact explicit HudBatch::blends entries serialized into Frame v1.
+    pub wire_blends: Vec<Gles2DrawRun>,
     pub patches: Vec<Gles2HudPatch>,
     /// New animation states are committed only after native atlas patch upload succeeds.
     pub animation_states: Vec<(usize, (usize, usize, u32))>,
@@ -150,6 +152,9 @@ pub fn prepare_animated<'a>(
         .into_iter()
         .map(|(range, mode)| convert_blend(mode, range))
         .collect();
+    let wire_blends = batch.blends.iter()
+        .map(|(range, mode)| convert_blend(*mode, range.clone()))
+        .collect();
 
     let mut animation_pixels = Vec::with_capacity(atlas.sprite_animations.len());
     let mut animation_states = Vec::with_capacity(atlas.sprite_animations.len());
@@ -209,6 +214,7 @@ pub fn prepare_animated<'a>(
         glint_armor_rgba: &atlas.glint_armor.0,
         vertices,
         runs,
+        wire_blends,
         patches,
         animation_states,
         _animation_pixels: animation_pixels,
@@ -290,6 +296,8 @@ mod tests {
             blend: 2,
             scissor_top_left: [0; 4],
         });
+        assert_eq!(frame.wire_blends.len(), 1);
+        assert_eq!(frame.wire_blends[0].blend, 2);
     }
 
     #[test]

@@ -132,14 +132,13 @@ pub(crate) fn validate_frame_v1_hud_payload(
     let run_count = frame_v1_hud_read_u32(bytes, 32)? as usize;
     // Horizon stores only non-Alpha overrides in HudBatch::blends. The GLES2
     // adapter expands the gaps into explicit Alpha runs for drawing.
-    let explicit_runs: Vec<_> = hud.runs.iter().filter(|run| run.blend != 0).collect();
     let expected_run_bytes = run_count.checked_mul(28)
         .ok_or_else(|| "Frame v1 HUD run byte count overflow".to_owned())?;
-    if run_count != explicit_runs.len() || runs.len() != expected_run_bytes {
-        return Err("Frame v1 HUD explicit blend-run count differs from the submitted GLES2 batch".to_owned());
+    if run_count != hud.wire_blends.len() || runs.len() != expected_run_bytes {
+        return Err("Frame v1 HUD serialized blend-run count differs from the submitted batch".to_owned());
     }
     let mut previous_run_end = 0u32;
-    for (index, run) in explicit_runs.into_iter().enumerate() {
+    for (index, run) in hud.wire_blends.iter().enumerate() {
         let at = index * 28;
         let serialized_start = frame_v1_hud_read_u32(runs, at)?;
         let serialized_end = frame_v1_hud_read_u32(runs, at + 4)?;
