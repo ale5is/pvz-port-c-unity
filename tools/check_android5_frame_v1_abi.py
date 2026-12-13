@@ -45,6 +45,15 @@ def main() -> None:
         raise SystemExit("native composite payload IDs differ from wire schema")
     if any(f"numeric_id == {field_id}u" not in header for field_id in composite_ids):
         raise SystemExit("native composite view access differs from wire schema")
+    native_dispatch = re.search(
+        r"inline bool validate_composite_payload\\(.*?\\) noexcept \\{(.*?)\\n\\}",
+        header, re.S
+    )
+    if not native_dispatch:
+        raise SystemExit("native composite validator dispatch is missing")
+    dispatch_ids = [int(value) for value in re.findall(r"case (\\d+):", native_dispatch.group(1))]
+    if dispatch_ids != composite_ids:
+        raise SystemExit("native composite validator dispatch differs from wire schema")
     nested = schema.get("nested_slice_layout", {})
     if nested.get("size_armv7") != 8 or nested.get("align_armv7") != 4:
         raise SystemExit("NestedSliceRefV1 must be an 8-byte ARMv7 wire header")
