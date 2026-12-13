@@ -16,6 +16,7 @@ WGSL_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
 WGSL_CORE_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-core-interface.json"
 WIRE_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
+WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 
 REQUIRED_SECTIONS = [
     "## 15. Concrete Game and Android Launcher WGPU escape-hatch inventory",
@@ -145,6 +146,10 @@ def fail(message: str) -> None:
     raise SystemExit(f"Android 5 GLES2 audit inventory integrity: FAIL: {message}")
 
 def main() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    manual_armv7_gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
+    if manual_armv7_gate not in workflow or "[armv7-validation]" in workflow:
+        fail("ARMv7/API-22 compilation must remain behind explicit workflow_dispatch validation")
     if not AUDIT.is_file():
         fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
     document = AUDIT.read_text(encoding="utf-8")
