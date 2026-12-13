@@ -11,7 +11,7 @@ hud_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer
 checks = {
     "CPU adapter samples the pinned SpriteAnimation blend": "animation.blend(tick)" in adapter,
     "CPU adapter resizes animation frames to atlas rectangle dimensions": "animation.resized_pixels(blend.frame, width, height)" in adapter and "animation.resized_pixels(blend.next, width, height)" in adapter,
-    "Interpolated pixels use WGPU's rounded thousandth equation": "((u32::from(a) * (1000 - millis) + u32::from(b) * millis + 500) / 1000)" in adapter,
+    "Interpolated pixels use WGPU's rounded thousandth equation": "((u32::from(*a) * (1000 - millis) + u32::from(b) * millis + 500) / 1000)" in adapter,
     "Interpolation reuses the current-frame allocation instead of collecting a third pixel buffer": "blend_animation_pixels(&mut pixels, &next, blend.millis);" in adapter and "fn blend_animation_pixels(current: &mut [u8], next: &[u8], millis: u32)" in adapter,
     "Animation patches target the original atlas rectangle": "(rect.u0 * atlas.width as f32).round() as u32" in adapter and "(rect.v0 * atlas.height as f32).round() as u32" in adapter,
     "Frame owns animated pixel allocations referenced by raw patch pointers": "_animation_pixels: Vec<(crate::hud::Rect, Vec<u8>)>" in adapter and "_animation_pixels: animation_pixels" in adapter,
