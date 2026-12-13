@@ -1312,6 +1312,40 @@ mod tests {{
     }}
 
     #[test]
+    fn nested_composite_and_screen_validators_preserve_nonfinite_error() {{
+        let mut hud = vec![0u8; 84];
+        hud[8..12].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_hud_arena(&hud), Err(FrameError::NonFinite));
+
+        let mut clouds = vec![0u8; 89];
+        clouds[0..4].copy_from_slice(&1u32.to_le_bytes());
+        clouds[4..8].copy_from_slice(&1u32.to_le_bytes());
+        clouds[8..12].copy_from_slice(&88u32.to_le_bytes());
+        clouds[12..16].copy_from_slice(&1u32.to_le_bytes());
+        clouds[88] = 1;
+        clouds[16..20].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_clouds_arena(&clouds), Err(FrameError::NonFinite));
+
+        let mut lightning = vec![0u8; 48];
+        lightning[0..4].copy_from_slice(&16u32.to_le_bytes());
+        lightning[4..8].copy_from_slice(&1u32.to_le_bytes());
+        lightning[16..24].copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_lightning_arena(&lightning), Err(FrameError::NonFinite));
+
+        let mut border = vec![0u8; 364];
+        border[0..4].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_border_arena(&border), Err(FrameError::NonFinite));
+
+        let mut post = vec![0u8; 52];
+        post[12..16].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_post_arena(&post), Err(FrameError::NonFinite));
+
+        let mut screen = vec![0u8; 200];
+        screen[0..4].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_screen_quads(&screen), Err(FrameError::NonFinite));
+    }}
+
+    #[test]
     fn finite_span_scanner_handles_repeated_and_empty_optional_records() {{
         let stride = FIELD_STRIDES[38] as usize;
         let mut repeated = vec![0u8; stride * 3];
