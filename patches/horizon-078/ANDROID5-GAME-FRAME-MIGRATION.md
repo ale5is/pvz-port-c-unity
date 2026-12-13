@@ -159,3 +159,30 @@ handoff because Game does not yet own a complete GLES2 frame backend. The
 upstream Game still contains WGPU-specific renderer ownership, frame
 preparation, streaming metadata and render services. No full Game pass graph,
 EGL Game handoff, final build or TV gameplay validation is claimed.
+
+
+## Frame v1 HUD consistency gate (partial)
+
+The patcher `gles2-frame-v1-hud-check.py` runs after
+`gles2-native-build.py` in the Android diagnostic pipeline. It installs
+`validate_frame_v1_hud_payload` into the native Rust bridge and calls it
+immediately after the native Frame v1 field table has been validated, before
+any framebuffer clear or GL resource mutation.
+
+For field 35 (`HUD_BATCH_V1`), this gate checks the composite descriptor,
+nested-reference alignment and bounds, checked byte-count arithmetic, and
+exact equality between the serialized Frame payload and the live
+`Gles2HudFrame` that will be submitted: dimensions/scale, portal parameters,
+glint/time/blur values, every vertex, every blend/scissor run, and every base
+glyph patch rectangle and RGBA byte. Animated atlas patches appended by
+`prepare_animated` are intentionally allowed after the serialized base-patch
+prefix; the base prefix must still match exactly.
+
+This closes a data-divergence hole between the Frame v1 packet and the
+separately prepared HUD stream. It is **not** yet a decoder that constructs the
+GLES2 draw stream from field 35, does not replace the atlas/animation adapter,
+and does not complete the HUD shader/blend parity contract. The HUD pass and
+the complete Game Frame graph therefore remain partial; Loading → Game stays
+blocked. The patcher has an isolated idempotence test. Its generated Rust code
+still requires the full Android ARMv7/API-22 compile path before it can be
+considered compile-verified.
