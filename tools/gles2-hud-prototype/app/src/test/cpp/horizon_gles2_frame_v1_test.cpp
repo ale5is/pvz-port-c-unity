@@ -184,16 +184,29 @@ int main() {
     fields[38].payload.element_count = 4u;
     fields[38].payload.payload_bytes = kExpectedStrides[39u] * 4u;
     fields[38].payload.data = payload;
+    std::memcpy(payload, &nan32, sizeof(nan32));
+    auto entity_nonfinite = validate_frame(&frame, 9u);
+    assert(entity_nonfinite.error == FrameError::NonFinite && entity_nonfinite.field_id == 39u);
+    std::memset(payload, 0, sizeof(payload));
     assert(validate_frame(&frame, 9u));
-    fields[41].payload.data = weather_payload;
-    fields[41].payload.element_count = 1u;
-    fields[41].payload.payload_bytes = kExpectedStrides[42u];
-    std::memcpy(weather_payload + 4u, &nan32, sizeof(nan32));
+
+    // Isolate weather from the other quad arrays to verify its own finite scan.
+    fields[38].payload.element_count = 0u;
+    fields[38].payload.payload_bytes = 0u;
+    fields[38].payload.data = nullptr;
+    fields[39].payload.element_count = 0u;
+    fields[39].payload.payload_bytes = 0u;
+    fields[39].payload.data = nullptr;
+    std::memcpy(payload + 4u, &nan32, sizeof(nan32));
     auto weather_result = validate_frame(&frame, 9u);
-    assert(weather_result.error == FrameError::InvalidCount && weather_result.field_id == 42u);
-    fields[41].payload.element_count = 4u;
-    fields[41].payload.payload_bytes = kExpectedStrides[42u] * 4u;
-    fields[41].payload.data = payload;
+    assert(weather_result.error == FrameError::NonFinite && weather_result.field_id == 42u);
+    std::memset(payload, 0, sizeof(payload));
+    fields[38].payload.element_count = 4u;
+    fields[38].payload.payload_bytes = kExpectedStrides[39u] * 4u;
+    fields[38].payload.data = payload;
+    fields[39].payload.element_count = 4u;
+    fields[39].payload.payload_bytes = kExpectedStrides[40u] * 4u;
+    fields[39].payload.data = payload;
     assert(validate_frame(&frame, 9u));
     std::memset(entity_payload, 0, sizeof(entity_payload));
     std::memset(weather_payload, 0, sizeof(weather_payload));
