@@ -1014,7 +1014,7 @@ pub fn encode_frame(
         let mut out = matrix.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         out.extend_from_slice(&brightness.to_le_bytes()); out
     }}).unwrap_or_default();
-    fields.push(OwnedFrameField::new(53, u32::from(frame.stars.is_some()), star_bytes)?);
+    fields.push(OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)?);
     bytes.clear(); for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
     fields.push(OwnedFrameField::new(54, frame.hand.len() as u32, std::mem::take(&mut bytes))?);
     fields.push(OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?);
