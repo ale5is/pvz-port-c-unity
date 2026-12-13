@@ -4505,7 +4505,7 @@ The byte-offset investigation is now complete and the exact finite-span
 replacement map is specified. The following are still open implementation
 gates, not missing audit prose:
 
-- schema metadata and generated Rust/C++ finite-span tables;
+- generated Rust/C++ finite-span tables and scanner integration; the schema metadata itself is now committed, but not yet consumed by either validator;
 - matching `NonFinite` errors and unaligned-safe scanners;
 - Rust/native shared malformed fixture matrix and pre-GL side-effect proof;
 - actual ARMv7/API22 Rust encoder and full cdylib cross-compile;
@@ -4630,3 +4630,43 @@ changing only C++ does not secure `FrameArena::new`. All three layers
 and the paired fixture corpus must land and pass together before the Frame
 ABI can be frozen. The native Frame consumer, full pass graph, Game owner
 transfer and device acceptance remain separate blockers after that.
+
+
+## 71. Latest schema metadata and CI recheck (2026-12-13)
+
+### 71.1 Schema metadata commit
+
+The finite-span map from §69.2 is now stored in the canonical schema file:
+
+- File: `patches/horizon-078/android5-frame-v1-wire-schema.json`
+- Commit: `768e4f3cbde1f19894fc9fe80d1ff30c989c84f8`
+- Added `finite_validation.fields` keyed by field ID, with element stride,
+  repeat mode and explicit F32/F64 byte ranges.
+- This is metadata only. The Rust generator and C++ validator do not yet
+  consume the table; no new finite-scan behavior is claimed.
+
+### 71.2 CI evidence for the schema commit
+
+- Native renderer run #657, ID `49049965064`: the schema metadata check
+  passed and native ARMv7 configuration passed. At the latest poll, native
+  C++ compilation was still in progress; no final result is claimed.
+- Android 5 API-22 diagnostic run #1359, ID `49049965168`: audit-closure
+  succeeded, including the static inventory, exact pinned Frame types,
+  WGSL inventory, shader interfaces, Frame ABI metadata and patcher
+  idempotence. Its separate `armv7-api22` job was skipped. This is not an
+  ARMv7 Rust/cdylib cross-compile.
+
+### 71.3 Current branch and honest closure boundary
+
+The schema change and the audit implementation-seam addendum are committed
+on `port/android-5-low-end`. The next concrete finite-validation code work
+is still the paired Rust/C++ scanner, typed `NonFinite` propagation and
+malformed-packet fixtures described in §§69–70. No source code has yet
+implemented those scanners.
+
+The broader migration remains blocked independently by the native Frame
+consumer, complete render-pass graph, terrain visibility/streaming parity,
+all entity/material groups, complete HUD/resource-pack lifecycle, and one
+event-thread EGL owner spanning Launcher → Loading → Game. The audit does
+not authorize removing the fail-closed guard or claiming a playable
+Android 5.1 build.
