@@ -293,6 +293,31 @@ int main() {
     assert(view.read_composite(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_arena, &hud_arena_bytes));
     assert(hud_arena == hud_payload && hud_arena_bytes == kExpectedStrides[35u] + 40u);
+
+    // Optional composite arenas expose their full bounded extent when present
+    // and canonical empty outputs when absent.
+    const std::uint8_t* clouds_arena = payload;
+    std::uint32_t clouds_arena_bytes = 99u;
+    bool clouds_present = false;
+    assert(view.read_optional_composite(
+        FrameFieldId::Clouds, kExpectedValueTypes[47], &clouds_arena,
+        &clouds_arena_bytes, &clouds_present));
+    assert(clouds_present && clouds_arena == clouds_payload &&
+        clouds_arena_bytes == 89u);
+    fields[46].payload.element_count = 0u;
+    fields[46].payload.payload_bytes = 0u;
+    fields[46].payload.data = nullptr;
+    clouds_arena = payload;
+    clouds_arena_bytes = 99u;
+    clouds_present = true;
+    assert(view.read_optional_composite(
+        FrameFieldId::Clouds, kExpectedValueTypes[47], &clouds_arena,
+        &clouds_arena_bytes, &clouds_present));
+    assert(!clouds_present && clouds_arena == nullptr &&
+        clouds_arena_bytes == 0u);
+    fields[46].payload.element_count = 1u;
+    fields[46].payload.payload_bytes = 89u;
+    fields[46].payload.data = clouds_payload;
     HudBatchV1 hud_header{};
     assert(view.read_composite_header(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_header));
