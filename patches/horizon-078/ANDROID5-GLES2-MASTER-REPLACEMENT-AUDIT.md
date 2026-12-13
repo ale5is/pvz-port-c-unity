@@ -3904,3 +3904,19 @@ borrowed ABI packet. It still does not serialize the actual upstream
 `gfx::Frame`, and these checks are not a substitute for native-side
 revalidation. The C++ bridge currently exports validation only, not a
 `pavo_gles2_submit_frame_v1` transaction.
+
+
+## 50. Native-side composite revalidation
+
+The C++ ABI validator now repeats the Rust-owned composite checks on the
+borrowed FFI payload before accepting a frame: bounded nested spans, HUD
+vertex/patch/run ranges, cloud bitmap and camera values, lightning positions,
+border sides, post-effect UTF-8 references, screen blend/sampling tags, and
+finite float data. The native bridge therefore no longer treats a valid
+top-level descriptor as proof that nested offsets are safe.
+
+The C++ test covers malformed nested spans and tags directly, plus a malformed
+HUD reference passed through the top-level `validate_frame` path. Rust and
+native validators use the same five composite IDs; screen quads remain a
+flat fixed-stride array. This still validates data; it does not yet decode
+all fields into a complete renderer transaction.
