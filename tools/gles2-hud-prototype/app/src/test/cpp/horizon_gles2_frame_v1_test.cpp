@@ -365,6 +365,14 @@ int main() {
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
+    // A failed rebind must invalidate the old borrowed descriptor; otherwise
+    // callers could keep reading a previous frame after a rejected packet.
+    auto invalid_rebind = frame;
+    invalid_rebind.frame_flags = 1u;
+    assert(!view.bind(&invalid_rebind, 9u));
+    assert(view.field(FrameFieldId::Yaw) == nullptr);
+    assert(view.bind(&frame, 9u));
+
     frame.struct_size += 4u;
     assert(validate_frame(&frame, 9u).error == FrameError::BadStructSize);
     frame.struct_size = sizeof(frame);
