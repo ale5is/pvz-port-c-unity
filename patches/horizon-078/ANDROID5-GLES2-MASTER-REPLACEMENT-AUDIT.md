@@ -4518,3 +4518,115 @@ for the inspected scope**, but the **GLES2 migration is not complete and is
 not yet safe to switch on**. Do not remove the fail-closed Loading → Game
 guard, publish a playable claim, or claim Philips/Mali-450 validation until
 all gates above pass.
+
+
+## 70. Finite validation implementation seam — exact current functions and error propagation
+
+This section records the final source-level dependency discovered while
+turning §69 into code. It prevents an incomplete implementation from adding
+a top-level scanner while still losing the required error identity in nested
+records.
+
+### 70.1 Exact Rust generator locations
+
+File: `patches/horizon-078/renderer-frame-v1-abi.py`.
+
+- `rust_source(schema)` derives the 71 field type/stride/name arrays near
+  the start of the generated module. The new `finite_validation.fields`
+  table must be validated and emitted from this function; no handwritten
+  second Rust table is acceptable.
+- Generated `FrameError` is currently declared beside the ABI structs and
+  ends at `InvalidCount`. Append `NonFinite`; never insert it between
+  existing variants because the enum is `repr(u32)` and crosses FFI.
+- Generated `finite_f32s` currently returns `InvalidCount` for NaN/Inf.
+  Change that semantic result to `NonFinite`; the same applies to the
+  explicit F64 checks in cloud and lightning composite validators.
+- `validate_hud_arena`, `validate_clouds_arena`,
+  `validate_lightning_arena`, `validate_border_arena`,
+  `validate_post_arena` and `validate_screen_quads` are the nested
+  validators. Their structural errors remain their existing typed errors;
+  only a non-finite scalar returns `NonFinite`.
+- `FrameArena::new` performs owned-payload validation before copying into
+  aligned arena storage. Call the top-level finite scanner in its field loop
+  after byte-length/stride validation and before calculating/allocating the
+  final arena.
+- Generated unsafe `validate_frame` performs descriptor pointer/count/
+  extent validation. Call the same finite scanner only after the payload
+  pointer and readable byte extent have passed all checks, and before
+  returning `FrameError::Ok`.
+- `encode_frame` must not sanitize invalid frame floats. The ABI rejects
+  invalid source values so a caller cannot mistake substituted defaults for
+  source state.
+
+### 70.2 Exact C++ validator changes
+
+File: `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`.
+
+- `FrameError` currently ends at `InvalidCount`; append `NonFinite` at
+  the same ordinal as the Rust enum.
+- `finite_f32_range` already uses `memcpy`, which is safe for unaligned
+  float reads on the supported little-endian Android ABI. Add a matching
+  `finite_f64_range`; do not reinterpret payload pointers as scalar
+  pointers.
+- Add the schema-generated flattened finite-span descriptors keyed by
+  field ID. A field's repeated element count and stride come from the
+  validated descriptor, never from untrusted offsets in the payload.
+- Current `validate_composite_payload` returns `bool`. This is
+  insufficient because it collapses malformed structure and non-finite
+  values into the same `InvalidCount` error at `validate_frame`.
+  Change it to return `FrameError` (or a result carrying that enum);
+  each nested validator must return its structural error unchanged and
+  return `NonFinite` for a failed finite scalar check.
+- `validate_screen_quads` likewise needs typed error propagation so a
+  non-finite vertex is not reported as a generic count error.
+- In `validate_frame`, preserve the existing validation order:
+  descriptor and payload pointer checks; checked count × stride; payload
+  byte bounds; composite/screen semantic validation or top-level finite
+  spans; aggregate frame byte cap; success. No GL call is made by this
+  function.
+
+### 70.3 Bridge and pre-GL proof
+
+Files:
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp`
+- generated Android Rust module installed by
+  `patches/horizon-078/gles2-native-build.py`.
+
+The exported `pavo_gles2_validate_frame_v1` already returns the numeric
+`FrameError` and writes the offending field ID. Preserve that ABI and
+verify the new enum ordinal in both languages with compile-time assertions.
+The Runtime currently encodes the Frame and invokes this bridge before
+`begin_frame`; the live source checker must prove the order remains
+encode → native validate → clear. A malformed-packet test must additionally
+prove no upload, draw, resource mutation or present call is reachable after
+a failed validation.
+
+### 70.4 Required test source locations
+
+- Rust unit tests are generated in the `#[cfg(test)] mod tests` inside
+  `renderer-frame-v1-abi.py`; add direct `FrameArena::new` fixtures and
+  scanner tests there.
+- C++ native tests belong beside the existing ABI/descriptor tests in
+  `tools/gles2-hud-prototype/app/src/main/cpp`; compile them in the
+  native renderer workflow, not only in an Android APK.
+- Extend `tools/check_android5_frame_v1_abi_patch.py` to verify schema
+  coverage, generator output, exact Rust/C++ error ordinal, unaligned-safe
+  F32/F64 decoding, all field 1–71 encoder coverage and the negative
+  offset/stride fixture.
+- The native build workflow must compile the C++ validator and execute its
+  malformed corpus. The audit-closure workflow remains static-only and
+  cannot substitute for that test.
+- The explicit Android API-22 validation workflow must run with
+  `run_validation=true` and `build_diagnostic_apk=false` to prove the
+  Rust encoder, bridge and Horizon cdylib compile for ARMv7 without
+  producing an APK.
+
+### 70.5 Important correction to the completion boundary
+
+The schema metadata commit alone does not implement the finite scanner.
+Likewise, changing only Rust does not secure direct C++ FFI callers, and
+changing only C++ does not secure `FrameArena::new`. All three layers
+(schema generator, Rust owned/borrowed validation, native C++ validation)
+and the paired fixture corpus must land and pass together before the Frame
+ABI can be frozen. The native Frame consumer, full pass graph, Game owner
+transfer and device acceptance remain separate blockers after that.
