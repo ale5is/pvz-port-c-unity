@@ -30,6 +30,16 @@ int main() {
     alignas(8) static std::uint8_t weather_payload[512] = {0};
     alignas(8) static std::uint8_t pack_payload[208] = {0};
     alignas(8) static std::uint8_t repeated_outline_payload[144] = {0};
+
+    // Rust and native C++ must agree on canonical nested-slice references.
+    const std::uint8_t* nested_data = nullptr;
+    std::uint32_t nested_size = 99u;
+    assert(nested_span(payload, sizeof(payload), 0u, 0u, 4u, &nested_data, &nested_size));
+    assert(nested_data == nullptr && nested_size == 0u);
+    assert(!nested_span(payload, sizeof(payload), 8u, 0u, 4u, &nested_data, &nested_size));
+    assert(!nested_span(payload, sizeof(payload), 4u, 1u, 4u, &nested_data, &nested_size));
+    assert(nested_span(payload, sizeof(payload), 8u, 1u, 4u, &nested_data, &nested_size));
+    assert(nested_data == payload + 8u && nested_size == 4u);
     assert(validate_hud_arena(hud_payload, 84u));
     hud_payload[0] = 80u;
     hud_payload[4] = 1u;
