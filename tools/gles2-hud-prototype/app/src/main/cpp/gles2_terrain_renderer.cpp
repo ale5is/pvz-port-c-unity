@@ -322,7 +322,7 @@ uniform float u_sprite_size;
 uniform float u_direct_uv;
 uniform float u_nether_lighting;
 uniform vec4 u_fog_color;
-uniform vec2 u_fog_range;
+uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
@@ -403,8 +403,11 @@ void main() {
                      (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
     vec4 color = vec4(texel.rgb * v_color.rgb * light, 1.0);
-    float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
-    float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
+    float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -422,7 +425,7 @@ uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
 uniform vec4 u_fog_color;
-uniform vec2 u_fog_range;
+uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
@@ -444,8 +447,11 @@ void main() {
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     color.rgb *= texture2D(u_lightmap, light_uv).rgb;
-    float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
-    float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
+    float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     // Unlike ordinary entities, shadow blobs deliberately do not alpha-discard.
     gl_FragColor = color;
@@ -482,7 +488,7 @@ uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
 uniform vec4 u_fog_color;
-uniform vec2 u_fog_range;
+uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
@@ -567,8 +573,11 @@ void main() {
         color.rgb += glint.rgb * glint.rgb;
         color.a = max(color.a, u_glint_alpha);
     }
-    float fog_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
-    float fog = clamp((v_distance - u_fog_range.x) / fog_span, 0.0, 1.0);
+    float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -1402,7 +1411,7 @@ void Gles2TerrainRenderer::clear_sections() {
 }
 
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_position[3],
-                                         const float fog_color[4], const float fog_range[2],
+                                         const float fog_color[4], const float fog_range[4],
                                          float max_distance, bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
@@ -1419,7 +1428,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
                            [](float value) { return std::isfinite(value); });
     };
     if (!finite_values(mvp, 16) || !finite_values(camera_position, 3) ||
-        !finite_values(fog_color, 4) || !finite_values(fog_range, 2) ||
+        !finite_values(fog_color, 4) || !finite_values(fog_range, 4) ||
         !std::isfinite(max_distance)) {
         std::snprintf(error_, sizeof(error_), "Terrain draw parameters must contain only finite values");
         return;
@@ -1601,7 +1610,7 @@ bool Gles2TerrainRenderer::update_lightmap(const std::uint8_t* rgba, std::size_t
 void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocations& uniforms,
                                              GLuint buffer, GLint first, GLsizei count, const float* mvp,
                                        const float section_origin[3], const float camera_position[3],
-                                       const float fog_color[4], const float fog_range[2],
+                                       const float fog_color[4], const float fog_range[4],
                                              std::uint32_t lod_fade_code, std::uint32_t lod_level,
                                              bool direct_uv, bool nether_lighting,
                                               GLuint item_glint_texture, GLuint armor_glint_texture,
@@ -1612,7 +1621,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);
     if (uniforms.camera_position >= 0) glUniform3fv(uniforms.camera_position, 1, camera_position);
     if (uniforms.fog_color >= 0) glUniform4fv(uniforms.fog_color, 1, fog_color);
-    if (uniforms.fog_range >= 0) glUniform2fv(uniforms.fog_range, 1, fog_range);
+    if (uniforms.fog_range >= 0) glUniform4fv(uniforms.fog_range, 1, fog_range);
     if (uniforms.lod_fade_code >= 0) glUniform1f(uniforms.lod_fade_code, static_cast<float>(lod_fade_code));
     if (uniforms.lod_level >= 0) glUniform1f(uniforms.lod_level, static_cast<float>(lod_level));
     if (uniforms.atlas_size >= 0) glUniform2f(uniforms.atlas_size,
@@ -1685,7 +1694,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
 
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
-    const float camera_position[3], const float fog_color[4], const float fog_range[2],
+    const float camera_position[3], const float fog_color[4], const float fog_range[4],
     GLuint item_glint_texture, GLuint armor_glint_texture,
     float glint_alpha, float glint_ticks,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
@@ -1827,7 +1836,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
 
 void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
                                 const float camera_position[3], const float fog_color[4],
-                                const float fog_range[2]) {
+                                const float fog_range[4]) {
     if (!check_owner_thread("draw")) return;
     if (!solid_program_ || !translucent_program_ || !mvp || !section_origin ||
         !camera_position || !fog_color || !fog_range) return;
