@@ -804,7 +804,19 @@ mod tests {{
             let count = if empty {{ 0 }} else {{ 1 }};
             let bytes = vec![0u8; count * FIELD_STRIDES[index] as usize];
             OwnedFrameField::new(id as u32, count as u32, bytes).unwrap()
-        }}).collect();
+        }}).collect::<Vec<_>>();
+        for payload in &payloads {{
+            if COMPOSITE_FIELD_IDS.contains(&payload.field_id) && payload.element_count != 0 {{
+                assert_eq!(
+                    validate_composite_payload(payload.field_id, &payload.bytes),
+                    Ok(()),
+                    "invalid default composite field {}",
+                    payload.field_id
+                );
+            }} else if payload.field_id == 56 {{
+                assert_eq!(validate_screen_quads(&payload.bytes), Ok(()));
+            }}
+        }}
         let arena = FrameArena::new(7, 42, 320, 240, payloads).unwrap();
         let descriptor = arena.descriptor();
         assert_eq!(descriptor.frame_id, 42);
