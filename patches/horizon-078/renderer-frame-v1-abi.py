@@ -233,7 +233,10 @@ impl NestedArenaBuilder {{
         if header.len() as u64 > MAX_FIELD_BYTES {{
             return Err(FrameError::FieldTooLarge);
         }}
-        Ok(Self {{ bytes: header.to_vec() }})
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(header.len()).map_err(|_| FrameError::FieldTooLarge)?;
+        bytes.extend_from_slice(header);
+        Ok(Self {{ bytes }})
     }}
 
     pub fn append_slice(
@@ -291,6 +294,7 @@ impl NestedArenaBuilder {{
     fn align_eight(&mut self) -> Result<(), FrameError> {{
         let aligned = self.bytes.len().checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
         if aligned as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        self.bytes.try_reserve_exact(aligned - self.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
         self.bytes.resize(aligned, 0);
         Ok(())
     }}
@@ -298,6 +302,7 @@ impl NestedArenaBuilder {{
     fn extend_bounded(&mut self, bytes: &[u8]) -> Result<(), FrameError> {{
         let next = self.bytes.len().checked_add(bytes.len()).ok_or(FrameError::FieldTooLarge)?;
         if next as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        self.bytes.try_reserve_exact(bytes.len()).map_err(|_| FrameError::FieldTooLarge)?;
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }}
@@ -519,7 +524,8 @@ impl FrameArena {{
         }}
         if payloads.len() != FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
 
-        let mut offsets = Vec::with_capacity(FIELD_COUNT);
+        let mut offsets = Vec::new();
+        offsets.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
         let mut total = 0usize;
         for (index, payload) in payloads.iter().enumerate() {{
             let id = index as u32 + 1;
@@ -569,7 +575,10 @@ impl FrameArena {{
             if total as u64 > MAX_FRAME_BYTES {{ return Err(FrameError::FrameTooLarge); }}
         }}
 
-        let mut storage = vec![AlignedBytes::default(); (total + 7) / 8];
+        let storage_len = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? / 8;
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
+        storage.resize(storage_len, AlignedBytes::default());
         for (index, payload) in payloads.iter().enumerate() {{
             for (byte_index, byte) in payload.bytes.iter().copied().enumerate() {{
                 let absolute = offsets[index] + byte_index;
@@ -577,7 +586,8 @@ impl FrameArena {{
             }}
         }}
         let base = storage.as_ptr().cast::<u8>();
-        let mut fields = Vec::with_capacity(FIELD_COUNT);
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
         for payload in &payloads {{
             let index = payload.field_id as usize - 1;
             let data = if payload.element_count == 0 {{
@@ -733,13 +743,38 @@ fn write_nested_ref(header: &mut [u8], offset: usize, reference: NestedSliceV1) 
     header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
 }}
 
+fn checked_wire_count(count: usize) -> Result<u32, FrameError> {{
+    u32::try_from(count).map_err(|_| FrameError::FieldTooLarge)
+}}
+
+fn checked_wire_bytes(count: usize, stride: usize) -> Result<usize, FrameError> {{
+    let bytes = count.checked_mul(stride).ok_or(FrameError::FieldTooLarge)?;
+    if bytes as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    Ok(bytes)
+}}
+
+fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameError> {{
+    if additional as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
+}}
+
+fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Result<u32, FrameError> {{
+    let count_u32 = checked_wire_count(count)?;
+    let bytes = checked_wire_bytes(count, stride)?;
+    reserve_wire_bytes(out, bytes)?;
+    Ok(count_u32)
+}}
+
 #[cfg(any(target_os = "android", test))]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     let hud = frame.hud;
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
 
-    let mut vertices = Vec::with_capacity(hud.vertices.len() * 36);
+    let vertex_count = reserve_wire_records(&mut Vec::new(), hud.vertices.len(), 36)?;
+    let vertex_bytes = checked_wire_bytes(hud.vertices.len(), 36)?;
+    let mut vertices = Vec::new();
+    reserve_wire_bytes(&mut vertices, vertex_bytes)?;
     for vertex in &hud.vertices {{
         for x in vertex.pos {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
         for x in vertex.uv {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
@@ -748,9 +783,12 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
         for x in vertex.glint_uv {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
         vertices.extend_from_slice(&vertex.text.to_le_bytes());
     }}
-    let vertex_ref = arena.append_slice(&vertices, hud.vertices.len() as u32, 36, 0)?;
+    let vertex_ref = arena.append_slice(&vertices, vertex_count, 36, 0)?;
 
-    let mut patch_headers = Vec::with_capacity(hud.patches.len() * 24);
+    let patch_count = checked_wire_count(hud.patches.len())?;
+    let patch_bytes = checked_wire_bytes(hud.patches.len(), 24)?;
+    let mut patch_headers = Vec::new();
+    reserve_wire_bytes(&mut patch_headers, patch_bytes)?;
     for patch in &hud.patches {{
         let rgba = arena.append_bytes_ref(&patch.rgba)?;
         patch_headers.extend_from_slice(&patch.x.to_le_bytes());
@@ -760,9 +798,12 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
         patch_headers.extend_from_slice(&rgba.offset.to_le_bytes());
         patch_headers.extend_from_slice(&rgba.element_count.to_le_bytes());
     }}
-    let patch_ref = arena.append_slice(&patch_headers, hud.patches.len() as u32, 24, 0)?;
+    let patch_ref = arena.append_slice(&patch_headers, patch_count, 24, 0)?;
 
-    let mut blend_runs = Vec::with_capacity(hud.blends.len() * 28);
+    let run_count = checked_wire_count(hud.blends.len())?;
+    let run_bytes = checked_wire_bytes(hud.blends.len(), 28)?;
+    let mut blend_runs = Vec::new();
+    reserve_wire_bytes(&mut blend_runs, run_bytes)?;
     for (range, blend) in &hud.blends {{
         blend_runs.extend_from_slice(&range.start.to_le_bytes());
         blend_runs.extend_from_slice(&range.end.to_le_bytes());
@@ -777,7 +818,7 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
         blend_runs.extend_from_slice(&tag.to_le_bytes());
         for x in scissor {{ blend_runs.extend_from_slice(&x.to_le_bytes()); }}
     }}
-    let blend_ref = arena.append_slice(&blend_runs, hud.blends.len() as u32, 28, 0)?;
+    let blend_ref = arena.append_slice(&blend_runs, run_count, 28, 0)?;
 
     let mut header = [0u8; 84];
     write_nested_ref(&mut header, 0, vertex_ref);
@@ -804,7 +845,10 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     let Some(input) = input else {{ return Ok((0, Vec::new())); }};
     let (width, height, bitmap) = input.texture;
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 88])?;
-    let bitmap_bytes = bitmap.iter().map(|v| u8::from(*v)).collect::<Vec<_>>();
+    if bitmap.len() > 65_536 {{ return Err(FrameError::FieldTooLarge); }}
+    let mut bitmap_bytes = Vec::new();
+    reserve_wire_bytes(&mut bitmap_bytes, bitmap.len())?;
+    bitmap_bytes.extend(bitmap.iter().map(|v| u8::from(*v)));
     let bitmap_ref = arena.append_bytes_ref(&bitmap_bytes)?;
     let mut header = [0u8; 88];
     header[0..4].copy_from_slice(&width.to_le_bytes());
@@ -832,12 +876,15 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
 #[cfg(any(target_os = "android", test))]
 fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {{
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
-    let mut bolts = Vec::with_capacity(input.bolts.len() * 32);
+    let bolt_count = checked_wire_count(input.bolts.len())?;
+    let bolt_bytes = checked_wire_bytes(input.bolts.len(), 32)?;
+    let mut bolts = Vec::new();
+    reserve_wire_bytes(&mut bolts, bolt_bytes)?;
     for bolt in input.bolts {{
         for x in bolt.at {{ bolts.extend_from_slice(&x.to_le_bytes()); }}
         bolts.extend_from_slice(&bolt.seed.to_le_bytes());
     }}
-    let bolt_ref = arena.append_slice(&bolts, input.bolts.len() as u32, 32, 0)?;
+    let bolt_ref = arena.append_slice(&bolts, bolt_count, 32, 0)?;
     let mut header = [0u8; 16];
     write_nested_ref(&mut header, 0, bolt_ref);
     header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
@@ -851,10 +898,15 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
 fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8>), FrameError> {{
     let Some(border) = border else {{ return Ok((0, Vec::new())); }};
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 364])?;
-    let sides = border.sides.iter().map(|v| u32::try_from(*v).map_err(|_| FrameError::InvalidCount)).collect::<Result<Vec<_>, _>>()?;
-    let mut side_bytes = Vec::with_capacity(sides.len() * 4);
-    for side in &sides {{ side_bytes.extend_from_slice(&side.to_le_bytes()); }}
-    let side_ref = arena.append_slice(&side_bytes, sides.len() as u32, 4, 0)?;
+    let side_count = checked_wire_count(border.sides.len())?;
+    let side_bytes_len = checked_wire_bytes(border.sides.len(), 4)?;
+    let mut side_bytes = Vec::new();
+    reserve_wire_bytes(&mut side_bytes, side_bytes_len)?;
+    for side in &border.sides {{
+        let side = u32::try_from(*side).map_err(|_| FrameError::InvalidCount)?;
+        side_bytes.extend_from_slice(&side.to_le_bytes());
+    }}
+    let side_ref = arena.append_slice(&side_bytes, side_count, 4, 0)?;
     let mut header = [0u8; 364];
     for (i, vertex) in border.vertices.iter().flatten().enumerate() {{
         let at = i * 4;
@@ -879,13 +931,16 @@ fn encode_post_effects(
     request: &crate::post_chain::Request<'_>, root_token: u32,
 ) -> Result<Vec<u8>, FrameError> {{
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 52])?;
-    let mut refs = Vec::with_capacity(request.effects.len() * 8);
+    let effect_count = checked_wire_count(request.effects.len())?;
+    let refs_len = checked_wire_bytes(request.effects.len(), 8)?;
+    let mut refs = Vec::new();
+    reserve_wire_bytes(&mut refs, refs_len)?;
     for effect in request.effects {{
         let reference = arena.append_utf8_ref(effect)?;
         refs.extend_from_slice(&reference.offset.to_le_bytes());
         refs.extend_from_slice(&reference.element_count.to_le_bytes());
     }}
-    let effect_ref = arena.append_slice(&refs, request.effects.len() as u32, 8, 0)?;
+    let effect_ref = arena.append_slice(&refs, effect_count, 8, 0)?;
     let mut header = [0u8; 52];
     write_nested_ref(&mut header, 0, effect_ref);
     header[8..12].copy_from_slice(&root_token.to_le_bytes());
@@ -1096,7 +1151,8 @@ pub fn encode_frame(
     drawable_height: u32,
     post_root_token: u32,
 ) -> Result<FrameArena, FrameError> {{
-    let mut fields = Vec::with_capacity(FIELD_COUNT);
+    let mut fields = Vec::new();
+    fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
     let mut bytes = Vec::new();
 
     // 1 camera
@@ -1377,6 +1433,15 @@ mod tests {{
         assert_eq!(decode_f32x2(&[0u8; 8], 0).unwrap_err(), FrameError::InvalidCount);
         let invalid = [f32::NAN, 1.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         assert_eq!(decode_f32x2(&invalid, 1).unwrap_err(), FrameError::NonFinite);
+    }}
+
+    #[test]
+    fn checked_wire_counts_and_byte_lengths_reject_overflow_and_caps() {{
+        assert_eq!(checked_wire_count(u32::MAX as usize), Ok(u32::MAX));
+        assert_eq!(checked_wire_count(u32::MAX as usize + 1), Err(FrameError::FieldTooLarge));
+        assert_eq!(checked_wire_bytes(usize::MAX, 2), Err(FrameError::FieldTooLarge));
+        assert_eq!(checked_wire_bytes(MAX_FIELD_BYTES as usize, 1), Ok(MAX_FIELD_BYTES as usize));
+        assert_eq!(checked_wire_bytes(MAX_FIELD_BYTES as usize + 1, 1), Err(FrameError::FieldTooLarge));
     }}
 
     #[test]
