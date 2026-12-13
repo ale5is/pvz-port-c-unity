@@ -13,6 +13,25 @@ struct Gles2TerrainBounds {
     bool valid;
 };
 
+inline bool gles2_camera_relative_origin(
+    const double world_origin[3], const double camera_position[3],
+    float relative_origin[3]) noexcept {
+    if (!world_origin || !camera_position || !relative_origin) return false;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(world_origin[axis]) || !std::isfinite(camera_position[axis])) {
+            return false;
+        }
+        const double relative = world_origin[axis] - camera_position[axis];
+        if (!std::isfinite(relative) ||
+            std::abs(relative) > static_cast<double>(std::numeric_limits<float>::max())) {
+            return false;
+        }
+        relative_origin[axis] = static_cast<float>(relative);
+        if (!std::isfinite(relative_origin[axis])) return false;
+    }
+    return true;
+}
+
 template <typename Vertex>
 inline Gles2TerrainBounds gles2_terrain_mesh_bounds(
     const Vertex* solid, std::size_t solid_count,
