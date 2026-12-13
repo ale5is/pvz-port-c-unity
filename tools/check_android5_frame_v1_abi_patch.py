@@ -156,11 +156,21 @@ if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
         f"missing={missing}, duplicates={duplicates}"
     )
 for marker in (
-    "fn pavo_gles2_validate_frame_v1(",
+    "struct NativeFrameFieldViewV1 {",
+    "fn pavo_gles2_frame_v1_read_fields(",
     "pub(crate) fn validate_frame_v1(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",
+    "native_fields.as_mut_ptr()",
+    "frame.fields.add(index)",
+    "native.field_id != expected.field_id",
+    "native.value_type != expected.value_type",
+    "native.element_count != expected.payload.element_count",
+    "native.element_stride != expected.payload.element_stride",
+    "native.element_type != expected.payload.element_type",
+    "native.payload_bytes != expected.payload.payload_bytes",
+    "native.data != expected.payload.data.cast::<u8>()",
     "pub(crate) fn render_terrain_and_hud(",
     "frame_sequence: u64",
     "fn next_frame_sequence(current: u64) -> Result<u64, String>",
