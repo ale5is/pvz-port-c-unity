@@ -5369,8 +5369,10 @@ all four vertices of each quad must carry one identical `layer`, and reserved
 bits 25–31 must be zero. The converter repeats this validation defensively.
 The `see_through` group (name tags drawn without depth) uses the native
 entity draw's `GL_ALWAYS` depth mode with depth writes disabled, after the
-completed world passes and before HUD. Its quads still pass the same uniform
-layer/reserved-bit checks. Before HUD GL initialization or the framebuffer
+completed world passes and before HUD. The pinned name-tag builder emits overlay
+layer 2 for this pipeline; that is the only accepted see-through overlay, with
+no HDR/OIT tier bits. Its quads still pass the same uniform layer/reserved-bit
+checks. Before HUD GL initialization or the framebuffer
 clear, Runtime computes the maximum six-vertex staging requirement for the
 three entity batches with checked arithmetic and reserves the reusable CPU
 buffer. Overflow, partial quads or allocation failure abort before clear.
