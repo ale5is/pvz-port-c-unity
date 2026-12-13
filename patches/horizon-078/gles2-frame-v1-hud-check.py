@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Bind the live GLES2 HUD stream to the validated Frame v1 HUD payload."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+native = root / "crates/horizon-android/gles2_native.rs"
+runtime = root / "crates/horizon-client/src/android/gles2_egl.rs"
+if not native.is_file() or not runtime.is_file():
+    raise SystemExit("Native GLES2 backend must be installed before the Frame v1 HUD consumer")
+
+def once(source: str, old: str, new: str, label: str) -> str:
+    count = source.count(old)
+    if count == 0 and new in source:
+        return source
+    if count != 1:
+        raise SystemExit(f"{label}: expected one insertion anchor, found {count}")
+    return source.replace(old, new, 1)
+
+native_source = native.read_text(encoding="utf-8")
+runtime_source = runtime.read_text(encoding="utf-8")
+
+consumer = r'''
+fn frame_v1_hud_read_u32(bytes: &[u8], offset: usize) -> Result<u32, String> {
+    let end = offset.checked_add(4).ok_or_else(|| "Frame v1 HUD offset overflow".to_owned())?;
+    let raw: [u8; 4] = bytes.get(offset..end)
+        .ok_or_else(|| "Frame v1 HUD header is truncated".to_owned())?
+        .try_into().map_err(|_| "Frame v1 HUD u32 decode failed".to_owned())?;
+    Ok(u32::from_le_bytes(raw))
+}
+
+fn frame_v1_hud_read_f32(bytes: &[u8], offset: usize) -> Result<f32, String> {
+    let value = f32::from_bits(frame_v1_hud_read_u32(bytes, offset)?);
+    if !value.is_finite() {
+        return Err("Frame v1 HUD contains a non-finite float".to_owned());
+    }
+    Ok(value)
+}
+
+fn frame_v1_hud_nested<'a>(
+    bytes: &'a [u8], ref_offset: usize, stride: usize,
+) -> Result<&'a [u8], String> {
+    let offset = frame_v1_hud_read_u32(bytes, ref_offset)? as usize;
+    let count = frame_v1_hud_read_u32(bytes, ref_offset + 4)? as usize;
+    if stride == 0 {
+        return Err("Frame v1 HUD nested stride is zero".to_owned());
+    }
+    if count == 0 {
+        return if offset == 0 { Ok(&[]) }
+            else { Err("Empty Frame v1 HUD nested reference has a non-zero offset".to_owned()) };
+    }
+    if offset < 84 || offset & 7 != 0 {
+        return Err("Frame v1 HUD nested reference is not aligned or overlaps its header".to_owned());
+    }
+    let length = count.checked_mul(stride)
+        .ok_or_else(|| "Frame v1 HUD nested byte count overflow".to_owned())?;
+    let end = offset.checked_add(length)
+        .ok_or_else(|| "Frame v1 HUD nested range overflow".to_owned())?;
+    bytes.get(offset..end)
+        .ok_or_else(|| "Frame v1 HUD nested range exceeds its payload".to_owned())
+}
+
+fn frame_v1_hud_float_matches(bytes: &[u8], offset: usize, expected: f32) -> Result<(), String> {
+    let actual = frame_v1_hud_read_f32(bytes, offset)?;
+    if actual.to_bits() != expected.to_bits() {
+        return Err(format!("Frame v1 HUD float mismatch at byte {offset}"));
+    }
+    Ok(())
+}
+
+/// Check the exact HUD batch serialized into Frame v1 against the vertex/run/patch
+/// stream that will be submitted to GLES2. Animated atlas patches may follow the
+/// serialized base patches; the base prefix must match byte-for-byte.
+pub(crate) fn validate_frame_v1_hud_payload(
+    field: &NativeFrameFieldViewV1,
+    hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+) -> Result<(), String> {
+    if field.field_id != 35 || field.element_count != 1 || field.element_stride != 84
+        || field.payload_bytes < 84 || field.data.is_null()
+    {
+        return Err("Frame v1 HUD field 35 has an invalid composite descriptor".to_owned());
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(field.data, field.payload_bytes as usize) };
+    frame_v1_hud_float_matches(bytes, 8, hud.scale)?;
+    frame_v1_hud_float_matches(bytes, 12, hud.width)?;
+    frame_v1_hud_float_matches(bytes, 16, hud.height)?;
+    for (index, value) in hud.end_portal.sprites.iter().flatten().enumerate() {
+        frame_v1_hud_float_matches(bytes, 36 + index * 4, *value)?;
+    }
+    frame_v1_hud_float_matches(bytes, 68, hud.end_portal.game_time)?;
+    frame_v1_hud_float_matches(bytes, 72, hud.glint_alpha)?;
+    frame_v1_hud_float_matches(bytes, 76, hud.game_time)?;
+    if frame_v1_hud_read_u32(bytes, 80)? != hud.blur_at {
+        return Err("Frame v1 HUD blur boundary does not match the submitted HUD".to_owned());
+    }
+
+    let vertices = frame_v1_hud_nested(bytes, 0, 36)?;
+    let vertex_count = frame_v1_hud_read_u32(bytes, 4)? as usize;
+    if vertex_count != hud.vertices.len() || vertices.len() != vertex_count * 36 {
+        return Err("Frame v1 HUD vertex count differs from the submitted GLES2 batch".to_owned());
+    }
+    for (index, vertex) in hud.vertices.iter().enumerate() {
+        let at = index * 36;
+        for (component, value) in vertex.position.iter().chain(vertex.uv.iter()).enumerate() {
+            frame_v1_hud_float_matches(vertices, at + component * 4, *value)?;
+        }
+        if vertices[at + 16..at + 20] != vertex.color {
+            return Err(format!("Frame v1 HUD vertex color mismatch at vertex {index}"));
+        }
+        frame_v1_hud_float_matches(vertices, at + 20, vertex.depth)?;
+        frame_v1_hud_float_matches(vertices, at + 24, vertex.glint_uv[0])?;
+        frame_v1_hud_float_matches(vertices, at + 28, vertex.glint_uv[1])?;
+        frame_v1_hud_float_matches(vertices, at + 32, vertex.text)?;
+    }
+
+    let runs = frame_v1_hud_nested(bytes, 28, 28)?;
+    let run_count = frame_v1_hud_read_u32(bytes, 32)? as usize;
+    if run_count != hud.runs.len() || runs.len() != run_count * 28 {
+        return Err("Frame v1 HUD run count differs from the submitted GLES2 batch".to_owned());
+    }
+    for (index, run) in hud.runs.iter().enumerate() {
+        let at = index * 28;
+        let end = run.first_vertex.checked_add(run.vertex_count)
+            .ok_or_else(|| "GLES2 HUD run range overflow".to_owned())?;
+        if frame_v1_hud_read_u32(runs, at)? != run.first_vertex
+            || frame_v1_hud_read_u32(runs, at + 4)? != end
+            || frame_v1_hud_read_u32(runs, at + 8)? != run.blend
+        {
+            return Err(format!("Frame v1 HUD draw-run mismatch at run {index}"));
+        }
+        for (component, expected) in run.scissor_top_left.iter().enumerate() {
+            if frame_v1_hud_read_u32(runs, at + 12 + component * 4)? != *expected {
+                return Err(format!("Frame v1 HUD scissor mismatch at run {index}"));
+            }
+        }
+    }
+
+    let patches = frame_v1_hud_nested(bytes, 20, 24)?;
+    let patch_count = frame_v1_hud_read_u32(bytes, 24)? as usize;
+    if patch_count > hud.patches.len() || patches.len() != patch_count * 24 {
+        return Err("Frame v1 HUD base-patch count differs from the submitted GLES2 batch".to_owned());
+    }
+    for index in 0..patch_count {
+        let at = index * 24;
+        let patch = &hud.patches[index];
+        let x = frame_v1_hud_read_u32(patches, at)?;
+        let y = frame_v1_hud_read_u32(patches, at + 4)?;
+        let width = frame_v1_hud_read_u32(patches, at + 8)?;
+        let height = frame_v1_hud_read_u32(patches, at + 12)?;
+        if (x, y, width, height) != (patch.x, patch.y, patch.width, patch.height) {
+            return Err(format!("Frame v1 HUD patch rectangle mismatch at patch {index}"));
+        }
+        let rgba_offset = frame_v1_hud_read_u32(patches, at + 16)? as usize;
+        let rgba_count = frame_v1_hud_read_u32(patches, at + 20)? as usize;
+        let expected = (width as usize).checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Frame v1 HUD patch pixel count overflow".to_owned())?;
+        if rgba_count != expected || (rgba_count != 0 && patch.rgba.is_null()) {
+            return Err(format!("Frame v1 HUD patch byte count is invalid at patch {index}"));
+        }
+        if rgba_count == 0 {
+            if rgba_offset != 0 {
+                return Err("Empty Frame v1 HUD patch has a non-zero pixel offset".to_owned());
+            }
+            continue;
+        }
+        if rgba_offset < 84 || rgba_offset & 7 != 0 {
+            return Err(format!("Frame v1 HUD patch pixels are misaligned at patch {index}"));
+        }
+        let end = rgba_offset.checked_add(rgba_count)
+            .ok_or_else(|| "Frame v1 HUD patch range overflow".to_owned())?;
+        let source = bytes.get(rgba_offset..end)
+            .ok_or_else(|| format!("Frame v1 HUD patch pixels exceed field 35 at patch {index}"))?;
+        let submitted = unsafe { std::slice::from_raw_parts(patch.rgba, rgba_count) };
+        if source != submitted {
+            return Err(format!("Frame v1 HUD patch pixels differ at patch {index}"));
+        }
+    }
+    Ok(())
+}
+'''
+native_anchor = "pub(crate) fn decode_frame_v1_entity_vertices("
+if "pub(crate) fn validate_frame_v1_hud_payload(" not in native_source:
+    if native_source.count(native_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Frame v1 decoder insertion point")
+    native_source = native_source.replace(native_anchor, consumer + "\n" + native_anchor, 1)
+
+runtime_anchor = "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n"
+runtime_call = runtime_anchor + "        super::gles2_native::validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;\n"
+runtime_source = once(runtime_source, runtime_anchor, runtime_call, "Live Frame v1 HUD validation")
+
+for marker in (
+    "pub(crate) fn validate_frame_v1_hud_payload(",
+    "frame_v1_hud_nested(bytes, 0, 36)?",
+    "frame_v1_hud_nested(bytes, 28, 28)?",
+    "frame_v1_hud_nested(bytes, 20, 24)?",
+    "validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;",
+):
+    if marker not in native_source + runtime_source:
+        raise SystemExit("Frame v1 HUD consumer postcondition missing: " + marker)
+
+native.write_text(native_source, encoding="utf-8")
+runtime.write_text(runtime_source, encoding="utf-8")
+print("Installed Frame v1 field-35 validation against the live GLES2 HUD vertex, run and patch stream.")

@@ -166,6 +166,9 @@ jobs:
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Bind the live HUD draw stream to Frame v1 field 35
+        run: python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
+
       - name: Boot API-22 diagnostic through native EGL/GLES2
         run: |
           python3 patches/horizon-078/gles2-probe-bootstrap.py "$RUNNER_TEMP/horizon-078"
