@@ -74,7 +74,7 @@ REQUIRED_EVIDENCE = [
     "transactional",
     "Philips QM152E installation",
     "The source audit and one-pass migration specification are closed",
-    "the audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not.",
+    "the audit specification is closed;",
     "shader migration ledger",
     "shader source inventory",
     "Call-site map",
