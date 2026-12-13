@@ -2616,7 +2616,7 @@ impl Runtime {
     ) -> Result<(), String> {
         let pixels = horizon_client_render::gles2_lightmap::build(
             sky,
-            darkness,
+            darkness[0],
             gamma,
             night_vision,
             block_flicker,
