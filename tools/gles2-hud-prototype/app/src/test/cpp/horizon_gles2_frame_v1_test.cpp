@@ -6,6 +6,16 @@
 
 using namespace pavo::gles2::abi_v1;
 
+struct HudVertexWireFixture {
+    float pos[2];
+    float uv[2];
+    std::uint32_t color;
+    float depth;
+    float glint_uv[2];
+    std::uint32_t text;
+};
+static_assert(sizeof(HudVertexWireFixture) == 36);
+
 int main() {
     alignas(8) static std::uint8_t payload[512] = {0};
     alignas(8) static std::uint8_t hud_payload[256] = {0};
@@ -119,6 +129,12 @@ int main() {
         FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
     assert(nested_vertices == hud_payload + 88u && nested_bytes == 36u);
+    const HudVertexWireFixture* typed_vertices = nullptr;
+    assert(view.read_nested_array(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, &typed_vertices));
+    assert(reinterpret_cast<const std::uint8_t*>(typed_vertices) == hud_payload + 88u);
+    assert(!view.read_nested_array(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 35u, &typed_vertices));
     assert(!view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 89u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
