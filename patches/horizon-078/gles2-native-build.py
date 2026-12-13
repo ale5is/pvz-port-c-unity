@@ -2137,6 +2137,8 @@ impl Runtime {
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
             Some("title panorama frames")
+        } else if !frame.hud.inline_profiles.is_empty() {
+            Some("HUD inline player-profile resolution")
         } else if frame.end_sky || frame.end_sky_sprite.is_some() {
             Some("the End skybox or End sky sprite")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
