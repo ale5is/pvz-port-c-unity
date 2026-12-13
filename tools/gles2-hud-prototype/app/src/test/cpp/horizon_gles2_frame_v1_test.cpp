@@ -8,6 +8,9 @@ using namespace pavo::gles2::abi_v1;
 
 int main() {
     alignas(8) static std::uint8_t payload[512] = {0};
+    alignas(8) static std::uint8_t hud_payload[256] = {0};
+    alignas(8) static std::uint8_t lightning_payload[64] = {0};
+    alignas(8) static std::uint8_t post_payload[128] = {0};
     PavoFrameFieldV1 fields[kFieldCount]{};
     for (std::uint32_t i = 0; i < kFieldCount; ++i) {
         fields[i].field_id = i + 1u;
@@ -35,6 +38,10 @@ int main() {
     frame.drawable_height = 240u;
     frame.field_count = kFieldCount;
     frame.fields = fields;
+    fields[34].payload.data = hud_payload;
+    fields[34].payload.payload_bytes = kExpectedStrides[35u];
+    fields[47].payload.data = lightning_payload;
+    fields[70].payload.data = post_payload;
     const float expected_yaw = 37.5f;
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
     assert(validate_frame(&frame, 9u));
@@ -53,7 +60,7 @@ int main() {
     std::uint32_t hud_arena_bytes = 0u;
     assert(view.read_composite(
         FrameFieldId::Hud, kExpectedValueTypes[35], &hud_arena, &hud_arena_bytes));
-    assert(hud_arena == payload && hud_arena_bytes == kExpectedStrides[35u] + 40u);
+    assert(hud_arena == hud_payload && hud_arena_bytes == kExpectedStrides[35u] + 40u);
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
     const std::uint8_t* nested_vertices = nullptr;
@@ -61,7 +68,7 @@ int main() {
     assert(view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
-    assert(nested_vertices == payload + 88u && nested_bytes == 36u);
+    assert(nested_vertices == hud_payload + 88u && nested_bytes == 36u);
     assert(!view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 89u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
