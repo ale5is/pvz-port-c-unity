@@ -46,12 +46,12 @@ def main() -> None:
     if any(f"numeric_id == {field_id}u" not in header for field_id in composite_ids):
         raise SystemExit("native composite view access differs from wire schema")
     native_dispatch = re.search(
-        r"inline bool validate_composite_payload\\(.*?\\) noexcept \\{(.*?)\\n\\}",
+        r"inline bool validate_composite_payload\(.*?\) noexcept \{(.*?)\n\}",
         header, re.S
     )
     if not native_dispatch:
         raise SystemExit("native composite validator dispatch is missing")
-    dispatch_ids = [int(value) for value in re.findall(r"case (\\d+):", native_dispatch.group(1))]
+    dispatch_ids = [int(value) for value in re.findall(r"case (\d+):", native_dispatch.group(1))]
     if dispatch_ids != composite_ids:
         raise SystemExit("native composite validator dispatch differs from wire schema")
     nested = schema.get("nested_slice_layout", {})
