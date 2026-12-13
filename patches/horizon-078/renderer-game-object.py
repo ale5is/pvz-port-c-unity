@@ -133,7 +133,7 @@ for marker in (
     "fn lod_distance_capped(&self, distance: u32) -> u32",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
     "self.renderer = Some(Box::new(r));",
-    "Ok(renderer) => self.renderer = Some(Box::new(renderer)),,
+    "Ok(renderer) => self.renderer = Some(Box::new(renderer)),
     boxed_handoff,
     "renderer: Option<Renderer>,",
 ):
