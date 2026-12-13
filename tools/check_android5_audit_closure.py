@@ -31,8 +31,8 @@ REQUIRED_SECTIONS = [
     "## 24. Final audit-to-implementation handoff checklist",
     "## 25. Proposed interface decisions: ABI, Frame dispatch and shader ownership",
     "## 26. External acceptance evidence after source readiness",
-    "## 27. Audit closure declaration — migration readiness is NOT yet met",
-    "## 28. One-shot migration readiness checklist",
+    "## 27. Audit closure declaration — source specification closed; implementation readiness remains open",
+    "## 28. Implementation readiness and external acceptance checklist",
     "## 29. Exact one-shot source replacement map",
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
     "## 31. Core WGSL uniform and vertex interface schema",
@@ -74,7 +74,7 @@ REQUIRED_EVIDENCE = [
     "transactional",
     "Philips QM152E installation",
     "The source audit and one-pass migration specification are closed",
-    "The audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not.",
+    "audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not.",
     "shader migration ledger",
     "shader source inventory",
     "Call-site map",
@@ -253,8 +253,10 @@ def main() -> None:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # The audit must keep the distinction between completed source inventory
     # and incomplete implementation/device acceptance explicit.
-    if not re.search(r"implementation remains blocked|implementation acceptance", document, re.I):
-        fail("document no longer states that implementation acceptance remains open")
+    if not re.search(r"audit specification is closed; the GLES2 gameplay migration and target-device acceptance are not", document, re.I):
+        fail("document lost the explicit audit-closure versus implementation-readiness boundary")
+    if not re.search(r"implementation readiness remains open", document, re.I):
+        fail("document no longer distinguishes implementation readiness from audit closure")
     if not re.search(r"not a claim that the native\s+renderer already implements", document, re.I | re.S):
         fail("document lost the distinction between source inventory and implementation")
     print(
