@@ -4767,23 +4767,32 @@ the Android NDK; its C++ compile/test result is therefore pending. That run
 does not include the subsequent clouds/lightning F64 fixture additions and
 the final explicit PackInputs fixture initializer correction.
 
-The generated Rust test suite has not yet been observed passing with the
-new finite-span tests. The schema-parity checker has not yet been observed
-passing in CI after its latest changes. The manual ARMv7/API22 job has not
-been run with `run_validation=true`; do not treat the skipped job in the
-earlier audit closure as cross-compile evidence.
+Android 5 API-22 diagnostic run #1380, ID `49050545286`, completed with
+**audit-closure success**. Its `tools/test_android5_frame_v1_abi_patcher.py`
+step compiled the generated Rust Frame v1 module and executed the generated
+Rust unit tests successfully; that test invokes the schema coverage and
+Rust/C++ span-table parity checker before compiling. The separate
+`armv7-api22` job was skipped. Therefore host Rust compilation and tests are
+verified, but the Android ARMv7 Rust/cdylib cross-compile is not.
+
+Native renderer run #677, ID `49050404301`, compiled the C++ renderer but
+failed in the native ABI test at the malformed HUD fixture: its old offset
+80 had become valid after the test arena was expanded to 124 bytes. The
+fixture was corrected to offset 120 in commit `7e3eadf0d55b1a6f7782cfb638c5cdf27dcfaa96`.
+The later native run #681 was cancelled before executing tests. A fresh
+native run on the corrected latest C++ fixtures is still required. The
+schema-parity checker itself passed as part of run #1380, including the
+47-field map and 58 exact C++ span descriptors.
 
 ### 73.4 Remaining acceptance work for this correction
 
-1. Run the audit-closure workflow after these commits and require
-   `tools/test_android5_frame_v1_abi_patcher.py` to compile and execute
-   every generated Rust test.
-2. Require the native workflow to compile the updated C++ header and run
-   `tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp`
-   including the latest cloud/lightning cases.
-3. Require the checker to prove the C++ span table equals the schema.
-4. Fix any failures, then rerun both workflows on the same branch head.
-5. Run the explicit ARMv7/API22 Rust encoder + Horizon cdylib cross-compile
+1. The generated Rust module and finite-span Rust unit tests passed in run
+   #1380; preserve that result while any later code changes are made.
+2. Rerun the native workflow on the corrected C++ test file, including the
+   latest cloud/lightning F64 and PackInputs integer-region cases.
+3. Rerun the audit-closure workflow after the final checker/schema update so
+   the error-code metadata assertion is covered too.
+4. Run the explicit ARMv7/API22 Rust encoder + Horizon cdylib cross-compile
    with diagnostic APK creation disabled.
 
 Even when these five checks pass, this only closes the Frame finite-value
