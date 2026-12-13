@@ -105,7 +105,7 @@ old_matches = scope.count(old_match)
 boxed_statements = scope.count(boxed_statement)
 boxed_matches = scope.count(boxed_match)
 if old_statements or old_matches:
-    if (old_statements, old_matches, boxed_statements, boxed_matches) != (1, 0, 0, 0):
+    if (old_statements, old_matches, boxed_statements, boxed_matches) != (2, 0, 0, 0):
         raise SystemExit(
             "Pinned Horizon Game renderer construction inventory changed: "
             f"statements={old_statements}, match_arms={old_matches}, "
@@ -113,11 +113,11 @@ if old_statements or old_matches:
         )
     scope = scope.replace(old_statement, boxed_statement)
     scope = scope.replace(old_match, boxed_match)
-elif (boxed_statements, boxed_matches) != (1, 0):
+elif (boxed_statements, boxed_matches) != (2, 0):
     raise SystemExit("Game renderer construction is neither pristine nor fully boxed")
 source = source[:game_impl] + scope + source[next_impl:]
-if scope.count("self.renderer = Some(Box::new(r));") != 1 or "self.renderer = Some(r);" in scope:
-    raise SystemExit("The pinned Game WGPU renderer construction must be boxed exactly once")
+if scope.count("self.renderer = Some(Box::new(r));") != 2 or "self.renderer = Some(r);" in scope:
+    raise SystemExit("The pinned Game WGPU renderer construction must be boxed exactly twice")
 
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
