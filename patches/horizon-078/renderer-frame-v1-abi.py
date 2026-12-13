@@ -941,6 +941,47 @@ pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f3
     Ok(output)
 }}
 
+pub fn decode_f32_scalar(bytes: &[u8], element_count: u32) -> Result<f32, FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 4 {{ return Err(FrameError::InvalidStride); }}
+    let mut raw = [0u8; 4];
+    raw.copy_from_slice(bytes);
+    let value = f32::from_le_bytes(raw);
+    if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    Ok(value)
+}}
+
+pub fn decode_bool32(bytes: &[u8], element_count: u32) -> Result<bool, FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 4 {{ return Err(FrameError::InvalidStride); }}
+    let mut raw = [0u8; 4];
+    raw.copy_from_slice(bytes);
+    match u32::from_le_bytes(raw) {{
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(FrameError::InvalidCount),
+    }}
+}}
+
+pub fn decode_optional_f32x4(bytes: &[u8], element_count: u32) -> Result<Option<[f32; 4]>, FrameError> {{
+    match element_count {{
+        0 if bytes.is_empty() => Ok(None),
+        1 if bytes.len() == 16 => {{
+            let mut values = [0.0f32; 4];
+            for (index, value) in values.iter_mut().enumerate() {{
+                let offset = index * 4;
+                let mut raw = [0u8; 4];
+                raw.copy_from_slice(&bytes[offset..offset + 4]);
+                *value = f32::from_le_bytes(raw);
+                if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+            }}
+            Ok(Some(values))
+        }}
+        0 | 1 => Err(FrameError::InvalidStride),
+        _ => Err(FrameError::InvalidCount),
+    }}
+}}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1148,6 +1189,26 @@ mod tests {{
         assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
         assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
         assert_eq!(decode_dynamic_lights(&bytes[..bytes.len() - 1], 20).unwrap_err(), FrameError::InvalidStride);
+    }}
+
+    #[test]
+    fn frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32() {{
+        assert_eq!(decode_f32_scalar(&1.25f32.to_le_bytes(), 1), Ok(1.25));
+        assert_eq!(decode_f32_scalar(&f32::NAN.to_le_bytes(), 1), Err(FrameError::NonFinite));
+        assert_eq!(decode_f32_scalar(&[0u8; 3], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_bool32(&0u32.to_le_bytes(), 1), Ok(false));
+        assert_eq!(decode_bool32(&1u32.to_le_bytes(), 1), Ok(true));
+        assert_eq!(decode_bool32(&2u32.to_le_bytes(), 1), Err(FrameError::InvalidCount));
+    }}
+
+    #[test]
+    fn frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values() {{
+        assert_eq!(decode_optional_f32x4(&[], 0), Ok(None));
+        let bytes = [0.25f32, 0.5, 0.75, 1.0].into_iter()
+            .flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_optional_f32x4(&bytes, 1), Ok(Some([0.25, 0.5, 0.75, 1.0])));
+        assert_eq!(decode_optional_f32x4(&bytes[..15], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_optional_f32x4(&bytes, 2), Err(FrameError::InvalidCount));
     }}
 
     #[test]
