@@ -363,6 +363,24 @@ pub(crate) fn decode_frame_v1_optional_f32x4(field: &NativeFrameFieldViewV1, exp
         .map_err(|error| format!("Frame v1 optional vector field {expected_id} decode failed: {error:?}"))
 }}
 
+pub(crate) fn decode_frame_v1_optional_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 2]>, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
+    horizon_client_render::gles2_frame_v1::decode_optional_f32x2(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 optional F32X2 field {expected_id} decode failed: {error:?}"))
+}}
+
+pub(crate) fn decode_frame_v1_f32x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 3], String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 12)?;
+    horizon_client_render::gles2_frame_v1::decode_f32x3(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 F32X3 field {expected_id} decode failed: {error:?}"))
+}}
+
+pub(crate) fn decode_frame_v1_optional_fogdata(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<horizon_client_render::fog::FogData>, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 40)?;
+    horizon_client_render::gles2_frame_v1::decode_optional_fogdata(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 FogData field {expected_id} decode failed: {error:?}"))
+}}
+
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -2343,25 +2361,6 @@ impl Runtime {
         // NOT a complete Horizon Frame renderer: this path intentionally omits
         // unsupported Horizon passes and must remain fail-closed until Game uses
         // the complete backend-neutral frame graph.
-        let native_fog_range = if let Some(fog) = frame.fog {
-            [fog.environmental_start, fog.environmental_end,
-             fog.render_distance_start, fog.render_distance_end]
-        } else if frame.underwater {
-            [-8.0, 96.0, -8.0, 96.0]
-        } else {
-            let (environmental_start, environmental_end) =
-                frame.environment_fog.unwrap_or((1.0e20, 2.0e20));
-            let distance_end = frame.distance;
-            let distance_start = (distance_end - distance_end.min(64.0) * 0.25).max(0.0);
-            [environmental_start, environmental_end, distance_start, distance_end]
-        };
-        let native_fog_color = if let Some(fog) = frame.fog {
-            fog.color
-        } else if frame.underwater {
-            [frame.water_fog[0], frame.water_fog[1], frame.water_fog[2], 1.0]
-        } else {
-            *fog_color
-        };
         // Reject unsupported frame inputs before begin_frame clears the surface.
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
@@ -2458,6 +2457,28 @@ impl Runtime {
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
+        let frame_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(13)?, 13)?;
+        let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
+        let frame_environment_fog = super::gles2_native::decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)?;
+        let frame_water_fog = super::gles2_native::decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)?;
+        let frame_fog = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
+        let native_fog_range = if let Some(fog) = frame_fog {
+            [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end]
+        } else if frame_underwater {
+            [-8.0, 96.0, -8.0, 96.0]
+        } else {
+            let [environmental_start, environmental_end] = frame_environment_fog.unwrap_or([1.0e20, 2.0e20]);
+            let distance_end = frame_distance;
+            let distance_start = (distance_end - distance_end.min(64.0) * 0.25).max(0.0);
+            [environmental_start, environmental_end, distance_start, distance_end]
+        };
+        let native_fog_color = if let Some(fog) = frame_fog {
+            fog.color
+        } else if frame_underwater {
+            [frame_water_fog[0], frame_water_fog[1], frame_water_fog[2], 1.0]
+        } else {
+            *fog_color
+        };
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before
