@@ -99,10 +99,12 @@ pub enum FrameError {{
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
     FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite, InvalidFrameFlags,
+    MisalignedDescriptor,
 }}
 
 const _: () = assert!(FrameError::NonFinite as u32 == 16);
 const _: () = assert!(FrameError::InvalidFrameFlags as u32 == 17);
+const _: () = assert!(FrameError::MisalignedDescriptor as u32 == 18);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -621,6 +623,9 @@ pub unsafe fn validate_frame(
 ) -> FrameValidation {{
     let fail = |error, field_id| FrameValidation {{ error, field_id }};
     if frame.is_null() {{ return fail(FrameError::NullFrame, 0); }}
+    if (frame as usize) & (align_of::<PavoGles2FrameV1>() - 1) != 0 {{
+        return fail(FrameError::MisalignedDescriptor, 0);
+    }}
     let frame = unsafe {{ &*frame }};
     if frame.struct_size as usize != size_of::<PavoGles2FrameV1>() {{
         return fail(FrameError::BadStructSize, 0);
@@ -640,6 +645,9 @@ pub unsafe fn validate_frame(
         return fail(FrameError::BadFieldCount, 0);
     }}
     if frame.fields.is_null() {{ return fail(FrameError::NullFields, 0); }}
+    if (frame.fields as usize) & (align_of::<PavoFrameFieldV1>() - 1) != 0 {{
+        return fail(FrameError::MisalignedDescriptor, 0);
+    }}
 
     let fields = unsafe {{ std::slice::from_raw_parts(frame.fields, FIELD_COUNT) }};
     let mut total_bytes = 0u64;
