@@ -3978,3 +3978,13 @@ integration steps, then stopped at a stale LOD ordering assertion: the renderer
 intentionally uses allocation-free `std::sort` with a total ordering instead
 of `std::stable_sort` on the 1 GB target. The checker now validates the
 current total-order comparator (coarse LOD, fade level, then map key).
+
+
+## 56. Terrain backend checker aligned with current upload API
+
+The next ARMv7 run passed native renderer compilation and EGL ownership, then
+stopped in the terrain contract checker because it still required an obsolete
+`renderer.upload_section(*key, mesh, eye_in_section)?` call. The current
+patcher emits the ownership-safe `renderer.upload_section(key, &mesh,
+eye_in_section)` call and retains failed meshes for retry. The checker now
+validates the current call shape.
