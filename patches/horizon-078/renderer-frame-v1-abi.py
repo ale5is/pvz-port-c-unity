@@ -1522,6 +1522,14 @@ mod tests {{
     }}
 
     #[test]
+    fn nested_slice_rejects_noncanonical_empty_and_unaligned_references() {{
+        assert_eq!(nested_bytes(&[0u8; 16], 8, 0, 4), Err(FrameError::InvalidCount));
+        assert_eq!(nested_bytes(&[0u8; 16], 4, 1, 4), Err(FrameError::MisalignedPayload));
+        assert_eq!(nested_bytes(&[0u8; 16], 8, 1, 4), Ok(&[0u8; 4][..]));
+        assert_eq!(nested_bytes(&[0u8; 16], 0, 0, 4), Ok(&[][..]));
+    }}
+
+    #[test]
     fn nested_arena_writes_bounded_utf8_refs_without_terminators() {{
         let mut arena = NestedArenaBuilder::with_header(&[0u8; 8]).unwrap();
         let reference = arena.append_utf8_ref("minecraft:blur").unwrap();
