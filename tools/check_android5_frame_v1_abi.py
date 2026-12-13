@@ -192,6 +192,8 @@ def main() -> None:
     for marker in (
         "frame.frame_flags = 1u;",
         "FrameError::InvalidFrameFlags",
+        "assert(!view.bind(&invalid_rebind, 9u));",
+        "assert(view.field(FrameFieldId::Yaw) == nullptr);",
         "nested_span(payload, sizeof(payload), 8u, 0u, 4u",
         "nested_span(payload, sizeof(payload), 4u, 1u, 4u",
         "nested_span(payload, sizeof(payload), 8u, 1u, 4u",
