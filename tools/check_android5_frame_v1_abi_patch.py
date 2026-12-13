@@ -70,6 +70,28 @@ if not lib.is_file() or not module.is_file():
     raise SystemExit("Frame v1 Rust module or render crate root is missing")
 lib_text = lib.read_text(encoding="utf-8")
 source = module.read_text(encoding="utf-8")
+native_header_path = repo_root / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
+native_header = native_header_path.read_text(encoding="utf-8")
+schema_spans = []
+for field_id_text, entry in sorted(finite.items(), key=lambda item: int(item[0])):
+    for span in entry["spans"]:
+        scalar_bytes = 4 if span["kind"] == "f32" else 8
+        schema_spans.append((int(field_id_text), span["offset"], span["width"], scalar_bytes))
+header_block = re.search(r"kFiniteSpans\\[\\] = \\{(.*?)\\};", native_header, re.S)
+if not header_block:
+    raise SystemExit("Native Frame v1 finite-span table is missing")
+native_spans = [
+    tuple(map(int, values))
+    for values in re.findall(r"\\{(\\d+)u, (\\d+)u, (\\d+)u, (\\d+)u\\}", header_block.group(1))
+]
+if native_spans != schema_spans:
+    raise SystemExit("Native C++ finite-span table differs from canonical JSON schema")
+for marker in ("FINITE_SPANS:", "fn validate_finite_spans(", "FrameError::NonFinite"):
+    if marker not in source:
+        raise SystemExit(f"Generated Rust Frame v1 module is missing finite validation: {marker}")
+for marker in ("kFiniteSpans[]", "validate_finite_spans(", "FrameError::NonFinite", "finite_f64_range("):
+    if marker not in native_header:
+        raise SystemExit(f"Native C++ Frame v1 validator is missing finite validation: {marker}")
 if lib_text.count("pub mod gles2_frame_v1;") != 1:
     raise SystemExit("Frame v1 Rust module must be exported exactly once")
 
@@ -126,6 +148,7 @@ for marker in (
     "pub struct PavoGles2FrameV1", "pub struct NestedSliceV1", "pub unsafe fn validate_frame", "pub struct OwnedFrameField", "pub struct FrameArena", "pub struct NestedArenaBuilder", "pub fn append_slice(", "pub fn append_utf8_length_prefixed(", "nested_arena_aligns_slices_and_length_prefixed_utf8", "pub fn descriptor(&self)",
     "FIELD_VALUE_TYPES: [u32; FIELD_COUNT]", "FIELD_STRIDES: [u32; FIELD_COUNT]",
     "FIELD_OPTIONAL: [bool; FIELD_COUNT]",
+    "FINITE_SPANS:", "fn validate_finite_spans(", "FrameError::NonFinite",
     "const COMPOSITE_FIELD_IDS: [u32; 5] = [35, 47, 48, 58, 71];",
     "pub struct NestedSliceRefV1",
     "pub struct HudBatchV1",
