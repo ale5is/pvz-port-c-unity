@@ -409,7 +409,7 @@ else:
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
         "super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights",
         "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
@@ -435,18 +435,27 @@ else:
         if marker not in end_sky_body:
             blockers.append(f"Native End sky pass is missing: {marker}")
     for marker in (
-    "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
-    "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
-    "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
-    "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
-    "fn frame_v1_field_bytes<'a>(",
-    "const STRIDE: u32 = 44;",
-    "const STRIDE: u32 = 16;",
-    "f32::from_le_bytes(raw)",
-):
-    if marker not in native_build:
-        blockers.append("Native Frame v1 entity decoding is missing: " + marker)
-frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
+        "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
+        "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
+        "fn frame_v1_field_bytes<'a>(",
+        "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
+        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
+    ):
+        if marker not in native_build:
+            blockers.append("Native Frame v1 entity decoding is missing: " + marker)
+    frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
+    for marker in (
+        "pub fn decode_entity_vertices(",
+        "const STRIDE: usize = 44;",
+        "pub fn decode_dynamic_lights(",
+        "const STRIDE: usize = 16;",
+        "entity_vertex_decoder_round_trips_the_complete_wire_record",
+        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+    ):
+        if marker not in frame_encoder_source:
+            blockers.append("Safe tested Frame v1 wire decoder is missing: " + marker)
     for marker in (
         "pub fn build_end_sky_vertices(uv: [f32; 4])",
         "6 * 16 * 16 * 4",
@@ -457,7 +466,7 @@ frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
             blockers.append(f"Frame module End sky geometry is missing: {marker}")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
-    if "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
+    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
         blockers.append("Default entity batch must retain armour-glint overlay 36")
     if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])" not in native_build:
         blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
