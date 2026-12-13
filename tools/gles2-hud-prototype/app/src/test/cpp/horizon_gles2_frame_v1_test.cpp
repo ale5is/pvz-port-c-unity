@@ -297,12 +297,12 @@ int main() {
         FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
     assert(nested_vertices == hud_payload + 88u && nested_bytes == 36u);
-    const HudVertexWireFixture* typed_vertices = nullptr;
-    assert(view.read_nested_array(
-        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, &typed_vertices));
-    assert(reinterpret_cast<const std::uint8_t*>(typed_vertices) == hud_payload + 88u);
-    assert(!view.read_nested_array(
-        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 35u, &typed_vertices));
+    HudVertexWireFixture typed_vertex{};
+    assert(view.read_nested_element(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 0u, 36u, &typed_vertex));
+    assert(typed_vertex.pos[0] == 0.0f);
+    assert(!view.read_nested_element(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 0u, 35u, &typed_vertex));
     assert(!view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 89u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
@@ -325,25 +325,29 @@ int main() {
         FrameFieldId::FirstPerson, kExpectedValueTypes[2], &first_person));
     const auto* empty_outline = view.field(FrameFieldId::Outline);
     assert(empty_outline && empty_outline->payload.element_count == 0u);
-    const std::array<double, 6>* outline_data = nullptr;
-    std::uint32_t outline_count = 99u;
-    assert(view.read_array(FrameFieldId::Outline, &outline_data, &outline_count));
-    assert(outline_count == 0u && outline_data == nullptr);
-    const std::array<float, 8>* debug_lines = nullptr;
+    const std::uint8_t* outline_bytes = nullptr;
+    std::uint32_t outline_count = 99u, outline_stride = 0u;
+    assert(view.read_array_bytes(
+        FrameFieldId::Outline, kExpectedValueTypes[29], &outline_bytes,
+        &outline_count, &outline_stride));
+    assert(outline_count == 0u && outline_bytes == nullptr && outline_stride == 48u);
+    std::array<float, 8> debug_line{};
     std::uint32_t debug_line_count = 0u;
-    assert(view.read_array(FrameFieldId::DebugLines, &debug_lines, &debug_line_count));
-    assert(debug_line_count == 1u && debug_lines != nullptr);
+    assert(view.read_array_element_typed(
+        FrameFieldId::DebugLines, kExpectedValueTypes[32], 0u,
+        &debug_line, &debug_line_count));
+    assert(debug_line_count == 1u && debug_line[0] == 0.0f);
     // Dynamic-light and End-portal entries are both 16 bytes but are not
     // interchangeable ABI records.
-    const std::array<float, 4>* dynamic_lights = nullptr;
+    std::array<float, 4> dynamic_light{};
     std::uint32_t dynamic_light_count = 0u;
-    assert(view.read_array_typed(
-        FrameFieldId::DynamicLights, kExpectedValueTypes[44],
-        &dynamic_lights, &dynamic_light_count));
-    assert(dynamic_light_count == 1u && dynamic_lights != nullptr);
-    assert(!view.read_array_typed(
-        FrameFieldId::DynamicLights, kExpectedValueTypes[61],
-        &dynamic_lights, &dynamic_light_count));
+    assert(view.read_array_element_typed(
+        FrameFieldId::DynamicLights, kExpectedValueTypes[44], 0u,
+        &dynamic_light, &dynamic_light_count));
+    assert(dynamic_light_count == 1u);
+    assert(!view.read_array_element_typed(
+        FrameFieldId::DynamicLights, kExpectedValueTypes[61], 0u,
+        &dynamic_light, &dynamic_light_count));
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
