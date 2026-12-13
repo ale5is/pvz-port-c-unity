@@ -68,7 +68,9 @@ if old_clear in source:
     if count != 3:
         raise SystemExit(f"Expected three world/dimension section-clear call sites, found {count}")
     source = source.replace(old_clear, new_clear)
-elif source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
+elif scope.count("self.renderer = Some(Box::new(r));") != 2 or scope.count("Ok(r) => self.renderer = Some(Box::new(r)),") != 1:
+    raise SystemExit("All three Game WGPU renderer construction paths must be boxed")
+if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
 # Game is now an object-safe backend owner. Loading deliberately keeps its
@@ -96,12 +98,25 @@ next_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
 if game_impl < 0 or next_impl < 0:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 scope = source[game_impl:next_impl]
-if "self.renderer = Some(r);" in scope:
-    if scope.count("self.renderer = Some(r);") != 1:
-        raise SystemExit("Game renderer construction is ambiguous")
-    scope = scope.replace("self.renderer = Some(r);", "self.renderer = Some(Box::new(r));", 1)
-elif scope.count("self.renderer = Some(Box::new(r));") != 1:
-    raise SystemExit("Game renderer construction is neither pristine nor boxed")
+old_statement = "self.renderer = Some(r);"
+old_match = "Ok(r) => self.renderer = Some(r),"
+boxed_statement = "self.renderer = Some(Box::new(r));"
+boxed_match = "Ok(r) => self.renderer = Some(Box::new(r)),"
+old_statements = scope.count(old_statement)
+old_matches = scope.count(old_match)
+boxed_statements = scope.count(boxed_statement)
+boxed_matches = scope.count(boxed_match)
+if old_statements or old_matches:
+    if (old_statements, old_matches, boxed_statements, boxed_matches) != (2, 1, 0, 0):
+        raise SystemExit(
+            "Game renderer construction inventory differs from the three known WGPU creation paths: "
+            f"statements={old_statements}, match_arms={old_matches}, "
+            f"boxed_statements={boxed_statements}, boxed_match_arms={boxed_matches}"
+        )
+    scope = scope.replace(old_statement, boxed_statement)
+    scope = scope.replace(old_match, boxed_match)
+elif (boxed_statements, boxed_matches) != (2, 1):
+    raise SystemExit("Game renderer construction is neither pristine nor fully boxed")
 source = source[:game_impl] + scope + source[next_impl:]
 
 handoff = "game.renderer = Some(renderer);"
@@ -118,6 +133,7 @@ for marker in (
     "fn lod_distance_capped(&self, distance: u32) -> u32",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
     "self.renderer = Some(Box::new(r));",
+    "Ok(r) => self.renderer = Some(Box::new(r)),",
     boxed_handoff,
     "renderer: Option<Renderer>,",
 ):
