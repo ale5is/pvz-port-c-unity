@@ -331,6 +331,24 @@ for marker in (
 ):
     if marker not in gfx:
         blockers.append("Pinned Horizon entity draw pipeline/order changed; re-audit GLES2 pass mapping: " + marker)
+fog_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+fog_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+fog_bridge = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+fog_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+for source_name, source in (
+    ("terrain renderer", fog_cpp),
+    ("terrain header", fog_header),
+    ("native bridge", fog_bridge),
+    ("bridge header", fog_bridge_header),
+):
+    if "fog_range[4]" not in source:
+        blockers.append("GLES2 dual-fog ABI must carry four range values through " + source_name)
+if fog_cpp.count("uniform vec4 u_fog_range;") != 3:
+    blockers.append("All terrain/entity/shadow GLES2 fragment shaders must declare the dual-fog vec4 uniform")
+if fog_cpp.count("float environmental_fog =") != 3 or fog_cpp.count("float distance_fog =") != 3:
+    blockers.append("All terrain/entity/shadow fragment shaders must combine environmental and render-distance fog")
+if "glUniform4fv(uniforms.fog_range, 1, fog_range)" not in fog_cpp:
+    blockers.append("Native GLES2 renderer must upload both fog intervals")
 native_build = read_repo("patches/horizon-078/gles2-native-build.py")
 supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
 supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
