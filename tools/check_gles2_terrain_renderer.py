@@ -1028,9 +1028,9 @@ for item in [
     "static_cast<double>(entry.first[0]) * kSectionSize",
     "static_cast<double>(entry.first[1]) * kSectionSize",
     "static_cast<double>(entry.first[2]) * kSectionSize",
-    "static_cast<float>(world_origin[0] - camera_position[0])",
-    "static_cast<float>(world_origin[1] - camera_position[1])",
-    "static_cast<float>(world_origin[2] - camera_position[2])",
+    "gles2_camera_relative_origin(world_origin, camera_position, relative_origin)",
+    "const double relative = world_origin[axis] - camera_position[axis]",
+    "static_cast<float>(relative)",
     "const float relative_camera[3] = {0.0f, 0.0f, 0.0f};",
     "double distance_squared",
     "gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)",
@@ -1042,6 +1042,10 @@ if source.count("gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.b
     raise SystemExit("FAIL: both near sections and far LOD tiles must cull in camera-relative space")
 if "gl_Position = u_mvp * vec4(world_position, 1.0);" in source:
     raise SystemExit("FAIL: absolute world-space terrain origin is still sent to a camera-relative view-projection matrix")
+if "inline bool gles2_camera_relative_origin(" not in (root / "gles2_mesh_bounds.h").read_text(encoding="utf-8"):
+    raise SystemExit("FAIL: checked f64 camera-relative origin helper is missing")
+if "const double large_world_origin[3] = {1600000000.0, 64.0, 1600000000.0}" not in native_host or "large_relative_origin[0] != 16.0f" not in native_host:
+    raise SystemExit("FAIL: native smoke test must prove a 16-block offset survives large-world f64 subtraction")
 if "const double camera_position[3]" not in bridge_header or "const double camera_position[3]" not in bridge_source:
     raise SystemExit("FAIL: native C ABI must preserve the Frame camera as f64 until world-origin subtraction")
 if "camera: *const f64" not in android_build_patch or "camera: &[f64; 3]" not in android_build_patch:
