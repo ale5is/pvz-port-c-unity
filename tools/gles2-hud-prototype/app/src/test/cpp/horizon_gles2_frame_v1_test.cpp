@@ -26,8 +26,8 @@ int main() {
     alignas(8) static std::uint8_t clouds_payload[128] = {0};
     alignas(8) static std::uint8_t border_payload[384] = {0};
     alignas(8) static std::uint8_t screen_payload[200] = {0};
-    alignas(8) static std::uint8_t entity_payload[44] = {0};
-    alignas(8) static std::uint8_t weather_payload[80] = {0};
+    alignas(8) static std::uint8_t entity_payload[512] = {0};
+    alignas(8) static std::uint8_t weather_payload[512] = {0};
     alignas(8) static std::uint8_t pack_payload[208] = {0};
     alignas(8) static std::uint8_t repeated_outline_payload[144] = {0};
     assert(validate_hud_arena(hud_payload, 84u));
@@ -76,7 +76,9 @@ int main() {
     // Use the shared aligned payload as backing storage for the four-vertex fixtures.
     for (const std::uint32_t id : {39u, 40u, 42u, 49u, 50u, 51u, 52u, 54u}) {
         auto& field = fields[id - 1u];
-        field.payload.data = payload;
+        field.payload.data = id == 39u ? static_cast<const void*>(entity_payload)
+            : id == 42u ? static_cast<const void*>(weather_payload)
+            : static_cast<const void*>(payload);
         field.payload.element_count = 4u;
         field.payload.payload_bytes = field.payload.element_stride * 4u;
     }
@@ -195,30 +197,21 @@ int main() {
     // Restore a valid quad batch before continuing with the remaining fields.
     fields[38].payload.element_count = 4u;
     fields[38].payload.payload_bytes = kExpectedStrides[39u] * 4u;
-    fields[38].payload.data = payload;
-    std::memcpy(payload, &nan32, sizeof(nan32));
+    fields[38].payload.data = entity_payload;
+    std::memcpy(entity_payload, &nan32, sizeof(nan32));
     auto entity_nonfinite = validate_frame(&frame, 9u);
     assert(entity_nonfinite.error == FrameError::NonFinite && entity_nonfinite.field_id == 39u);
-    std::memset(payload, 0, sizeof(payload));
+    std::memset(entity_payload, 0, sizeof(entity_payload));
     assert(validate_frame(&frame, 9u));
 
-    // Isolate weather from the other quad arrays to verify its own finite scan.
-    fields[38].payload.element_count = 0u;
-    fields[38].payload.payload_bytes = 0u;
-    fields[38].payload.data = nullptr;
-    fields[39].payload.element_count = 0u;
-    fields[39].payload.payload_bytes = 0u;
-    fields[39].payload.data = nullptr;
-    std::memcpy(payload + 4u, &nan32, sizeof(nan32));
+    // Weather has a distinct wire record and its own finite-field validation.
+    fields[41].payload.element_count = 4u;
+    fields[41].payload.payload_bytes = kExpectedStrides[42u] * 4u;
+    fields[41].payload.data = weather_payload;
+    std::memcpy(weather_payload + 4u, &nan32, sizeof(nan32));
     auto weather_result = validate_frame(&frame, 9u);
     assert(weather_result.error == FrameError::NonFinite && weather_result.field_id == 42u);
-    std::memset(payload, 0, sizeof(payload));
-    fields[38].payload.element_count = 4u;
-    fields[38].payload.payload_bytes = kExpectedStrides[39u] * 4u;
-    fields[38].payload.data = payload;
-    fields[39].payload.element_count = 4u;
-    fields[39].payload.payload_bytes = kExpectedStrides[40u] * 4u;
-    fields[39].payload.data = payload;
+    std::memset(weather_payload, 0, sizeof(weather_payload));
     assert(validate_frame(&frame, 9u));
     std::memset(entity_payload, 0, sizeof(entity_payload));
     std::memset(weather_payload, 0, sizeof(weather_payload));
