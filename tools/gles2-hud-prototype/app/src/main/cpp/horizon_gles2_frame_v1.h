@@ -744,6 +744,43 @@ public:
         return true;
     }
 
+    // Optional composite arenas use the same canonical absence encoding as
+    // optional scalars, but a present arena may contain nested records beyond
+    // its fixed header. Return the complete bounded byte extent for decoding.
+    bool read_optional_composite(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        const std::uint8_t** output, std::uint32_t* byte_count,
+        bool* present) const noexcept {
+        if (output) *output = nullptr;
+        if (byte_count) *byte_count = 0u;
+        if (present) *present = false;
+        if (!output || !byte_count || !present) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        const bool composite = numeric_id == 35u || numeric_id == 47u ||
+            numeric_id == 48u || numeric_id == 58u || numeric_id == 71u;
+        const auto* value = field(id);
+        if (!composite || !value || numeric_id == 0u ||
+            numeric_id > kFieldCount || !kOptionalFields[numeric_id] ||
+            value->value_type != expected_value_type ||
+            value->payload.element_type != expected_value_type ||
+            kExpectedValueTypes[numeric_id] != expected_value_type ||
+            value->payload.element_stride != kExpectedStrides[numeric_id])
+            return false;
+        if (value->payload.element_count == 0u) {
+            if (value->payload.payload_bytes != 0u ||
+                value->payload.data != nullptr) return false;
+            return true;
+        }
+        if (value->payload.element_count != 1u ||
+            value->payload.payload_bytes < value->payload.element_stride ||
+            value->payload.payload_bytes > kMaxFieldBytes ||
+            !value->payload.data) return false;
+        *output = static_cast<const std::uint8_t*>(value->payload.data);
+        *byte_count = value->payload.payload_bytes;
+        *present = true;
+        return true;
+    }
+
     template <typename T>
     bool read_composite_header(
         FrameFieldId id, std::uint32_t expected_value_type, T* output) const noexcept {
