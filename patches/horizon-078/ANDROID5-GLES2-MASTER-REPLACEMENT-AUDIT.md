@@ -4970,28 +4970,28 @@ This section supersedes stale “audit not finished” language in earlier
 drafts, including the former wording in §§27–28. Those passages conflated
 source-specification closure with gameplay migration readiness.
 
-The final branch head for this recheck is
-`2e3fd0e9195f75efbc793790e32f2aae80f72121`. It changes the audit document
-only; the tested implementation/schema source remains at
-`91c48ac412853e2b2f6df5b3122f837079517ac7`.
+The final source/schema/checker revision verified here is
+`c0b23a2542b673c1ec898ff0aafeabc8abe139c0`. The subsequent audit-document
+reconciliation is documentation-only and does not alter the tested renderer,
+ABI generator or native validator.
 
-- Native GLES2 renderer run #709, ID `49051500638`: **success**. It
+- Native GLES2 renderer run #719, ID `49054171947`: **success**. It
   configured and compiled the Android ARMv7 native renderer, compiled the
   embedded GLSL ES 1.00 shaders, and passed the Frame v1 ABI/finite-span/
   fail-closed test executable, texture and overlay lifecycle checks, HUD
   allocation limits, terrain shader contract, armor-glint tests and LOD
   timing tests.
-- Android 5 audit workflow run #1401, ID `49051500806`: **audit-closure
-  success**. It passed static inventory integrity, exact pinned Frame
+- Android 5 audit workflow run #1411, ID `49054171988`: **audit-closure
+  success**. It passed the static inventory checker, exact pinned Frame
   field/type verification, all 24 WGSL runtime modules/entry points/bindings,
   core WGSL interface checks, Frame ABI metadata validation and the Rust
   Frame v1 patcher idempotence/conflict test.
-- The `armv7-api22` job in #1401 was **skipped**. The previous #1400 run
+- The `armv7-api22` job in #1411 was **skipped**. Earlier run #1400
   (#49051301444) did execute the Rust Frame v1 host compile/unit tests,
   including finite-span and Rust/C++ schema parity checks; it also skipped
   the target ARMv7/API-22 cdylib job. Do not represent host tests as target
   cross-compilation evidence.
-- The native ARMv7 C++ renderer compile in #709 is verified, but it does not
+- The native ARMv7 C++ renderer compile in #719 is verified, but it does not
   compile the Rust Horizon cdylib or prove the app's live renderer selection.
 
 No APK was generated and no device test was performed. The source audit is
