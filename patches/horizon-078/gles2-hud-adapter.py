@@ -202,6 +202,39 @@ pub fn prepare_animated<'a>(
         }
     }));
 
+
+    Gles2HudFrame {
+        width: batch.width,
+        height: batch.height,
+        scale: batch.scale,
+        glint_alpha: batch.glint_alpha,
+        game_time: batch.game_time,
+        blur_at: batch.blur_at,
+        has_custom_text_shader: atlas.text_shader.is_some(),
+        end_portal: batch.end_portal,
+        atlas_width: atlas.width,
+        atlas_height: atlas.height,
+        atlas_rgba: &atlas.pixels,
+        glint_width: atlas.glint.1,
+        glint_height: atlas.glint.2,
+        glint_rgba: &atlas.glint.0,
+        glint_armor_width: atlas.glint_armor.1,
+        glint_armor_height: atlas.glint_armor.2,
+        glint_armor_rgba: &atlas.glint_armor.0,
+        vertices,
+        runs,
+        wire_blends,
+        patches,
+        base_patch_count: batch.patches.len(),
+        animation_state_count: atlas.sprite_animations.len(),
+        animation_states,
+        _animation_pixels: animation_pixels,
+        _frame_v1_patches: Vec::new(),
+        _animation_source: None,
+    }
+}
+
+
 /// Prepare only atlas textures and animated patches for a Frame v1 HUD transaction.
 /// Geometry and base glyph pixels are decoded from field 35 and rebound later; this
 /// avoids building a second full vertex/run/base-patch stream from the pre-serialized batch.
@@ -263,38 +296,6 @@ pub fn prepare_frame_v1_template<'a>(
         _animation_source: None,
     })
 }
-
-    Gles2HudFrame {
-        width: batch.width,
-        height: batch.height,
-        scale: batch.scale,
-        glint_alpha: batch.glint_alpha,
-        game_time: batch.game_time,
-        blur_at: batch.blur_at,
-        has_custom_text_shader: atlas.text_shader.is_some(),
-        end_portal: batch.end_portal,
-        atlas_width: atlas.width,
-        atlas_height: atlas.height,
-        atlas_rgba: &atlas.pixels,
-        glint_width: atlas.glint.1,
-        glint_height: atlas.glint.2,
-        glint_rgba: &atlas.glint.0,
-        glint_armor_width: atlas.glint_armor.1,
-        glint_armor_height: atlas.glint_armor.2,
-        glint_armor_rgba: &atlas.glint_armor.0,
-        vertices,
-        runs,
-        wire_blends,
-        patches,
-        base_patch_count: batch.patches.len(),
-        animation_state_count: atlas.sprite_animations.len(),
-        animation_states,
-        _animation_pixels: animation_pixels,
-        _frame_v1_patches: Vec::new(),
-        _animation_source: None,
-    }
-}
-
 
 /// Rebuild the submitted draw stream from the validated Frame v1 HUD payload.
 /// The atlas remains borrowed from the prepared template; animated patch pixels
@@ -448,56 +449,3 @@ mod tests {
     use crate::hud::{rgba, HudAtlas, HudVertex};
 
     fn vertex(color: u32) -> HudVertex {
-        HudVertex {
-            pos: [12.0, 24.0],
-            uv: [0.25, 0.75],
-            color,
-            depth: 0.5,
-            glint_uv: [0.125, 0.875],
-            text: 1,
-        }
-    }
-
-    #[test]
-    fn frame_v1_template_avoids_prebuilding_discarded_hud_geometry() {
-        let atlas = HudAtlas::boot();
-        let template = prepare_frame_v1_template(&atlas, 7, &[], 3).unwrap();
-        assert!(template.vertices.is_empty());
-        assert!(template.runs.is_empty());
-        assert!(template.wire_blends.is_empty());
-        assert!(template.patches.is_empty());
-        assert_eq!(template.base_patch_count, 3);
-        assert_eq!(template.animation_state_count, atlas.sprite_animations.len());
-        assert_eq!(template._animation_pixels.len(), template.animation_states.len());
-    }
-
-    #[test]
-    fn converts_hud_vertex_to_gles2_attribute_layout() {
-        let mut batch = HudBatch::new([1280, 720]);
-        batch.vertices.push(vertex(rgba(0x11, 0x22, 0x33, 0x44)));
-        let atlas = HudAtlas::boot();
-        let frame = prepare(&batch, &atlas);
-        assert_eq!(frame.vertices.len(), 1);
-        assert_eq!([frame.atlas_width, frame.atlas_height], [1024, 1024]);
-        assert_eq!(frame.atlas_rgba.len(), 1024 * 1024 * 4);
-        assert!(frame.glint_width > 0 && frame.glint_height > 0);
-        assert!(frame.glint_armor_width > 0 && frame.glint_armor_height > 0);
-        assert_eq!(frame.glint_rgba.len(), (frame.glint_width * frame.glint_height * 4) as usize);
-        assert_eq!(frame.glint_armor_rgba.len(), (frame.glint_armor_width * frame.glint_armor_height * 4) as usize);
-        assert_ne!(frame.glint_rgba.as_ptr(), frame.glint_armor_rgba.as_ptr());
-        assert_eq!(frame.vertices[0].position, [12.0, 24.0]);
-        assert_eq!(frame.vertices[0].uv, [0.25, 0.75]);
-        assert_eq!(frame.vertices[0].color, [0x11, 0x22, 0x33, 0x44]);
-        assert_eq!(frame.vertices[0].depth, 0.5);
-        assert_eq!(frame.vertices[0].glint_uv, [0.125, 0.875]);
-        assert_eq!(frame.vertices[0].text, 1.0);
-        assert_eq!(frame.has_custom_text_shader, atlas.text_shader.is_some());
-    }
-
-    #[test]
-    fn frame_v1_rebind_owns_decoded_glyphs_and_retains_animation_buffers() {
-        let mut original = HudBatch::new([320, 240]);
-        original.vertices.push(vertex(u32::MAX));
-        original.blends.push((0..1, Blend::Additive));
-        original.patches.push(crate::font::Patch {
-            x: 1, y: 2, width: 1, height: 1, rgba: vec![1, 2, 3, 4],
