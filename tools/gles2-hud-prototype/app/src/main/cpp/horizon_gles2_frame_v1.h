@@ -481,9 +481,9 @@ public:
         return true;
     }
 
-    // Returns a bounded view of one composite arena. Nested offsets must still
-    // be checked against byte_count before every read; never trust an offset
-    // merely because the top-level descriptor passed validation.
+    // Returns the complete bounded view of a composite arena. validate_frame()
+    // has already revalidated every known nested span and tag; callers should
+    // still use read_nested_span/read_nested_array rather than hand arithmetic.
     bool read_composite(
         FrameFieldId id, std::uint32_t expected_value_type,
         const std::uint8_t** output, std::uint32_t* byte_count) const noexcept {
