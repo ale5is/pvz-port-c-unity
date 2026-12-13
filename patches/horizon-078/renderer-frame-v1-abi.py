@@ -1199,33 +1199,44 @@ fn hud_v1_nested(bytes: &[u8], ref_offset: usize, stride: usize) -> Result<&[u8]
     bytes.get(offset..end).ok_or(FrameError::InvalidCount)
 }}
 
+fn hud_v1_track_span(
+    payload_len: usize,
+    last_end: &mut usize,
+    offset: usize,
+    length: usize,
+) -> Result<(), FrameError> {{
+    if length == 0 {{
+        return if offset == 0 {{ Ok(()) }} else {{ Err(FrameError::InvalidCount) }};
+    }}
+    if offset < 84 || offset & 7 != 0 || offset < *last_end {{
+        return Err(FrameError::MisalignedPayload);
+    }}
+    let end = offset.checked_add(length).ok_or(FrameError::FieldTooLarge)?;
+    if end > payload_len {{ return Err(FrameError::InvalidCount); }}
+    *last_end = end;
+    Ok(())
+}}
+
 /// Decode an owned Horizon HudBatch from the canonical field-35 payload.
 /// Every nested vertex, patch and blend record is copied before this call returns.
 pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, FrameError> {{
     use crate::hud::{{Blend, EndPortalFill, HudBatch, HudVertex}};
 
+    const MAX_HUD_PATCH_COUNT: usize = 65_536;
     if bytes.len() < 84 {{ return Err(FrameError::InvalidStride); }}
     if bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    let mut last_nested_end = 84usize;
     let scale = hud_v1_read_f32(bytes, 8)?;
     let width = hud_v1_read_f32(bytes, 12)?;
     let height = hud_v1_read_f32(bytes, 16)?;
     if scale <= 0.0 || width <= 0.0 || height <= 0.0 {{
         return Err(FrameError::InvalidDimensions);
     }}
+    let portal_rects = decode_atlas_rects::<8>(&bytes[36..68], 1)?;
     let end_portal = EndPortalFill {{
         sprites: [
-            [
-                hud_v1_read_f32(bytes, 36)?,
-                hud_v1_read_f32(bytes, 40)?,
-                hud_v1_read_f32(bytes, 44)?,
-                hud_v1_read_f32(bytes, 48)?,
-            ],
-            [
-                hud_v1_read_f32(bytes, 52)?,
-                hud_v1_read_f32(bytes, 56)?,
-                hud_v1_read_f32(bytes, 60)?,
-                hud_v1_read_f32(bytes, 64)?,
-            ],
+            [portal_rects[0], portal_rects[1], portal_rects[2], portal_rects[3]],
+            [portal_rects[4], portal_rects[5], portal_rects[6], portal_rects[7]],
         ],
         game_time: hud_v1_read_f32(bytes, 68)?,
     }};
@@ -1233,9 +1244,11 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
     let game_time = hud_v1_read_f32(bytes, 76)?;
 
     let vertex_count = hud_v1_read_u32(bytes, 4)? as usize;
+    let vertex_offset = hud_v1_read_u32(bytes, 0)? as usize;
     let vertex_bytes = hud_v1_nested(bytes, 0, 36)?;
     let expected_vertex_bytes = vertex_count.checked_mul(36).ok_or(FrameError::FieldTooLarge)?;
     if vertex_bytes.len() != expected_vertex_bytes {{ return Err(FrameError::InvalidStride); }}
+    hud_v1_track_span(bytes.len(), &mut last_nested_end, vertex_offset, expected_vertex_bytes)?;
     let mut vertices = Vec::new();
     vertices.try_reserve_exact(vertex_count).map_err(|_| FrameError::FieldTooLarge)?;
     for index in 0..vertex_count {{
@@ -1253,11 +1266,15 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
     }}
 
     let patch_count = hud_v1_read_u32(bytes, 24)? as usize;
+    if patch_count > MAX_HUD_PATCH_COUNT {{ return Err(FrameError::FieldTooLarge); }}
+    let patch_offset = hud_v1_read_u32(bytes, 20)? as usize;
     let patch_bytes = hud_v1_nested(bytes, 20, 24)?;
     let expected_patch_bytes = patch_count.checked_mul(24).ok_or(FrameError::FieldTooLarge)?;
     if patch_bytes.len() != expected_patch_bytes {{ return Err(FrameError::InvalidStride); }}
+    hud_v1_track_span(bytes.len(), &mut last_nested_end, patch_offset, expected_patch_bytes)?;
     let mut patches = Vec::new();
     patches.try_reserve_exact(patch_count).map_err(|_| FrameError::FieldTooLarge)?;
+    let mut total_patch_rgba_bytes = 0usize;
     for index in 0..patch_count {{
         let at = index.checked_mul(24).ok_or(FrameError::FieldTooLarge)?;
         let x = hud_v1_read_u32(patch_bytes, at)?;
@@ -1274,6 +1291,10 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
         if rgba_count != expected_rgba || rgba_offset < 84 || rgba_offset & 7 != 0 {{
             return Err(FrameError::InvalidCount);
         }}
+        total_patch_rgba_bytes = total_patch_rgba_bytes.checked_add(rgba_count)
+            .ok_or(FrameError::FieldTooLarge)?;
+        if total_patch_rgba_bytes as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        hud_v1_track_span(bytes.len(), &mut last_nested_end, rgba_offset, rgba_count)?;
         let rgba_end = rgba_offset.checked_add(rgba_count).ok_or(FrameError::FieldTooLarge)?;
         let rgba_source = bytes.get(rgba_offset..rgba_end).ok_or(FrameError::InvalidCount)?;
         let mut rgba = Vec::new();
@@ -1285,11 +1306,13 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
     }}
 
     let run_count = hud_v1_read_u32(bytes, 32)? as usize;
+    let run_offset = hud_v1_read_u32(bytes, 28)? as usize;
     let run_bytes = hud_v1_nested(bytes, 28, 28)?;
     let expected_run_bytes = run_count.checked_mul(28).ok_or(FrameError::FieldTooLarge)?;
     if run_bytes.len() != expected_run_bytes || run_count > vertex_count {{
         return Err(FrameError::InvalidCount);
     }}
+    hud_v1_track_span(bytes.len(), &mut last_nested_end, run_offset, expected_run_bytes)?;
     let mut blends = Vec::new();
     blends.try_reserve_exact(run_count).map_err(|_| FrameError::FieldTooLarge)?;
     let mut previous_end = 0u32;
@@ -1539,6 +1562,9 @@ mod tests {{
         hud_v1_put_u32(&mut bytes, 28, 160);
         hud_v1_put_u32(&mut bytes, 32, 1);
         hud_v1_put_f32(&mut bytes, 36, 0.25);
+        hud_v1_put_f32(&mut bytes, 40, 0.25);
+        hud_v1_put_f32(&mut bytes, 44, 0.5);
+        hud_v1_put_f32(&mut bytes, 48, 0.5);
         hud_v1_put_f32(&mut bytes, 68, 0.5);
         hud_v1_put_f32(&mut bytes, 72, 0.75);
         hud_v1_put_f32(&mut bytes, 76, 1.5);
@@ -1584,6 +1610,51 @@ mod tests {{
         assert_eq!(decoded.game_time, 1.5);
         assert_eq!(decoded.blur_at, 1);
         assert!(decoded.inline_profiles.is_empty());
+    }}
+
+    #[test]
+    fn hud_batch_decoder_rejects_overlapping_and_over_budget_nested_spans() {{
+        let mut overlapping = vec![0u8; 188];
+        hud_v1_put_u32(&mut overlapping, 0, 88);
+        hud_v1_put_u32(&mut overlapping, 4, 1);
+        hud_v1_put_f32(&mut overlapping, 8, 1.0);
+        hud_v1_put_f32(&mut overlapping, 12, 320.0);
+        hud_v1_put_f32(&mut overlapping, 16, 240.0);
+        hud_v1_put_u32(&mut overlapping, 20, 128);
+        hud_v1_put_u32(&mut overlapping, 24, 1);
+        hud_v1_put_u32(&mut overlapping, 28, 160);
+        hud_v1_put_u32(&mut overlapping, 32, 1);
+        hud_v1_put_f32(&mut overlapping, 40, 0.25);
+        hud_v1_put_f32(&mut overlapping, 44, 0.5);
+        hud_v1_put_f32(&mut overlapping, 48, 0.5);
+        for (offset, value) in [(0, 1), (4, 2), (8, 1), (12, 1), (16, 112), (20, 4)] {{
+            hud_v1_put_u32(&mut overlapping, 128 + offset, value);
+        }}
+        hud_v1_put_u32(&mut overlapping, 160, 0);
+        hud_v1_put_u32(&mut overlapping, 164, 1);
+        hud_v1_put_u32(&mut overlapping, 168, 2);
+        assert!(matches!(decode_hud_batch_payload(&overlapping), Err(FrameError::MisalignedPayload)));
+
+        let mut over_budget = overlapping.clone();
+        hud_v1_put_u32(&mut over_budget, 128 + 16, 184);
+        hud_v1_put_u32(&mut over_budget, 128 + 12, 3_000_000);
+        hud_v1_put_u32(&mut over_budget, 128 + 20, 12_000_000);
+        assert!(matches!(decode_hud_batch_payload(&over_budget), Err(FrameError::FieldTooLarge)));
+
+        let mut too_many_patches = overlapping;
+        hud_v1_put_u32(&mut too_many_patches, 24, 65_537);
+        assert!(matches!(decode_hud_batch_payload(&too_many_patches), Err(FrameError::FieldTooLarge)));
+    }}
+
+    #[test]
+    fn hud_batch_decoder_rejects_invalid_portal_atlas_rectangles() {{
+        let mut bytes = vec![0u8; 84];
+        hud_v1_put_f32(&mut bytes, 8, 1.0);
+        hud_v1_put_f32(&mut bytes, 12, 320.0);
+        hud_v1_put_f32(&mut bytes, 16, 240.0);
+        hud_v1_put_f32(&mut bytes, 44, 1.1);
+        hud_v1_put_f32(&mut bytes, 48, 0.5);
+        assert!(matches!(decode_hud_batch_payload(&bytes), Err(FrameError::InvalidCount)));
     }}
 
     #[test]

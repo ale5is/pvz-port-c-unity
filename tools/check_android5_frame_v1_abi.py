@@ -370,6 +370,11 @@ def main() -> None:
         "hud_v1_nested(bytes, 28, 28)",
         "hud_batch_decoder_owns_vertices_patches_and_blend_runs",
         "hud_batch_decoder_rejects_truncated_misaligned_and_non_finite_payloads",
+        "fn hud_v1_track_span(",
+        "const MAX_HUD_PATCH_COUNT: usize = 65_536",
+        "total_patch_rgba_bytes as u64 > MAX_FIELD_BYTES",
+        "hud_batch_decoder_rejects_overlapping_and_over_budget_nested_spans",
+        "hud_batch_decoder_rejects_invalid_portal_atlas_rectangles",
     ):
         if marker not in frame_abi_source:
             raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
