@@ -1590,6 +1590,9 @@ mod tests {{
         let mut misaligned = vec![0u8; 120];
         hud_v1_put_u32(&mut misaligned, 0, 84);
         hud_v1_put_u32(&mut misaligned, 4, 1);
+        hud_v1_put_f32(&mut misaligned, 8, 1.0);
+        hud_v1_put_f32(&mut misaligned, 12, 320.0);
+        hud_v1_put_f32(&mut misaligned, 16, 240.0);
         assert!(matches!(decode_hud_batch_payload(&misaligned), Err(FrameError::MisalignedPayload)));
         let mut non_finite = vec![0u8; 84];
         hud_v1_put_f32(&mut non_finite, 8, f32::NAN);
