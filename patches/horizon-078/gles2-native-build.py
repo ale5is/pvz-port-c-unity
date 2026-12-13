@@ -905,7 +905,7 @@ unsafe extern "C" {
     fn pavo_gles2_remove_column(handle: *mut c_void, x: i32, z: i32);
     fn pavo_gles2_clear_sections(handle: *mut c_void);
     fn pavo_gles2_draw_sections(
-        handle: *mut c_void, mvp: *const f32, camera: *const f32,
+        handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_distance: f32,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;
@@ -1163,7 +1163,7 @@ impl Backend {
     }
 
     pub(crate) fn draw_sections(
-        &mut self, mvp: &[f32; 16], camera: &[f32; 3],
+        &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
@@ -2241,7 +2241,7 @@ impl Runtime {
     }
 
     pub(crate) fn draw_sections(
-        &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f32; 3],
+        &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {        self.ensure_window_generation(generation)?;
@@ -2414,7 +2414,7 @@ impl Runtime {
         gamma: f32,
         fullbright: bool,
         mvp: &[f32; 16],
-        camera: &[f32; 3],
+        camera: &[f64; 3],
         fog_color: &[f32; 4],
         fog_range: &[f32; 2],
         max_distance: f32,
