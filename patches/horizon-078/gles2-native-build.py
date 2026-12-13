@@ -2477,7 +2477,7 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
@@ -2487,7 +2487,7 @@ impl Runtime {
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
@@ -2496,7 +2496,7 @@ impl Runtime {
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range,
@@ -2505,7 +2505,7 @@ impl Runtime {
         )?;
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
@@ -2513,7 +2513,7 @@ impl Runtime {
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
@@ -2521,7 +2521,7 @@ impl Runtime {
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
         super::gles2_native::copy_entity_vertices_into(
-            frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
@@ -2530,7 +2530,7 @@ impl Runtime {
         self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
@@ -2539,7 +2539,7 @@ impl Runtime {
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
         super::gles2_native::copy_entity_vertices_into(
-            frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,

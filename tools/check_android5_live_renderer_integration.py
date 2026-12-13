@@ -405,15 +405,15 @@ else:
         "if let Some(uv) = frame.end_sky_sprite",
         "self.draw_end_sky(uv, mvp)?;",
         "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[35]",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[32, 33]",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[14]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[13]",
-        "super::gles2_native::copy_entity_vertices_into(\n            frame.additive, frame.dynamic_lights",
+        "super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights",
         "self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?",
-        "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[15]",
-        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,",
         "self.draw_hud(generation, hud, framebuffer_size)?",
         "self.present(generation)",
@@ -434,7 +434,19 @@ else:
     ):
         if marker not in end_sky_body:
             blockers.append(f"Native End sky pass is missing: {marker}")
-    frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
+    for marker in (
+    "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
+    "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
+    "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
+    "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
+    "fn frame_v1_field_bytes<'a>(",
+    "const STRIDE: u32 = 44;",
+    "const STRIDE: u32 = 16;",
+    "f32::from_le_bytes(raw)",
+):
+    if marker not in native_build:
+        blockers.append("Native Frame v1 entity decoding is missing: " + marker)
+frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
     for marker in (
         "pub fn build_end_sky_vertices(uv: [f32; 4])",
         "6 * 16 * 16 * 4",
