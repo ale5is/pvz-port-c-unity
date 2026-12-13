@@ -181,7 +181,7 @@ if min(encode_at, validate_at, clear_at) < 0 or not encode_at < validate_at < cl
 sequence_at = render_body.find("let next_sequence = next_frame_sequence(frame_id)?;")
 commit_sequence_at = render_body.find("self.frame_sequence = next_sequence;")
 if (sequence_at < 0 or commit_sequence_at < 0 or
-        not validate_at < commit_sequence_at < clear_at):
+        not sequence_at < encode_at < validate_at < commit_sequence_at < clear_at):
     raise SystemExit(
         "Frame v1 identity must be checked before encoding and committed only after native validation, before clear"
     )
