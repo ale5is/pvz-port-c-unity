@@ -794,6 +794,22 @@ const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 28);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 32);
 
+/// Keeps borrowed native payload pointers tied to the descriptor/FrameArena lifetime.
+pub(crate) struct NativeFrameFieldViews<'frame> {
+    fields: [NativeFrameFieldViewV1; 71],
+    _frame: std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>,
+}
+
+impl NativeFrameFieldViews<'_> {
+    pub(crate) fn field(&self, field_id: u32) -> Result<&NativeFrameFieldViewV1, String> {
+        if field_id == 0 {
+            return Err("Frame v1 field IDs are one-based".to_owned());
+        }
+        self.fields.get((field_id - 1) as usize)
+            .ok_or_else(|| format!("Frame v1 field {field_id} is outside the 71-field schema"))
+    }
+}
+
 unsafe extern "C" {
     fn pavo_gles2_create() -> *mut c_void;
     fn pavo_gles2_destroy(handle: *mut c_void);
@@ -917,11 +933,11 @@ impl Backend {
     /// every returned field view with Rust's descriptor before any GL mutation.
     /// The borrowed payload pointers remain valid because the FrameArena stays
     /// alive in the caller for the entire synchronous render transaction.
-    pub(crate) fn validate_frame_v1(
+    pub(crate) fn validate_frame_v1<'frame>(
         &self,
-        frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
+        frame: &'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
         generation: WindowGeneration,
-    ) -> Result<[NativeFrameFieldViewV1; 71], String> {
+    ) -> Result<NativeFrameFieldViews<'frame>, String> {
         let _handle = self.check_owner()?;
         if self.active_generation != Some(generation) {
             return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
@@ -972,7 +988,7 @@ impl Backend {
                 ));
             }
         }
-        Ok(native_fields)
+        Ok(NativeFrameFieldViews { fields: native_fields, _frame: std::marker::PhantomData })
     }
 
     pub(crate) fn initialize(
@@ -2433,15 +2449,15 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
-        let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)?;
-        let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)?;
-        let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)?;
-        let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(&native_frame_fields[43])?;
-        let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(&native_frame_fields[35], 36)?;
-        let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(&native_frame_fields[36], 37)?;
-        let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(&native_frame_fields[37], 38)?;
-        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(&native_frame_fields[22], 23)?;
-        let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)?;
+        let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
+        let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
+        let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
+        let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(36)?, 36)?;
+        let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(37)?, 37)?;
+        let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
+        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
+        let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before
