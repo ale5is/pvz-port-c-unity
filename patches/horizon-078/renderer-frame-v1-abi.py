@@ -1422,6 +1422,10 @@ mod tests {{
             OwnedFrameField::new(id as u32, count as u32, vec![0u8; count * FIELD_STRIDES[index] as usize]).unwrap()
         }}).collect::<Vec<_>>();
         let mut arena = FrameArena::new(7, 44, 320, 240, valid).unwrap();
+        let mut flagged_descriptor = *arena.descriptor();
+        flagged_descriptor.frame_flags = 1;
+        let flagged = unsafe {{ validate_frame(&flagged_descriptor, 7) }};
+        assert_eq!(flagged.error, FrameError::InvalidFrameFlags);
         let camera = arena.fields[0].payload.data as *mut u8;
         unsafe {{ std::ptr::copy_nonoverlapping(f64::INFINITY.to_le_bytes().as_ptr(), camera, 8); }}
         let result = unsafe {{ validate_frame(arena.descriptor(), 7) }};
