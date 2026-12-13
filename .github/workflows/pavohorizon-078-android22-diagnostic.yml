@@ -60,6 +60,8 @@ jobs:
         run: python3 tools/check_android5_frame_v1_abi.py
       - name: Test Rust Frame v1 patcher idempotence and conflict handling
         run: python3 tools/test_android5_frame_v1_abi_patcher.py
+      - name: Extract backend-neutral Frame contract into pinned upstream source
+        run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream
       - name: Install generated Frame v1 ABI into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-v1-abi.py /tmp/pavo-horizon-upstream
       - name: Run generated Frame v1 Rust validator tests
