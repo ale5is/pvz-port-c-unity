@@ -20,7 +20,9 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
         encoding="utf-8",
     )
     runtime.write_text(
-        "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n",
+        "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n"
+        "        self.renderer.ensure_hud_initialized(hud)?;\n"
+        "        self.draw_hud(generation, hud, framebuffer_size)?;\n",
         encoding="utf-8",
     )
 
@@ -44,11 +46,13 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert "Frame v1 HUD blend tag is invalid" in first_native
     assert "decode_frame_v1_hud_batch(hud_field)?;" in first_runtime
     assert "rebind_frame_v1(frame_hud_batch, hud)?;" in first_runtime
+    assert "self.renderer.ensure_hud_initialized(&frame_hud)?;" in first_runtime
+    assert "self.draw_hud(generation, &frame_hud, framebuffer_size)?;" in first_runtime
     assert "frame_v1_hud_read_u32(vertices, at + 32)? != expected_text" in first_native
     assert "serialized_end > vertex_count as u32" in first_native
     assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native
     assert "\\n" not in first_native
-    assert first_runtime.count("validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;") == 1
+    assert first_runtime.count("validate_frame_v1_hud_payload(hud_field, hud)?;") == 1
 
     apply()
     assert native.read_text(encoding="utf-8") == first_native

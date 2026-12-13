@@ -411,14 +411,14 @@ if blur_gate in runtime_source:
     runtime_source = runtime_source.replace(blur_gate, "", 1)
 runtime_source = once(
     runtime_source,
-    "        self.renderer.ensure_hud_initialized(hud)?;\\n",
-    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\\n",
+    "        self.renderer.ensure_hud_initialized(hud)?;\n",
+    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n",
     "Frame v1 HUD resource initialization",
 )
 runtime_source = once(
     runtime_source,
-    "        self.draw_hud(generation, hud, framebuffer_size)?;\\n",
-    "        self.draw_hud(generation, &frame_hud, framebuffer_size)?;\\n",
+    "        self.draw_hud(generation, hud, framebuffer_size)?;\n",
+    "        self.draw_hud(generation, &frame_hud, framebuffer_size)?;\n",
     "Frame v1 HUD draw submission",
 )
 
@@ -432,7 +432,7 @@ for marker in (
     "frame_v1_hud_nested(bytes, 0, 36)?",
     "frame_v1_hud_nested(bytes, 28, 28)?",
     "frame_v1_hud_nested(bytes, 20, 24)?",
-    "validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;",
+    "validate_frame_v1_hud_payload(hud_field, hud)?;",
 ):
     if marker not in native_source + runtime_source:
         raise SystemExit("Frame v1 HUD consumer postcondition missing: " + marker)
