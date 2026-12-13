@@ -17,6 +17,24 @@ if lib_text.count("pub mod gles2_frame_v1;") != 1:
     raise SystemExit("Frame v1 Rust module must be exported exactly once")
 
 native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+# Audit the actual encoder body, not just the 71-entry schema tables. Some
+# consecutive fields are emitted by compact loops, so collect both direct
+# OwnedFrameField::new IDs and the field IDs in those source loops.
+encoder_start = native_patcher.find("pub fn encode_frame(")
+encoder_end = native_patcher.find("FrameArena::new(", encoder_start)
+if encoder_start < 0 or encoder_end < 0:
+    raise SystemExit("Frame v1 source encoder body is missing or unterminated")
+encoder = native_patcher[encoder_start:encoder_end]
+direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\\((\\d+),", encoder)]
+loop_ids = [int(value) for value in re.findall(r"\\((\\d+)(?:u32)?,\\s*frame\\.\\w+\\)", encoder)]
+encoded_ids = direct_ids + loop_ids
+if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
+    missing = sorted(set(range(1, 72)) - set(encoded_ids))
+    duplicates = sorted({value for value in encoded_ids if encoded_ids.count(value) > 1})
+    raise SystemExit(
+        "Frame v1 encoder must serialize every field ID 1..71 exactly once; "
+        f"missing={missing}, duplicates={duplicates}"
+    )
 for marker in (
     "fn pavo_gles2_validate_frame_v1(",
     "pub(crate) fn validate_frame_v1(",
