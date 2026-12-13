@@ -367,15 +367,23 @@ else:
     end_sky_end = native_build.find("pub(crate) fn render_terrain_and_hud(", end_sky_start)
     end_sky_body = native_build[end_sky_start:end_sky_end] if end_sky_start >= 0 and end_sky_end > end_sky_start else ""
     for marker in (
-        "Vec::with_capacity(6 * 16 * 16 * 4)",
-        "let step = 200.0f32 / 16.0",
+        "horizon_client_render::gles2_frame_v1::build_end_sky_vertices(uv)",
         "self.end_sky_cache",
         "copy_entity_vertices_filtered_into(",
         "self.renderer.draw_entity_batch(",
-        "light: 0x0F0F",
+        "self.end_sky_cache = Some((uv, native));",
     ):
         if marker not in end_sky_body:
             blockers.append(f"Native End sky pass is missing: {marker}")
+    frame_encoder_source = read_repo("patches/horizon-078/renderer-frame-v1-abi.py")
+    for marker in (
+        "pub fn build_end_sky_vertices(uv: [f32; 4])",
+        "6 * 16 * 16 * 4",
+        "light: 0x0F0F",
+        "end_sky_mesh_matches_six_faces_of_sixteen_by_sixteen_quads",
+    ):
+        if marker not in frame_encoder_source:
+            blockers.append(f"Frame module End sky geometry is missing: {marker}")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
     if "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
