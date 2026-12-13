@@ -227,6 +227,13 @@ def main() -> None:
     ):
         if marker not in native_renderer_cpp:
             raise SystemExit(f"Native see-through depth/blend semantics changed: {marker}")
+    translucent_at = native_renderer_cpp.find("const char* kTranslucentFragmentShader")
+    translucent_end = native_renderer_cpp.find(")GLSL";", translucent_at)
+    if translucent_at < 0 or translucent_end < 0:
+        raise SystemExit("Native entity fragment shader source is missing")
+    translucent_shader = native_renderer_cpp[translucent_at:translucent_end]
+    if "overlay == 2.0" not in translucent_shader or "light = vec3(1.0);" not in translucent_shader:
+        raise SystemExit("TEXT_SEE_THROUGH layer 2 must remain unlit in the native entity shader")
     shader_pack_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
     name_tag_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/names.rs").read_text(encoding="utf-8")
     for marker in (
