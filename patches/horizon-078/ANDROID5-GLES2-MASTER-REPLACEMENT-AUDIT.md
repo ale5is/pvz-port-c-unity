@@ -4093,3 +4093,13 @@ The pinned-source patcher now handles the actual `Ok(r)` match arm. Run the
 full Android API-22 validation on this exact branch head; the preceding
 `11d9df0` workflow only completed audit-closure because the ARMv7 job was
 not selected. This marker deliberately schedules the cross-compile gate.
+
+
+## 60. EGL lifecycle guard inventory: 19 guarded operations
+
+The next ARMv7 attempt passed SDK/NDK setup, native GLES2 compilation,
+embedded GLSL ES 1.00 compilation, Frame ABI checks, HUD buffer bounds and
+native LOD/glint tests. It then stopped at the EGL lifecycle checker because
+the generated Runtime now has 19 guarded surface-attachment operations, while
+the checker still expected 18. The source inventory was counted directly;
+the checker now expects all 19.
