@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             if name == "kTranslucentFragmentShader":
                 item_glint = shader_source.find("if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0)")
                 armor_glint = shader_source.find("else if (overlay == 36.0")
-                fog = shader_source.find("float fog_span =")
+                fog = shader_source.find("float environmental_span =")
                 if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
                     raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
                 for marker in (
