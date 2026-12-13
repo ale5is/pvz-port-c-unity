@@ -465,9 +465,9 @@ fn validate_screen_quads(bytes: &[u8]) -> Result<(), FrameError> {{
 impl FrameArena {{
     /// Builds an ABI packet from already encoded field payloads.
     ///
-    /// This validates descriptor shape, field order, strides, alignment and
-    /// memory bounds only. It does NOT convert `crate::gfx::Frame`, validate
-    /// nested offsets, or prove that payload bytes preserve source semantics.
+    /// This validates descriptor shape, field order, strides, alignment, memory
+    /// bounds and the nested composite header/reference structure. It does NOT
+    /// convert `crate::gfx::Frame` or prove that payload bytes preserve source semantics.
     /// Production callers must use the field-specific Frame encoder; tests
     /// that provide zero-filled payloads are ABI-layout fixtures only.
     pub fn new(
@@ -797,7 +797,7 @@ mod tests {{
     }}
 
     #[test]
-    fn abi_fixture_owns_aligned_payloads_and_validates_descriptor_shape_only() {{
+    fn abi_fixture_owns_aligned_payloads_and_validates_nested_header_shape() {{
         let payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
             let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
