@@ -299,6 +299,9 @@ where
     }));
 
     let frame_v1_patches = batch.patches;
+    if frame_v1_patches.len() != template.base_patch_count {
+        return Err("Frame v1 HUD base patch count differs from the prepared atlas batch".to_owned());
+    }
     let animated_count = template.patches.len().checked_sub(template.base_patch_count)
         .ok_or_else(|| "Prepared HUD animation patch count is inconsistent".to_owned())?;
     let total_patch_count = frame_v1_patches.len().checked_add(animated_count)

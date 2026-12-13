@@ -344,7 +344,7 @@ pub(crate) fn validate_frame_v1_hud_payload(
     let patch_count = frame_v1_hud_read_u32(bytes, 24)? as usize;
     let expected_patch_bytes = patch_count.checked_mul(24)
         .ok_or_else(|| "Frame v1 HUD patch byte count overflow".to_owned())?;
-    if patch_count > hud.patches.len() || patches.len() != expected_patch_bytes {
+    if patch_count != hud.base_patch_count || patch_count > hud.patches.len() || patches.len() != expected_patch_bytes {
         return Err("Frame v1 HUD base-patch count differs from the submitted GLES2 batch".to_owned());
     }
     for index in 0..patch_count {
