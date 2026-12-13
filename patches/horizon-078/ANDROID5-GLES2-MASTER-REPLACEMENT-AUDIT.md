@@ -4019,3 +4019,13 @@ the earlier `Ok(r)`. Its postconditions require two direct Game renderer
 assignments plus that one match arm to be boxed, while preserving Loading's
 separate concrete fallback. The Python patcher syntax and exact marker strings
 were corrected before retrying the ARMv7 workflow.
+
+
+## 60. HUD animation parity checker corrected
+
+The Android pipeline now passes Game renderer object ownership, all three
+WGPU construction paths, and the backend contract steps. It then stopped at a
+stale HUD interpolation assertion: the adapter performs the same rounded
+thousandth blend in-place using `*a` (avoiding a third pixel buffer), while
+the checker still searched for the old by-value variable spelling. The
+checker now verifies the actual in-place equation.
