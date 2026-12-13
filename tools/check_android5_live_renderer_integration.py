@@ -439,6 +439,8 @@ else:
         'Some("HUD background blur boundary")',
         "else if hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
+        "else if frame.pack.biome != 0 || frame.pack.biome_known",
+        'Some("active shader-pack uniforms and custom render stages")',
         "else if frame.cave_culling",
         "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
         "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
