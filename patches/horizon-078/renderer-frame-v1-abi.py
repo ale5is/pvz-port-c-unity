@@ -1056,6 +1056,21 @@ pub fn decode_optional_f32x2(bytes: &[u8], element_count: u32) -> Result<Option<
     }}
 }}
 
+pub fn decode_atlas_rects<const N: usize>(bytes: &[u8], element_count: u32) -> Result<[f32; N], FrameError> {{
+    if N == 0 || N % 4 != 0 {{ return Err(FrameError::InvalidCount); }}
+    let values = decode_f32_array::<N>(bytes, element_count)?;
+    for rect in values.chunks_exact(4) {{
+        if rect == [0.0; 4] {{ continue; }}
+        let u_end = rect[0] + rect[2];
+        let v_end = rect[1] + rect[3];
+        if !u_end.is_finite() || !v_end.is_finite()
+            || rect[0] < 0.0 || rect[1] < 0.0 || rect[2] <= 0.0 || rect[3] <= 0.0
+            || u_end > 1.00001 || v_end > 1.00001
+        {{ return Err(FrameError::InvalidCount); }}
+    }}
+    Ok(values)
+}}
+
 pub fn decode_f32_array<const N: usize>(bytes: &[u8], element_count: u32) -> Result<[f32; N], FrameError> {{
     if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
     let expected = N.checked_mul(4).ok_or(FrameError::FieldTooLarge)?;
@@ -1397,6 +1412,24 @@ mod tests {{
         let mut non_finite = bytes.clone();
         non_finite[..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
         assert_eq!(decode_f32_array::<8>(&non_finite, 1), Err(FrameError::NonFinite));
+    }}
+
+    #[test]
+    fn atlas_rect_decoder_accepts_missing_and_normalized_sprites_only() {{
+        let valid = [0.0f32, 0.0, 0.5, 0.5, 0.25, 0.25, 0.5, 0.5];
+        let encode = |values: &[f32]| values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_atlas_rects::<8>(&encode(&valid), 1), Ok(valid));
+        assert_eq!(decode_atlas_rects::<8>(&encode(&[0.0; 8]), 1), Ok([0.0; 8]));
+        for invalid in [
+            [-0.1, 0.0, 0.2, 0.2, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.1, 0.2, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ] {{
+            assert_eq!(decode_atlas_rects::<8>(&encode(&invalid), 1), Err(FrameError::InvalidCount));
+        }}
+        let mut non_finite = valid;
+        non_finite[0] = f32::NAN;
+        assert_eq!(decode_atlas_rects::<8>(&encode(&non_finite), 1), Err(FrameError::NonFinite));
     }}
 
     #[test]

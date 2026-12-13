@@ -375,6 +375,15 @@ pub(crate) fn decode_frame_v1_f32x3(field: &NativeFrameFieldViewV1, expected_id:
         .map_err(|error| format!("Frame v1 F32X3 field {expected_id} decode failed: {error:?}"))
 }}
 
+pub(crate) fn decode_frame_v1_atlas_rects<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
+    let stride = N.checked_mul(4)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| format!("Frame v1 field {expected_id} stride overflow"))?;
+    let bytes = frame_v1_field_bytes(field, expected_id, stride)?;
+    horizon_client_render::gles2_frame_v1::decode_atlas_rects::<N>(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 atlas rectangle field {expected_id} decode failed: {error:?}"))
+}}
+
 pub(crate) fn decode_frame_v1_f32_array<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
     let stride = N.checked_mul(4)
         .and_then(|value| u32::try_from(value).ok())
@@ -2496,8 +2505,8 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
-        validate_frame_v1_atlas_rects("End portal", super::gles2_native::decode_frame_v1_f32_array::<8>(native_frame_fields.field(61)?, 61)?)?;
-        validate_frame_v1_atlas_rects("crumbling sprite", super::gles2_native::decode_frame_v1_f32_array::<4>(native_frame_fields.field(62)?, 62)?)?;
+        let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
+        let _crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
