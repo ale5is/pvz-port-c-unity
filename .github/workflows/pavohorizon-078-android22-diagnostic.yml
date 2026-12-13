@@ -68,8 +68,12 @@ jobs:
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/test_android5_hud_frame_consumer.py \
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py
+      - name: Test Frame v1 HUD consumer patcher idempotence
+        run: python3 tools/test_android5_hud_frame_consumer.py
+
       - name: Extract backend-neutral Frame contract into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream
       - name: Install generated Frame v1 ABI into pinned upstream source
