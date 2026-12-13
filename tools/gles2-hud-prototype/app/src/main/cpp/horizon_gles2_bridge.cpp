@@ -177,7 +177,7 @@ extern "C" int pavo_gles2_draw_sections(
     const float mvp[16],
     const float camera_position[3],
     const float fog_color[4],
-    const float fog_range[2],
+    const float fog_range[4],
     float max_distance, int draw_solid, int draw_translucent) {
     if (!handle || !handle->initialized || !mvp || !camera_position ||
         !fog_color || !fog_range || !std::isfinite(max_distance)) {
@@ -198,7 +198,7 @@ extern "C" int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
-    const float fog_color[4], const float fog_range[2], float glint_alpha, float glint_ticks, int additive,
+    const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting) {
     if (!handle || !handle->initialized || (vertex_count && !vertices) ||
         !mvp || !camera_position || !fog_color || !fog_range) {
