@@ -147,9 +147,12 @@ def fail(message: str) -> None:
 
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    manual_armv7_gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
-    if manual_armv7_gate not in workflow or "[armv7-validation]" in workflow:
-        fail("ARMv7/API-22 compilation must remain behind explicit workflow_dispatch validation")
+    armv7_gate = "if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_validation) || (github.event_name == 'push' && github.ref == 'refs/heads/port/android-5-low-end') }}"
+    apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
+    if armv7_gate not in workflow or "[armv7-validation]" in workflow:
+        fail("ARMv7/API-22 compilation must run on migration-branch pushes or explicit workflow_dispatch validation")
+    if workflow.count(apk_gate) < 3:
+        fail("diagnostic APK preparation, build and artifact upload must remain explicitly manual")
     if not AUDIT.is_file():
         fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
     document = AUDIT.read_text(encoding="utf-8")
