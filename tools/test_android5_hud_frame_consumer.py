@@ -40,6 +40,10 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert first_native.count("frame_v1_hud_nested(bytes, 28, 28)?") == 1
     assert first_native.count("frame_v1_hud_nested(bytes, 20, 24)?") == 1
     assert "hud.wire_blends.iter().enumerate()" in first_native
+    assert "pub(crate) fn decode_frame_v1_hud_batch(" in first_native
+    assert "Frame v1 HUD blend tag is invalid" in first_native
+    assert "decode_frame_v1_hud_batch(hud_field)?;" in first_runtime
+    assert "rebind_frame_v1(frame_hud_batch, hud)?;" in first_runtime
     assert "frame_v1_hud_read_u32(vertices, at + 32)? != expected_text" in first_native
     assert "serialized_end > vertex_count as u32" in first_native
     assert "x_end > hud.atlas_width || y_end > hud.atlas_height" in first_native

@@ -72,6 +72,183 @@ fn frame_v1_hud_float_matches(bytes: &[u8], offset: usize, expected: f32) -> Res
     Ok(())
 }
 
+/// Decode the complete HUD batch from Frame v1 into owned Horizon render data.
+/// The returned batch owns every glyph byte; no pointer into FrameArena escapes.
+pub(crate) fn decode_frame_v1_hud_batch(
+    field: &NativeFrameFieldViewV1,
+) -> Result<horizon_client_render::hud::HudBatch, String> {
+    use horizon_client_render::hud::{Blend, EndPortalFill, HudBatch, HudVertex};
+
+    const MAX_HUD_FIELD_BYTES: usize = 8 * 1024 * 1024;
+    if field.field_id != 35 || field.element_count != 1 || field.element_stride != 84
+        || field.payload_bytes < 84 || field.payload_bytes as usize > MAX_HUD_FIELD_BYTES
+        || field.data.is_null()
+    {
+        return Err("Frame v1 HUD field 35 has an invalid composite descriptor".to_owned());
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(field.data, field.payload_bytes as usize) };
+    let scale = frame_v1_hud_read_f32(bytes, 8)?;
+    let width = frame_v1_hud_read_f32(bytes, 12)?;
+    let height = frame_v1_hud_read_f32(bytes, 16)?;
+    let glint_alpha = frame_v1_hud_read_f32(bytes, 72)?;
+    let game_time = frame_v1_hud_read_f32(bytes, 76)?;
+    if scale <= 0.0 || width <= 0.0 || height <= 0.0 {
+        return Err("Frame v1 HUD dimensions or scale are not positive".to_owned());
+    }
+    let end_portal = EndPortalFill {
+        sprites: [
+            [
+                frame_v1_hud_read_f32(bytes, 36)?,
+                frame_v1_hud_read_f32(bytes, 40)?,
+                frame_v1_hud_read_f32(bytes, 44)?,
+                frame_v1_hud_read_f32(bytes, 48)?,
+            ],
+            [
+                frame_v1_hud_read_f32(bytes, 52)?,
+                frame_v1_hud_read_f32(bytes, 56)?,
+                frame_v1_hud_read_f32(bytes, 60)?,
+                frame_v1_hud_read_f32(bytes, 64)?,
+            ],
+        ],
+        game_time: frame_v1_hud_read_f32(bytes, 68)?,
+    };
+
+    let vertex_count = frame_v1_hud_read_u32(bytes, 4)? as usize;
+    let vertex_bytes = frame_v1_hud_nested(bytes, 0, 36)?;
+    let expected_vertex_bytes = vertex_count.checked_mul(36)
+        .ok_or_else(|| "Frame v1 HUD vertex byte count overflow".to_owned())?;
+    if vertex_bytes.len() != expected_vertex_bytes {
+        return Err("Frame v1 HUD vertex slice length is not canonical".to_owned());
+    }
+    let mut vertices = Vec::new();
+    vertices.try_reserve_exact(vertex_count)
+        .map_err(|_| "Not enough memory to decode Frame v1 HUD vertices".to_owned())?;
+    for index in 0..vertex_count {
+        let at = index.checked_mul(36)
+            .ok_or_else(|| "Frame v1 HUD vertex offset overflow".to_owned())?;
+        let text = match frame_v1_hud_read_u32(vertex_bytes, at + 32)? {
+            0 => 0,
+            1 => 1,
+            _ => return Err(format!("Frame v1 HUD text flag is not canonical at vertex {index}")),
+        };
+        vertices.push(HudVertex {
+            pos: [
+                frame_v1_hud_read_f32(vertex_bytes, at)?,
+                frame_v1_hud_read_f32(vertex_bytes, at + 4)?,
+            ],
+            uv: [
+                frame_v1_hud_read_f32(vertex_bytes, at + 8)?,
+                frame_v1_hud_read_f32(vertex_bytes, at + 12)?,
+            ],
+            color: frame_v1_hud_read_u32(vertex_bytes, at + 16)?,
+            depth: frame_v1_hud_read_f32(vertex_bytes, at + 20)?,
+            glint_uv: [
+                frame_v1_hud_read_f32(vertex_bytes, at + 24)?,
+                frame_v1_hud_read_f32(vertex_bytes, at + 28)?,
+            ],
+            text,
+        });
+    }
+
+    let patch_count = frame_v1_hud_read_u32(bytes, 24)? as usize;
+    let patch_bytes = frame_v1_hud_nested(bytes, 20, 24)?;
+    let expected_patch_bytes = patch_count.checked_mul(24)
+        .ok_or_else(|| "Frame v1 HUD patch header byte count overflow".to_owned())?;
+    if patch_bytes.len() != expected_patch_bytes {
+        return Err("Frame v1 HUD patch header slice length is not canonical".to_owned());
+    }
+    let mut patches = Vec::new();
+    patches.try_reserve_exact(patch_count)
+        .map_err(|_| "Not enough memory to decode Frame v1 HUD patches".to_owned())?;
+    for index in 0..patch_count {
+        let at = index.checked_mul(24)
+            .ok_or_else(|| "Frame v1 HUD patch header offset overflow".to_owned())?;
+        let x = frame_v1_hud_read_u32(patch_bytes, at)?;
+        let y = frame_v1_hud_read_u32(patch_bytes, at + 4)?;
+        let width = frame_v1_hud_read_u32(patch_bytes, at + 8)?;
+        let height = frame_v1_hud_read_u32(patch_bytes, at + 12)?;
+        if width == 0 || height == 0 {
+            return Err(format!("Frame v1 HUD glyph patch is empty at patch {index}"));
+        }
+        x.checked_add(width).ok_or_else(|| "Frame v1 HUD patch x extent overflow".to_owned())?;
+        y.checked_add(height).ok_or_else(|| "Frame v1 HUD patch y extent overflow".to_owned())?;
+        let expected_rgba = (width as usize).checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Frame v1 HUD glyph pixel count overflow".to_owned())?;
+        let rgba_offset = frame_v1_hud_read_u32(patch_bytes, at + 16)? as usize;
+        let rgba_count = frame_v1_hud_read_u32(patch_bytes, at + 20)? as usize;
+        if rgba_count != expected_rgba || rgba_offset < 84 || rgba_offset & 7 != 0 {
+            return Err(format!("Frame v1 HUD glyph pixel reference is invalid at patch {index}"));
+        }
+        let rgba_end = rgba_offset.checked_add(rgba_count)
+            .ok_or_else(|| "Frame v1 HUD glyph pixel range overflow".to_owned())?;
+        let rgba_source = bytes.get(rgba_offset..rgba_end)
+            .ok_or_else(|| format!("Frame v1 HUD glyph pixels exceed field 35 at patch {index}"))?;
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(expected_rgba)
+            .map_err(|_| "Not enough memory to own Frame v1 HUD glyph pixels".to_owned())?;
+        rgba.extend_from_slice(rgba_source);
+        patches.push(horizon_client_render::font::Patch { x, y, width, height, rgba });
+    }
+
+    let run_count = frame_v1_hud_read_u32(bytes, 32)? as usize;
+    let run_bytes = frame_v1_hud_nested(bytes, 28, 28)?;
+    let expected_run_bytes = run_count.checked_mul(28)
+        .ok_or_else(|| "Frame v1 HUD blend byte count overflow".to_owned())?;
+    if run_bytes.len() != expected_run_bytes || run_count > vertex_count {
+        return Err("Frame v1 HUD blend slice length or count is invalid".to_owned());
+    }
+    let mut blends = Vec::new();
+    blends.try_reserve_exact(run_count)
+        .map_err(|_| "Not enough memory to decode Frame v1 HUD blend runs".to_owned())?;
+    let mut previous_end = 0u32;
+    for index in 0..run_count {
+        let at = index.checked_mul(28)
+            .ok_or_else(|| "Frame v1 HUD blend offset overflow".to_owned())?;
+        let start = frame_v1_hud_read_u32(run_bytes, at)?;
+        let end = frame_v1_hud_read_u32(run_bytes, at + 4)?;
+        if start >= end || end as usize > vertex_count || (index != 0 && start < previous_end) {
+            return Err(format!("Frame v1 HUD blend range is invalid at run {index}"));
+        }
+        previous_end = end;
+        let tag = frame_v1_hud_read_u32(run_bytes, at + 8)?;
+        let scissor = [
+            frame_v1_hud_read_u32(run_bytes, at + 12)?,
+            frame_v1_hud_read_u32(run_bytes, at + 16)?,
+            frame_v1_hud_read_u32(run_bytes, at + 20)?,
+            frame_v1_hud_read_u32(run_bytes, at + 24)?,
+        ];
+        let blend = match tag {
+            0 => Blend::Alpha,
+            1 => Blend::Invert,
+            2 => Blend::Additive,
+            3 => Blend::Depth(scissor),
+            4 => Blend::Vignette,
+            5 => Blend::EndPortal,
+            _ => return Err(format!("Frame v1 HUD blend tag is invalid at run {index}")),
+        };
+        blends.push((start..end, blend));
+    }
+
+    let blur_at = frame_v1_hud_read_u32(bytes, 80)?;
+    if blur_at as usize > vertex_count {
+        return Err("Frame v1 HUD blur boundary exceeds the vertex stream".to_owned());
+    }
+    Ok(HudBatch {
+        vertices,
+        scale,
+        width,
+        height,
+        patches,
+        blends,
+        end_portal,
+        glint_alpha,
+        game_time,
+        blur_at,
+        inline_profiles: Vec::new(),
+    })
+}
+
 /// Check the exact HUD batch serialized into Frame v1 against the vertex/run/patch
 /// stream that will be submitted to GLES2. Animated atlas patches may follow the
 /// serialized base patches; the base prefix must match byte-for-byte.
@@ -226,11 +403,32 @@ if "pub(crate) fn validate_frame_v1_hud_payload(" not in native_source:
     native_source = native_source.replace(native_anchor, consumer + "\n" + native_anchor, 1)
 
 runtime_anchor = "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n"
-runtime_call = runtime_anchor + "        super::gles2_native::validate_frame_v1_hud_payload(native_frame_fields.field(35)?, hud)?;\n"
+runtime_call = runtime_anchor + "        let hud_field = native_frame_fields.field(35)?;\n        super::gles2_native::validate_frame_v1_hud_payload(hud_field, hud)?;\n        let frame_hud_batch = super::gles2_native::decode_frame_v1_hud_batch(hud_field)?;\n        if frame_hud_batch.blur_at != 0 {\n            return Err(\"GLES2 partial frame cannot render HUD background blur boundary yet\".to_owned());\n        }\n        let frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;\n"
 runtime_source = once(runtime_source, runtime_anchor, runtime_call, "Live Frame v1 HUD validation")
+
+blur_gate = "        } else if frame.hud.blur_at != 0 {\n            Some(\"HUD background blur boundary\")\n"
+if blur_gate in runtime_source:
+    runtime_source = runtime_source.replace(blur_gate, "", 1)
+runtime_source = once(
+    runtime_source,
+    "        self.renderer.ensure_hud_initialized(hud)?;\\n",
+    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\\n",
+    "Frame v1 HUD resource initialization",
+)
+runtime_source = once(
+    runtime_source,
+    "        self.draw_hud(generation, hud, framebuffer_size)?;\\n",
+    "        self.draw_hud(generation, &frame_hud, framebuffer_size)?;\\n",
+    "Frame v1 HUD draw submission",
+)
 
 for marker in (
     "pub(crate) fn validate_frame_v1_hud_payload(",
+    "pub(crate) fn decode_frame_v1_hud_batch(",
+    "decode_frame_v1_hud_batch(hud_field)?;",
+    "rebind_frame_v1(frame_hud_batch, hud)?;",
+    "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+    "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     "frame_v1_hud_nested(bytes, 0, 36)?",
     "frame_v1_hud_nested(bytes, 28, 28)?",
     "frame_v1_hud_nested(bytes, 20, 24)?",
