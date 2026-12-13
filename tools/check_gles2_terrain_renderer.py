@@ -65,10 +65,10 @@ for label, candidate, markers in [
         "glint_armor_rgba: &atlas.glint_armor.0,",
     )),
     ("Rust Frame v1 entity-wire decoding", android_build_patch, (
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
-        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[38], 39)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)",
+        "decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)",
+        "decode_frame_v1_dynamic_lights(&native_frame_fields[43])",
         "frame_v1_read_f32(vertex, 40)",
     )),
     ("Rust entity armor-glint routing", android_build_patch, (
