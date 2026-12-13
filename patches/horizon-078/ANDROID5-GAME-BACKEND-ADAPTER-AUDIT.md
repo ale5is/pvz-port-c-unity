@@ -257,19 +257,26 @@ This document is a blocking engineering audit, not a claim of completion.
 ## Current workflow reconciliation (2026-12-13)
 
 The executable patcher map is `android5-patcher-map.json`. The diagnostic
-workflow now invokes 28 unique patchers, including
+workflow now invokes 33 unique patchers, including
 `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`,
 `renderer-native-game-backend.py`, `renderer-game-object.py`,
-`renderer-loading-gles2.py`, `launcher-gles2-ui.py` and
-`launcher-gles2-runtime-handoff.py`.
+`renderer-loading-gles2.py`, `gles2-sky-background.py`, `launcher-gles2-ui.py`,
+`launcher-gles2-runtime-handoff.py`, `android-api22-input.py` and
+`android-opensl-audio.py`.
 
 Game now owns an object-safe `GameRendererBackend` slot, with WGPU remaining its
 only installed implementation. Loading owns a separate WGPU fallback plus an
 Android GLES2 Runtime for the loading HUD. Launcher OpenGL pages use a native
 Runtime, and the exact same Runtime is suspended and transferred from Launcher
 into Loading on the event thread; failed game startup restores it to Launcher.
-The Loading-to-Game transition remains fail-closed because Runtime does not yet
-implement the complete Frame backend.
+The sky patcher adds the vanilla sky gradient/sunrise and dark-disc pass;
+stars/celestial remain fail-closed. The API22 input patcher applies SDK-specific
+permission, insets and haptic guards plus gamepad disconnect cleanup. The
+OpenSL ES patcher restores the vanilla mixer output without CPAL/AAudio on
+Android, using a worker and SPSC PCM ring. None has been compiled or validated
+on device. The Loading-to-Game
+transition remains fail-closed because Runtime does not yet implement the
+complete Frame backend.
 
 The native stream and queue patchers now run and their source contracts are
 checked, but this does not prove Game uses the native queue: Game's object-safe

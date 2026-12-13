@@ -672,7 +672,7 @@ else:
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
-        "Some(\"water surface or underwater rendering\")",
+        "Some(\"shader-pack water-plane reflection pass\")",
         "Some(\"colored dynamic lights or emissive resource-pack layers\")",
         "Some(\"world-border geometry\")",
         "if let Some(pass) = unsupported",
@@ -1944,14 +1944,13 @@ else:
         "let unsupported = if frame.title",
         "else if !frame.hud.inline_profiles.is_empty()",
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
-        "else if frame.skybox || frame.sky_blocked || frame.dark_disc",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty() || !frame.outline.is_empty()",
         "!frame.weather.is_empty() || frame.clouds.is_some()",
         "!frame.hand.is_empty()",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
-        "frame.water_plane.is_some() || frame.underwater",
+        "frame.water_plane.is_some()",
         "!frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty()",
         "frame.border.is_some()",
         "if let Some(pass) = unsupported",
@@ -1961,20 +1960,84 @@ else:
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
     fog_contract = (
-        "let native_fog_range = if let Some(fog) = frame_fog",
-        "fog.environmental_start, fog.environmental_end",
-        "fog.render_distance_start, fog.render_distance_end",
-        "frame_environment_fog.unwrap_or([1.0e20, 2.0e20])",
-        "let native_fog_color = if let Some(fog) = frame_fog",
+        "let frame_fog = native_frame_fog(",
+        "frame_underwater, frame_environment_fog, frame_water_fog",
+        "let native_fog_range = frame_fog.range",
+        "let native_fog_color = frame_fog.color",
         "&native_fog_color, &native_fog_range",
     )
     missing_fog = [marker for marker in fog_contract if marker not in partial_frame]
     if missing_fog:
         blockers.append("GLES2 terrain/entity path does not preserve Horizon dual fog: " + ", ".join(missing_fog))
+    underwater_fog_contract = (
+        "fn native_frame_fog(",
+        "else if underwater",
+        "[water_fog[0], water_fog[1], water_fog[2], 1.0]",
+        "underwater_frames_use_water_fog_without_requiring_a_water_plane",
+        "explicit_fog_data_takes_precedence_over_underwater_defaults",
+        "dry_frames_use_environment_and_render_distance_fog",
+    )
+    missing_underwater_fog = [marker for marker in underwater_fog_contract if marker not in native_build]
+    if missing_underwater_fog:
+        blockers.append("GLES2 underwater fog path or its regression tests are incomplete: " + ", ".join(missing_underwater_fog))
     rejection_at = partial_frame.find("if let Some(pass) = unsupported")
     clear_at = partial_frame.find("self.begin_frame(generation, frame_clear)?")
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
+
+    # Vanilla sky background and dark-disc are now a real GLSL ES 1.00 pass.
+    # Stars/celestial remain rejected until their atlas-backed geometry pass is
+    # implemented; do not accidentally remove that independent guard.
+    sky_cpp = read("crates/horizon-android/gles2-native/gles2-sky-background.cpp")
+    sky_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+    sky_native_rs = read("crates/horizon-android/gles2_native.rs")
+    build_rs = read("crates/horizon-android/build.rs")
+    sky_patcher = read_repo("patches/horizon-078/gles2-sky-background.py")
+    sky_runtime_contract = (
+        "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;",
+        "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;",
+        "let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;",
+        "frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
+        "frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",
+        "let native_fog_color = resolved_frame_fog.color;",
+        "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;",
+        "self.renderer.ensure_sky_initialized()?",
+        "self.renderer.draw_sky_background(",
+    )
+    missing_sky_runtime = [marker for marker in sky_runtime_contract if marker not in egl]
+    if missing_sky_runtime:
+        blockers.append("Vanilla GLES2 sky Frame/runtime integration is incomplete: " + ", ".join(missing_sky_runtime))
+    sky_init_at = egl.find("self.renderer.ensure_sky_initialized()?")
+    sky_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
+    sky_draw_at = egl.find("self.renderer.draw_sky_background(")
+    sky_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
+    if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_terrain_at):
+        blockers.append("Sky shader initialization must preflight before clear and draw after clear but before opaque terrain")
+    sky_cpp_contract = (
+        "GL_FRAGMENT_PRECISION_HIGH",
+        "GL_MAX_FRAGMENT_UNIFORM_VECTORS",
+        "float sunrise_weight(vec3 d)",
+        "u_sunrise_fan[",
+        "u_sky_fog_end",
+        "u_cloud_fog_end",
+        "linear_fog(dist.y, u_sky_fog_end, u_cloud_fog_end)",
+        "GL_DEPTH_WRITEMASK",
+        "GL_COLOR_WRITEMASK",
+        "for (int i = 0; i < 16; ++i)",
+    )
+    missing_sky_cpp = [marker for marker in sky_cpp_contract if marker not in sky_cpp]
+    if missing_sky_cpp:
+        blockers.append("GLES2 sky shader/state contract is incomplete: " + ", ".join(missing_sky_cpp))
+    if "pavo_gles2_draw_sky_background" not in sky_bridge or "draw_sky_background(" not in sky_native_rs:
+        blockers.append("Vanilla sky C++ bridge/Rust FFI is not connected")
+    if '.file(native.join("gles2-sky-background.cpp"))' not in build_rs:
+        blockers.append("Android native build does not compile the GLES2 sky background source")
+    if "cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)" not in sky_patcher:
+        blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
+    if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
+        blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
+    if "!frame.celestial.is_empty()" not in native_build or "frame.stars.is_some()" not in native_build:
+        blockers.append("Stars and celestial geometry must remain fail-closed until their separate pass is implemented")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)

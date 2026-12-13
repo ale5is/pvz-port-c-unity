@@ -22,14 +22,15 @@ The current diagnostic patch is `tools/android5_patch.py`. Its exact effects are
 
 1. remove API-26 `findDocumentPath`;
 2. lower the ARMv7 Gradle minimum to API 22;
-3. disable default features (including audio) for the ARMv7 diagnostic;
+3. disable default features but explicitly enable the `audio` feature for ARMv7;
 4. package the NDK ARMv7 `libc++_shared.so`;
 5. allow GLES2 installation for diagnostics (`required=false`);
 6. remove the Android API-24 `getifaddrs` dependency path.
 
-Items 3 and 5 must not silently become the final playable configuration: audio
-must be restored after its backend is made API-22-compatible, and the release
-manifest must require GLES2 rather than merely permitting installation.
+The ARMv7 feature list now enables only `audio` on top of
+`--no-default-features`; the active OpenSL patcher removes CPAL from Android's
+target dependency path. The release manifest must still require GLES2 rather
+than merely permitting installation.
 
 ## 2. Built-in game sound: existing logic is reusable, current device backend is not
 
@@ -59,38 +60,47 @@ manifest must require GLES2 rather than merely permitting installation.
 The mixer and vanilla-facing sound behavior should be reused. Reimplementing
 the whole sound engine would duplicate working semantics and is not required.
 
-### Confirmed API-22 blocker
+### API-22 output backend implementation
 
 `crates/horizon-client-render/Cargo.toml` declares optional `cpal = 0.16`; its
-`audio` feature enables that dependency. The Android cdylib exposes
-`audio = ["horizon-client/audio"]`, but `tools/android5_patch.py` deliberately
-rewrites the ARMv7 build to `--no-default-features`. Consequently the current
-API-22 diagnostic has **no built-in game audio output**. Its `Audio` type uses
-the no-audio stub and does not open an output stream.
+`audio` feature enables that dependency. CPAL 0.16 migrated Android from Oboe
+to `ndk::audio` / AAudio and raised its minimum Android version to API 26. The
+new `android-opensl-audio.py` patcher keeps CPAL on non-Android targets and
+installs an Android OpenSL ES output backend instead. The ARMv7 build command
+now uses `--no-default-features --features audio`, so the vanilla mixer is
+included without enabling optional default features.
 
-This is not just an untested device. CPAL 0.16 migrated Android from Oboe to
-`ndk::audio` / AAudio and explicitly raised the minimum Android version to API
-26. It cannot be the API-22 backend. See the pinned
+CPAL 0.16 remains unsuitable as the Android API-22 backend. See the pinned
 [CPAL 0.16 changelog](https://github.com/RustAudio/cpal/blob/v0.16.0/CHANGELOG.md).
+Oboe 0.6 was the earlier candidate because it selects OpenSL ES on older
+Android, but this implementation uses the NDK OpenSL ES API directly instead
+of adding another runtime/backend dependency.
 
-### Smallest likely backend adaptation
+The generated backend creates one OpenSL ES engine, output mix, player and
+Android simple-buffer queue. Horizon's existing mixer runs on a worker thread
+and writes fixed-size PCM16 stereo buffers into a bounded SPSC ring. The native
+buffer callback only drains that ring; it does not lock the mixer, allocate or
+run the mixer. Queue-enqueue failure is published atomically and the owner
+Audio tick attempts to recreate the stream on the game thread. `set_device`
+destroys the previous stream before opening another because OpenSL ES permits
+one engine per application.
 
-Evaluate pinning the Android CPAL backend to CPAL 0.15.3 with its Oboe 0.6
-backend and `oboe-shared-stdcxx`, or use Oboe 0.6 directly behind a small Rust
-output-stream adapter. Oboe supports Android API 16+ and selects OpenSL ES on
-older Android releases; AAudio is only used on newer supported releases. This
-fits API 22 and the existing NDK shared C++ runtime packaging. References:
-[Oboe project](https://github.com/google/oboe) and
-[Android Oboe guide](https://developer.android.com/games/sdk/oboe).
+The implementation currently exposes only the Android default output (label
+`OpenSL ES`), fixed at 44.1 kHz stereo PCM16. It does not provide Android route
+selection or background/lifecycle audio recovery. The mixer worker still uses
+the existing mixer internals and must be profiled for CPU and lock contention.
+If automatic stream recreation fails, the backend remains disabled until an
+explicit `set_device` retry.
+The source patcher and checker are
+`patches/horizon-078/android-opensl-audio.py`,
+`tools/check_android5_opensl_audio.py` and
+`tools/test_android5_opensl_audio_patcher.py`.
 
-Do not treat this candidate as validated until the exact `armeabi-v7a` / API-22
-link and physical playback pass. Keep the `audio.rs` mixer contract and replace
-only the CPAL host/device/stream seam (`open_device`, `build_stream`,
-`open_named`, `output_devices`, device-loss/reopen handling). The audio callback
-currently takes a `Mutex` and creates temporary camera/voice vectors; profile
-and remove callback-time blocking/allocation before claiming low-end reliability.
-Keep the existing Android sound-cache cap and test sample-rate/channel-format
-conversion, pause/resume, device loss, resource reload and world transitions.
+This is an implementation, not a validated device backend. No Rust/C++ or
+ARMv7/API-22 compilation, speaker playback, pause/resume, device-route change,
+resource reload or Philips QM152E test has been performed. Keep the existing
+Android sound-cache cap and require exact NDK link plus physical playback
+acceptance before declaring audio complete.
 
 The `audio` Cargo feature must be explicitly enabled for the playable ARMv7
 client after this backend is in place. Do not re-enable all default features
@@ -123,11 +133,20 @@ as a blocker for the first playable vanilla client.
 | `crates/horizon-client/src/android/native_ime.rs`, `android_main.rs`, and `packaging/android/java/dev/horizon/android/HorizonActivity.java` | JNI keyboard, text input, pointer capture, native Activity and document picker. | Reuse with API guards and device validation. |
 | `crates/horizon-client-input/src/*` | Backend-neutral key names/bindings, mouse, clipboard and input options. | Reuse; Android-specific device polling stays in the Android runtime above. |
 
+`android-api22-input.py` now applies the SDK-specific input compatibility
+patches: runtime permission requests are limited to API 23–28 while API22 keeps
+install-time storage permission; `getRootWindowInsets` is gated to API23+;
+VibrationEffect is gated to API26+ with the legacy `vibrate(long)` fallback;
+Android Back keycode 4 is no longer misclassified as controller B; per-device
+gamepad removal and touch/key/gamepad cleanup on suspend/occlusion are retained.
+Its checker and fixture test are `tools/check_android5_input_api22.py` and
+`tools/test_android5_input_api22_patcher.py`.
+
 There is no reason to rewrite the touch/gamepad system as part of the GLES2
-renderer replacement. The integration work is to preserve its event stream,
-ensure its HUD batches are submitted by the live GLES2 Frame path, and verify
-touch cancellation, simultaneous fingers, controller reconnect, keyboard/IME,
-remote D-pad and focus/background transitions on the actual device.
+renderer replacement. The remaining integration work is to ensure its HUD
+batches are submitted by the complete live GLES2 Frame path and verify touch
+cancellation, simultaneous fingers, controller reconnect, keyboard/IME, remote
+D-pad and focus/background transitions on the actual device.
 
 ## 5. Simple Voice Chat is a separate optional audio stack
 
@@ -174,9 +193,8 @@ resolved.
    the final manifest require GLES2 and keep ARMv7 ABI/minSdk metadata exact.
 2. Finish the native GLES2 Game renderer and the single EGL owner / Loading →
    Game handoff described by `ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md`.
-3. Re-enable built-in sound only after replacing CPAL 0.16's API-26 backend
-   with a verified API-22 Oboe/OpenSL ES path; run Rust/NDK link checks and
-   actual speaker tests.
+3. Compile/link the new OpenSL ES backend for `armeabi-v7a` / API22 and run
+   actual speaker, pause/resume, resource reload and device recovery tests.
 4. Reuse touch, keyboard and controller code; connect its HUD output to the
    actual Frame 35 GLES2 draw path and validate device events.
 5. Decide separately whether Android narrator and Simple Voice Chat are

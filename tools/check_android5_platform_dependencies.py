@@ -16,6 +16,7 @@ def read(relative: str) -> str:
 render = read("crates/horizon-client-render/Cargo.toml")
 client = read("crates/horizon-client/Cargo.toml")
 android = read("crates/horizon-android/Cargo.toml")
+android_build = read("tools/android_build.py")
 
 def section(source: str, header: str) -> str:
     start = source.find(header)
@@ -46,3 +47,8 @@ if '"gles"' not in android_base:
     raise SystemExit("FAIL: Android cdylib must retain wgpu GLES until native GLES2 is fully integrated")
 print("PASS: Android cdylib excludes Vulkan, Metal and Direct3D")
 print("PASS: wgpu GLES remains a transitional backend; native GLES2 is not yet the game renderer")
+
+expected_audio_features = "features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else"
+if expected_audio_features not in android_build:
+    raise SystemExit("FAIL: ARMv7/API22 build must explicitly enable the OpenSL ES audio feature while keeping other defaults disabled")
+print("PASS: ARMv7/API22 build enables only the explicit audio feature on top of no-default-features")

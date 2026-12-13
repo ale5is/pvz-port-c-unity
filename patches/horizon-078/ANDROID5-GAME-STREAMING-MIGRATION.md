@@ -157,7 +157,7 @@ timestamps.
 
 The executable patcher inventory is `android5-patcher-map.json`; the ordered
 implementation plan is `android5-migration-sequence.json`. The diagnostic
-workflow now invokes 28 unique Horizon patchers, including the previously
+workflow now invokes 33 unique Horizon patchers, including the previously
 deferred native stream, LOD, Game backend, Loading and Launcher integrations:
 
 - `renderer-lod-api.py`, `gles2-native-stream-adapter.py` and
@@ -176,6 +176,14 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
   Runtime from Launcher into Loading on the event thread. On startup failure,
   the same owner is resumed back into Launcher. Loading reattaches this owner
   to the resumed winit window rather than creating a second EGL context.
+- `android-api22-input.py` applies API22 permission, WindowInsets and haptic
+  compatibility plus per-device gamepad removal and suspend cleanup.
+- `android-opensl-audio.py` replaces Android CPAL/AAudio output with OpenSL ES;
+  the mixer runs on a worker and the native callback drains a bounded SPSC PCM
+  ring without locks or callback-time allocations.
+- `gles2-sky-background.py` installs the vanilla sky gradient/sunrise and
+  dark-disc pass with exact sky/cloud fog ends; stars and celestial atlas
+  geometry remain fail-closed.
 
 The generated `Loading -> Game` handoff is still deliberately rejected before
 consuming Loading state: `Runtime` does not yet implement the complete
@@ -194,8 +202,11 @@ implemented. The workflow runs the live-renderer gate before any build stage.
   the back buffer. This is intentional safety behavior, not feature parity.
 - Runtime does not yet implement the complete object-safe Game frame backend;
   `Loading::finish` remains fail-closed and does not transfer into Game.
-- Android API22 dependency closure, platform input and audio replacement are
-  still pending. The launcher-to-loading transfer alone does not close these.
+- API22 input compatibility and the OpenSL ES mixer-output adapter are now
+  implemented in active patchers. Their ARMv7/API22 compile and physical
+  acceptance remain unverified; output routing/background recovery and
+  optional narrator/SVC support are still open. The launcher-to-loading
+  transfer alone does not close the platform requirements.
 - The exact pinned-source patcher chain and Python/static integration checks have been executed. No Rust/C++ compilation, ARMv7/API22 build, APK packaging or Philips QM152E hardware validation has been performed. Those remain later validation stages; the hotbar is outside this migration scope.
 
 This contract is a guard against mistaking a working EGL clear or launcher HUD

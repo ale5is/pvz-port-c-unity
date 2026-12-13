@@ -298,12 +298,30 @@ jobs:
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install and validate the vanilla GLES2 sky background pass
+        run: |
+          python3 patches/horizon-078/gles2-sky-background.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-sky-background-check.py
+          python3 patches/horizon-078/test_gles2_sky_background.py
+
       - name: Transfer one EGL Runtime from Launcher into Loading
         run: |
           python3 patches/horizon-078/launcher-gles2-ui.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/launcher-gles2-runtime-handoff.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Close Android API 22 input, permission and haptics compatibility
+        run: |
+          python3 patches/horizon-078/android-api22-input.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_input_api22_patcher.py
+          python3 tools/check_android5_input_api22.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Replace Android CPAL output with the API 22 OpenSL ES mixer backend
+        run: |
+          python3 patches/horizon-078/android-opensl-audio.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_opensl_audio_patcher.py
+          python3 tools/check_android5_opensl_audio.py "$RUNNER_TEMP/horizon-078"
 
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"

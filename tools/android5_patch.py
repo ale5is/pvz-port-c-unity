@@ -37,8 +37,8 @@ replace_once(
 replace_once(
     build,
     "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n",
-    "    features = ['--no-default-features'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n",
-    "Disable audio and optional mods in ARMv7 API-22 diagnostic",
+    "    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n",
+    "Enable API-22 OpenSL ES audio while keeping other default features disabled",
 )
 
 replace_once(
@@ -108,4 +108,4 @@ replace_once(
 
 
 
-print("Applied Android 5 API-22 diagnostic patch (SAF API 26 removed; audio disabled; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")

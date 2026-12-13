@@ -33,8 +33,13 @@
     "renderer-game-lifecycle.py",
     "renderer-loading-gles2.py",
     "renderer-game-object.py",
+    "gles2-sky-background.py",
+    "gles2-sky-background-check.py",
+    "test_gles2_sky_background.py",
     "launcher-gles2-ui.py",
-    "launcher-gles2-runtime-handoff.py"
+    "launcher-gles2-runtime-handoff.py",
+    "android-api22-input.py",
+    "android-opensl-audio.py"
   ],
   "patchers": [
     {"file":"gles2-egl-diagnostics.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Installs EGL/driver diagnostics used by the API-22 diagnostic path."},
@@ -47,6 +52,8 @@
     {"file":"gles2-terrain-adapter.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py"],"reason":"Converts Horizon SectionMesh/Sprites CPU data to the prototype terrain payload."},
     {"file":"launcher-gles2-ui.py","status":"active-diagnostic-workflow","depends_on":["renderer-loading-gles2.py","gles2-hud-adapter.py"],"reason":"Routes launcher/install pages, touch editing and activation HUD batches through the selected WGPU or native GLES2 owner."},
     {"file":"launcher-gles2-runtime-handoff.py","status":"active-diagnostic-workflow","depends_on":["launcher-gles2-ui.py","renderer-loading-gles2.py"],"reason":"Suspends and transfers the exact Launcher EGL Runtime into Loading on the same event thread; restores ownership if game startup fails."},
+    {"file":"android-api22-input.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Gates runtime permissions, WindowInsets and VibrationEffect to supported SDKs; preserves API22 install-time storage permission and fixes gamepad removal/Back-key semantics."},
+    {"file":"android-opensl-audio.py","status":"active-diagnostic-workflow","depends_on":["platform-dependency-split.py"],"reason":"Replaces Android CPAL/AAudio output with an API22 OpenSL ES PCM backend; mixes on a worker thread and drains a bounded SPSC PCM ring in the native callback."},
     {"file":"native-mod-system.py","status":"separate-feature-workflow","depends_on":[],"reason":"Optional native mod loader/builder integration; not part of the vanilla GLES2 renderer baseline."},
     {"file":"pavorizon-brand.py","status":"separate-feature-workflow","depends_on":[],"reason":"Optional Simple Voice Chat integration/branding and microphone permission flow; not part of the vanilla renderer baseline."},
     {"file":"platform-dependency-split.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Moves WGPU/GPU dependencies into target-specific manifest sections before Android dependency validation."},
@@ -63,6 +70,9 @@
     {"file":"renderer-game-dispatch.py","status":"active-diagnostic-workflow","depends_on":["renderer-unified-backend.py","renderer-frame-family-neutral.py","renderer-frame-v1-abi.py"],"reason":"Routes Game frame submission through the backend-neutral API but does not install a GLES2 Runtime implementation."},
     {"file":"renderer-game-lifecycle.py","status":"active-diagnostic-workflow","depends_on":["renderer-game-dispatch.py"],"reason":"Moves lifecycle calls behind the API; does not itself transfer a complete GLES2 owner."},
     {"file":"renderer-game-object.py","status":"active-diagnostic-workflow","depends_on":["renderer-native-game-backend.py","renderer-loading-gles2.py"],"reason":"Moves Game to an object-safe backend owner while preserving the concrete WGPU fallback and fail-closed world handoff."},
+    {"file":"gles2-sky-background.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","renderer-loading-gles2.py"],"reason":"Adds the vanilla sky gradient/sunrise and dark-disc GLES2 pass with exact sky/cloud fog ends, pre-clear shader validation and restored GL state; stars/celestial remain separately fail-closed."},
+    {"file":"gles2-sky-background-check.py","status":"active-diagnostic-workflow","depends_on":["gles2-sky-background.py"],"reason":"Checks the generated GLSL ES 1.00 sky pass against upstream terrain.wgsl, sunrise-fan math, uniform limits and state restoration."},
+    {"file":"test_gles2_sky_background.py","status":"active-diagnostic-workflow","depends_on":["gles2-sky-background.py"],"reason":"Applies the sky patcher to a pinned-source fixture and verifies idempotence, FFI wiring and pass order."},
     {"file":"renderer-gles2-event-thread.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py"],"reason":"Keeps GLES2 creation and lifecycle on the event thread and guards the WGPU background worker handoff."},
     {"file":"renderer-hud-boundary.py","status":"active-diagnostic-workflow","depends_on":["gles2-hud-adapter.py"],"reason":"Extracts CPU HUD preparation from concrete WGPU renderer setup."},
     {"file":"renderer-loading-gles2.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","gles2-hud-adapter.py","renderer-native-game-backend.py"],"reason":"Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and rejects world handoff until the complete Game Frame backend exists."},

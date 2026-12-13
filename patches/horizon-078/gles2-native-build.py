@@ -1465,6 +1465,83 @@ fn next_frame_sequence(current: u64) -> Result<u64, String> {
         .ok_or_else(|| "GLES2 Frame v1 sequence exhausted; refusing identity wraparound".to_owned())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct NativeFrameFog {
+    color: [f32; 4],
+    range: [f32; 4],
+}
+
+/// Resolve the vanilla fog contract before any GL state is touched. Underwater
+/// is a supported vanilla state: it uses the biome water-fog colour and the
+/// same fixed start/end range as Horizon, rather than being rejected as a
+/// missing water-surface pass.
+fn native_frame_fog(
+    fog: Option<horizon_client_render::fog::FogData>,
+    underwater: bool,
+    environment_fog: Option<[f32; 2]>,
+    water_fog: [f32; 3],
+    sky_fog: [f32; 3],
+    distance: f32,
+) -> NativeFrameFog {
+    let range = if let Some(fog) = fog {
+        [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end]
+    } else if underwater {
+        [-8.0, 96.0, -8.0, 96.0]
+    } else {
+        let [environmental_start, environmental_end] = environment_fog.unwrap_or([1.0e20, 2.0e20]);
+        let distance_end = distance;
+        let distance_start = (distance_end - distance_end.min(64.0) * 0.25).max(0.0);
+        [environmental_start, environmental_end, distance_start, distance_end]
+    };
+    let color = if let Some(fog) = fog {
+        fog.color
+    } else if underwater {
+        [water_fog[0], water_fog[1], water_fog[2], 1.0]
+    } else {
+        [sky_fog[0], sky_fog[1], sky_fog[2], 1.0]
+    };
+    NativeFrameFog { color, range }
+}
+
+#[cfg(test)]
+mod frame_fog_tests {
+    use super::{native_frame_fog, NativeFrameFog};
+    use horizon_client_render::fog::FogData;
+
+    #[test]
+    fn underwater_frames_use_water_fog_without_requiring_a_water_plane() {
+        assert_eq!(
+            native_frame_fog(None, true, None, [0.08, 0.24, 0.36], [0.4, 0.5, 0.6], 128.0),
+            NativeFrameFog { color: [0.08, 0.24, 0.36, 1.0], range: [-8.0, 96.0, -8.0, 96.0] },
+        );
+    }
+
+    #[test]
+    fn explicit_fog_data_takes_precedence_over_underwater_defaults() {
+        let fog = FogData {
+            color: [0.2, 0.3, 0.4, 0.7],
+            environmental_start: 2.0,
+            environmental_end: 18.0,
+            render_distance_start: 4.0,
+            render_distance_end: 32.0,
+            sky_end: 64.0,
+            cloud_end: 48.0,
+        };
+        assert_eq!(
+            native_frame_fog(Some(fog), true, Some([1.0, 2.0]), [0.0; 3], [1.0; 3], 96.0),
+            NativeFrameFog { color: fog.color, range: [2.0, 18.0, 4.0, 32.0] },
+        );
+    }
+
+    #[test]
+    fn dry_frames_use_environment_and_render_distance_fog() {
+        assert_eq!(
+            native_frame_fog(None, false, Some([3.0, 24.0]), [0.0; 3], [0.4, 0.5, 0.6], 128.0),
+            NativeFrameFog { color: [0.4, 0.5, 0.6, 1.0], range: [3.0, 24.0, 112.0, 128.0] },
+        );
+    }
+}
+
 fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
     assets.animated_layers.values().try_fold(
         assets.sprite_pixels.len().checked_add(assets.lightmap.len())?,
@@ -2482,8 +2559,8 @@ impl Runtime {
             || frame.menu_blur.is_some()
         {
             Some("screen effects, post-processing, or menu blur")
-        } else if frame.water_plane.is_some() || frame.underwater {
-            Some("water surface or underwater rendering")
+        } else if frame.water_plane.is_some() {
+            Some("shader-pack water-plane reflection pass")
         } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
             Some("colored dynamic lights or emissive resource-pack layers")
         } else if frame.border.is_some() {
@@ -2554,29 +2631,18 @@ impl Runtime {
         let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         let frame_environment_fog = super::gles2_native::decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)?;
         let frame_water_fog = super::gles2_native::decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)?;
-        let frame_fog = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
+        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
         let frame_sky = super::gles2_native::decode_frame_v1_sky(native_frame_fields.field(10)?, 10)?;
         let frame_darkness = super::gles2_native::decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)?;
         let frame_night_vision = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(65)?, 65)?;
         let frame_block_flicker = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(66)?, 66)?;
         let frame_boss_darken = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(67)?, 67)?;
-        let native_fog_range = if let Some(fog) = frame_fog {
-            [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end]
-        } else if frame_underwater {
-            [-8.0, 96.0, -8.0, 96.0]
-        } else {
-            let [environmental_start, environmental_end] = frame_environment_fog.unwrap_or([1.0e20, 2.0e20]);
-            let distance_end = frame_distance;
-            let distance_start = (distance_end - distance_end.min(64.0) * 0.25).max(0.0);
-            [environmental_start, environmental_end, distance_start, distance_end]
-        };
-        let native_fog_color = if let Some(fog) = frame_fog {
-            fog.color
-        } else if frame_underwater {
-            [frame_water_fog[0], frame_water_fog[1], frame_water_fog[2], 1.0]
-        } else {
-            [frame_sky.fog_color[0], frame_sky.fog_color[1], frame_sky.fog_color[2], 1.0]
-        };
+        let resolved_frame_fog = native_frame_fog(
+            frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog,
+            frame_sky.fog_color, frame_distance,
+        );
+        let native_fog_range = resolved_frame_fog.range;
+        let native_fog_color = resolved_frame_fog.color;
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before

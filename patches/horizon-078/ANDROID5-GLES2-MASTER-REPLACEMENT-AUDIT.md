@@ -7,7 +7,7 @@ This document is the authoritative replacement map for the Android 5.1 / API 22 
 
 - Product: PavoHorizon Minecraft Android 5.1 low-memory port.
 - Repository/branch: `ale5is/pvz-port-c-unity`, `port/android-5-low-end`.
-- Latest verified branch head for this audit update: `bc02388d988dc6528df112833a5d75b5d5b360fc` (2026-12-13).
+- Latest verified branch head for this audit update: `527e343afd18b01da51a279488451b9292ba18c0` (2026-12-13).
 - Vendored upstream: `horizon-rust/horizon`, pinned commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 - Device target: Philips QM152E, MT5861, Mali-450 MP, Android 5.1/API 22, ARMv7 32-bit, GLES 2.0, 1 GB physical RAM; application memory can be around 192 MB.
 - Desktop WGPU must remain intact for non-Android targets. Do not globally replace WGPU, remove desktop functionality, or change unrelated Android/ARM64/PvZ/Unity/JourneyMap work.
@@ -5297,7 +5297,7 @@ written.
 
 - Repository: `ale5is/pvz-port-c-unity`.
 - Branch: `port/android-5-low-end`.
-- Head: `bc02388d988dc6528df112833a5d75b5d5b360fc`.
+- Head: `527e343afd18b01da51a279488451b9292ba18c0`.
 - Parent: `4f76f480a515c23a133d0f6f6bc0d59b97c8bc2d`.
 - Upstream source remains the vendored Horizon 0.7.8 tree at
   `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
@@ -6103,7 +6103,7 @@ not either GLES2-expanded representation.
 
 `android5-patcher-map.json` inventories every Python patcher under
 `patches/horizon-078/` and compares its status with actual workflow commands.
-The diagnostic workflow now invokes 28 unique patchers. Two patchers belong to
+The diagnostic workflow now invokes 33 unique patchers. Two patchers belong to
 the separate optional SVC workflow. The remaining patchers are explicitly
 deferred-required or deferred-optional; none is silently assumed to run.
 
@@ -6113,15 +6113,20 @@ Game contract, object-safe Game owner, Loading EGL/HUD path, Launcher GLES2 UI
 and `launcher-gles2-runtime-handoff.py`. The Launcher patcher suspends and
 transfers the exact same `Runtime` into Loading on the event thread; a failed
 game startup restores that owner to Launcher. Loading resumes the transferred
-owner rather than constructing a second EGL context. The generated
+owner rather than constructing a second EGL context. The API-22 input patcher
+gates permissions, WindowInsets and haptics correctly and fixes controller
+device removal; the OpenSL ES patcher restores the vanilla mixer on Android
+without compiling CPAL/AAudio for API22. The generated
 `Loading -> Game` transition still fails closed before consuming Loading state:
 Runtime does not yet implement the complete `GameRendererBackend` Frame graph.
 
 The native stream/LOD adapters now have active Game queue/upload call sites and
-the WGPU backend remains the fallback. This does not prove complete GLES2
-world rendering: unsupported Frame inputs are rejected before clear, and the
-missing sky, weather, water, hand, outline, post-effect, border and custom-pack
-passes remain explicit. Deferred capability/query/frustum/metrics and visible
+the WGPU backend remains the fallback. The vanilla sky gradient/sunrise and
+dark-disc pass is now implemented, but stars and celestial atlas geometry are
+still rejected. This does not prove complete GLES2 world rendering:
+unsupported Frame inputs are rejected before clear, and weather/clouds/
+lightning, water, hand, outline, post-effect, border and custom-pack passes
+remain explicit. Deferred capability/query/frustum/metrics and visible
 block-entity APIs are not silently assumed to run. The checker rejects
 workflow order drift, unclassified patchers, missing patcher files, unresolved
 patcher dependencies and dependency cycles.
@@ -6133,9 +6138,10 @@ the required baseline: full Frame consumer, complete GLES2 world pass graph,
 Launcher/Loading/Game single-owner completion (Launcher-to-Loading is now
 implemented; Loading-to-Game remains blocked), complete Game streaming/LOD
 policy, resource/context recovery, final API-22 package metadata, Android
-target dependency closure, live input/audio routing and terrain
-vertex-conversion ownership. Built-in sound is a separate feature-parity
-candidate.
+target dependency closure, physical input/audio acceptance and terrain
+vertex-conversion ownership. API-22 input guards and the OpenSL mixer output
+adapter are source-implemented but uncompiled/unvalidated; route/background
+audio recovery, narrator and optional SVC remain separate gaps.
 Android narrator and Simple Voice Chat are optional; shader-pack/OIT parity is
 explicitly unsupported until implemented or rejected before frame clear.
 
@@ -6164,8 +6170,8 @@ passed `git apply --check` against the pinned vendor tree.
 **Current audit status:** `tools/check_android5_audit_closure.py` passes with
 25 required sections, 94 evidence anchors, 15 source scopes, 15 classified
 subsystems, 7 verified terrain/entity vertex ABIs, 26 Cargo crates and 82
-reachable path edges, 88 literal documentation path references, 39 classified
-patchers (28 in the diagnostic workflow) and 17 topologically ordered
+reachable path edges, 93 literal documentation path references, 44 classified
+patchers (33 in the diagnostic workflow) and 17 topologically ordered
 migration steps. It explicitly retains 13 unresolved dependencies. Audit
 closure and migration readiness remain OPEN; no compilation was performed.
 
