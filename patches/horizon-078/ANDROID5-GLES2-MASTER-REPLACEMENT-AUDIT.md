@@ -5330,6 +5330,13 @@ gameplay proof.
   `read_array_element_typed`, `read_composite`,
   `read_composite_header`, `read_nested_span` and
   `read_nested_element`.
+
+ABI-v1 `frame_flags` is currently reserved and must be zero. Both the C++
+validator and generated Rust validator reject any nonzero value with the
+appended `InvalidFrameFlags` error (ordinal 17), preserving the existing
+error ordinals 0–16. `FrameViewV1::bind` also clears its previous borrowed
+descriptor after a failed rebind; regression tests cover both behaviors.
+
 - `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h/.cpp`:
   exports `pavo_gles2_validate_frame_v1` and independent terrain/entity/HUD
   operations, but no full-frame submit export.
