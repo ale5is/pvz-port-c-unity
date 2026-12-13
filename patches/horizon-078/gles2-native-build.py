@@ -2237,12 +2237,18 @@ impl Runtime {
         let drawable_size = self.egl.resize()?;
         let abi_generation = u32::try_from(generation.get())
             .map_err(|_| "Window generation exceeds the Frame v1 ABI u32 range".to_owned())?;
+        // Frame IDs are part of the borrowed Frame v1 identity. Never wrap:
+        // wrapping would make a stale packet indistinguishable from a new frame.
+        // Reserve the next value before encoding, but commit it only after both
+        // serialization and native descriptor validation succeed.
         let frame_id = self.frame_sequence;
-        self.frame_sequence = self.frame_sequence.wrapping_add(1);
+        let next_frame_sequence = frame_id.checked_add(1)
+            .ok_or_else(|| "GLES2 Frame v1 sequence exhausted; refusing identity wraparound".to_owned())?;
         let packet = horizon_client_render::gles2_frame_v1::encode_frame(
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        self.frame_sequence = next_frame_sequence;
 
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
