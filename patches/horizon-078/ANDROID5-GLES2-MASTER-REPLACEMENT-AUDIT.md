@@ -4009,3 +4009,13 @@ the loading-GLES2 patcher deliberately renames the fallback binding to
 the actual post-loading-patcher source: two direct `self.renderer` statements
 and one `Ok(renderer)` match arm. All three are boxed; Loading's own renderer
 remains concrete.
+
+
+## 59. Correct Game ownership patch after Loading GLES2 rewrite
+
+The ownership patcher now targets the actual source produced by the preceding
+Loading GLES2 step: the WGPU fallback match arm is named `Ok(renderer)`, not
+the earlier `Ok(r)`. Its postconditions require two direct Game renderer
+assignments plus that one match arm to be boxed, while preserving Loading's
+separate concrete fallback. The Python patcher syntax and exact marker strings
+were corrected before retrying the ARMv7 workflow.
