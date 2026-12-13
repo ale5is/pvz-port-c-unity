@@ -697,6 +697,50 @@ const _: () = {{
 }};
 
 #[cfg(any(target_os = "android", test))]
+pub fn build_end_sky_vertices(uv: [f32; 4]) -> Vec<crate::mesher::Vertex> {{
+    let mut out = Vec::with_capacity(6 * 16 * 16 * 4);
+    let step = 200.0f32 / 16.0;
+    for face in 0..6 {{
+        for a in 0..16 {{
+            for b in 0..16 {{
+                let x0 = -100.0 + step * a as f32;
+                let z0 = -100.0 + step * b as f32;
+                let x1 = x0 + step;
+                let z1 = z0 + step;
+                let corners = [
+                    (x0, z0, [uv[0], uv[1]]),
+                    (x0, z1, [uv[0], uv[3]]),
+                    (x1, z1, [uv[2], uv[3]]),
+                    (x1, z0, [uv[2], uv[1]]),
+                ];
+                for (x, z, texcoord) in corners {{
+                    let position = match face {{
+                        0 => [x, -100.0, z],
+                        1 => [x, -z, -100.0],
+                        2 => [x, z, 100.0],
+                        3 => [x, 100.0, -z],
+                        4 => [100.0, x, z],
+                        _ => [-100.0, -x, z],
+                    }};
+                    out.push(crate::mesher::Vertex {{
+                        normal: [0; 4],
+                        pos: position,
+                        uv: texcoord,
+                        layer: 0,
+                        color: 0xFF28_2828,
+                        // GLES2 entity conversion uses a lightmap; the celestial
+                        // pipeline is unlit, so pin both channels to full bright.
+                        light: 0x0F0F,
+                        glint_uv: [0.0, 0.0],
+                    }});
+                }}
+            }}
+        }}
+    }}
+    out
+}}
+
+#[cfg(any(target_os = "android", test))]
 fn bool32(value: bool) -> u32 {{
     if value {{ 1 }} else {{ 0 }}
 }}
@@ -1226,6 +1270,25 @@ mod tests {{
             FrameArena::new(7, 44, 320, 240, payloads).err(),
             Some(FrameError::InvalidStride)
         );
+    }}
+
+    #[test]
+    fn end_sky_mesh_matches_six_faces_of_sixteen_by_sixteen_quads() {{
+        let uv = [0.1, 0.2, 0.3, 0.4];
+        let vertices = build_end_sky_vertices(uv);
+        assert_eq!(vertices.len(), 6 * 16 * 16 * 4);
+        assert_eq!(vertices[0].pos, [-100.0, -100.0, -100.0]);
+        assert_eq!(vertices[0].uv, [0.1, 0.2]);
+        assert_eq!(vertices[1].pos, [-100.0, -100.0, -87.5]);
+        assert_eq!(vertices[2].pos, [-87.5, -100.0, -87.5]);
+        assert_eq!(vertices[0].color, 0xFF28_2828);
+        assert_eq!(vertices[0].light, 0x0F0F);
+        let second_face = 16 * 16 * 4;
+        assert_eq!(vertices[second_face].pos, [-100.0, 100.0, -100.0]);
+        assert_eq!(vertices[second_face].uv, [0.1, 0.2]);
+        assert!(vertices.iter().all(|vertex|
+            vertex.pos.iter().chain(vertex.uv.iter()).all(|value| value.is_finite())
+        ));
     }}
 
     fn composite_field_extent_includes_nested_arena_bytes() {{
