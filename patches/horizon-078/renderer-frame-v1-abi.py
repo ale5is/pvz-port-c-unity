@@ -1263,6 +1263,91 @@ mod tests {{
     }}
 
     #[test]
+    fn finite_span_table_rejects_nan_and_both_infinities_for_every_field_family() {{
+        for &(field_id, offset, width, kind) in FINITE_SPANS {{
+            let stride = FIELD_STRIDES[field_id as usize - 1] as usize;
+            assert!(offset as usize + width as usize <= stride);
+            let scalar = if kind == 1 {{ 4usize }} else {{ 8usize }};
+            for element_offset in (offset as usize..(offset + width) as usize).step_by(scalar) {{
+                for bits in if scalar == 4 {{
+                    vec![0x7fc0_0000u64, 0x7f80_0000, 0xff80_0000]
+                }} else {{
+                    vec![0x7ff8_0000_0000_0000u64, 0x7ff0_0000_0000_0000, 0xfff0_0000_0000_0000]
+                }} {{
+                    let mut bytes = vec![0u8; stride];
+                    if scalar == 4 {{
+                        bytes[element_offset..element_offset + 4].copy_from_slice(&(bits as u32).to_le_bytes());
+                    }} else {{
+                        bytes[element_offset..element_offset + 8].copy_from_slice(&bits.to_le_bytes());
+                    }}
+                    assert_eq!(
+                        validate_finite_spans(field_id, &bytes, 1, stride as u32),
+                        Err(FrameError::NonFinite),
+                        "field {{}} offset {{}} rejected non-finite bits",
+                        field_id, element_offset
+                    );
+                }}
+            }}
+            let valid = vec![0u8; stride];
+            assert_eq!(validate_finite_spans(field_id, &valid, 1, stride as u32), Ok(()));
+        }}
+    }}
+
+    #[test]
+    fn finite_span_scanner_handles_repeated_and_empty_optional_records() {{
+        let stride = FIELD_STRIDES[38] as usize;
+        let mut repeated = vec![0u8; stride * 3];
+        repeated[stride + 4..stride + 8].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert_eq!(validate_finite_spans(39, &repeated, 3, stride as u32), Err(FrameError::NonFinite));
+        assert_eq!(validate_finite_spans(18, &[], 0, 4), Ok(()));
+    }}
+
+    #[test]
+    fn finite_span_scanner_does_not_interpret_mixed_integer_bytes_as_floats() {{
+        let mut entity = vec![0u8; 44];
+        entity[20..36].fill(0x7f);
+        assert_eq!(validate_finite_spans(39, &entity, 1, 44), Ok(()));
+        let mut weather = vec![0u8; 80];
+        weather[52..80].fill(0x7f);
+        assert_eq!(validate_finite_spans(42, &weather, 1, 80), Ok(()));
+        let mut pack = vec![0u8; 208];
+        for range in [0..8, 16..20, 24..36, 40..52, 60..80] {{
+            pack[range].fill(0x7f);
+        }}
+        assert_eq!(validate_finite_spans(57, &pack, 1, 208), Ok(()));
+    }}
+
+    #[test]
+    fn frame_arena_rejects_nonfinite_owned_and_borrowed_payloads() {{
+        let payloads = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
+            let count = if empty {{ 0 }} else {{ 1 }};
+            let bytes = vec![0u8; count * FIELD_STRIDES[index] as usize];
+            OwnedFrameField::new(id as u32, count as u32, bytes).unwrap()
+        }}).collect::<Vec<_>>();
+        let mut invalid = payloads;
+        invalid[0].bytes[0..8].copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
+        assert!(matches!(
+            FrameArena::new(7, 43, 320, 240, invalid),
+            Err(FrameError::NonFinite)
+        ));
+
+        let valid = (1..=FIELD_COUNT).map(|id| {{
+            let index = id - 1;
+            let empty = FIELD_OPTIONAL[index] || EMPTY_COLLECTION_IDS.contains(&(id as u32));
+            let count = if empty {{ 0 }} else {{ 1 }};
+            OwnedFrameField::new(id as u32, count as u32, vec![0u8; count * FIELD_STRIDES[index] as usize]).unwrap()
+        }}).collect::<Vec<_>>();
+        let mut arena = FrameArena::new(7, 44, 320, 240, valid).unwrap();
+        let camera = arena.fields[0].payload.data as *mut u8;
+        unsafe {{ std::ptr::copy_nonoverlapping(f64::INFINITY.to_le_bytes().as_ptr(), camera, 8); }}
+        let result = unsafe {{ validate_frame(arena.descriptor(), 7) }};
+        assert_eq!(result.error, FrameError::NonFinite);
+        assert_eq!(result.field_id, 1);
+    }}
+
+    #[test]
     fn abi_fixture_owns_aligned_payloads_and_validates_nested_header_shape() {{
         let payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
