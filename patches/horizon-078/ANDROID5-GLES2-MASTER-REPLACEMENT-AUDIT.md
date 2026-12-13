@@ -3931,3 +3931,21 @@ nested offset/count range and alignment, and only then returns a typed view.
 The HUD vertex fixture verifies the 36-byte record path and rejects a
 35-byte mismatch. This is a decoding primitive; field-specific decoders still
 need to populate renderer inputs and the native transaction.
+
+
+## 52. Upstream Frame v1 encoder added (Android target)
+
+The generated Rust ABI module now includes an Android-only
+`encode_frame(&crate::gfx::Frame, ...)` entry point that constructs all 71
+ordered field payloads from the pinned upstream `Frame`. It serializes the
+flat vertex/entity/weather/pack/lightmap fields and builds the five composite
+arenas (HUD, clouds, lightning, border, post effects), including their nested
+offset/count references. It rejects HUD inline profile metadata rather than
+silently dropping it; Game must resolve those CPU-owned profiles first.
+Post-effect resource-root identity is an explicit `post_root_token` input.
+
+The encoder is guarded by `target_os = "android"`; host ABI fixture tests do
+not compile that target-specific path. It must be cross-compiled against the
+pinned Horizon source and connected to Runtime before this can be called
+migration-ready. The native transaction/pass graph and the fail-closed
+renderer gate remain outstanding.
