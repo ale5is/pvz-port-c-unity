@@ -25,9 +25,7 @@ def main() -> None:
         root = Path(temporary)
         source = root / "crates/horizon-client-render/src"
         source.mkdir(parents=True)
-        (source / "lib.rs").write_text(r'''pub mod frame;
-
-pub mod glam {
+        (source / "lib.rs").write_text(r'''pub mod glam {
     #[derive(Clone, Copy, Default)]
     pub struct DVec3 { pub x: f64, pub y: f64, pub z: f64 }
     #[derive(Clone, Copy, Default)]
