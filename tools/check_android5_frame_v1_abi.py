@@ -243,8 +243,10 @@ def main() -> None:
         "entity_scratch_capacity_for_batches(",
         "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
-        'Some("see-through entity geometry (name tags without depth)")',
-        "else if !frame.see_through.is_empty()",
+        "frame.see_through, frame.dynamic_lights, &mut self.entity_scratch",
+        "frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,",
+
+
         "else if frame.hud.blur_at != 0",
         'Some("HUD background blur boundary")',
         "else if hud.has_custom_text_shader",
@@ -270,6 +272,11 @@ def main() -> None:
         raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
     if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
         raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
+    see_through_copy_at = native_build.find("frame.see_through, frame.dynamic_lights, &mut self.entity_scratch")
+    see_through_draw_at = native_build.find("frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,", see_through_copy_at)
+    hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", see_through_draw_at)
+    if min(see_through_copy_at, see_through_draw_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hud_draw_at:
+        raise SystemExit("GLES2 must draw validated see-through name tags after world passes and before HUD")
 
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
 
