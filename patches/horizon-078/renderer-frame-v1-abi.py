@@ -462,10 +462,10 @@ impl FrameArena {{
     /// Builds an ABI packet from already encoded field payloads.
     ///
     /// This validates descriptor shape, field order, strides, alignment, memory
-    /// bounds and the nested composite header/reference structure. It does NOT
-    /// convert `crate::gfx::Frame` or prove that payload bytes preserve source semantics.
-    /// Production callers must use the field-specific Frame encoder; tests
-    /// that provide zero-filled payloads are ABI-layout fixtures only.
+    /// bounds and the nested composite header/reference structure. The Android-only
+    /// `encode_frame` path serializes the pinned upstream Frame; production callers
+    /// must use that encoder rather than constructing packets from arbitrary bytes.
+    /// Tests that provide zero-filled payloads remain ABI-layout fixtures only.
     pub fn new(
         window_generation: u32,
         frame_id: u64,
