@@ -834,7 +834,7 @@ public:
             return true;
         }
         if (value->payload.element_count != 1u ||
-            value->payload.payload_bytes < sizeof(T) || !value->payload.data)
+            value->payload.payload_bytes != sizeof(T) || !value->payload.data)
             return false;
         std::memcpy(output, value->payload.data, sizeof(T));
         *present = true;
