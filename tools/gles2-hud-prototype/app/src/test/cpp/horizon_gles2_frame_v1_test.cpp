@@ -100,7 +100,7 @@ int main() {
     fields[70].payload.data = post_payload;
     const float expected_yaw = 37.5f;
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
-    const std::uint32_t bad_hud_offset = 80u, bad_hud_count = 1u;
+    const std::uint32_t bad_hud_offset = 120u, bad_hud_count = 1u;
     std::memcpy(hud_payload, &bad_hud_offset, sizeof(bad_hud_offset));
     std::memcpy(hud_payload + 4, &bad_hud_count, sizeof(bad_hud_count));
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
