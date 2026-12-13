@@ -843,7 +843,6 @@ mod tests {{
     }}
 
     #[test]
-    #[test]
     fn only_composite_fields_may_extend_past_the_fixed_record() {{
         let mut payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
