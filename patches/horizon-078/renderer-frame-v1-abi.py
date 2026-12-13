@@ -1042,6 +1042,51 @@ pub fn decode_optional_fogdata(bytes: &[u8], element_count: u32) -> Result<Optio
     }}
 }}
 
+pub fn decode_f32x2(bytes: &[u8], element_count: u32) -> Result<[f32; 2], FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 8 {{ return Err(FrameError::InvalidStride); }}
+    let mut values = [0.0f32; 2];
+    for (index, value) in values.iter_mut().enumerate() {{
+        let offset = index * 4;
+        let mut raw = [0u8; 4];
+        raw.copy_from_slice(&bytes[offset..offset + 4]);
+        *value = f32::from_le_bytes(raw);
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    }}
+    Ok(values)
+}}
+
+pub fn decode_sky_v1(bytes: &[u8], element_count: u32) -> Result<crate::environment::Sky, FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 128 {{ return Err(FrameError::InvalidStride); }}
+    let mut values = [0.0f32; 32];
+    for (index, value) in values.iter_mut().enumerate() {{
+        let offset = index * 4;
+        let mut raw = [0u8; 4];
+        raw.copy_from_slice(&bytes[offset..offset + 4]);
+        *value = f32::from_le_bytes(raw);
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    }}
+    Ok(crate::environment::Sky {{
+        sky_color: [values[0], values[1], values[2]],
+        fog_color: [values[3], values[4], values[5]],
+        sky_light_factor: values[6],
+        sky_light_color: [values[7], values[8], values[9]],
+        block_light_tint: [values[10], values[11], values[12]],
+        ambient_light_color: [values[13], values[14], values[15]],
+        sun_angle: values[16],
+        moon_angle: values[17],
+        star_angle: values[18],
+        star_brightness: values[19],
+        sunrise_color: [values[20], values[21], values[22], values[23]],
+        cloud_color: [values[24], values[25], values[26], values[27]],
+        sky_light_level: values[28],
+        fog_start: values[29],
+        fog_end: values[30],
+        cloud_fog_end: values[31],
+    }})
+}}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1301,6 +1346,37 @@ mod tests {{
             .into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         non_finite_fog[0..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
         assert!(matches!(decode_optional_fogdata(&non_finite_fog, 1), Err(FrameError::NonFinite)));
+    }}
+
+    #[test]
+    fn sky_v1_decoder_maps_all_32_values_to_the_upstream_sky_record() {{
+        let bytes = (1..=32u32).map(|value| (value as f32).to_le_bytes())
+            .flatten().collect::<Vec<_>>();
+        let sky = decode_sky_v1(&bytes, 1).unwrap();
+        assert_eq!(sky.sky_color, [1.0, 2.0, 3.0]);
+        assert_eq!(sky.fog_color, [4.0, 5.0, 6.0]);
+        assert_eq!(sky.sky_light_factor, 7.0);
+        assert_eq!(sky.sky_light_color, [8.0, 9.0, 10.0]);
+        assert_eq!(sky.block_light_tint, [11.0, 12.0, 13.0]);
+        assert_eq!(sky.ambient_light_color, [14.0, 15.0, 16.0]);
+        assert_eq!(sky.sun_angle, 17.0);
+        assert_eq!(sky.moon_angle, 18.0);
+        assert_eq!(sky.star_angle, 19.0);
+        assert_eq!(sky.star_brightness, 20.0);
+        assert_eq!(sky.sunrise_color, [21.0, 22.0, 23.0, 24.0]);
+        assert_eq!(sky.cloud_color, [25.0, 26.0, 27.0, 28.0]);
+        assert_eq!(sky.sky_light_level, 29.0);
+        assert_eq!(sky.fog_start, 30.0);
+        assert_eq!(sky.fog_end, 31.0);
+        assert_eq!(sky.cloud_fog_end, 32.0);
+    }}
+
+    #[test]
+    fn sky_v1_and_f32x2_decoders_reject_bad_lengths_and_non_finite_values() {{
+        assert_eq!(decode_sky_v1(&[0u8; 127], 1).unwrap_err(), FrameError::InvalidStride);
+        assert_eq!(decode_f32x2(&[0u8; 8], 0).unwrap_err(), FrameError::InvalidCount);
+        let invalid = [f32::NAN, 1.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_f32x2(&invalid, 1).unwrap_err(), FrameError::NonFinite);
     }}
 
     #[test]
