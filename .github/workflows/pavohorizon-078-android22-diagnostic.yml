@@ -66,6 +66,7 @@ jobs:
           python3 -m py_compile \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
+            patches/horizon-078/gles2-frame-v1-hud-check.py \
             tools/check_android5_live_renderer_integration.py \
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py
