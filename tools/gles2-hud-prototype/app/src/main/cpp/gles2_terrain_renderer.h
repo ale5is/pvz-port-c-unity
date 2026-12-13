@@ -77,12 +77,12 @@ public:
     void clear_sections();
     std::size_t section_count() const { return sections_.size(); }
     void draw_sections(const float* mvp, const float camera_position[3],
-                       const float fog_color[4], const float fog_range[2],
+                       const float fog_color[4], const float fog_range[4],
                        float max_distance, bool draw_solid, bool draw_translucent);
     // Draw a camera-relative entity batch after terrain using the retained frame VBO.
     bool draw_entity_batch(const Gles2TerrainVertex* vertices, std::size_t count,
                            const float* mvp, const float camera_position[3],
-                           const float fog_color[4], const float fog_range[2],
+                           const float fog_color[4], const float fog_range[4],
                            GLuint item_glint_texture, GLuint armor_glint_texture,
                            float glint_alpha, float glint_ticks,
                            bool additive = false, bool see_through = false,
@@ -91,7 +91,7 @@ public:
                            bool nether_lighting = false);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
-              const float fog_range[2]);
+              const float fog_range[4]);
     void release();
     void abandon_context() noexcept;
 
@@ -158,7 +158,7 @@ private:
                      GLuint buffer, GLint first, GLsizei count, const float* mvp,
                      const float section_origin[3],
                      const float camera_position[3], const float fog_color[4],
-                     const float fog_range[2], std::uint32_t lod_fade_code = 0u,
+                     const float fog_range[4], std::uint32_t lod_fade_code = 0u,
                      std::uint32_t lod_level = 0u, bool direct_uv = false,
                      bool nether_lighting = false, GLuint item_glint_texture = 0,
                       GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
