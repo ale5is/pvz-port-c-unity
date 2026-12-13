@@ -219,6 +219,14 @@ def main() -> None:
             raise SystemExit(f"native C++ Frame v1 regression coverage is missing {marker}")
 
     native_build = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+    hud_adapter = (ROOT / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
+    for marker in (
+        "pub has_custom_text_shader: bool",
+        "has_custom_text_shader: atlas.text_shader.is_some()",
+        "assert_eq!(frame.has_custom_text_shader, atlas.text_shader.is_some());",
+    ):
+        if marker not in hud_adapter:
+            raise SystemExit(f"GLES2 HUD adapter loses custom text shader capability: {marker}")
     for marker in (
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "layer & 0xfe00_0000 == 0",
@@ -230,6 +238,8 @@ def main() -> None:
         "else if !frame.see_through.is_empty()",
         "else if frame.hud.blur_at != 0",
         'Some("HUD background blur boundary")',
+        "else if hud.has_custom_text_shader",
+        'Some("resource-pack core/text shader")',
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
