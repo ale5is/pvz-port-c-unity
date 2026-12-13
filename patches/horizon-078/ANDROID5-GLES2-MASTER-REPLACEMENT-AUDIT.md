@@ -4121,3 +4121,19 @@ crate with the Android encoder helpers enabled under `cfg(test)`. CI confirms
 that the full source encoder compiles, and all Rust arena/layout tests pass.
 This is a host compile against exact field-shaped fixtures, not an ARMv7
 cross-compile or a substitute for compiling the pinned Horizon crate.
+
+
+## 66. End sky now has a native GLES2 draw pass
+
+The partial Runtime no longer rejects a valid End sky. It clears the frame to
+black, builds the six camera-centered 16×16 tiled faces from the upstream
+atlas UV rectangle, caches the converted native entity vertices by UV, and
+draws them before terrain with depth writes disabled and fullbright lightmap
+channels. An End-sky sprite without the End-sky flag remains a fail-closed
+error. The pure geometry builder is in the generated Frame module and has
+host tests for all 6 faces, vertex count, positions, UVs, tint and fullbright
+channels.
+
+This pass uses the existing native GLES2 entity draw path; it does not claim
+that the other unsupported sky, weather, water, cloud, post, border or
+first-person passes are implemented.
