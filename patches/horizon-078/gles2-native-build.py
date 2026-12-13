@@ -285,6 +285,18 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 4
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, entity_tier) == 48);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, glint_uv) == 52);
 
+/// Verify quad-local material identity before any frame can clear the EGL back buffer.
+/// Bits 0..15 are the overlay, 16..23 the HDR tier and bit 24 the OIT tag;
+/// bits 25..31 are reserved by the pinned Horizon vertex contract.
+pub(crate) fn entity_quad_metadata_is_valid(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        let layer = quad[0].layer;
+        layer & 0xfe00_0000 == 0 && quad.iter().all(|vertex| vertex.layer == layer)
+    })
+}
+
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -308,8 +320,8 @@ pub(crate) fn copy_entity_vertices_filtered_into(
     if dynamic_lights.iter().flatten().any(|value| !value.is_finite()) {
         return Err("Horizon dynamic entity lights contain non-finite values".to_owned());
     }
-    if source.len() % 4 != 0 {
-        return Err("Horizon entity batch must contain complete four-vertex quads".to_owned());
+    if !entity_quad_metadata_is_valid(source) {
+        return Err("Horizon entity batch contains a partial quad, mixed per-quad material metadata, or reserved layer bits".to_owned());
     }
     let quads = source.len() / 4;
     let capacity = quads.checked_mul(6)
@@ -613,6 +625,20 @@ mod entity_vertex_tests {
         copy_entity_vertices_into(&source, &[], &mut output).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output.as_ptr(), allocation);
+    }
+
+    #[test]
+    fn entity_quad_metadata_requires_complete_uniform_quads_and_known_bits() {
+        let mut source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0x0100_0024,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(entity_quad_metadata_is_valid(&source));
+        source[3].layer ^= 1;
+        assert!(!entity_quad_metadata_is_valid(&source));
+        source[3].layer = source[0].layer | 0x0200_0000;
+        assert!(!entity_quad_metadata_is_valid(&source));
+        assert!(!entity_quad_metadata_is_valid(&source[..3]));
     }
 
     #[test]
@@ -2196,6 +2222,11 @@ impl Runtime {
             Some("the configured per-section chunk fade-in transition")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
+        } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.additive)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
+        {
+            Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
