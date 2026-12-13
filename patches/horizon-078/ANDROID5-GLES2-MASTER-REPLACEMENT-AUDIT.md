@@ -3988,3 +3988,14 @@ stopped in the terrain contract checker because it still required an obsolete
 patcher emits the ownership-safe `renderer.upload_section(key, &mesh,
 eye_in_section)` call and retains failed meshes for retry. The checker now
 validates the current call shape.
+
+
+## 57. Game renderer ownership covers every WGPU creation path
+
+The Android validation run passed the backend contract, terrain streaming,
+ABI installation, Game frame dispatch, Launcher lifecycle and loading HUD
+steps. It then found that Game constructs its WGPU renderer in three separate
+paths (two direct assignments and one match arm), while the object-safe owner
+patcher only boxed one. The patcher and checker now require all three
+construction paths to produce the `Box<dyn GameRendererBackend>`; Loading's
+separate concrete WGPU fallback remains unchanged.
