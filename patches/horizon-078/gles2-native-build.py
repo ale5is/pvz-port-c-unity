@@ -345,6 +345,24 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
     horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
 }
+pub(crate) fn decode_frame_v1_f32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<f32, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
+    horizon_client_render::gles2_frame_v1::decode_f32_scalar(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 scalar field {expected_id} decode failed: {error:?}"))
+}}
+
+pub(crate) fn decode_frame_v1_bool32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<bool, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
+    horizon_client_render::gles2_frame_v1::decode_bool32(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 BOOL32 field {expected_id} decode failed: {error:?}"))
+}}
+
+pub(crate) fn decode_frame_v1_optional_f32x4(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 4]>, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 16)?;
+    horizon_client_render::gles2_frame_v1::decode_optional_f32x4(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 optional vector field {expected_id} decode failed: {error:?}"))
+}}
+
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
     dynamic_lights: &[[f32; 4]],
@@ -2419,6 +2437,11 @@ impl Runtime {
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[48], 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(&native_frame_fields[49], 50)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(&native_frame_fields[43])?;
+        let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(&native_frame_fields[35], 36)?;
+        let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(&native_frame_fields[36], 37)?;
+        let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(&native_frame_fields[37], 38)?;
+        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(&native_frame_fields[22], 23)?;
+        let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(&native_frame_fields[23], 24)?;
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before
@@ -2436,11 +2459,11 @@ impl Runtime {
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // Initialize them before any world batch can sample texture units 2 and 3.
         self.renderer.ensure_hud_initialized(hud)?;
-        let frame_clear = if frame.end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
+        let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?;
-        if frame.end_sky {
-            if let Some(uv) = frame.end_sky_sprite {
+        if frame_end_sky {
+            if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, mvp)?;
             }
         }
@@ -2456,16 +2479,16 @@ impl Runtime {
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+            false, frame_nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, true, false, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
+            false, frame_nether_lighting,
         )?;
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
@@ -2474,32 +2497,32 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range,
-            frame.glint_alpha, frame.glint_ticks, false, false, false, false, false, true,
-            frame.nether_lighting,
+            frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,
+            frame_nether_lighting,
         )?;
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, true,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
+            false, frame_nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, true, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
+            false, frame_nether_lighting,
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
         super::gles2_native::copy_entity_vertices_into(
             &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, true, false, false, false, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
+            false, frame_nether_lighting,
         )?;
         self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
@@ -2507,8 +2530,8 @@ impl Runtime {
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, false, false, false, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+            false, frame_nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
@@ -2516,8 +2539,8 @@ impl Runtime {
             &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame.glint_alpha, frame.glint_ticks, false, true, false, false, false,
-            false, frame.nether_lighting,
+            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
+            false, frame_nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)
