@@ -19,7 +19,7 @@ Este archivo es la instrucción persistente de trabajo para esta rama. **Debe le
 13. **No pedir al usuario datos ya presentes.** Consultar primero los archivos, commits, ramas y decisiones previas disponibles. Preguntar solo si existe un dato imprescindible que no se pueda recuperar.
 14. **Cierre honesto.** Si una limitación de herramienta impide seguir, decir exactamente qué se pudo verificar y qué quedó bloqueado. No presentar una tarea parcial como terminada.
 
-## Secuencia de cada continuación
+## ANTES DE CADA CONTINUACIÓN — secuencia obligatoria
 
 - Leer este archivo completo.
 - Leer el HEAD actual de `port/android-5-low-end` y comprobar si hubo cambios concurrentes.
