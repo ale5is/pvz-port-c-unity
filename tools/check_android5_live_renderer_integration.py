@@ -412,6 +412,14 @@ else:
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
+    for metadata_guard in (
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
+    ):
+        position = supported_frame.find(metadata_guard)
+        if position < 0 or begin_frame_call < 0 or position > begin_frame_call:
+            blockers.append("Entity quad metadata must be validated before begin_frame: " + metadata_guard)
     ensure_hud_call = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
     if ensure_hud_call < 0 or begin_frame_call < 0 or ensure_hud_call >= begin_frame_call:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
@@ -430,6 +438,9 @@ else:
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "entity_quad_metadata_is_valid",
+        "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
+        "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
         "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
