@@ -4997,3 +4997,91 @@ ABI generator or native validator.
 No APK was generated and no device test was performed. The source audit is
 closed for the pinned source scope; implementation and target acceptance
 remain open exactly as listed in §28.
+
+
+## 77. Reconciliation against actual branch head — 2026-12-13
+
+This section supersedes the branch-head identifiers in the earlier audit
+sections where they differ from the live branch. The current branch
+`port/android-5-low-end` resolves to
+`434ee16abe4714538d40cdba6a1af2370415a54e`. The audit file fetched at this
+head still contains an older embedded head reference (`90ff7ad...`); that
+reference is historical and must not be used as the current revision.
+
+### 77.1 Direct source inspection at the current head
+
+The following exact files were fetched from the current branch:
+
+- `patches/horizon-078/gles2-native-build.py` (114,647 bytes).
+- `patches/horizon-078/renderer-frame-v1-abi.py` (77,417 bytes).
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp`
+  (11,484 bytes).
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`
+  (Frame v1 validation and typed descriptor definitions).
+
+The native bridge contains validation and separate terrain, entity and HUD
+draw entry points. It does not contain a
+`pavo_gles2_submit_frame_v1` complete-frame consumer. The Rust generator
+contains a partial ordered terrain/entity/HUD transaction and explicitly
+labels it as not a complete Horizon Frame renderer. These facts are confirmed
+by the current source, not inferred from the audit text.
+
+### 77.2 Audit completeness versus implementation-code completeness
+
+The audit specification is extensive and closes the source inventory,
+field/ABI contracts, pass ordering, ownership rules, memory policy, and
+implementation dependency order for the pinned upstream revision. However,
+it does **not** yet contain every final source replacement needed to perform
+the entire migration by applying code verbatim. In particular, the
+specification must not be mistaken for completed implementation files.
+
+The following implementation code is still absent or partial and must be
+written and tested before the audit can be labelled a fully executable,
+one-pass replacement package:
+
+1. **Native Frame consumer:** a C++ decoder for all Frame v1 top-level and
+   nested records, a single synchronous
+   `pavo_gles2_submit_frame_v1` transaction, retained-resource ownership,
+   and typed failure propagation. The current bridge only validates the
+   descriptor and exposes separate drawing operations.
+2. **Complete pass implementations:** concrete GLES2 shaders, geometry
+   builders, state setup/restoration, resource bindings and draw functions
+   for every mandatory vanilla pass in §§20–23 and §36. The current partial
+   transaction must not be relabelled as complete.
+3. **World/dimension passes:** Overworld/Nether/End sky and celestial
+   geometry, environment fog, clouds, weather, lightning, fluids/water,
+   underwater effects, border, particles and portal/screen effects.
+4. **Entity/material completion:** all ten upstream material/render groups,
+   pack spans, block entities, overlay variants, HDR/emissive handling and
+   OIT policy, with unsupported features rejected before any surface clear.
+5. **Visibility and terrain metadata:** live cave-visibility graph and
+   per-section fade integration, plus complete SectionMesh metadata
+   preservation through upload, replacement, eviction and context recovery.
+6. **HUD and assets:** live Game HUD/text/chat/inventory/menu integration,
+   font/glyph patching, sprite animation, atlas updates and transactional
+   local/server resource-pack install/reload/replay.
+7. **Single-owner application integration:** actual Launcher → Loading →
+   Game Runtime transfer, all Game renderer consumers migrated behind the
+   backend contract, and no WGPU construction or fallback on the Android
+   GLES2 execution path.
+8. **Target proof:** Rust Horizon cdylib cross-compile for
+   `armeabi-v7a` / API 22, full native link and clean-checkout patcher
+   application/idempotence tests. Device acceptance remains a separate
+   hardware requirement.
+
+### 77.3 Required label for the current audit
+
+Until every item in §77.2 has exact replacement source, deterministic
+patchers, positive and negative fixtures, and successful clean-checkout CI,
+the correct status is:
+
+- source inventory and architecture/ABI specification: **closed**;
+- Frame v1 encoding and validation foundation: **implemented, with the
+  verification boundary stated in §§75–76**;
+- native GLES2 diagnostic renderer: **implemented and native-CI verified
+  for the covered subset**;
+- complete source replacement package: **not yet complete**;
+- complete GLES2 gameplay migration: **not implemented/accepted**.
+
+Do not remove the fail-closed Loading → Game guard, build a playable APK,
+or claim Android 5.1 gameplay readiness while any §77.2 item remains open.
