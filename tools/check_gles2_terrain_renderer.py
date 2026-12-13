@@ -1023,10 +1023,16 @@ print("PASS: LOD eviction, clear, EGL abandonment and renderer teardown maintain
 # absolute origins for fog distance and stable section identity.
 for item in [
     "gl_Position = u_mvp * vec4(world_position - u_camera_position, 1.0);",
-    "const float relative_origin[3] = {",
-    "origin[0] - camera_position[0]",
-    "origin[1] - camera_position[1]",
-    "origin[2] - camera_position[2]",
+    "void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],",
+    "const double world_origin[3] = {",
+    "static_cast<double>(entry.first[0]) * kSectionSize",
+    "static_cast<double>(entry.first[1]) * kSectionSize",
+    "static_cast<double>(entry.first[2]) * kSectionSize",
+    "static_cast<float>(world_origin[0] - camera_position[0])",
+    "static_cast<float>(world_origin[1] - camera_position[1])",
+    "static_cast<float>(world_origin[2] - camera_position[2])",
+    "const float relative_camera[3] = {0.0f, 0.0f, 0.0f};",
+    "double distance_squared",
     "gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)",
     "v_distance = length(world_position - u_camera_position);",
 ]:
@@ -1036,5 +1042,13 @@ if source.count("gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.b
     raise SystemExit("FAIL: both near sections and far LOD tiles must cull in camera-relative space")
 if "gl_Position = u_mvp * vec4(world_position, 1.0);" in source:
     raise SystemExit("FAIL: absolute world-space terrain origin is still sent to a camera-relative view-projection matrix")
+if "const double camera_position[3]" not in bridge_header or "const double camera_position[3]" not in bridge_source:
+    raise SystemExit("FAIL: native C ABI must preserve the Frame camera as f64 until world-origin subtraction")
+if "camera: *const f64" not in android_build_patch or "camera: &[f64; 3]" not in android_build_patch:
+    raise SystemExit("FAIL: Rust FFI and Runtime must preserve the Frame camera as f64")
+if source.count("relative_camera, fog_color") != 3:
+    raise SystemExit("FAIL: terrain solid/translucent draws must use camera-relative fog distance after f64 subtraction")
+if "static_cast<float>(entry.first[0]) * kSectionSize" in source or "static_cast<float>(entry.first[1]) * kSectionSize" in source or "static_cast<float>(entry.first[2]) * kSectionSize" in source:
+    raise SystemExit("FAIL: absolute section coordinates are narrowed to f32 before camera subtraction")
 print("PASS: near terrain and far LOD transform/cull relative to the live camera while retaining world-space fog distance")
 
