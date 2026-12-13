@@ -758,20 +758,13 @@ fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameE
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
 }}
 
-fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Result<u32, FrameError> {{
-    let count_u32 = checked_wire_count(count)?;
-    let bytes = checked_wire_bytes(count, stride)?;
-    reserve_wire_bytes(out, bytes)?;
-    Ok(count_u32)
-}}
-
 #[cfg(any(target_os = "android", test))]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     let hud = frame.hud;
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
 
-    let vertex_count = reserve_wire_records(&mut Vec::new(), hud.vertices.len(), 36)?;
+    let vertex_count = checked_wire_count(hud.vertices.len())?;
     let vertex_bytes = checked_wire_bytes(hud.vertices.len(), 36)?;
     let mut vertices = Vec::new();
     reserve_wire_bytes(&mut vertices, vertex_bytes)?;
