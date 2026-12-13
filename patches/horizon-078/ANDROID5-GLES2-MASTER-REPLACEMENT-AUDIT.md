@@ -5367,9 +5367,10 @@ The partial Game frame path also validates entity material metadata before
 clearing: each entity/additive/see-through batch must contain complete quads,
 all four vertices of each quad must carry one identical `layer`, and reserved
 bits 25–31 must be zero. The converter repeats this validation defensively.
-The unsupported `see_through` group (name tags drawn without depth) is now
-rejected even when its overlay bits are zero; it is no longer accidentally
-omitted from a presented frame. Before HUD GL initialization or the framebuffer
+The `see_through` group (name tags drawn without depth) uses the native
+entity draw's `GL_ALWAYS` depth mode with depth writes disabled, after the
+completed world passes and before HUD. Its quads still pass the same uniform
+layer/reserved-bit checks. Before HUD GL initialization or the framebuffer
 clear, Runtime computes the maximum six-vertex staging requirement for the
 three entity batches with checked arithmetic and reserves the reusable CPU
 buffer. Overflow, partial quads or allocation failure abort before clear.
