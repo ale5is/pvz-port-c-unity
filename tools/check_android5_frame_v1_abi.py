@@ -117,8 +117,10 @@ def main() -> None:
     if actual_enum != expected_enum:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
     for marker in (
-        "class FrameViewV1", "FrameValidation bind(", "read_scalar(", "read_array(",
-        "read_composite(", "read_composite_header(", "read_nested_span(", "read_nested_array(", "struct NestedSliceRefV1",
+        "class FrameViewV1", "FrameValidation bind(", "read_scalar(",
+        "read_array_bytes(", "read_array_element_typed(",
+        "read_composite(", "read_composite_header(", "read_nested_span(",
+        "read_nested_element(", "struct NestedSliceRefV1",
         "struct HudBatchV1", "struct CloudsInputV1", "struct LightningInputV1",
         "struct ScreenQuadV1", "struct BorderDrawV1", "struct PostRequestV1",
         "sizeof(HudBatchV1) == 84", "sizeof(CloudsInputV1) == 88",
@@ -131,6 +133,9 @@ def main() -> None:
     ):
         if marker not in header:
             raise SystemExit(f"native Frame view is missing {marker}")
+
+    if "reinterpret_cast<const T*>" in header or "const T** output" in header:
+        raise SystemExit("native Frame view must copy Rust wire bytes instead of exposing aliased C++ object pointers")
 
     for marker in (
         "sizeof(PavoSliceV1) == 20",
