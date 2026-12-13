@@ -520,6 +520,7 @@ inline bool is_quad_vertex_field(std::uint32_t field_id) noexcept {
         case 50u: // see_through
         case 51u: // shadow_only
         case 52u: // celestial
+        case 54u: // hand
             return true;
         default:
             return false;
