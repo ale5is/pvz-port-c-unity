@@ -37,10 +37,10 @@ def main() -> None:
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
         raise SystemExit("composite field IDs differ from the nested wire schema")
-    composite_block = re.search(r"const bool composite = \\((.*?)\\);", header, re.S)
+    composite_block = re.search(r"const bool composite = \((.*?)\);", header, re.S)
     if not composite_block:
         raise SystemExit("native composite payload extent policy is missing")
-    native_composite_ids = [int(value) for value in re.findall(r"expected_id == (\\d+)u", composite_block.group(1))]
+    native_composite_ids = [int(value) for value in re.findall(r"expected_id == (\d+)u", composite_block.group(1))]
     if native_composite_ids != composite_ids:
         raise SystemExit("native composite payload IDs differ from wire schema")
     if any(f"numeric_id == {field_id}u" not in header for field_id in composite_ids):
