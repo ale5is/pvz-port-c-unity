@@ -39,8 +39,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p upstream
-          # Remove the gitlink from the index before adding ordinary tracked files.
-          git rm --cached -f upstream/horizon-078
+          # Remove a prior gitlink or tracked directory before adding ordinary files.
+          if git ls-files --error-unmatch upstream/horizon-078 >/dev/null 2>&1; then
+            git rm --cached -f -r upstream/horizon-078
+          fi
           rm -rf "$RUNNER_TEMP/horizon-078/.git"
           rm -rf upstream/horizon-078
           cp -a "$RUNNER_TEMP/horizon-078" upstream/horizon-078
