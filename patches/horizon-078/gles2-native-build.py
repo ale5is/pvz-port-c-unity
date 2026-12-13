@@ -2184,8 +2184,6 @@ impl Runtime {
             Some("an End sky sprite without the End sky flag")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
             Some("the vanilla sky dome, sky occlusion, or dark disc")
-        } else if frame.environment_fog.is_some() || frame.fog.is_some() {
-            Some("dimension-specific or camera-state fog")
         } else if frame.cave_culling {
             Some("the chunk visibility graph and cave-occlusion traversal")
         } else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0 {
