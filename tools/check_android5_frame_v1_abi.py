@@ -228,6 +228,8 @@ def main() -> None:
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
         'Some("see-through entity geometry (name tags without depth)")',
         "else if !frame.see_through.is_empty()",
+        "else if frame.hud.blur_at != 0",
+        'Some("HUD background blur boundary")',
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
