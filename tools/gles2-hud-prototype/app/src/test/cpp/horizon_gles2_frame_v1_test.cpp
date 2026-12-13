@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
-#include <cstdio>
 #include <limits>
 
 using namespace pavo::gles2::abi_v1;
@@ -284,21 +283,18 @@ int main() {
         FrameFieldId::FirstPerson, kExpectedValueTypes[7], &first_person));
     assert(!view.read_scalar_typed(
         FrameFieldId::FirstPerson, kExpectedValueTypes[2], &first_person));
-    std::fprintf(stderr, "checkpoint-outline\n");
     const auto* empty_outline = view.field(FrameFieldId::Outline);
     assert(empty_outline && empty_outline->payload.element_count == 0u);
     const std::array<double, 6>* outline_data = nullptr;
     std::uint32_t outline_count = 99u;
     assert(view.read_array(FrameFieldId::Outline, &outline_data, &outline_count));
     assert(outline_count == 0u && outline_data == nullptr);
-    std::fprintf(stderr, "checkpoint-debug-lines\n");
     const std::array<float, 8>* debug_lines = nullptr;
     std::uint32_t debug_line_count = 0u;
     assert(view.read_array(FrameFieldId::DebugLines, &debug_lines, &debug_line_count));
     assert(debug_line_count == 1u && debug_lines != nullptr);
     // Dynamic-light and End-portal entries are both 16 bytes but are not
     // interchangeable ABI records.
-    std::fprintf(stderr, "checkpoint-dynamic-lights\n");
     const std::array<float, 4>* dynamic_lights = nullptr;
     std::uint32_t dynamic_light_count = 0u;
     assert(view.read_array_typed(
@@ -311,7 +307,6 @@ int main() {
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
-    std::fprintf(stderr, "checkpoint-descriptor-mutations\n");
     frame.struct_size += 4u;
     assert(validate_frame(&frame, 9u).error == FrameError::BadStructSize);
     frame.struct_size = sizeof(frame);
@@ -368,7 +363,6 @@ int main() {
     fields[17].payload.element_count = 0u;
     fields[17].payload.payload_bytes = 0u;
 
-    std::fprintf(stderr, "checkpoint-total-bytes\n");
     fields[28].payload.element_count = kMaxFieldBytes / kExpectedStrides[29u];
     fields[28].payload.payload_bytes = fields[28].payload.element_count * kExpectedStrides[29u];
     fields[31].payload.element_count = kMaxFieldBytes / kExpectedStrides[32u];
