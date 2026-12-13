@@ -304,6 +304,10 @@ int main() {
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
     assert(hud_arena == nullptr && hud_arena_bytes == 0u);
+    hud_arena_bytes = 66u;
+    assert(!view.read_composite(
+        FrameFieldId::Hud, kExpectedValueTypes[35], nullptr, &hud_arena_bytes));
+    assert(hud_arena_bytes == 0u);
     const std::uint8_t* nested_vertices = nullptr;
     std::uint32_t nested_bytes = 0u;
     assert(view.read_nested_span(
@@ -325,6 +329,11 @@ int main() {
         FrameFieldId::Hud, kExpectedValueTypes[35], 120u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
     assert(nested_vertices == nullptr && nested_bytes == 0u);
+    nested_bytes = 67u;
+    assert(!view.read_nested_span(
+        FrameFieldId::Hud, kExpectedValueTypes[35], 88u, 1u, 36u, 36u,
+        nullptr, &nested_bytes));
+    assert(nested_bytes == 0u);
     assert(view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 0u, 0u, 36u, 36u,
         &nested_vertices, &nested_bytes));
@@ -354,6 +363,12 @@ int main() {
         FrameFieldId::Yaw, kExpectedValueTypes[2], &outline_bytes,
         &outline_count, &outline_stride));
     assert(outline_bytes == nullptr && outline_count == 0u && outline_stride == 0u);
+    outline_count = 68u;
+    outline_stride = 69u;
+    assert(!view.read_array_bytes(
+        FrameFieldId::Outline, kExpectedValueTypes[29], nullptr,
+        &outline_count, &outline_stride));
+    assert(outline_count == 0u && outline_stride == 0u);
     std::array<float, 8> debug_line{};
     std::uint32_t debug_line_count = 0u;
     assert(view.read_array_element_typed(
