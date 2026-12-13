@@ -63,13 +63,13 @@ int pavo_gles2_draw_sections(
     const float mvp[16],
     const float camera_position[3],
     const float fog_color[4],
-    const float fog_range[2],
+    const float fog_range[4],
     float max_distance, int draw_solid, int draw_translucent);
 int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
-    const float fog_color[4], const float fog_range[2], float glint_alpha, float glint_ticks, int additive,
+    const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
 int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
 int pavo_gles2_update_atlas_layer(
