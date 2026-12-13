@@ -37,8 +37,14 @@ def main() -> None:
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
         raise SystemExit("composite field IDs differ from the nested wire schema")
-    if any(f"expected_id == {field_id}u" not in header for field_id in composite_ids):
-        raise SystemExit("native composite payload extent policy differs from wire schema")
+    composite_block = re.search(r"const bool composite = \\((.*?)\\);", header, re.S)
+    if not composite_block:
+        raise SystemExit("native composite payload extent policy is missing")
+    native_composite_ids = [int(value) for value in re.findall(r"expected_id == (\\d+)u", composite_block.group(1))]
+    if native_composite_ids != composite_ids:
+        raise SystemExit("native composite payload IDs differ from wire schema")
+    if any(f"numeric_id == {field_id}u" not in header for field_id in composite_ids):
+        raise SystemExit("native composite view access differs from wire schema")
     nested = schema.get("nested_slice_layout", {})
     if nested.get("size_armv7") != 8 or nested.get("align_armv7") != 4:
         raise SystemExit("NestedSliceRefV1 must be an 8-byte ARMv7 wire header")
