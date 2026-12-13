@@ -696,6 +696,377 @@ const _: () = {{
     assert!(offset_of!(PavoGles2FrameV1, fields) == 40);
 }};
 
+#[cfg(target_os = "android")]
+fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
+    for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    out.extend_from_slice(&v.layer.to_le_bytes());
+    out.extend_from_slice(&v.color.to_le_bytes());
+    out.extend_from_slice(&v.light.to_le_bytes());
+    for x in v.normal {{ out.push(x as u8); }}
+    for x in v.glint_uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
+}}
+
+#[cfg(target_os = "android")]
+fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {{
+    for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    for x in v.rect {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    for x in v.animation {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    for x in v.bases {{ out.extend_from_slice(&x.to_le_bytes()); }}
+    out.extend_from_slice(&v.color.to_le_bytes());
+    out.extend_from_slice(&v.light.to_le_bytes());
+    out.extend_from_slice(&v.snow.to_le_bytes());
+}}
+
+#[cfg(target_os = "android")]
+fn write_nested_ref(header: &mut [u8], offset: usize, reference: NestedSliceV1) {{
+    header[offset..offset + 4].copy_from_slice(&reference.offset.to_le_bytes());
+    header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
+}}
+
+#[cfg(target_os = "android")]
+fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
+    let hud = frame.hud;
+    if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
+    let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
+
+    let mut vertices = Vec::with_capacity(hud.vertices.len() * 36);
+    for vertex in &hud.vertices {{
+        for x in vertex.pos {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
+        for x in vertex.uv {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
+        vertices.extend_from_slice(&vertex.color.to_le_bytes());
+        vertices.extend_from_slice(&vertex.depth.to_le_bytes());
+        for x in vertex.glint_uv {{ vertices.extend_from_slice(&x.to_le_bytes()); }}
+        vertices.extend_from_slice(&vertex.text.to_le_bytes());
+    }}
+    let vertex_ref = arena.append_slice(&vertices, hud.vertices.len() as u32, 36, 0)?;
+
+    let mut patch_headers = Vec::with_capacity(hud.patches.len() * 24);
+    for patch in &hud.patches {{
+        let rgba = arena.append_bytes_ref(&patch.rgba)?;
+        patch_headers.extend_from_slice(&patch.x.to_le_bytes());
+        patch_headers.extend_from_slice(&patch.y.to_le_bytes());
+        patch_headers.extend_from_slice(&patch.width.to_le_bytes());
+        patch_headers.extend_from_slice(&patch.height.to_le_bytes());
+        patch_headers.extend_from_slice(&rgba.offset.to_le_bytes());
+        patch_headers.extend_from_slice(&rgba.element_count.to_le_bytes());
+    }}
+    let patch_ref = arena.append_slice(&patch_headers, hud.patches.len() as u32, 24, 0)?;
+
+    let mut blend_runs = Vec::with_capacity(hud.blends.len() * 28);
+    for (range, blend) in &hud.blends {{
+        blend_runs.extend_from_slice(&range.start.to_le_bytes());
+        blend_runs.extend_from_slice(&range.end.to_le_bytes());
+        let (tag, scissor) = match blend {{
+            crate::hud::Blend::Alpha => (0u32, [0u32; 4]),
+            crate::hud::Blend::Invert => (1u32, [0u32; 4]),
+            crate::hud::Blend::Additive => (2u32, [0u32; 4]),
+            crate::hud::Blend::Depth(rect) => (3u32, *rect),
+            crate::hud::Blend::Vignette => (4u32, [0u32; 4]),
+            crate::hud::Blend::EndPortal => (5u32, [0u32; 4]),
+        }};
+        blend_runs.extend_from_slice(&tag.to_le_bytes());
+        for x in scissor {{ blend_runs.extend_from_slice(&x.to_le_bytes()); }}
+    }}
+    let blend_ref = arena.append_slice(&blend_runs, hud.blends.len() as u32, 28, 0)?;
+
+    let mut header = [0u8; 84];
+    write_nested_ref(&mut header, 0, vertex_ref);
+    header[8..12].copy_from_slice(&hud.scale.to_le_bytes());
+    header[12..16].copy_from_slice(&hud.width.to_le_bytes());
+    header[16..20].copy_from_slice(&hud.height.to_le_bytes());
+    write_nested_ref(&mut header, 20, patch_ref);
+    write_nested_ref(&mut header, 28, blend_ref);
+    for (i, x) in hud.end_portal.sprites.iter().flatten().enumerate() {{
+        let at = 36 + i * 4;
+        header[at..at + 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    header[68..72].copy_from_slice(&hud.end_portal.game_time.to_le_bytes());
+    header[72..76].copy_from_slice(&hud.glint_alpha.to_le_bytes());
+    header[76..80].copy_from_slice(&hud.game_time.to_le_bytes());
+    header[80..84].copy_from_slice(&hud.blur_at.to_le_bytes());
+    // Rebuild the arena with the final header; nested offsets are relative to byte zero.
+    let mut final_arena = NestedArenaBuilder::with_header(&header)?;
+    let nested = arena.finish();
+    final_arena.append_slice(&nested[84..], ((nested.len() - 84) / 8) as u32, 8, 0)
+        .or_else(|_| {{
+            let mut raw = NestedArenaBuilder::with_header(&header)?;
+            raw.append_bytes_ref(&nested[84..])?;
+            Ok(NestedSliceV1 {{ offset: 84, element_count: (nested.len() - 84) as u32, element_stride: 1, element_type: 0 }})
+        }})?;
+    Ok(final_arena.finish())
+}}
+
+#[cfg(target_os = "android")]
+fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u8>), FrameError> {{
+    let Some(input) = input else {{ return Ok((0, Vec::new())); }};
+    let (width, height, bitmap) = input.texture;
+    let mut arena = NestedArenaBuilder::with_header(&[0u8; 88])?;
+    let bitmap_bytes = bitmap.iter().map(|v| u8::from(*v)).collect::<Vec<_>>();
+    let bitmap_ref = arena.append_bytes_ref(&bitmap_bytes)?;
+    let mut header = [0u8; 88];
+    header[0..4].copy_from_slice(&width.to_le_bytes());
+    header[4..8].copy_from_slice(&height.to_le_bytes());
+    header[8..12].copy_from_slice(&bitmap_ref.offset.to_le_bytes());
+    header[12..16].copy_from_slice(&bitmap_ref.element_count.to_le_bytes());
+    for (i, x) in input.uv.iter().enumerate() {{
+        header[16 + i * 4..20 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    for (i, x) in [input.camera.x, input.camera.y, input.camera.z].iter().enumerate() {{
+        header[24 + i * 8..32 + i * 8].copy_from_slice(&x.to_le_bytes());
+    }}
+    header[48..56].copy_from_slice(&input.time.to_le_bytes());
+    header[56..64].copy_from_slice(&input.partial_tick.to_le_bytes());
+    header[64..68].copy_from_slice(&input.range.to_le_bytes());
+    header[68..72].copy_from_slice(&(u32::from(input.fast)).to_le_bytes());
+    for (i, x) in input.color.iter().enumerate() {{
+        header[72 + i * 4..76 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    let mut out = header.to_vec();
+    out.extend_from_slice(&bitmap_bytes);
+    Ok((1, out))
+}}
+
+#[cfg(target_os = "android")]
+fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {{
+    let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
+    let mut bolts = Vec::with_capacity(input.bolts.len() * 32);
+    for bolt in input.bolts {{
+        for x in bolt.at {{ bolts.extend_from_slice(&x.to_le_bytes()); }}
+        bolts.extend_from_slice(&bolt.seed.to_le_bytes());
+    }}
+    let bolt_ref = arena.append_slice(&bolts, input.bolts.len() as u32, 32, 0)?;
+    let mut header = [0u8; 16];
+    write_nested_ref(&mut header, 0, bolt_ref);
+    header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
+    header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
+    let mut out = header.to_vec();
+    out.extend_from_slice(&arena.finish()[16..]);
+    Ok(out)
+}}
+
+#[cfg(target_os = "android")]
+fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8>), FrameError> {{
+    let Some(border) = border else {{ return Ok((0, Vec::new())); }};
+    let mut arena = NestedArenaBuilder::with_header(&[0u8; 364])?;
+    let sides = border.sides.iter().map(|v| u32::try_from(*v).map_err(|_| FrameError::InvalidCount)).collect::<Result<Vec<_>, _>>()?;
+    let mut side_bytes = Vec::with_capacity(sides.len() * 4);
+    for side in &sides {{ side_bytes.extend_from_slice(&side.to_le_bytes()); }}
+    let side_ref = arena.append_slice(&side_bytes, sides.len() as u32, 4, 0)?;
+    let mut header = [0u8; 364];
+    for (i, vertex) in border.vertices.iter().flatten().enumerate() {{
+        let at = i * 4;
+        header[at..at + 4].copy_from_slice(&vertex.to_le_bytes());
+    }}
+    header[320..324].copy_from_slice(&(u32::from(border.rebuilt)).to_le_bytes());
+    for (i, x) in border.transforms.color.iter().enumerate() {{
+        header[324 + i * 4..328 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    for (i, x) in border.transforms.model_offset.iter().enumerate() {{
+        header[340 + i * 4..344 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
+    write_nested_ref(&mut header, 356, side_ref);
+    let mut out = header.to_vec();
+    out.extend_from_slice(&side_bytes);
+    Ok((1, out))
+}}
+
+#[cfg(target_os = "android")]
+fn encode_post_effects(
+    request: &crate::post_chain::Request<'_>, root_token: u32,
+) -> Result<Vec<u8>, FrameError> {{
+    let mut arena = NestedArenaBuilder::with_header(&[0u8; 52])?;
+    let mut refs = Vec::with_capacity(request.effects.len() * 8);
+    for effect in request.effects {{
+        let reference = arena.append_utf8_ref(effect)?;
+        refs.extend_from_slice(&reference.offset.to_le_bytes());
+        refs.extend_from_slice(&reference.element_count.to_le_bytes());
+    }}
+    let effect_ref = arena.append_slice(&refs, request.effects.len() as u32, 8, 0)?;
+    let mut header = [0u8; 52];
+    write_nested_ref(&mut header, 0, effect_ref);
+    header[8..12].copy_from_slice(&root_token.to_le_bytes());
+    header[12..16].copy_from_slice(&request.menu_blur_radius.to_le_bytes());
+    for (i, x) in request.globals.camera_block_pos.iter().enumerate() {{
+        header[16 + i * 4..20 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    header[28..32].copy_from_slice(&request.globals.glint_alpha.to_le_bytes());
+    for (i, x) in request.globals.camera_offset.iter().enumerate() {{
+        header[32 + i * 4..36 + i * 4].copy_from_slice(&x.to_le_bytes());
+    }}
+    header[44..48].copy_from_slice(&request.globals.game_time.to_le_bytes());
+    header[48..52].copy_from_slice(&(u32::from(request.globals.use_rgss)).to_le_bytes());
+    let mut out = header.to_vec();
+    out.extend_from_slice(&arena.finish()[52..]);
+    Ok(out)
+}}
+
+#[cfg(target_os = "android")]
+pub fn encode_frame(
+    frame: &crate::gfx::Frame<'_>,
+    window_generation: u32,
+    frame_id: u64,
+    drawable_width: u32,
+    drawable_height: u32,
+    post_root_token: u32,
+) -> Result<FrameArena, FrameError> {{
+    let mut fields = Vec::with_capacity(FIELD_COUNT);
+    let mut bytes = Vec::new();
+
+    // 1 camera
+    bytes.clear(); for x in [frame.camera.x, frame.camera.y, frame.camera.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    fields.push(OwnedFrameField::new(1, 1, bytes.clone())?);
+    // 2..7 camera angles and first-person flag
+    fields.push(OwnedFrameField::new(2, 1, frame.yaw.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(3, 1, frame.pitch.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(4, 1, frame.fov_degrees.to_le_bytes().to_vec())?);
+    bytes.clear(); for x in [frame.eye.x, frame.eye.y, frame.eye.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    fields.push(OwnedFrameField::new(5, 1, bytes.clone())?);
+    fields.push(OwnedFrameField::new(6, 1, frame.eye_rotation.iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    fields.push(OwnedFrameField::new(7, 1, u32::from(frame.first_person).to_le_bytes().to_vec())?);
+    // 8..10 matrices and sky
+    fields.push(OwnedFrameField::new(8, 1, frame.bob.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    fields.push(OwnedFrameField::new(9, 1, frame.spin.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    bytes.clear();
+    for group in [
+        frame.sky.sky_color.as_slice(), frame.sky.fog_color.as_slice(),
+        std::slice::from_ref(&frame.sky.sky_light_factor), frame.sky.sky_light_color.as_slice(),
+        frame.sky.block_light_tint.as_slice(), frame.sky.ambient_light_color.as_slice(),
+        std::slice::from_ref(&frame.sky.sun_angle), std::slice::from_ref(&frame.sky.moon_angle),
+        std::slice::from_ref(&frame.sky.star_angle), std::slice::from_ref(&frame.sky.star_brightness),
+        frame.sky.sunrise_color.as_slice(), frame.sky.cloud_color.as_slice(),
+        std::slice::from_ref(&frame.sky.sky_light_level), std::slice::from_ref(&frame.sky.fog_start),
+        std::slice::from_ref(&frame.sky.fog_end), std::slice::from_ref(&frame.sky.cloud_fog_end),
+    ] {{ for x in group {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(10, 1, bytes.clone())?);
+    // 11..28 scalar, optional and fog state
+    bytes.clear(); bytes.extend_from_slice(&frame.shadow_scene_revision.0.to_le_bytes()); bytes.extend_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
+    fields.push(OwnedFrameField::new(11, 1, bytes.clone())?);
+    fields.push(OwnedFrameField::new(12, 1, u32::from(frame.shadow_cache).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(13, 1, frame.distance.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(14, 1, frame.detail_distance.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(15, 1, u32::from(frame.distant_terrain).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(16, 1, frame.depth_far.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(17, 1, u32::from(frame.underwater).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(18, u32::from(frame.water_plane.is_some()), frame.water_plane.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?);
+    fields.push(OwnedFrameField::new(19, 1, u32::from(frame.cave_culling).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(20, 1, u32::from(frame.title).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(21, 1, u32::from(frame.sky_blocked).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(22, 1, u32::from(frame.skybox).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(23, 1, u32::from(frame.end_sky).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?);
+    fields.push(OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?);
+    fields.push(OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    let fog_bytes = frame.fog.map(|fog| {
+        let mut out = Vec::with_capacity(40);
+        for x in fog.color { out.extend_from_slice(&x.to_le_bytes()); }
+        for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] { out.extend_from_slice(&x.to_le_bytes()); }
+        out
+    }).unwrap_or_default();
+    fields.push(OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?);
+    fields.push(OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?);
+    // 29..34 outlines and debug geometry
+    bytes.clear(); for item in &frame.outline { for x in item { bytes.extend_from_slice(&x.to_le_bytes()); } }
+    fields.push(OwnedFrameField::new(29, frame.outline.len() as u32, bytes.clone())?);
+    fields.push(OwnedFrameField::new(30, 1, u32::from(frame.outline_after_terrain).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(31, 1, u32::from(frame.outline_high_contrast).to_le_bytes().to_vec())?);
+    for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {{
+        bytes.clear(); for line in lines {{ for x in line {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+        fields.push(OwnedFrameField::new(id, lines.len() as u32, bytes.clone())?);
+    }}
+    // 35 HUD
+    fields.push(OwnedFrameField::new(35, 1, encode_hud(frame)?)?);
+    // 36..38 glint and lighting mode
+    fields.push(OwnedFrameField::new(36, 1, frame.glint_alpha.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(37, 1, frame.glint_ticks.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(38, 1, u32::from(frame.nether_lighting).to_le_bytes().to_vec())?);
+    // 39..46 entities, weather and dynamic lighting
+    for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {{
+        bytes.clear(); for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
+        fields.push(OwnedFrameField::new(id, vertices.len() as u32, bytes.clone())?);
+    }}
+    bytes.clear();
+    for span in frame.entity_spans {{
+        bytes.extend_from_slice(&span.start.to_le_bytes()); bytes.extend_from_slice(&span.stage.to_le_bytes());
+        bytes.extend_from_slice(&span.id.to_le_bytes());
+        for flag in [span.translucent, span.hidden, span.player, span.emissive] {{ bytes.extend_from_slice(&u32::from(flag).to_le_bytes()); }}
+    }}
+    fields.push(OwnedFrameField::new(41, frame.entity_spans.len() as u32, bytes.clone())?);
+    bytes.clear(); for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
+    fields.push(OwnedFrameField::new(42, frame.weather.len() as u32, bytes.clone())?);
+    fields.push(OwnedFrameField::new(43, 1, frame.weather_time.values.iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    bytes.clear(); for v in frame.dynamic_lights {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(44, frame.dynamic_lights.len() as u32, bytes.clone())?);
+    bytes.clear(); for v in frame.colored_lights {{ for row in v {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }} }}
+    fields.push(OwnedFrameField::new(45, frame.colored_lights.len() as u32, bytes.clone())?);
+    bytes.clear(); for v in frame.emissive_layers {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(46, frame.emissive_layers.len() as u32, bytes.clone())?);
+    // 47 clouds, 48 lightning
+    let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
+    fields.push(OwnedFrameField::new(47, cloud_count, cloud_bytes)?);
+    fields.push(OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?);
+    // 49..55 entity render groups and hand FOV
+    for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial), (54, frame.hand)] {{
+        bytes.clear(); for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
+        fields.push(OwnedFrameField::new(id, vertices.len() as u32, bytes.clone())?);
+    }}
+    let star_bytes = frame.stars.map(|(matrix, brightness)| {{
+        let mut out = matrix.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+        out.extend_from_slice(&brightness.to_le_bytes()); out
+    }}).unwrap_or_default();
+    fields.push(OwnedFrameField::new(53, u32::from(frame.stars.is_some()), star_bytes)?);
+    fields.push(OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?);
+    // 56 screen quads
+    bytes.clear();
+    for quad in frame.screen {{
+        for vertex in &quad.vertices {{
+            for x in vertex.pos {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+            for x in vertex.uv {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+            for x in vertex.rect {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+            for x in vertex.color {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+        }}
+        let blend = match quad.blend {{ crate::screen_effects::Blend::Alpha => 0u32, crate::screen_effects::Blend::Vignette => 1u32 }};
+        bytes.extend_from_slice(&blend.to_le_bytes()); bytes.extend_from_slice(&quad.sampling.to_le_bytes());
+    }}
+    fields.push(OwnedFrameField::new(56, frame.screen.len() as u32, bytes.clone())?);
+    // 57 shader-pack uniforms
+    bytes.clear();
+    let pack = &frame.pack;
+    bytes.extend_from_slice(&pack.day_time.to_le_bytes());
+    for x in [pack.rain, pack.thunder] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    bytes.extend_from_slice(&pack.eye_in.to_le_bytes()); bytes.extend_from_slice(&pack.blindness.to_le_bytes());
+    for x in pack.eye_light {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    bytes.extend_from_slice(&u32::from(pack.hide_gui).to_le_bytes()); bytes.extend_from_slice(&pack.brightness.to_le_bytes());
+    for x in [pack.biome, pack.biome_category, pack.biome_precipitation] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    for x in [pack.temperature, pack.rainfall] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    bytes.extend_from_slice(&u32::from(pack.biome_known).to_le_bytes());
+    for x in pack.held_items {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    for x in pack.held_light {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
+    for row in pack.mod_params {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
+    fields.push(OwnedFrameField::new(57, 1, bytes.clone())?);
+    // 58 border
+    let (border_count, border_bytes) = encode_border(frame.border.as_ref())?;
+    fields.push(OwnedFrameField::new(58, border_count, border_bytes)?);
+    // 59..70 global time, lightmap, and fade inputs
+    fields.push(OwnedFrameField::new(59, 1, frame.game_time.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(60, 1, frame.shader_game_time.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(61, 1, frame.end_portal_sprites.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())?);
+    fields.push(OwnedFrameField::new(62, 1, frame.crumbling_sprite.iter().flat_map(|v| v.to_le_bytes()).collect())?);
+    fields.push(OwnedFrameField::new(63, 1, frame.ticks.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(64, 1, [frame.darkness.0.to_le_bytes(), frame.darkness.1.to_le_bytes()].concat())?);
+    fields.push(OwnedFrameField::new(65, 1, frame.night_vision.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(66, 1, frame.block_flicker.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(67, 1, frame.boss_darken.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(68, u32::from(frame.menu_blur.is_some()), frame.menu_blur.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?);
+    fields.push(OwnedFrameField::new(69, 1, u32::from(frame.menu_blur_cache).to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(70, 1, frame.chunk_fade.to_le_bytes().to_vec())?);
+    fields.push(OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?);
+
+    FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)
+}}
+
 #[cfg(test)]
 mod tests {{
     use super::*;
