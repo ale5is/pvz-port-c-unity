@@ -510,7 +510,9 @@ public:
         if (!output) return false;
         const std::uint8_t* arena = nullptr;
         std::uint32_t arena_bytes = 0u;
-        if (!read_composite(id, expected_value_type, &arena, &arena_bytes) ||
+        const auto* value = field(id);
+        if (!value || sizeof(T) != value->payload.element_stride ||
+            !read_composite(id, expected_value_type, &arena, &arena_bytes) ||
             sizeof(T) > arena_bytes) return false;
         std::memcpy(output, arena, sizeof(T));
         return true;
