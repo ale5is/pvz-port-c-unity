@@ -218,6 +218,24 @@ def main() -> None:
         if marker not in cpp_test:
             raise SystemExit(f"native C++ Frame v1 regression coverage is missing {marker}")
 
+    native_build = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+    for marker in (
+        "pub(crate) fn entity_quad_metadata_is_valid(",
+        "layer & 0xfe00_0000 == 0",
+        "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
+        "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"GLES2 entity quad preflight is missing {marker}")
+    unsupported_at = native_build.find("let unsupported = if frame.title")
+    entity_preflight_at = native_build.find("!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
+    clear_at = native_build.find("self.begin_frame(generation, frame_clear)?", unsupported_at)
+    if unsupported_at < 0 or entity_preflight_at < unsupported_at or clear_at < 0 or entity_preflight_at > clear_at:
+        raise SystemExit("GLES2 entity quad metadata must be validated before the first framebuffer clear")
+
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
 
 
