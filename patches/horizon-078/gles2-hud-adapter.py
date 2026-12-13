@@ -402,6 +402,35 @@ mod tests {
     }
 
     #[test]
+    fn frame_v1_rebind_owns_decoded_glyphs_and_retains_animation_buffers() {
+        let mut original = HudBatch::new([320, 240]);
+        original.vertices.push(vertex(u32::MAX));
+        original.blends.push((0..1, Blend::Additive));
+        original.patches.push(crate::font::Patch {
+            x: 1, y: 2, width: 1, height: 1, rgba: vec![1, 2, 3, 4],
+        });
+        let atlas = HudAtlas::boot();
+        let template = prepare(&original, &atlas);
+
+        let mut decoded = HudBatch::new([320, 240]);
+        decoded.vertices.push(vertex(u32::MAX));
+        decoded.blends.push((0..1, Blend::Additive));
+        decoded.patches.push(crate::font::Patch {
+            x: 1, y: 2, width: 1, height: 1, rgba: vec![5, 6, 7, 8],
+        });
+        let rebound = rebind_frame_v1(decoded, &template).unwrap();
+
+        assert_eq!(rebound.vertices.len(), 1);
+        assert_eq!(rebound.runs.len(), 1);
+        assert_eq!(rebound.wire_blends.len(), 1);
+        assert_eq!(rebound.wire_blends[0].blend, 2);
+        assert_eq!(rebound.patches.len(), template.patches.len());
+        assert_eq!(rebound.patches[0].rgba, rebound._frame_v1_patches[0].rgba.as_ptr());
+        assert_eq!(rebound._frame_v1_patches[0].rgba, vec![5, 6, 7, 8]);
+        assert!(rebound._animation_source.is_some());
+    }
+
+    #[test]
     fn interpolates_sprite_pixels_with_the_same_thousandth_rounding_as_wgpu() {
         let mut half = vec![0, 100, 255, 20];
         blend_animation_pixels(&mut half, &[255, 0, 0, 220], 500);
