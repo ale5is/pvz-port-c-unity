@@ -419,7 +419,7 @@ fn validate_clouds_arena(bytes: &[u8]) -> Result<(), FrameError> {{
         }}
     }}
     if !f64::from_bits(u64::from_le_bytes(bytes[56..64].try_into().unwrap())).is_finite() {{
-        return Err(FrameError::InvalidCount);
+        return Err(FrameError::NonFinite);
     }}
     if read_u32_le(bytes, 68)? > 1 {{ return Err(FrameError::InvalidCount); }}
     finite_f32s(&bytes[72..88])?;
