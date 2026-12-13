@@ -9,6 +9,7 @@ on:
       - "patches/horizon-078/**"
       - "tools/check_android5_audit_closure.py"
       - "tools/check_android5_*.py"
+      - "tools/test_android5_*.py"
       - "tools/check_gles2_*.py"
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
   workflow_dispatch:
