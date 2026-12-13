@@ -339,10 +339,13 @@ if supported_frame_start < 0 or supported_frame_end < 0:
 else:
     supported_frame = native_build[supported_frame_start:supported_frame_end]
     ordered_calls = (
-        "self.renderer.ensure_hud_initialized(hud)?",
-        "self.begin_frame(generation, clear)?",
         "let packet = horizon_client_render::gles2_frame_v1::encode_frame(",
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
+        "self.renderer.ensure_hud_initialized(hud)?",
+        "let frame_clear = if frame.end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
+        "self.begin_frame(generation, frame_clear)?",
+        "if frame.end_sky",
+        "self.draw_end_sky(uv, mvp)?;",
         "self.update_lightmap_from_frame(generation, frame, gamma, fullbright)?",
         "self.draw_sections(generation, mvp, camera, fog_color, fog_range, max_distance, true, false)?",
         "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
@@ -358,8 +361,21 @@ else:
     )
     positions = [supported_frame.find(marker) for marker in ordered_calls]
     counts = [supported_frame.count(marker) for marker in ordered_calls]
-    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]:
+    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1] * len(ordered_calls):
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
+    end_sky_start = native_build.find("fn draw_end_sky(")
+    end_sky_end = native_build.find("pub(crate) fn render_terrain_and_hud(", end_sky_start)
+    end_sky_body = native_build[end_sky_start:end_sky_end] if end_sky_start >= 0 and end_sky_end > end_sky_start else ""
+    for marker in (
+        "Vec::with_capacity(6 * 16 * 16 * 4)",
+        "let step = 200.0f32 / 16.0",
+        "self.end_sky_cache",
+        "copy_entity_vertices_filtered_into(",
+        "self.renderer.draw_entity_batch(",
+        "light: 0x0F0F",
+    ):
+        if marker not in end_sky_body:
+            blockers.append(f"Native End sky pass is missing: {marker}")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
     if "frame.entities, frame.dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
@@ -386,7 +402,7 @@ else:
         "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
         "Some(\"the configured per-section chunk fade-in transition\")",
         "Some(\"title panorama frames\")",
-        "Some(\"the End skybox or End sky sprite\")",
+        "Some(\"an End sky sprite without the End sky flag\")",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
@@ -1664,7 +1680,7 @@ else:
     rejected_frame_inputs = (
         "let unsupported = if frame.title",
         "else if !frame.hud.inline_profiles.is_empty()",
-        "else if frame.end_sky || frame.end_sky_sprite.is_some()",
+        "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
         "else if frame.skybox || frame.sky_blocked || frame.dark_disc",
         "else if frame.environment_fog.is_some() || frame.fog.is_some()",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
