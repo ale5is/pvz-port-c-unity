@@ -4029,3 +4029,15 @@ stale HUD interpolation assertion: the adapter performs the same rounded
 thousandth blend in-place using `*a` (avoiding a third pixel buffer), while
 the checker still searched for the old by-value variable spelling. The
 checker now verifies the actual in-place equation.
+
+
+## 61. Live-renderer gate marker alignment
+
+The latest manual-gate diagnostic reached the live-renderer gate after all
+Game backend ownership, Loading EGL lifecycle, terrain streaming, HUD atlas
+replacement and animation checks passed. Two reported items were stale
+assertions rather than missing draw calls: the End-sky fail-closed reason now
+includes “or End sky sprite”, and Loading uses the animated
+`draw_pages_at(..., animation_tick)` API before `present`. The gate now
+accepts those exact current source contracts. The partial frame still rejects
+unsupported passes; no fail-closed condition was removed.
