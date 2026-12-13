@@ -20,11 +20,12 @@ native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gle
 # Audit the actual encoder body, not just the 71-entry schema tables. Some
 # consecutive fields are emitted by compact loops, so collect both direct
 # OwnedFrameField::new IDs and the field IDs in those source loops.
-encoder_start = native_patcher.find("pub fn encode_frame(")
-encoder_end = native_patcher.find("FrameArena::new(", encoder_start)
+frame_abi_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
+encoder_start = frame_abi_patcher.find("pub fn encode_frame(")
+encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
     raise SystemExit("Frame v1 source encoder body is missing or unterminated")
-encoder = native_patcher[encoder_start:encoder_end]
+encoder = frame_abi_patcher[encoder_start:encoder_end]
 direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),", encoder)]
 loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
 encoded_ids = direct_ids + loop_ids
