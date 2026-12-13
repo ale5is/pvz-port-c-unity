@@ -191,7 +191,11 @@ if "wrapping_add(1)" in render_body or "wrapping_add(1)" in native_patcher:
 for marker in (
     "InvalidFrameFlags",
     "FrameError::InvalidFrameFlags as u32 == 17",
-    "if frame.frame_flags != 0",
+    "MisalignedDescriptor",
+    "FrameError::MisalignedDescriptor as u32 == 18",
+    "if (frame as usize) & (align_of::<PavoGles2FrameV1>() - 1) != 0",
+    "if (frame.fields as usize) & (align_of::<PavoFrameFieldV1>() - 1) != 0",
+    "unaligned_descriptor.as_mut_ptr().add(1)",
     "flagged_descriptor.frame_flags = 1;",
 ):
     if marker not in source:
