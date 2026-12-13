@@ -809,6 +809,38 @@ public:
         return true;
     }
 
+    // Optional scalar fields encode absence as a canonical empty slice and
+    // presence as exactly one typed value. Clear both outputs before reading so
+    // callers can never accidentally reuse a previous frame's optional value.
+    template <typename T>
+    bool read_optional_scalar_typed(
+        FrameFieldId id, std::uint32_t expected_value_type,
+        T* output, bool* present) const noexcept {
+        static_assert(std::is_trivially_copyable_v<T>, "Optional scalar must be trivially copyable");
+        if (output) *output = T{};
+        if (present) *present = false;
+        if (!output || !present) return false;
+        const auto numeric_id = static_cast<std::uint32_t>(id);
+        const auto* value = field(id);
+        if (!value || numeric_id == 0u || numeric_id > kFieldCount ||
+            !kOptionalFields[numeric_id] ||
+            value->value_type != expected_value_type ||
+            kExpectedValueTypes[numeric_id] != expected_value_type ||
+            value->payload.element_stride != sizeof(T) ||
+            value->payload.element_type != expected_value_type) return false;
+        if (value->payload.element_count == 0u) {
+            if (value->payload.payload_bytes != 0u || value->payload.data != nullptr)
+                return false;
+            return true;
+        }
+        if (value->payload.element_count != 1u ||
+            value->payload.payload_bytes < sizeof(T) || !value->payload.data)
+            return false;
+        std::memcpy(output, value->payload.data, sizeof(T));
+        *present = true;
+        return true;
+    }
+
     // Legacy scalar reads still copy bytes into caller-owned objects.
     template <typename T>
     bool read_scalar(FrameFieldId id, T* output) const noexcept {
