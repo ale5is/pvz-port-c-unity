@@ -381,6 +381,10 @@ int main() {
     frame.abi_version = 2u;
     assert(validate_frame(&frame, 9u).error == FrameError::BadAbiVersion);
     frame.abi_version = kAbiVersion;
+    frame.frame_flags = 1u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidFrameFlags);
+    frame.frame_flags = 0u;
+    assert(validate_frame(&frame, 9u));
     frame.drawable_width = 0u;
     assert(validate_frame(&frame, 9u).error == FrameError::InvalidDimensions);
     frame.drawable_width = 320u;
