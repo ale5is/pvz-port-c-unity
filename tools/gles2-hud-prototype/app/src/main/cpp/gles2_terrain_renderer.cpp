@@ -1485,11 +1485,11 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         const double distance_squared = dx * dx + dy * dy + dz * dz;
         if (max_distance_squared > 0.0 &&
             distance_squared > max_distance_squared) continue;
-        const float relative_origin[3] = {
-            static_cast<float>(world_origin[0] - camera_position[0]),
-            static_cast<float>(world_origin[1] - camera_position[1]),
-            static_cast<float>(world_origin[2] - camera_position[2]),
-        };
+        float relative_origin[3];
+        if (!gles2_camera_relative_origin(world_origin, camera_position, relative_origin)) {
+            std::snprintf(error_, sizeof(error_), "Section camera-relative origin is outside the finite GLES2 coordinate range");
+            return;
+        }
         if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
         // Store camera-relative origins for clip-space draws; shader fog distance
         // is the length of the same camera-relative vertex position.
