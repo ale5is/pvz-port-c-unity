@@ -125,10 +125,12 @@ enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite, InvalidFrameFlags
+    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite, InvalidFrameFlags,
+    MisalignedDescriptor
 };
 static_assert(static_cast<std::uint32_t>(FrameError::NonFinite) == 16u, "FrameError ABI ordinal mismatch");
 static_assert(static_cast<std::uint32_t>(FrameError::InvalidFrameFlags) == 17u, "FrameError ABI ordinal mismatch");
+static_assert(static_cast<std::uint32_t>(FrameError::MisalignedDescriptor) == 18u, "FrameError ABI ordinal mismatch");
 
 struct FrameValidation {
     FrameError error;
@@ -560,6 +562,8 @@ inline FrameValidation validate_frame(
         return FrameValidation{error, id};
     };
     if (!frame) return fail(FrameError::NullFrame);
+    if ((reinterpret_cast<std::uintptr_t>(frame) & (alignof(PavoGles2FrameV1) - 1u)) != 0u)
+        return fail(FrameError::MisalignedDescriptor);
     if (frame->struct_size != sizeof(PavoGles2FrameV1)) return fail(FrameError::BadStructSize);
     if (frame->abi_version != kAbiVersion) return fail(FrameError::BadAbiVersion);
     // ABI v1 defines no frame flags. Reject unknown bits rather than silently
@@ -571,6 +575,8 @@ inline FrameValidation validate_frame(
         frame->drawable_height > kMaxDrawableDimension) return fail(FrameError::InvalidDimensions);
     if (frame->field_count != kFieldCount) return fail(FrameError::BadFieldCount);
     if (!frame->fields) return fail(FrameError::NullFields);
+    if ((reinterpret_cast<std::uintptr_t>(frame->fields) & (alignof(PavoFrameFieldV1) - 1u)) != 0u)
+        return fail(FrameError::MisalignedDescriptor);
 
     std::uint64_t total_bytes = 0;
     for (std::uint32_t i = 0; i < kFieldCount; ++i) {
