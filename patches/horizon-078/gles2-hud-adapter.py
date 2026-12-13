@@ -86,6 +86,10 @@ pub struct Gles2HudFrame<'a> {
     /// Exact explicit HudBatch::blends entries serialized into Frame v1.
     pub wire_blends: Vec<Gles2DrawRun>,
     pub patches: Vec<Gles2HudPatch>,
+    /// Number of base glyph patches serialized in Frame v1, before animated patches.
+    pub base_patch_count: usize,
+    /// Full atlas animation table length used to size Runtime's committed state vector.
+    pub animation_state_count: usize,
     /// New animation states are committed only after native atlas patch upload succeeds.
     pub animation_states: Vec<(usize, (usize, usize, u32))>,
     /// Owns the pixel buffers referenced by animated entries in patches.
@@ -220,6 +224,8 @@ pub fn prepare_animated<'a>(
         runs,
         wire_blends,
         patches,
+        base_patch_count: batch.patches.len(),
+        animation_state_count: atlas.sprite_animations.len(),
         animation_states,
         _animation_pixels: animation_pixels,
         _frame_v1_patches: Vec::new(),
@@ -293,12 +299,14 @@ where
     }));
 
     let frame_v1_patches = batch.patches;
-    if frame_v1_patches.len() > template.patches.len() {
-        return Err("Frame v1 HUD base patch count exceeds the prepared patch stream".to_owned());
+    if frame_v1_patches.len() != template.base_patch_count {
+        return Err("Frame v1 HUD base patch count differs from the prepared atlas batch".to_owned());
     }
-    let animated_count = template.patches.len() - frame_v1_patches.len();
+    let animated_count = template.patches.len().checked_sub(template.base_patch_count)
+        .ok_or_else(|| "Prepared HUD animation patch count is inconsistent".to_owned())?;
     let total_patch_count = frame_v1_patches.len().checked_add(animated_count)
         .ok_or_else(|| "Frame v1 HUD patch count overflow".to_owned())?;
+    let base_patch_count = frame_v1_patches.len();
     let mut patches = Vec::new();
     patches.try_reserve_exact(total_patch_count)
         .map_err(|_| "Not enough memory to allocate Frame v1 HUD patch references".to_owned())?;
@@ -326,7 +334,7 @@ where
             rgba: patch.rgba.as_ptr(),
         });
     }
-    patches.extend_from_slice(&template.patches[frame_v1_patches.len()..]);
+    patches.extend_from_slice(&template.patches[template.base_patch_count..]);
 
     let mut animation_states = Vec::new();
     animation_states.try_reserve_exact(template.animation_states.len())
@@ -355,6 +363,8 @@ where
         runs,
         wire_blends,
         patches,
+        base_patch_count,
+        animation_state_count: template.animation_state_count,
         animation_states,
         _animation_pixels: Vec::new(),
         _frame_v1_patches: frame_v1_patches,
@@ -428,6 +438,52 @@ mod tests {
         assert_eq!(rebound.patches[0].rgba, rebound._frame_v1_patches[0].rgba.as_ptr());
         assert_eq!(rebound._frame_v1_patches[0].rgba, vec![5, 6, 7, 8]);
         assert!(rebound._animation_source.is_some());
+    }
+
+    #[test]
+    fn frame_v1_rebind_uses_wire_vertices_and_explicit_blend_runs() {
+        let mut template_batch = HudBatch::new([1280, 720]);
+        template_batch.vertices.push(vertex(rgba(1, 2, 3, 4)));
+        let atlas = HudAtlas::boot();
+        let template = prepare_animated(&template_batch, &atlas, 7, &[]);
+
+        let mut wire_batch = HudBatch::new([1280, 720]);
+        wire_batch.vertices.push(HudVertex {
+            pos: [40.0, 50.0],
+            uv: [0.75, 0.25],
+            color: rgba(9, 8, 7, 6),
+            depth: 0.25,
+            glint_uv: [0.5, 0.75],
+            text: 0,
+        });
+        wire_batch.blend_since(0, Blend::Invert);
+        let rebound = rebind_frame_v1(wire_batch, &template).unwrap();
+
+        assert_eq!(rebound.vertices.len(), 1);
+        assert_eq!(rebound.vertices[0].position, [40.0, 50.0]);
+        assert_eq!(rebound.vertices[0].uv, [0.75, 0.25]);
+        assert_eq!(rebound.vertices[0].color, [9, 8, 7, 6]);
+        assert_eq!(rebound.vertices[0].depth, 0.25);
+        assert_eq!(rebound.vertices[0].text, 0.0);
+        assert_eq!(rebound.runs.len(), 1);
+        assert_eq!(rebound.runs[0].blend, 1);
+        assert_eq!(rebound.wire_blends.len(), 1);
+        assert_eq!(rebound.base_patch_count, 0);
+        assert_eq!(rebound.animation_state_count, atlas.sprite_animations.len());
+        assert_eq!(rebound.animation_states, template.animation_states);
+    }
+
+    #[test]
+    fn frame_v1_rebind_rejects_base_patch_count_drift() {
+        let mut template_batch = HudBatch::new([1280, 720]);
+        template_batch.patches.push(crate::font::Patch {
+            x: 1, y: 2, width: 1, height: 1, rgba: vec![1, 2, 3, 4],
+        });
+        let atlas = HudAtlas::boot();
+        let template = prepare(&template_batch, &atlas);
+        let wire_batch = HudBatch::new([1280, 720]);
+        let error = rebind_frame_v1(wire_batch, &template).unwrap_err();
+        assert!(error.contains("base patch count differs"));
     }
 
     #[test]

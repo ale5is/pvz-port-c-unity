@@ -2283,7 +2283,20 @@ impl Runtime {
         // fail after a previous frame had set hud_ready.
         self.hud_ready = false;
         self.ensure_context_current()?;
+        if self.hud_animation_states.len() != frame.animation_state_count {
+            self.hud_animation_states.resize(
+                frame.animation_state_count,
+                (usize::MAX, usize::MAX, u32::MAX),
+            );
+        }
         self.renderer.draw_hud(frame, framebuffer_size)?;
+        // Commit only the animation frames whose atlas patches were uploaded and
+        // drawn successfully. A failed GL update leaves the previous state intact.
+        for &(index, state) in &frame.animation_states {
+            if let Some(previous) = self.hud_animation_states.get_mut(index) {
+                *previous = state;
+            }
+        }
         self.hud_ready = true;
         Ok(())
     }

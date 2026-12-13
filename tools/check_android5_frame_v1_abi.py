@@ -266,6 +266,11 @@ def main() -> None:
         "pub has_custom_text_shader: bool",
         "has_custom_text_shader: atlas.text_shader.is_some()",
         "assert_eq!(frame.has_custom_text_shader, atlas.text_shader.is_some());",
+        "pub fn rebind_frame_v1<'a, 'b>(",
+        "pub base_patch_count: usize",
+        "pub animation_state_count: usize",
+        "frame_v1_rebind_uses_wire_vertices_and_explicit_blend_runs",
+        "frame_v1_rebind_rejects_base_patch_count_drift",
     ):
         if marker not in hud_adapter:
             raise SystemExit(f"GLES2 HUD adapter loses custom text shader capability: {marker}")
