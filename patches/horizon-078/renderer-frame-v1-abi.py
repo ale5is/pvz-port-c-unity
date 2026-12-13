@@ -1476,6 +1476,7 @@ mod tests {{
         ));
     }}
 
+    #[test]
     fn composite_field_extent_includes_nested_arena_bytes() {{
         let mut payloads = (1..=FIELD_COUNT).map(|id| {{
             let index = id - 1;
