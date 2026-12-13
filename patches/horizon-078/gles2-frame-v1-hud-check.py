@@ -98,7 +98,7 @@ pub(crate) fn validate_frame_v1_hud_payload(
 
     let vertices = frame_v1_hud_nested(bytes, 0, 36)?;
     let vertex_count = frame_v1_hud_read_u32(bytes, 4)? as usize;
-    if vertex_count != hud.vertices.len() || vertices.len() != vertex_count * 36 {
+    let expected_vertex_bytes = vertex_count.checked_mul(36)\n        .ok_or_else(|| "Frame v1 HUD vertex byte count overflow".to_owned())?;\n    if vertex_count != hud.vertices.len() || vertices.len() != expected_vertex_bytes {
         return Err("Frame v1 HUD vertex count differs from the submitted GLES2 batch".to_owned());
     }
     for (index, vertex) in hud.vertices.iter().enumerate() {
@@ -117,7 +117,7 @@ pub(crate) fn validate_frame_v1_hud_payload(
 
     let runs = frame_v1_hud_nested(bytes, 28, 28)?;
     let run_count = frame_v1_hud_read_u32(bytes, 32)? as usize;
-    if run_count != hud.runs.len() || runs.len() != run_count * 28 {
+    let expected_run_bytes = run_count.checked_mul(28)\n        .ok_or_else(|| "Frame v1 HUD run byte count overflow".to_owned())?;\n    if run_count != hud.runs.len() || runs.len() != expected_run_bytes {
         return Err("Frame v1 HUD run count differs from the submitted GLES2 batch".to_owned());
     }
     for (index, run) in hud.runs.iter().enumerate() {
@@ -139,7 +139,7 @@ pub(crate) fn validate_frame_v1_hud_payload(
 
     let patches = frame_v1_hud_nested(bytes, 20, 24)?;
     let patch_count = frame_v1_hud_read_u32(bytes, 24)? as usize;
-    if patch_count > hud.patches.len() || patches.len() != patch_count * 24 {
+    let expected_patch_bytes = patch_count.checked_mul(24)\n        .ok_or_else(|| "Frame v1 HUD patch byte count overflow".to_owned())?;\n    if patch_count > hud.patches.len() || patches.len() != expected_patch_bytes {
         return Err("Frame v1 HUD base-patch count differs from the submitted GLES2 batch".to_owned());
     }
     for index in 0..patch_count {
