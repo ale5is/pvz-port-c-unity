@@ -384,6 +384,16 @@ int main() {
     assert(validate_frame(&frame, 9u).error == FrameError::NullFields);
     frame.fields = saved_fields;
 
+    alignas(8) std::uint8_t unaligned_descriptor[sizeof(PavoGles2FrameV1) + 8u] = {};
+    std::memcpy(unaligned_descriptor + 1u, &frame, sizeof(frame));
+    const auto* unaligned_frame =
+        reinterpret_cast<const PavoGles2FrameV1*>(unaligned_descriptor + 1u);
+    assert(validate_frame(unaligned_frame, 9u).error == FrameError::MisalignedDescriptor);
+    auto misaligned_fields_frame = frame;
+    misaligned_fields_frame.fields = reinterpret_cast<const PavoFrameFieldV1*>(
+        reinterpret_cast<const std::uint8_t*>(fields) + 1u);
+    assert(validate_frame(&misaligned_fields_frame, 9u).error == FrameError::MisalignedDescriptor);
+
     assert(validate_frame(nullptr, 9u).error == FrameError::NullFrame);
     assert(validate_frame(&frame, 8u).error == FrameError::StaleWindow);
     frame.abi_version = 2u;
