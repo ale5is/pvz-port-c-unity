@@ -68,7 +68,7 @@ if old_clear in source:
     if count != 3:
         raise SystemExit(f"Expected three world/dimension section-clear call sites, found {count}")
     source = source.replace(old_clear, new_clear)
-elif scope.count("self.renderer = Some(Box::new(r));") != 2 or scope.count("Ok(r) => self.renderer = Some(Box::new(r)),") != 1:
+elif scope.count("self.renderer = Some(Box::new(r));") != 2 or scope.count("Ok(renderer) => self.renderer = Some(Box::new(renderer)),) != 1:
     raise SystemExit("All three Game WGPU renderer construction paths must be boxed")
 if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
@@ -99,9 +99,9 @@ if game_impl < 0 or next_impl < 0:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 scope = source[game_impl:next_impl]
 old_statement = "self.renderer = Some(r);"
-old_match = "Ok(r) => self.renderer = Some(r),"
+old_match = "Ok(renderer) => self.renderer = Some(renderer),"
 boxed_statement = "self.renderer = Some(Box::new(r));"
-boxed_match = "Ok(r) => self.renderer = Some(Box::new(r)),"
+boxed_match = "Ok(renderer) => self.renderer = Some(Box::new(renderer)),"
 old_statements = scope.count(old_statement)
 old_matches = scope.count(old_match)
 boxed_statements = scope.count(boxed_statement)
