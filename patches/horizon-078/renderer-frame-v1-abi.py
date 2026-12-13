@@ -721,10 +721,10 @@ mod tests {{
         lightning[4..8].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(validate_lightning_arena(&lightning), Err(FrameError::InvalidStride));
 
-        let mut border = vec![0u8; 368];
-        border[356..360].copy_from_slice(&364u32.to_le_bytes());
+        let mut border = vec![0u8; 372];
+        border[356..360].copy_from_slice(&368u32.to_le_bytes());
         border[360..364].copy_from_slice(&1u32.to_le_bytes());
-        border[364..368].copy_from_slice(&4u32.to_le_bytes());
+        border[368..372].copy_from_slice(&4u32.to_le_bytes());
         assert_eq!(validate_border_arena(&border), Err(FrameError::InvalidCount));
 
         let mut post = vec![0u8; 67];
