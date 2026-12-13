@@ -2326,5 +2326,582 @@
         ]
       ]
     }
+  },
+  "finite_validation": {
+    "description": "Little-endian finite scalar byte ranges relative to each top-level field element. Composite fields 35,47,48,58,71 and screen field 56 retain their record-aware validators.",
+    "fields": {
+      "1": {
+        "element_stride": 24,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 24,
+            "kind": "f64"
+          }
+        ]
+      },
+      "2": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "3": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "4": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "5": {
+        "element_stride": 24,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 24,
+            "kind": "f64"
+          }
+        ]
+      },
+      "6": {
+        "element_stride": 8,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "8": {
+        "element_stride": 64,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 64,
+            "kind": "f32"
+          }
+        ]
+      },
+      "9": {
+        "element_stride": 64,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 64,
+            "kind": "f32"
+          }
+        ]
+      },
+      "10": {
+        "element_stride": 128,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 128,
+            "kind": "f32"
+          }
+        ]
+      },
+      "13": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "14": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "16": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "18": {
+        "element_stride": 4,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "24": {
+        "element_stride": 16,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 16,
+            "kind": "f32"
+          }
+        ]
+      },
+      "25": {
+        "element_stride": 8,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "26": {
+        "element_stride": 12,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 12,
+            "kind": "f32"
+          }
+        ]
+      },
+      "27": {
+        "element_stride": 40,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 40,
+            "kind": "f32"
+          }
+        ]
+      },
+      "29": {
+        "element_stride": 48,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 48,
+            "kind": "f64"
+          }
+        ]
+      },
+      "32": {
+        "element_stride": 32,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 32,
+            "kind": "f32"
+          }
+        ]
+      },
+      "33": {
+        "element_stride": 32,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 32,
+            "kind": "f32"
+          }
+        ]
+      },
+      "34": {
+        "element_stride": 32,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 32,
+            "kind": "f32"
+          }
+        ]
+      },
+      "36": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "37": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "39": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "40": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "42": {
+        "element_stride": 80,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 52,
+            "kind": "f32"
+          }
+        ]
+      },
+      "43": {
+        "element_stride": 16,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 16,
+            "kind": "f32"
+          }
+        ]
+      },
+      "44": {
+        "element_stride": 16,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 16,
+            "kind": "f32"
+          }
+        ]
+      },
+      "45": {
+        "element_stride": 32,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 32,
+            "kind": "f32"
+          }
+        ]
+      },
+      "49": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "50": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "51": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "52": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "53": {
+        "element_stride": 68,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 68,
+            "kind": "f32"
+          }
+        ]
+      },
+      "54": {
+        "element_stride": 44,
+        "repeat": "elements",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 20,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "55": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "57": {
+        "element_stride": 208,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 8,
+            "width": 8,
+            "kind": "f32"
+          },
+          {
+            "offset": 20,
+            "width": 4,
+            "kind": "f32"
+          },
+          {
+            "offset": 36,
+            "width": 4,
+            "kind": "f32"
+          },
+          {
+            "offset": 52,
+            "width": 8,
+            "kind": "f32"
+          },
+          {
+            "offset": 80,
+            "width": 128,
+            "kind": "f32"
+          }
+        ]
+      },
+      "59": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "60": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "61": {
+        "element_stride": 32,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 32,
+            "kind": "f32"
+          }
+        ]
+      },
+      "62": {
+        "element_stride": 16,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 16,
+            "kind": "f32"
+          }
+        ]
+      },
+      "64": {
+        "element_stride": 8,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 8,
+            "kind": "f32"
+          }
+        ]
+      },
+      "65": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "66": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "67": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "68": {
+        "element_stride": 4,
+        "repeat": "optional",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      },
+      "70": {
+        "element_stride": 4,
+        "repeat": "one",
+        "spans": [
+          {
+            "offset": 0,
+            "width": 4,
+            "kind": "f32"
+          }
+        ]
+      }
+    }
   }
 }
