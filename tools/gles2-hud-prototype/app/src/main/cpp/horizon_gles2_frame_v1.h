@@ -508,6 +508,31 @@ inline bool validate_composite_payload(std::uint32_t id, const std::uint8_t* b, 
     }
 }
 
+inline bool is_collection_field(std::uint32_t field_id) noexcept {
+    switch (field_id) {
+        case 29u: // outline
+        case 32u: // debug_lines
+        case 33u: // debug_lines_on_top
+        case 34u: // debug_crosshair
+        case 39u: // entities
+        case 40u: // glowing
+        case 41u: // entity_spans
+        case 42u: // weather
+        case 44u: // dynamic_lights
+        case 45u: // colored_lights
+        case 46u: // emissive_layers
+        case 49u: // additive
+        case 50u: // see_through
+        case 51u: // shadow_only
+        case 52u: // celestial
+        case 54u: // hand
+        case 56u: // screen
+            return true;
+        default:
+            return false;
+    }
+}
+
 inline bool is_quad_vertex_field(std::uint32_t field_id) noexcept {
     // Horizon stores these render batches as complete four-vertex quads.
     // Downstream EntityBatch/Weather paths use as_chunks<4>(); reject partial
@@ -651,7 +676,8 @@ public:
         if (!output || !count || !stride) return false;
         const auto numeric_id = static_cast<std::uint32_t>(id);
         const auto* value = field(id);
-        if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
+        if (!value || numeric_id == 0u || !is_collection_field(numeric_id) ||
+            value->value_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
             value->payload.element_stride != kExpectedStrides[numeric_id] ||
             value->payload.payload_bytes < static_cast<std::uint64_t>(value->payload.element_count) *
