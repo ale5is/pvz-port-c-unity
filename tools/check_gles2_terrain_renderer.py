@@ -27,10 +27,10 @@ glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
     ("renderer split terrain phases", header, (
-        "float max_distance, bool draw_solid, bool draw_translucent);",
+        "float max_section_distance, bool draw_solid, bool draw_translucent);",
     )),
     ("native bridge split terrain phases", bridge_header, (
-        "float max_distance, int draw_solid, int draw_translucent);",
+        "float max_section_distance, int draw_solid, int draw_translucent);",
     )),
     ("native bridge split terrain dispatch", bridge_source, (
         "draw_solid != 0, draw_translucent != 0",
@@ -181,8 +181,8 @@ for label, candidate, markers in [
         "frame_glint_ticks",
         "frame.glint_armor_rgba",
         "draw_solid: bool, draw_translucent: bool",
-        "max_distance, true, false",
-        "max_distance, false, true",
+        "frame_detail_distance, true, false",
+        "frame_detail_distance, false, true",
         "self.renderer.ensure_hud_initialized(hud)?;",
     )),
 ]:
@@ -213,7 +213,7 @@ required_header = [
     "void remove_section(",
     "void remove_column(",
     "void draw_sections(",
-    "float max_distance, bool draw_solid, bool draw_translucent",
+    "float max_section_distance, bool draw_solid, bool draw_translucent",
     "std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_",
     "section_count() const",
     "offsetof(Gles2TerrainVertex, position) == 0",
@@ -378,7 +378,7 @@ required_source = [
     "origin[1] + entry.second.center_y - camera_position[1]",
     "visible.reserve(visible_capacity_needed)",
     "std::sort(visible.begin()",
-    "distance_squared > max_distance_squared",
+    "distance_squared > max_section_distance_squared",
     "clear_sections();",
     "Gles2TerrainRenderer::bind_or_check_owner_thread",
     "Gles2TerrainRenderer::check_owner_thread",
@@ -547,8 +547,13 @@ if "return a.distance_squared > b.distance_squared;" not in sections_body:
     raise SystemExit("FAIL: renderer: translucent sections must be sorted far-to-near")
 if "return a.key < b.key;" not in sections_body:
     raise SystemExit("FAIL: renderer: equal-distance translucent sections must use deterministic section-key ordering")
-if "distance_squared > max_distance_squared) continue;" not in sections_body:
-    raise SystemExit("FAIL: renderer: far LOD tiles must obey the active terrain draw distance")
+if sections_body.count("distance_squared > max_section_distance_squared) continue;") != 1:
+    raise SystemExit("FAIL: renderer: the detail-distance limit must cull near sections exactly once")
+lod_visibility_start = sections_body.index("// Horizon TileKey is")
+lod_visibility_end = sections_body.index("// Draw coarse LOD first", lod_visibility_start)
+if "max_section_distance_squared" in sections_body[lod_visibility_start:lod_visibility_end]:
+    raise SystemExit("FAIL: renderer: streamed far LOD tiles must keep their independent range and fade-out, outside the near-section detail-distance cull")
+print("PASS: near sections obey detail distance while streamed far LOD tiles retain their independent range and fade-out")
 print("PASS: near sections and far LOD tiles share opaque and globally sorted translucent terrain passes")
 
 # The terrain pass is embedded in a future multi-pass renderer. It must leave
@@ -916,7 +921,7 @@ for item in [
     "!finite_doubles(camera_position, 3)",
     "!finite_floats(fog_color, 4)",
     "!finite_floats(fog_range, 4)",
-    "!std::isfinite(max_distance)",
+    "!std::isfinite(max_section_distance)",
     "Terrain draw parameters must contain only finite values",
 ]:
     if item not in source:

@@ -375,6 +375,12 @@ pub(crate) fn decode_frame_v1_f32x3(field: &NativeFrameFieldViewV1, expected_id:
         .map_err(|error| format!("Frame v1 F32X3 field {expected_id} decode failed: {error:?}"))
 }}
 
+pub(crate) fn decode_frame_v1_f64x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f64; 3], String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 24)?;
+    horizon_client_render::gles2_frame_v1::decode_f64x3(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 F64X3 field {expected_id} decode failed: {error:?}"))
+}}
+
 pub(crate) fn decode_frame_v1_atlas_rects<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
     let stride = N.checked_mul(4)
         .and_then(|value| u32::try_from(value).ok())
@@ -906,7 +912,7 @@ unsafe extern "C" {
     fn pavo_gles2_clear_sections(handle: *mut c_void);
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
-        fog_color: *const f32, fog_range: *const f32, max_distance: f32,
+        fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;
     fn pavo_gles2_draw_entity_batch(
@@ -1164,14 +1170,14 @@ impl Backend {
 
     pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
-        fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
-                fog_range.as_ptr(), max_distance, i32::from(draw_solid),
+                fog_range.as_ptr(), max_section_distance, i32::from(draw_solid),
                 i32::from(draw_translucent),
             )
         };
@@ -2242,7 +2248,7 @@ impl Runtime {
 
     pub(crate) fn draw_sections(
         &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f64; 3],
-        fog_color: &[f32; 4], fog_range: &[f32; 4], max_distance: f32,
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {        self.ensure_window_generation(generation)?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
@@ -2258,7 +2264,7 @@ impl Runtime {
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(expired_bytes)
             .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
         self.renderer.draw_sections(
-            mvp, camera, fog_color, fog_range, max_distance, draw_solid, draw_translucent,
+            mvp, camera, fog_color, fog_range, max_section_distance, draw_solid, draw_translucent,
         )?;
         self.retiring_lods.retain(|_, (_, retired_at)| {
             retired_at.elapsed() < Duration::from_millis(600)
@@ -2413,11 +2419,6 @@ impl Runtime {
         frame: &horizon_client_render::gfx::Frame<'_>,
         gamma: f32,
         fullbright: bool,
-        mvp: &[f32; 16],
-        camera: &[f64; 3],
-        fog_color: &[f32; 4],
-        fog_range: &[f32; 2],
-        max_distance: f32,
         hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
     ) -> Result<(), String> {
         // NOT a complete Horizon Frame renderer: this path intentionally omits
@@ -2514,6 +2515,30 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        let frame_camera = super::gles2_native::decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)?;
+        let frame_yaw = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(2)?, 2)?;
+        let frame_pitch = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(3)?, 3)?;
+        let frame_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(4)?, 4)?;
+        let frame_bob_values = super::gles2_native::decode_frame_v1_f32_array::<16>(native_frame_fields.field(8)?, 8)?;
+        let frame_spin_values = super::gles2_native::decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)?;
+        let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
+        let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
+        let aspect = drawable_size[0] as f32 / drawable_size[1].max(1) as f32;
+        if !aspect.is_finite() || aspect <= 0.0
+            || frame_fov_degrees <= 0.0 || frame_fov_degrees >= 180.0
+            || frame_depth_far <= 0.05 || frame_detail_distance < 0.0
+        {{
+            return Err("Frame v1 camera projection or detail-distance parameters are outside the GLES2 range".to_owned());
+        }}
+        let frame_bob = glam::Mat4::from_cols_array(&frame_bob_values);
+        let frame_spin = glam::Mat4::from_cols_array(&frame_spin_values);
+        let frame_view = horizon_client_render::gfx::View::screen(
+            frame_yaw, frame_pitch, frame_fov_degrees, aspect, frame_depth_far,
+        );
+        let native_mvp = frame_view.view_proj(frame_bob * frame_spin).to_cols_array();
+        if !native_mvp.iter().all(|value| value.is_finite()) {{
+            return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
+        }}
         let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
         let _crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
@@ -2550,7 +2575,7 @@ impl Runtime {
         } else if frame_underwater {
             [frame_water_fog[0], frame_water_fog[1], frame_water_fog[2], 1.0]
         } else {
-            *fog_color
+            [frame_sky.fog_color[0], frame_sky.fog_color[1], frame_sky.fog_color[2], 1.0]
         };
         self.frame_sequence = next_sequence;
 
@@ -2574,14 +2599,14 @@ impl Runtime {
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         if frame_end_sky {
             if let Some(uv) = frame_end_sky_sprite {
-                self.draw_end_sky(uv, mvp)?;
+                self.draw_end_sky(uv, &native_mvp)?;
             }
         }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
         let relative_origin = [0.0f32; 3];
-        self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, true, false)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
@@ -2589,7 +2614,7 @@ impl Runtime {
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
             false, frame_nether_lighting,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
@@ -2597,7 +2622,7 @@ impl Runtime {
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
             false, frame_nether_lighting,
         )?;
         // Translucent item quads follow the solid entity/text batches and precede
@@ -2606,7 +2631,7 @@ impl Runtime {
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
             frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,
             frame_nether_lighting,
         )?;
@@ -2615,7 +2640,7 @@ impl Runtime {
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
             false, frame_nether_lighting,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
@@ -2623,7 +2648,7 @@ impl Runtime {
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
             false, frame_nether_lighting,
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
@@ -2631,16 +2656,16 @@ impl Runtime {
             &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
             false, frame_nether_lighting,
         )?;
-        self.draw_sections(generation, mvp, camera, &native_fog_color, &native_fog_range, max_distance, false, true)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
             false, frame_nether_lighting,
         )?;
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
@@ -2649,7 +2674,7 @@ impl Runtime {
             &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
-            &self.entity_scratch, mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
             false, frame_nether_lighting,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;

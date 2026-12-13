@@ -1104,6 +1104,20 @@ pub fn decode_f32x3(bytes: &[u8], element_count: u32) -> Result<[f32; 3], FrameE
     Ok(values)
 }}
 
+pub fn decode_f64x3(bytes: &[u8], element_count: u32) -> Result<[f64; 3], FrameError> {{
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    if bytes.len() != 24 {{ return Err(FrameError::InvalidStride); }}
+    let mut values = [0.0f64; 3];
+    for (index, value) in values.iter_mut().enumerate() {{
+        let offset = index * 8;
+        let mut raw = [0u8; 8];
+        raw.copy_from_slice(&bytes[offset..offset + 8]);
+        *value = f64::from_le_bytes(raw);
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
+    }}
+    Ok(values)
+}}
+
 pub fn decode_optional_fogdata(bytes: &[u8], element_count: u32) -> Result<Option<crate::fog::FogData>, FrameError> {{
     match element_count {{
         0 if bytes.is_empty() => Ok(None),
@@ -1618,23 +1632,28 @@ mod tests {{
 
     #[test]
     fn hud_batch_encoder_round_trips_multiple_patches_and_ordered_blend_runs() {{
-        use crate::hud::{{Blend, EndPortalFill, HudBatch, HudVertex, rgba}};
-        let mut batch = HudBatch::new([640, 480]);
-        batch.scale = 2.0;
-        batch.width = 320.0;
-        batch.height = 240.0;
-        batch.glint_alpha = 0.625;
-        batch.game_time = 123.5;
-        batch.blur_at = 18;
-        batch.end_portal = EndPortalFill {{
-            sprites: [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.2, 0.3]],
-            game_time: 42.25,
+        use crate::hud::{{Blend, EndPortalFill, HudBatch, HudVertex}};
+        let mut batch = HudBatch {{
+            vertices: Vec::new(),
+            scale: 2.0,
+            width: 320.0,
+            height: 240.0,
+            patches: Vec::new(),
+            blends: Vec::new(),
+            end_portal: EndPortalFill {{
+                sprites: [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.2, 0.3]],
+                game_time: 42.25,
+            }},
+            glint_alpha: 0.625,
+            game_time: 123.5,
+            blur_at: 18,
+            inline_profiles: Vec::new(),
         }};
         for index in 0..24u32 {{
             batch.vertices.push(HudVertex {{
                 pos: [index as f32 + 0.25, index as f32 + 0.5],
                 uv: [index as f32 / 32.0, index as f32 / 48.0],
-                color: rgba(index as u8, 255 - index as u8, 17, 231),
+                color: index ^ 0xA5A5_5A5A,
                 depth: index as f32 / 24.0,
                 glint_uv: [index as f32 / 64.0, index as f32 / 80.0],
                 text: u32::from(index % 2 == 0),
@@ -1858,6 +1877,21 @@ mod tests {{
             .into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         non_finite_fog[0..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
         assert!(matches!(decode_optional_fogdata(&non_finite_fog, 1), Err(FrameError::NonFinite)));
+    }}
+
+    #[test]
+    fn f64_camera_decoder_preserves_world_precision_and_rejects_invalid_values() {{
+        let values = [1600000000.125f64, -64.5, -1600000000.875];
+        let bytes = values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_f64x3(&bytes, 1), Ok(values));
+        assert_eq!(decode_f64x3(&bytes[..23], 1), Err(FrameError::InvalidStride));
+        assert_eq!(decode_f64x3(&bytes, 0), Err(FrameError::InvalidCount));
+        let mut nan = bytes.clone();
+        nan[..8].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert_eq!(decode_f64x3(&nan, 1), Err(FrameError::NonFinite));
+        let mut infinity = bytes;
+        infinity[8..16].copy_from_slice(&f64::INFINITY.to_le_bytes());
+        assert_eq!(decode_f64x3(&infinity, 1), Err(FrameError::NonFinite));
     }}
 
     #[test]

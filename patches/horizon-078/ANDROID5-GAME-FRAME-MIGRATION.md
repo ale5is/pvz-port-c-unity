@@ -233,6 +233,31 @@ current `finite_floats`/`finite_doubles` implementation and verifies both
 near-section and LOD conversions. These checks have not yet been compiled in
 this local Windows environment.
 
+## Frame v1 camera and projection inputs
+
+The partial Runtime now reads its camera and projection inputs from the
+validated Frame v1 packet: field 1 stays `f64` through terrain submission;
+fields 2–4 provide yaw, pitch and FOV; fields 8–9 provide the column-major bob
+and spin matrices; field 14 supplies the terrain detail distance; and field 16
+supplies the reversed-Z far plane. It constructs the view with the same
+`gfx::View::screen` helper as WGPU, uses the live EGL drawable aspect, and
+composes `bob * spin` in the same order. The normal fog-color fallback now
+comes from decoded Sky field 10. Duplicate external MVP, camera, fog color,
+fog range and max-distance arguments have been removed from this Runtime
+entry point.
+
+The new `decode_f64x3` decoder has exact-size/count and finite-value tests,
+including large world coordinates. The existing `View::screen` tests pin the
+projection/view formula bit-for-bit against WGPU's former path. Generated
+Runtime Rust still requires the host and Android ARMv7/API-22 compile jobs;
+the Game call site and the remaining Frame passes are still absent, so
+Loading → Game remains blocked.
+
+The decoded `detail_distance` now limits resident near sections only. Far LOD
+tiles keep the range selected by Horizon's bounded streaming plan and remain
+visible while their 600 ms retirement fade runs; applying the near-section
+radius to those tiles had hidden distant terrain and cut off that fade.
+
 
 ## Frame v1 atlas rectangle validation (partial)
 

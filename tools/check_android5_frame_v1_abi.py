@@ -297,6 +297,31 @@ def main() -> None:
         if marker not in native_build:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
     for marker in (
+        "pub(crate) fn decode_frame_v1_f64x3(",
+        "decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)",
+        "decode_frame_v1_f32(native_frame_fields.field(2)?, 2)",
+        "decode_frame_v1_f32(native_frame_fields.field(3)?, 3)",
+        "decode_frame_v1_f32(native_frame_fields.field(4)?, 4)",
+        "decode_frame_v1_f32_array::<16>(native_frame_fields.field(8)?, 8)",
+        "decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)",
+        "decode_frame_v1_f32(native_frame_fields.field(14)?, 14)",
+        "decode_frame_v1_f32(native_frame_fields.field(16)?, 16)",
+        "horizon_client_render::gfx::View::screen(",
+        "frame_view.view_proj(frame_bob * frame_spin)",
+        "[frame_sky.fog_color[0], frame_sky.fog_color[1], frame_sky.fog_color[2], 1.0]",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Frame v1 camera/projection consumer is missing {marker}")
+    render_start = native_build.index("pub(crate) fn render_terrain_and_hud(")
+    render_end = native_build.index("/// Rebuild the same lightmap", render_start)
+    render_method = native_build[render_start:render_end]
+    for duplicate_input in (
+        "mvp: &[f32; 16]", "camera: &[f64; 3]", "fog_color: &[f32; 4]",
+        "fog_range: &[f32; 2]", "max_distance: f32",
+    ):
+        if duplicate_input in render_method:
+            raise SystemExit(f"render_terrain_and_hud still accepts duplicate external Frame input {duplicate_input}")
+    for marker in (
         "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
         "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
         "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
@@ -334,6 +359,8 @@ def main() -> None:
         "frame_v1_optional_f32x4_decoder_preserves_absent_and_present_values",
         "pub fn decode_optional_f32x2(",
         "pub fn decode_f32x3(",
+        "pub fn decode_f64x3(",
+        "f64_camera_decoder_preserves_world_precision_and_rejects_invalid_values",
         "pub fn decode_optional_fogdata(",
         "fog_wire_decoders_preserve_optional_and_fixed_values",
         "fog_wire_decoders_reject_bad_lengths_and_non_finite_values",

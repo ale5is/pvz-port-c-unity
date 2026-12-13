@@ -239,7 +239,7 @@ static void render_loop(Engine* engine, ANativeWindow* window) {
     const double large_world_origin[3] = {1600000000.0, 64.0, 1600000000.0};
     const double large_camera_position[3] = {1599999984.0, 64.0, 1600000000.0};
     float large_relative_origin[3] = {};
-    if (!gles2_camera_relative_origin(large_world_origin, large_camera_position, large_relative_origin) ||
+    if (!pavo::gles2_camera_relative_origin(large_world_origin, large_camera_position, large_relative_origin) ||
         large_relative_origin[0] != 16.0f || large_relative_origin[1] != 0.0f ||
         large_relative_origin[2] != 0.0f) {
         LOGE("GLES2 camera-relative conversion lost precision at large world coordinates");

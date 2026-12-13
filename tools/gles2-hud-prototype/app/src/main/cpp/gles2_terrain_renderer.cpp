@@ -1415,7 +1415,7 @@ void Gles2TerrainRenderer::clear_sections() {
 
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
-                                         float max_distance, bool draw_solid, bool draw_translucent) {
+                                         float max_section_distance, bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
     for (int stale_error = 0; stale_error < 16; ++stale_error) {
@@ -1436,7 +1436,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     };
     if (!finite_floats(mvp, 16) || !finite_doubles(camera_position, 3) ||
         !finite_floats(fog_color, 4) || !finite_floats(fog_range, 4) ||
-        !std::isfinite(max_distance)) {
+        !std::isfinite(max_section_distance)) {
         std::snprintf(error_, sizeof(error_), "Terrain draw parameters must contain only finite values");
         return;
     }
@@ -1467,9 +1467,9 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         return;
     }
     constexpr double kSectionCullRadius = 13.85640646;
-    const double max_cull_distance = max_distance > 0.0f
-        ? static_cast<double>(max_distance) + kSectionCullRadius : 0.0;
-    const double max_distance_squared = max_cull_distance * max_cull_distance;
+    const double max_cull_distance = max_section_distance > 0.0f
+        ? static_cast<double>(max_section_distance) + kSectionCullRadius : 0.0;
+    const double max_section_distance_squared = max_cull_distance * max_cull_distance;
     constexpr double kSectionSize = 16.0;
     const float relative_camera[3] = {0.0f, 0.0f, 0.0f};
     for (const auto& entry : sections_) {
@@ -1483,8 +1483,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         const double dy = world_origin[1] + entry.second.center_y - camera_position[1];
         const double dz = world_origin[2] + 8.0 - camera_position[2];
         const double distance_squared = dx * dx + dy * dy + dz * dz;
-        if (max_distance_squared > 0.0 &&
-            distance_squared > max_distance_squared) continue;
+        if (max_section_distance_squared > 0.0 &&
+            distance_squared > max_section_distance_squared) continue;
         float relative_origin[3];
         if (!gles2_camera_relative_origin(world_origin, camera_position, relative_origin)) {
             std::snprintf(error_, sizeof(error_), "Section camera-relative origin is outside the finite GLES2 coordinate range");
@@ -1511,8 +1511,6 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         const double dy = world_origin[1] + entry.second.center_y - camera_position[1];
         const double dz = world_origin[2] + tile_size * 0.5 - camera_position[2];
         const double distance_squared = dx * dx + dy * dy + dz * dz;
-        if (max_distance_squared > 0.0 &&
-            distance_squared > max_distance_squared) continue;
         float relative_origin[3];
         if (!gles2_camera_relative_origin(world_origin, camera_position, relative_origin)) {
             std::snprintf(error_, sizeof(error_), "LOD camera-relative origin is outside the finite GLES2 coordinate range");
