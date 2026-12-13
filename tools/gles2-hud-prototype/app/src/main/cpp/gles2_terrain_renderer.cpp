@@ -293,7 +293,10 @@ varying mediump float v_distance;
 varying mediump vec3 v_local;
 void main() {
     vec3 world_position = a_position + u_section_origin;
-    gl_Position = u_mvp * vec4(world_position, 1.0);
+    // Horizon section/LOD keys and uploaded vertices stay in world coordinates.
+    // Frame::view_proj contains rotation/projection and bob/spin, but no camera
+    // translation: section geometry must enter clip space camera-relative.
+    gl_Position = u_mvp * vec4(world_position - u_camera_position, 1.0);
     v_uv = a_uv;
     v_local = a_position;
     v_atlas_origin = a_atlas_origin;
@@ -1475,7 +1478,14 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         const float distance_squared = dx * dx + dy * dy + dz * dz;
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
-        if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
+        const float relative_origin[3] = {
+            origin[0] - camera_position[0],
+            origin[1] - camera_position[1],
+            origin[2] - camera_position[2],
+        };
+        if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
+        // Keep the absolute origin for the shader's world-space fog distance;
+        // only clip-space culling uses the camera-relative origin.
         visible.push_back({distance_squared, &entry.second, {origin[0], origin[1], origin[2]}, entry.first, 0u, 0u, false});
     }
 
@@ -1494,7 +1504,12 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const float camera_po
         const float distance_squared = dx * dx + dy * dy + dz * dz;
         if (max_distance_squared > 0.0f &&
             distance_squared > max_distance_squared) continue;
-        if (!gles2_aabb_intersects_clip(mvp, origin, entry.second.bounds)) continue;
+        const float relative_origin[3] = {
+            origin[0] - camera_position[0],
+            origin[1] - camera_position[1],
+            origin[2] - camera_position[2],
+        };
+        if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
         const std::uint32_t fade_code = entry.second.lod_dying
             ? Gles2LodFade::fade_out(entry.second.lod_dying_at,
                 static_cast<std::uint8_t>(entry.first[2]), lod_now)
