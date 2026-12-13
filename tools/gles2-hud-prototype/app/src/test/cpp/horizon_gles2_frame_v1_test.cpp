@@ -331,6 +331,9 @@ int main() {
         FrameFieldId::Outline, kExpectedValueTypes[29], &outline_bytes,
         &outline_count, &outline_stride));
     assert(outline_count == 0u && outline_bytes == nullptr && outline_stride == 48u);
+    assert(!view.read_array_bytes(
+        FrameFieldId::Yaw, kExpectedValueTypes[2], &outline_bytes,
+        &outline_count, &outline_stride));
     std::array<float, 8> debug_line{};
     std::uint32_t debug_line_count = 0u;
     assert(view.read_array_element_typed(
