@@ -694,6 +694,14 @@ mod tests {{
     use super::*;
 
     #[test]
+    fn zero_initialized_required_composite_headers_are_valid() {{
+        assert_eq!(validate_hud_arena(&vec![0u8; 84]), Ok(()));
+        assert_eq!(validate_lightning_arena(&vec![0u8; 16]), Ok(()));
+        assert_eq!(validate_post_arena(&vec![0u8; 52]), Ok(()));
+        assert_eq!(validate_screen_quads(&[]), Ok(()));
+    }}
+
+    #[test]
     fn nested_composite_validation_rejects_out_of_bounds_and_bad_tags() {{
         let mut hud = vec![0u8; 84];
         hud[0..4].copy_from_slice(&80u32.to_le_bytes());
