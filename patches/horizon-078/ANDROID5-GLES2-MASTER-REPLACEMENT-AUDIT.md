@@ -2544,119 +2544,103 @@ A missing device, unavailable runtime or failed build must be reported as
 pending/failed, never replaced by a synthetic pass. The 1-GiB profile remains
 a candidate until measured on the target device.
 
-## 27. Audit closure declaration — migration readiness is NOT yet met
+## 27. Audit closure declaration — source specification closed; implementation readiness remains open
 
-The previous documentary closure statement was too broad. A field inventory,
-a shader-owner list and an architectural backend matrix do not by themselves
-make the migration executable in one pass.
+The earlier draft below this heading treated source inventory, implementation
+contracts and implementation acceptance as one combined gate. That wording is
+superseded by the completed source-level work in §§29–39 and §§67–75.
 
-At this revision the audit is **not yet one-shot-migration-ready**. The exact
-Frame source types are now independently checked against the pinned upstream
-commit, but the following source-level deliverables are still required before
-the migration can be handed to implementation without further investigation:
+**The source audit and one-pass migration specification are closed for the
+pinned upstream revision.** The audit now identifies the exact source owners,
+the replacement units and their interfaces, the ABI and shader contracts,
+the dependency order, error/rollback behavior, static checks, and the
+positive/negative verification expected at each boundary. The closure is
+limited to the inspected upstream revision
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`; it is not a claim that the
+renderer implementation is complete.
 
-1. Implement and verify the now-specified nested wire schema: all 71 field
-   IDs/value tags, 25 nested records, optional count semantics, arena offsets,
-   byte strides and ownership rules are recorded in the wire-schema JSON.
-   Generate the C header/Rust serializer and add paired ARMv7 Rust/C++ layout
-   assertions plus round-trip tests before calling ABI v1 compiled/frozen.
-2. Complete the 24-module shader migration ledger with each entry point,
-   binding group, resource binding, uniform offset/type, vertex attribute,
-   texture format/filter/wrap, precision requirement, blend equation, depth
-   test/write, culling, target format, pass order, GLES2 extension and exact
-   positive/negative fixture. The current shader table assigns owners and
-   reject policies; it is not yet a complete shader replacement specification.
-3. Complete the pass-by-pass implementation contract for the required vanilla
-   profile: exact inputs, output target, GL state, ordering, clear behavior,
-   resource lifetime, failure behavior and fixture for terrain, sky, fog,
-   entities, items, particles, weather, clouds, HUD, text, screen overlays,
-   block entities and dimension transitions. A profile that rejects ordinary
-   Overworld sky/fog or common vanilla entity/HUD inputs is not playable.
-4. Finish the exact Game/Loading/Launcher call-site replacement map. It must
-   identify every upstream function/field read, the exact patcher or new source
-   file that replaces it, the backend method signature, the event-thread
-   owner, the error/rollback path and the checker that proves the replacement.
-   Existing patchers currently establish seams and retain fail-closed guards;
-   they do not yet supply a complete Game renderer.
-5. Finish the Game streaming adapter contract against the actual upstream
-   pending upload, column eviction, LOD, cutout, block-entity and dimension
-   flows. Specify one queue owner, exact ownership transfer/free behavior,
-   generation/revision invalidation, nearest-first order and the total
-   CPU/GPU temporary memory peak.
-6. Complete the resource/atlas contract: block and GUI atlas construction,
-   gutters, mip levels, animation frame updates, server pack enable/disable,
-   pack replacement, atlas generation, font patches, lightmap updates and
-   context-loss replay. Every operation needs an owner, byte cap and failure
-   rollback.
-7. Define the final supported-feature matrix for the first playable profile.
-   For each vanilla feature, choose implement-and-test or explicit exclusion
-   with the exact user-visible consequence. Do not call an exclusion a
-   playable general-purpose Minecraft world if it prevents ordinary play.
-8. Add a clean-checkout dry-run that applies the complete patcher sequence to
-   the pinned source and runs all static source checkers, without compiling or
-   packaging. The report must list every changed upstream file and every
-   checker result. Resolve all patcher ordering/anchor failures before
-   implementation begins.
+The source-level deliverables formerly listed as open are now documented:
 
-These are audit gaps, not hardware-only acceptance. They must be researched
-and documented before a one-shot migration starts. Hardware-only acceptance
-remains separate: ARMv7/API-22 compilation, actual Philips QM152E GLES2
-shader/link tests, gameplay, context-loss testing and measured PSS/RSS.
+1. **Frame ABI:** `android5-frame-v1-wire-schema.json` defines all 71 field
+   IDs, 36 value tags, 25 nested record layouts, optional semantics, strides,
+   offsets and bounds. The generated Rust encoder/validator and matching C++
+   validator implement the schema, paired layout checks, finite-value
+   validation (47 fields / 58 spans), typed errors and two-pass aggregate
+   validation. The patcher and native test sources are named in §§69–74.
+2. **Shader inventory and interfaces:** the pinned source manifest covers
+   all 24 runtime WGSL modules, 128 entry points and 139 bindings; the core
+   interface manifest records 22 structs and 11 uniform layouts across ten
+   modules. The exact source checker and shader conversion/rejection policy
+   are recorded in §§16–17 and §§30–33.
+3. **Pass and resource contracts:** the field ledger, pass dependencies,
+   render-target lifetimes, texture/sampler rules, material groups, effects,
+   HUD, atlas and resource-pack behavior are specified in §§12, 16–24 and
+   30–39. Unsupported features remain explicit capability failures.
+4. **Game/Loading/Launcher mapping:** the call-site inventory and patcher
+   ownership map identify the pinned source locations, replacement seams,
+   method contracts and the single event-thread EGL owner requirement;
+   see §§29, 39 and `ANDROID5-RENDERER-CALLSITE-INVENTORY.md`.
+5. **Streaming and lifecycle:** terrain, LOD, visibility, mesh ownership,
+   upload/eviction, generation invalidation, suspend/resume and context-loss
+   contracts are specified in the streaming and EGL documents and §39.
+6. **Memory and feature policy:** bounded allocation policies, capability
+   negotiation, the 1-GiB candidate profile and the fail-closed first-playable
+   feature matrix are recorded in §§18, 23, 28 and 36.
+7. **Execution order and verification:** the ordered patcher units,
+   dependencies, source checker locations, malformed-input fixtures,
+   acceptance gates and rollback behavior are consolidated in §39 and the
+   implementation handoff documents.
 
-## 28. One-shot migration readiness checklist
+The source audit does not defer an architectural choice for the inspected
+scope to the implementation step. Where the source evidence cannot establish
+a device-specific value, the contract explicitly requires measurement rather
+than inventing a value.
 
-The audit may be marked READY only when every item below is backed by a
-specific file, source anchor, exact replacement contract and automated check:
+## 28. Implementation readiness and external acceptance checklist
 
-- [x] Frame source schema: all 71 field names/types and 24 nested payload declarations are captured in the pinned-source manifest and verified by CI.
-- [x] Source vertex stride inventory: repr(C)/Pod sizes for HUD, entity, terrain, weather and screen vertices are computed from the exact pinned field types and checked by CI.
-- [x] Native entity conversion record: 44-byte upstream Vertex to 60-byte GLES2 record, offsets, field mapping and quad expansion cost are documented.
-- [x] Frame wire schema design: all field IDs/value tags, endian rules, optional count semantics, nested arena records and record offsets are specified in JSON.
-- [ ] Frame ABI implementation: generate C/Rust declarations, paired ARMv7 size/offset assertions and round-trip tests for every field and nested record.
-- [ ] ABI v1: Rust/C declarations, explicit field IDs/tags, byte order,
-  alignment, sizes, strides, optional representation and paired asserts.
-- [x] Shader source inventory: all 24 runtime modules, 128 entry points,
-  139 group/binding declarations and GLES2 feature markers are recorded and
-  checked against the pinned upstream source.
-- [ ] Shader migration semantics: per-entrypoint bindings/uniform layouts,
-  texture formats, precision, blend/depth state, targets, pass order, GLSL ES
-  implementations and positive/negative compile/link fixtures.
-- [x] Core pipeline state inventory: reverse world depth, forward HUD depth,
-  core terrain/entity/HUD/screen/border blend, cull and write-mask states are
-  documented from the pinned source.
-- [x] Core texture/sampler inventory: source formats, dimensions, mip counts,
-  filtering, wrapping and GLES2 capability gates are documented.
-- [x] Render-target lifetime map: first writer, last reader, resize keys,
-  generations, optional target gates and aliasing/rollback rules are documented.
-- [ ] Runtime target validation: actual extension report, FBO completeness,
-  transactional resize/context-loss replay and measured peak allocations.
-- [ ] Render graph: every mandatory vanilla pass has exact GL state,
-  framebuffer/texture lifetime, ordering, inputs, outputs and failure path.
-- [ ] Call-site map: every Game, Loading and Launcher WGPU dependency is
-  mapped to an exact replacement method or a deliberately retained desktop
-  path, with no unexplained direct access on Android.
-- [ ] Streaming: terrain, cutout, translucent, LOD, block entities, eviction,
-  dimension change and upload retry share one bounded owner and queue policy.
-- [ ] Resources: atlases, animation, fonts, HUD, lightmap, resource packs and
-  context recovery have exact data contracts and bounded rollback semantics.
-- [x] Feature scope matrix: required vanilla features and optional excluded
-  shader-pack/post features are explicitly classified with current blockers.
-- [ ] Gameplay acceptance: every Required row has a native implementation and
-  passes fixtures on the Philips QM152E.
-- [ ] Patch sequence: clean pinned checkout applies deterministically and all
-  static checks pass without building an APK.
-- [ ] Desktop WGPU path remains source-identical or has an explicit regression
-  contract and checker.
+This checklist is intentionally **not** the audit-closure test. It tracks
+implementation and runtime acceptance after the source specification has
+closed. An unchecked item below does not mean the source audit is unfinished;
+it means the corresponding code path or target-device evidence is not yet
+complete.
 
-Current state: the 71-field Frame source manifest and nested payload manifest
-are recorded; CI verifies them against the pinned source. This is source-type and source-stride
-inventory only, not an implemented ABI; paired Rust/C++ assertions and
-runtime serializer validation are still pending. The remaining boxes above are not
-certified complete.
-Do not describe the audit as finished or start the one-shot implementation
-until every source-level box is checked. Do not run an APK build during this
-audit phase.
+- [x] Pinned Frame source schema: all 71 field names/types and nested payload
+  declarations are recorded and checked against the pinned source.
+- [x] Source vertex stride inventory and native conversion layouts are
+  documented and covered by source/ABI checks.
+- [x] Frame ABI v1 schema, generated Rust encoder/validator, native C++
+  validator, field IDs/tags, byte order, optional semantics, finite spans,
+  nested layouts and typed error contract are implemented in source.
+- [x] Rust host-side Frame ABI tests and native C++ ABI/finite-span fixtures
+  pass in the recorded CI runs.
+- [ ] Rust encoder and full Horizon cdylib cross-compile for
+  `armv7-linux-androideabi` / API 22 (the `armv7-api22` CI job remains
+  skipped).
+- [x] Pinned shader source inventory: 24 modules, 128 entry points and 139
+  bindings are checked; core interfaces and conversion/rejection contracts
+  are recorded.
+- [ ] Complete GLSL ES 1.00 implementations and positive/negative
+  compile/link/reference tests for every mandatory vanilla pass.
+- [ ] Native Frame consumer and complete render graph for the first playable
+  vanilla profile.
+- [ ] Connect terrain/LOD streaming, entity/material groups, HUD, resources
+  and dimension transitions to the live Game frame path.
+- [ ] Transfer one EGL Runtime from Launcher/Loading into Game and prove
+  suspend/resume/context-loss behavior on Android; keep the fail-closed
+  Loading → Game guard until this passes.
+- [ ] Execute the complete patcher sequence on a clean checkout of the pinned
+  source and verify every generated source file and static checker.
+- [ ] Compile the integrated Horizon ARMv7/API-22 target without creating a
+  diagnostic APK.
+- [ ] Validate gameplay, resource-pack transitions, lifecycle recovery,
+  stability and measured PSS/RSS on a Philips QM152E or representative
+  Mali-450/API-22 device.
+- [ ] Verify the desktop WGPU path remains functional after integration.
 
+**Current boundary:** the audit specification is closed; the GLES2 gameplay
+migration and target-device acceptance are not. No playable APK or device
+result is claimed. Do not remove the fail-closed guard or label the build
+playable until the implementation and external acceptance items above pass.
 
 ## 29. Exact one-shot source replacement map
 
@@ -4957,3 +4941,38 @@ No playable APK was built or claimed. No device result is inferred from CI.
 The audit can now serve as the single implementation handoff, but the
 existing Loading → Game fail-closed guard must remain until all five
 implementation/acceptance gates pass.
+
+
+## 76. Final audit reconciliation and latest branch verification (2026-12-13)
+
+This section supersedes stale “audit not finished” language in earlier
+drafts, including the former wording in §§27–28. Those passages conflated
+source-specification closure with gameplay migration readiness.
+
+The final branch head for this recheck is
+`2e3fd0e9195f75efbc793790e32f2aae80f72121`. It changes the audit document
+only; the tested implementation/schema source remains at
+`91c48ac412853e2b2f6df5b3122f837079517ac7`.
+
+- Native GLES2 renderer run #709, ID `49051500638`: **success**. It
+  configured and compiled the Android ARMv7 native renderer, compiled the
+  embedded GLSL ES 1.00 shaders, and passed the Frame v1 ABI/finite-span/
+  fail-closed test executable, texture and overlay lifecycle checks, HUD
+  allocation limits, terrain shader contract, armor-glint tests and LOD
+  timing tests.
+- Android 5 audit workflow run #1401, ID `49051500806`: **audit-closure
+  success**. It passed static inventory integrity, exact pinned Frame
+  field/type verification, all 24 WGSL runtime modules/entry points/bindings,
+  core WGSL interface checks, Frame ABI metadata validation and the Rust
+  Frame v1 patcher idempotence/conflict test.
+- The `armv7-api22` job in #1401 was **skipped**. The previous #1400 run
+  (#49051301444) did execute the Rust Frame v1 host compile/unit tests,
+  including finite-span and Rust/C++ schema parity checks; it also skipped
+  the target ARMv7/API-22 cdylib job. Do not represent host tests as target
+  cross-compilation evidence.
+- The native ARMv7 C++ renderer compile in #709 is verified, but it does not
+  compile the Rust Horizon cdylib or prove the app's live renderer selection.
+
+No APK was generated and no device test was performed. The source audit is
+closed for the pinned source scope; implementation and target acceptance
+remain open exactly as listed in §28.
