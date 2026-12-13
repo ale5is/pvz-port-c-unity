@@ -1373,7 +1373,7 @@ mod tests {{
 
     #[test]
     fn sky_v1_and_f32x2_decoders_reject_bad_lengths_and_non_finite_values() {{
-        assert_eq!(decode_sky_v1(&[0u8; 127], 1).unwrap_err(), FrameError::InvalidStride);
+        assert!(matches!(decode_sky_v1(&[0u8; 127], 1), Err(FrameError::InvalidStride)));
         assert_eq!(decode_f32x2(&[0u8; 8], 0).unwrap_err(), FrameError::InvalidCount);
         let invalid = [f32::NAN, 1.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         assert_eq!(decode_f32x2(&invalid, 1).unwrap_err(), FrameError::NonFinite);
