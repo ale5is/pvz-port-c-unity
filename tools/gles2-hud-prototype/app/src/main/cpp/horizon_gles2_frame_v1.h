@@ -125,9 +125,10 @@ enum class FrameError : std::uint32_t {
     Ok = 0, NullFrame, BadStructSize, BadAbiVersion, StaleWindow,
     InvalidDimensions, BadFieldCount, NullFields, FieldOrder,
     WrongValueType, InvalidStride, NullPayload, MisalignedPayload,
-    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite
+    FieldTooLarge, FrameTooLarge, InvalidCount, NonFinite, InvalidFrameFlags
 };
 static_assert(static_cast<std::uint32_t>(FrameError::NonFinite) == 16u, "FrameError ABI ordinal mismatch");
+static_assert(static_cast<std::uint32_t>(FrameError::InvalidFrameFlags) == 17u, "FrameError ABI ordinal mismatch");
 
 struct FrameValidation {
     FrameError error;
@@ -561,6 +562,9 @@ inline FrameValidation validate_frame(
     if (!frame) return fail(FrameError::NullFrame);
     if (frame->struct_size != sizeof(PavoGles2FrameV1)) return fail(FrameError::BadStructSize);
     if (frame->abi_version != kAbiVersion) return fail(FrameError::BadAbiVersion);
+    // ABI v1 defines no frame flags. Reject unknown bits rather than silently
+    // accepting semantics this renderer does not understand.
+    if (frame->frame_flags != 0u) return fail(FrameError::InvalidFrameFlags);
     if (frame->window_generation != expected_window_generation) return fail(FrameError::StaleWindow);
     if (!frame->drawable_width || !frame->drawable_height ||
         frame->drawable_width > kMaxDrawableDimension ||
