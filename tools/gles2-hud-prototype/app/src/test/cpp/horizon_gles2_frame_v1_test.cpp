@@ -68,7 +68,11 @@ int main() {
     frame.fields = fields;
     fields[34].payload.data = hud_payload;
     fields[34].payload.payload_bytes = kExpectedStrides[35u];
+    fields[46].payload.element_count = 0u;
+    fields[46].payload.payload_bytes = 0u;
+    fields[46].payload.data = nullptr;
     fields[47].payload.data = lightning_payload;
+    fields[57].payload.data = border_payload;
     fields[70].payload.data = post_payload;
     const float expected_yaw = 37.5f;
     std::memcpy(payload, &expected_yaw, sizeof(expected_yaw));
