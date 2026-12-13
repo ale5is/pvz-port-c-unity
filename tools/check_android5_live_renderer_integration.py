@@ -384,7 +384,7 @@ else:
         "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
         "Some(\"the configured per-section chunk fade-in transition\")",
         "Some(\"title panorama frames\")",
-        "Some(\"the End skybox\")",
+        "Some(\"the End skybox or End sky sprite\")",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
@@ -1728,7 +1728,11 @@ if loading_draw_start < 0 or loading_draw_end < 0:
     blockers.append("Cannot isolate Loading::draw")
 else:
     loading_draw = game_code[loading_draw_start:loading_draw_end]
-    if "renderer.draw_pages(generation, &batch, atlas, size)" not in loading_draw or "renderer.present(generation)" not in loading_draw:
+    loading_draws_pages = (
+        "renderer.draw_pages(generation, &batch, atlas, size)" in loading_draw
+        or "renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)" in loading_draw
+    )
+    if not loading_draws_pages or "renderer.present(generation)" not in loading_draw:
         blockers.append("Loading HUD does not draw and present through native GLES2")
     if "Horizon GLES2 loading HUD frame failed" not in loading_draw or "self.error = Some(Box::new(std::io::Error::other(" not in loading_draw:
         blockers.append("Loading GLES2 HUD failures are only logged instead of stopping startup")
