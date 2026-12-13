@@ -250,7 +250,7 @@ for marker in (
     "base.wrapping_add(offsets[index]).cast::<c_void>()",
     "payload.value_type == 6",
     "if payload.element_count == 0 && !payload.bytes.is_empty()",
-    "validate_composite_payload(id, data)",
+    "validate_composite_payload(id, &payload.bytes)",
     "nested_composite_validation_rejects_out_of_bounds_and_bad_tags",
     "composite_wire_record_sizes_match_the_schema",
     "size_of::<NestedSliceRefV1>() == 8",
