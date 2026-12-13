@@ -299,8 +299,11 @@ int main() {
     assert(hud_header.vertices.offset == 0u && hud_header.vertices.element_count == 0u);
     assert(!view.read_composite_header(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_header));
+    hud_arena = hud_payload;
+    hud_arena_bytes = 77u;
     assert(!view.read_composite(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &hud_arena, &hud_arena_bytes));
+    assert(hud_arena == nullptr && hud_arena_bytes == 0u);
     const std::uint8_t* nested_vertices = nullptr;
     std::uint32_t nested_bytes = 0u;
     assert(view.read_nested_span(
@@ -316,9 +319,12 @@ int main() {
     assert(!view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 89u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
+    nested_vertices = hud_payload;
+    nested_bytes = 55u;
     assert(!view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 120u, 1u, 36u, 36u,
         &nested_vertices, &nested_bytes));
+    assert(nested_vertices == nullptr && nested_bytes == 0u);
     assert(view.read_nested_span(
         FrameFieldId::Hud, kExpectedValueTypes[35], 0u, 0u, 36u, 36u,
         &nested_vertices, &nested_bytes));
@@ -341,9 +347,13 @@ int main() {
         FrameFieldId::Outline, kExpectedValueTypes[29], &outline_bytes,
         &outline_count, &outline_stride));
     assert(outline_count == 0u && outline_bytes == nullptr && outline_stride == 48u);
+    outline_bytes = payload;
+    outline_count = 88u;
+    outline_stride = 99u;
     assert(!view.read_array_bytes(
         FrameFieldId::Yaw, kExpectedValueTypes[2], &outline_bytes,
         &outline_count, &outline_stride));
+    assert(outline_bytes == nullptr && outline_count == 0u && outline_stride == 0u);
     std::array<float, 8> debug_line{};
     std::uint32_t debug_line_count = 0u;
     assert(view.read_array_element_typed(
@@ -358,10 +368,11 @@ int main() {
         FrameFieldId::DynamicLights, kExpectedValueTypes[44], 0u,
         &dynamic_light, &dynamic_light_count));
     assert(dynamic_light_count == 1u);
+    dynamic_light_count = 99u;
     assert(!view.read_array_element_typed(
         FrameFieldId::DynamicLights, kExpectedValueTypes[61], 0u,
         &dynamic_light, &dynamic_light_count));
-    assert(dynamic_light_count == 1u);
+    assert(dynamic_light_count == 0u);
     float wrong_output = 0.0f;
     assert(!view.read_scalar(FrameFieldId::Outline, &wrong_output));
 
