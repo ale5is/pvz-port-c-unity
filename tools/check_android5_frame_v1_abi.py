@@ -120,6 +120,7 @@ def main() -> None:
         raise SystemExit("FrameFieldId enum differs from the 71-field wire schema")
     for marker in (
         "class FrameViewV1", "FrameValidation bind(", "read_scalar(",
+        "FrameError::InvalidFrameFlags", "frame->frame_flags != 0u",
         "read_array_bytes(", "read_array_element_typed(",
         "read_composite(", "read_composite_header(", "read_nested_span(",
         "read_nested_element(", "struct NestedSliceRefV1",
@@ -189,6 +190,8 @@ def main() -> None:
         if marker not in rust_patcher:
             raise SystemExit(f"Rust Frame v1 regression coverage is missing {marker}")
     for marker in (
+        "frame.frame_flags = 1u;",
+        "FrameError::InvalidFrameFlags",
         "nested_span(payload, sizeof(payload), 8u, 0u, 4u",
         "nested_span(payload, sizeof(payload), 4u, 1u, 4u",
         "nested_span(payload, sizeof(payload), 8u, 1u, 4u",
