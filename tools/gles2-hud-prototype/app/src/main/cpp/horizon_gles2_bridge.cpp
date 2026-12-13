@@ -38,43 +38,50 @@ extern "C" int pavo_gles2_validate_frame_v1(
     return static_cast<int>(result.error);
 }
 
-extern "C" int pavo_gles2_frame_v1_read_field(
+extern "C" int pavo_gles2_frame_v1_read_fields(
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
-    std::uint32_t field_id,
     PavoGles2FrameFieldViewV1* output,
+    std::uint32_t output_capacity,
     std::uint32_t* error_field_id) {
     using namespace pavo::gles2::abi_v1;
-    if (output) *output = PavoGles2FrameFieldViewV1{};
     if (error_field_id) *error_field_id = 0u;
-    if (!output) {
-        if (error_field_id) *error_field_id = field_id;
-        return static_cast<int>(FrameError::NullFrame);
+    if (output) {
+        const auto clear_count = std::min(output_capacity, kFieldCount);
+        for (std::uint32_t index = 0; index < clear_count; ++index)
+            output[index] = PavoGles2FrameFieldViewV1{};
+    }
+    if (!output || output_capacity < kFieldCount) {
+        if (error_field_id) *error_field_id = output_capacity;
+        return static_cast<int>(FrameError::InvalidCount);
     }
 
+    // Validate the complete packet exactly once. Rebinding for every field
+    // would repeatedly scan potentially megabytes of nested arena payloads.
     FrameViewV1 view;
     const auto validation = view.bind(frame, expected_window_generation);
     if (!validation) {
         if (error_field_id) *error_field_id = validation.field_id;
         return static_cast<int>(validation.error);
     }
-    if (field_id == 0u || field_id > kFieldCount) {
-        if (error_field_id) *error_field_id = field_id;
-        return static_cast<int>(FrameError::InvalidCount);
-    }
 
-    FrameFieldBytesV1 field{};
-    if (!view.read_field_bytes(static_cast<FrameFieldId>(field_id), &field)) {
-        if (error_field_id) *error_field_id = field_id;
-        return static_cast<int>(FrameError::InvalidStride);
+    for (std::uint32_t id = 1u; id <= kFieldCount; ++id) {
+        FrameFieldBytesV1 field{};
+        if (!view.read_field_bytes(static_cast<FrameFieldId>(id), &field)) {
+            for (std::uint32_t index = 0; index < kFieldCount; ++index)
+                output[index] = PavoGles2FrameFieldViewV1{};
+            if (error_field_id) *error_field_id = id;
+            return static_cast<int>(FrameError::InvalidStride);
+        }
+        auto& destination = output[id - 1u];
+        destination.field_id = field.field_id;
+        destination.value_type = field.value_type;
+        destination.element_count = field.element_count;
+        destination.element_stride = field.element_stride;
+        destination.element_type = field.element_type;
+        destination.payload_bytes = field.payload_bytes;
+        destination.data = field.data;
     }
-    output->field_id = field.field_id;
-    output->value_type = field.value_type;
-    output->element_count = field.element_count;
-    output->element_stride = field.element_stride;
-    output->element_type = field.element_type;
-    output->payload_bytes = field.payload_bytes;
-    output->data = field.data;
     return static_cast<int>(FrameError::Ok);
 }
 
