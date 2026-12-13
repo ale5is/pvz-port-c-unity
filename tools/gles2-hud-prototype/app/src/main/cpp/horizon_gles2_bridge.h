@@ -115,3 +115,8 @@ const char* pavo_gles2_last_error(const PavoGles2Handle* handle);
 #if defined(__cplusplus)
 }
 #endif
+
+static_assert(offsetof(PavoGles2FrameFieldViewV1, data) == 24,
+    "Frame v1 field-view pointer offset must match the C ABI");
+static_assert(sizeof(PavoGles2FrameFieldViewV1) == (sizeof(void*) == 4 ? 28u : 32u),
+    "Frame v1 field-view size must match the active pointer width");
