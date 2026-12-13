@@ -299,6 +299,16 @@ pub(crate) fn entity_quad_metadata_is_valid(
 
 /// Maximum reusable triangle staging capacity for the three entity batches.
 /// Every converter expands four source vertices into six triangle vertices.
+/// The TEXT_SEE_THROUGH pipeline emits the unlit name-tag overlay (layer 2)
+/// without HDR/OIT tier bits. Other see-through materials need their own pass.
+pub(crate) fn see_through_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.iter().all(|vertex| {
+        (vertex.layer & 0xffff) == 2 && (vertex.layer & 0x01ff_0000) == 0
+    })
+}
+
 pub(crate) fn entity_scratch_capacity_for_batches(
     counts: [usize; 3],
 ) -> Result<usize, String> {
@@ -652,6 +662,20 @@ mod entity_vertex_tests {
         source[3].layer = source[0].layer | 0x0200_0000;
         assert!(!entity_quad_metadata_is_valid(&source));
         assert!(!entity_quad_metadata_is_valid(&source[..3]));
+    }
+
+    #[test]
+    fn see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit() {
+        let mut source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 2,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(see_through_layers_supported(&source));
+        source[0].layer = 0;
+        assert!(!see_through_layers_supported(&source));
+        source[0].layer = 2 | (1 << 16);
+        assert!(!see_through_layers_supported(&source));
+        assert!(see_through_layers_supported(&[]));
     }
 
     #[test]
@@ -2260,8 +2284,9 @@ impl Runtime {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
             (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
-        }) || frame.additive.iter().chain(frame.see_through.iter())
+        }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
+            || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
