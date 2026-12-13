@@ -356,7 +356,7 @@ fn finite_f32s(bytes: &[u8]) -> Result<(), FrameError> {{
     if bytes.len() % 4 != 0 {{ return Err(FrameError::InvalidStride); }}
     for chunk in bytes.chunks_exact(4) {{
         let value = f32::from_bits(u32::from_le_bytes(chunk.try_into().unwrap()));
-        if !value.is_finite() {{ return Err(FrameError::InvalidCount); }}
+        if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
     }}
     Ok(())
 }}
@@ -415,7 +415,7 @@ fn validate_clouds_arena(bytes: &[u8]) -> Result<(), FrameError> {{
     for axis in 0..3 {{
         let start = 24 + axis * 8;
         if !f64::from_bits(u64::from_le_bytes(bytes[start..start + 8].try_into().unwrap())).is_finite() {{
-            return Err(FrameError::InvalidCount);
+            return Err(FrameError::NonFinite);
         }}
     }}
     if !f64::from_bits(u64::from_le_bytes(bytes[56..64].try_into().unwrap())).is_finite() {{
@@ -435,7 +435,7 @@ fn validate_lightning_arena(bytes: &[u8]) -> Result<(), FrameError> {{
             let value = f64::from_bits(u64::from_le_bytes(
                 bolt[axis * 8..axis * 8 + 8].try_into().unwrap()
             ));
-            if !value.is_finite() {{ return Err(FrameError::InvalidCount); }}
+            if !value.is_finite() {{ return Err(FrameError::NonFinite); }}
         }}
     }}
     finite_f32s(&bytes[8..16])?;
