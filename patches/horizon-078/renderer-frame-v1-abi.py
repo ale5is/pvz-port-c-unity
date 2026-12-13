@@ -1174,6 +1174,29 @@ mod tests {{
     }}
 
     #[test]
+    fn post_effect_arena_rejects_invalid_utf8_and_empty_names() {{
+        for (name, expected) in [
+            (vec![0xffu8], FrameError::InvalidCount),
+            (Vec::new(), FrameError::InvalidCount),
+        ] {{
+            let mut post = vec![0u8; 64 + name.len()];
+            post[0..4].copy_from_slice(&56u32.to_le_bytes());
+            post[4..8].copy_from_slice(&1u32.to_le_bytes());
+            post[56..60].copy_from_slice(&64u32.to_le_bytes());
+            post[60..64].copy_from_slice(&(name.len() as u32).to_le_bytes());
+            post[64..64 + name.len()].copy_from_slice(&name);
+            assert_eq!(validate_post_arena(&post), Err(expected));
+        }}
+
+        let mut oversized = vec![0u8; 193];
+        oversized[0..4].copy_from_slice(&56u32.to_le_bytes());
+        oversized[4..8].copy_from_slice(&1u32.to_le_bytes());
+        oversized[56..60].copy_from_slice(&64u32.to_le_bytes());
+        oversized[60..64].copy_from_slice(&129u32.to_le_bytes());
+        assert_eq!(validate_post_arena(&oversized), Err(FrameError::InvalidCount));
+    }}
+
+    #[test]
     fn nested_composite_validation_rejects_out_of_bounds_and_bad_tags() {{
         let mut hud = vec![0u8; 84];
         hud[0..4].copy_from_slice(&80u32.to_le_bytes());
