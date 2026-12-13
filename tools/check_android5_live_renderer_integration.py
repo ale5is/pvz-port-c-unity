@@ -391,7 +391,7 @@ else:
     if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])" not in native_build:
         blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
     unsupported_guard = supported_frame.find("let unsupported = if")
-    begin_frame_call = supported_frame.find("self.begin_frame(generation, clear)?")
+    begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
     ensure_hud_call = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
