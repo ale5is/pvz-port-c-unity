@@ -100,7 +100,9 @@ pub(crate) fn validate_frame_v1_hud_payload(
 
     let vertices = frame_v1_hud_nested(bytes, 0, 36)?;
     let vertex_count = frame_v1_hud_read_u32(bytes, 4)? as usize;
-    let expected_vertex_bytes = vertex_count.checked_mul(36)\n        .ok_or_else(|| "Frame v1 HUD vertex byte count overflow".to_owned())?;\n    if vertex_count != hud.vertices.len() || vertices.len() != expected_vertex_bytes {
+    let expected_vertex_bytes = vertex_count.checked_mul(36)
+        .ok_or_else(|| "Frame v1 HUD vertex byte count overflow".to_owned())?;
+    if vertex_count != hud.vertices.len() || vertices.len() != expected_vertex_bytes {
         return Err("Frame v1 HUD vertex count differs from the submitted GLES2 batch".to_owned());
     }
     for (index, vertex) in hud.vertices.iter().enumerate() {
@@ -114,15 +116,29 @@ pub(crate) fn validate_frame_v1_hud_payload(
         frame_v1_hud_float_matches(vertices, at + 20, vertex.depth)?;
         frame_v1_hud_float_matches(vertices, at + 24, vertex.glint_uv[0])?;
         frame_v1_hud_float_matches(vertices, at + 28, vertex.glint_uv[1])?;
-        frame_v1_hud_float_matches(vertices, at + 32, vertex.text)?;
+        let expected_text = if vertex.text == 0.0 {
+            0
+        } else if vertex.text == 1.0 {
+            1
+        } else {
+            return Err(format!("GLES2 HUD text attribute is not canonical at vertex {index}"));
+        };
+        if frame_v1_hud_read_u32(vertices, at + 32)? != expected_text {
+            return Err(format!("Frame v1 HUD text flag mismatch at vertex {index}"));
+        }
     }
 
     let runs = frame_v1_hud_nested(bytes, 28, 28)?;
     let run_count = frame_v1_hud_read_u32(bytes, 32)? as usize;
-    let expected_run_bytes = run_count.checked_mul(28)\n        .ok_or_else(|| "Frame v1 HUD run byte count overflow".to_owned())?;\n    if run_count != hud.runs.len() || runs.len() != expected_run_bytes {
-        return Err("Frame v1 HUD run count differs from the submitted GLES2 batch".to_owned());
+    // Horizon stores only non-Alpha overrides in HudBatch::blends. The GLES2
+    // adapter expands the gaps into explicit Alpha runs for drawing.
+    let explicit_runs: Vec<_> = hud.runs.iter().filter(|run| run.blend != 0).collect();
+    let expected_run_bytes = run_count.checked_mul(28)
+        .ok_or_else(|| "Frame v1 HUD run byte count overflow".to_owned())?;
+    if run_count != explicit_runs.len() || runs.len() != expected_run_bytes {
+        return Err("Frame v1 HUD explicit blend-run count differs from the submitted GLES2 batch".to_owned());
     }
-    for (index, run) in hud.runs.iter().enumerate() {
+    for (index, run) in explicit_runs.into_iter().enumerate() {
         let at = index * 28;
         let end = run.first_vertex.checked_add(run.vertex_count)
             .ok_or_else(|| "GLES2 HUD run range overflow".to_owned())?;
