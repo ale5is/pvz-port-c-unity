@@ -479,7 +479,10 @@ mod tests {
         let atlas = HudAtlas::boot();
         let template = prepare(&template_batch, &atlas);
         let wire_batch = HudBatch::new([1280, 720]);
-        let error = rebind_frame_v1(wire_batch, &template).unwrap_err();
+        let error = match rebind_frame_v1(wire_batch, &template) {
+            Ok(_) => panic!("Frame v1 HUD rebind accepted a different base patch count"),
+            Err(error) => error,
+        };
         assert!(error.contains("base patch count differs"));
     }
 

@@ -67,6 +67,7 @@ jobs:
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
+            patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
             tools/check_android5_frame_family_neutral.py \
             tools/test_android5_hud_frame_consumer.py \
@@ -84,6 +85,13 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client-render --lib gles2_frame_v1::tests
+      - name: Install and compile the safe GLES2 HUD CPU adapter
+        run: python3 patches/horizon-078/gles2-hud-adapter.py /tmp/pavo-horizon-upstream
+      - name: Run GLES2 HUD adapter tests on the host
+        working-directory: /tmp/pavo-horizon-upstream
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib gles2_hud::tests
 
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
