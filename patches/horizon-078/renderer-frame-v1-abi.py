@@ -1001,7 +1001,7 @@ pub fn encode_frame(
     fields.push(OwnedFrameField::new(47, cloud_count, cloud_bytes)?);
     fields.push(OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?);
     // 49..55 entity render groups and hand FOV
-    for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial), (54, frame.hand)] {{
+    for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {{
         bytes.clear(); for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
         fields.push(OwnedFrameField::new(id, vertices.len() as u32, std::mem::take(&mut bytes))?);
     }}
@@ -1010,6 +1010,8 @@ pub fn encode_frame(
         out.extend_from_slice(&brightness.to_le_bytes()); out
     }}).unwrap_or_default();
     fields.push(OwnedFrameField::new(53, u32::from(frame.stars.is_some()), star_bytes)?);
+    bytes.clear(); for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
+    fields.push(OwnedFrameField::new(54, frame.hand.len() as u32, std::mem::take(&mut bytes))?);
     fields.push(OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?);
     // 56 screen quads
     bytes.clear();
