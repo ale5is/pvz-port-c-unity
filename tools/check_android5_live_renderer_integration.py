@@ -369,6 +369,26 @@ if fog_cpp.count("float environmental_fog =") != 3 or fog_cpp.count("float dista
 if "glUniform4fv(uniforms.fog_range, 1, fog_range)" not in fog_cpp:
     blockers.append("Native GLES2 renderer must upload both fog intervals")
 native_build = read_repo("patches/horizon-078/gles2-native-build.py")
+rust_frame_view_start = native_build.find("struct NativeFrameFieldViewV1 {")
+rust_frame_view_end = native_build.find("\nunsafe extern \"C\" {", rust_frame_view_start)
+if rust_frame_view_start < 0 or rust_frame_view_end < 0:
+    blockers.append("Rust FFI Frame v1 field-view type is missing or cannot be isolated")
+else:
+    rust_frame_view = native_build[rust_frame_view_start:rust_frame_view_end]
+    for marker in ("field_id: u32", "value_type: u32", "element_count: u32", "element_stride: u32", "element_type: u32", "payload_bytes: u32", "data: *const u8", "offset_of!(NativeFrameFieldViewV1, data) == 24"):
+        if marker not in rust_frame_view:
+            blockers.append("Rust Frame v1 field-view ABI is missing: " + marker)
+validate_start = native_build.find("pub(crate) fn validate_frame_v1(")
+validate_end = native_build.find("\n    pub(crate) fn initialize(", validate_start)
+if validate_start < 0 or validate_end < 0:
+    blockers.append("Rust Backend Frame v1 consumer integration is missing")
+else:
+    validate_code = native_build[validate_start:validate_end]
+    for marker in ("pavo_gles2_frame_v1_read_fields(", "native_fields.as_mut_ptr()", "frame.fields.add(index)", "native.field_id != expected.field_id", "native.payload_bytes != expected.payload.payload_bytes", "native.data != expected.payload.data.cast::<u8>()"):
+        if marker not in validate_code:
+            blockers.append("Rust Backend does not consume/compare native Frame v1 field views: " + marker)
+    if "pavo_gles2_validate_frame_v1(" in validate_code:
+        blockers.append("Rust Backend still bypasses the native Frame v1 field consumer")
 supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
 supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
 if supported_frame_start < 0 or supported_frame_end < 0:

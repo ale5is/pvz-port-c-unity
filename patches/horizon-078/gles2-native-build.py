@@ -733,6 +733,24 @@ pub(crate) fn visible_solid_ranges(
         .map_err(str::to_owned)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NativeFrameFieldViewV1 {
+    field_id: u32,
+    value_type: u32,
+    element_count: u32,
+    element_stride: u32,
+    element_type: u32,
+    payload_bytes: u32,
+    data: *const u8,
+}
+
+const _: () = assert!(std::mem::offset_of!(NativeFrameFieldViewV1, data) == 24);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 28);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 32);
+
 unsafe extern "C" {
     fn pavo_gles2_create() -> *mut c_void;
     fn pavo_gles2_destroy(handle: *mut c_void);
@@ -786,9 +804,11 @@ unsafe extern "C" {
         handle: *mut c_void, layer: u32, rgba: *const u8, byte_count: usize,
     ) -> i32;
     fn pavo_gles2_last_error(handle: *const c_void) -> *const c_char;
-    fn pavo_gles2_validate_frame_v1(
+    fn pavo_gles2_frame_v1_read_fields(
         frame: *const c_void,
         expected_window_generation: u32,
+        output: *mut NativeFrameFieldViewV1,
+        output_capacity: u32,
         error_field_id: *mut u32,
     ) -> i32;
 }
@@ -850,8 +870,10 @@ impl Backend {
         unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
     }
 
-    /// Validate a borrowed Frame v1 packet on the EGL owner thread before
-    /// any native renderer state or GL resource is mutated.
+    /// Bind the actual Frame v1 packet in the native consumer and compare
+    /// every returned field view with Rust's descriptor before any GL mutation.
+    /// The borrowed payload pointers remain valid because the FrameArena stays
+    /// alive in the caller for the entire synchronous render transaction.
     pub(crate) fn validate_frame_v1(
         &self,
         frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
@@ -861,23 +883,53 @@ impl Backend {
         if self.active_generation != Some(generation) {
             return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
         }
+        if frame.field_count != 71 || frame.fields.is_null() {
+            return Err("Rust Frame v1 descriptor does not expose exactly 71 fields".to_owned());
+        }
         let native_generation = u32::try_from(generation.get())
             .map_err(|_| "EGL window generation exceeds the Frame v1 ABI range".to_owned())?;
+        let empty = NativeFrameFieldViewV1 {
+            field_id: 0, value_type: 0, element_count: 0,
+            element_stride: 0, element_type: 0, payload_bytes: 0,
+            data: std::ptr::null(),
+        };
+        let mut native_fields = [empty; 71];
         let mut error_field_id = 0u32;
         let code = unsafe {
-            pavo_gles2_validate_frame_v1(
+            pavo_gles2_frame_v1_read_fields(
                 frame as *const _ as *const c_void,
                 native_generation,
+                native_fields.as_mut_ptr(),
+                native_fields.len() as u32,
                 &mut error_field_id,
             )
         };
-        if code == 0 {
-            Ok(())
-        } else {
-            Err(format!(
-                "Native Frame v1 validation failed with code {code} at field {error_field_id}"
-            ))
+        if code != 0 {
+            return Err(format!(
+                "Native Frame v1 consumer failed with code {code} at field {error_field_id}"
+            ));
         }
+
+        for (index, native) in native_fields.iter().enumerate() {
+            // The C++ consumer has validated the descriptor and bounded the
+            // 71-entry table. Read the matching Rust descriptor entry only
+            // while the FrameArena owner remains alive in the caller.
+            let expected = unsafe { &*frame.fields.add(index) };
+            if native.field_id != expected.field_id
+                || native.value_type != expected.value_type
+                || native.element_count != expected.payload.element_count
+                || native.element_stride != expected.payload.element_stride
+                || native.element_type != expected.payload.element_type
+                || native.payload_bytes != expected.payload.payload_bytes
+                || native.data != expected.payload.data.cast::<u8>()
+            {
+                return Err(format!(
+                    "Native Frame v1 consumer disagrees with Rust descriptor at field {}",
+                    index + 1
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn initialize(
