@@ -147,10 +147,10 @@ def fail(message: str) -> None:
 
 def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    armv7_gate = "if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_validation) || (github.event_name == 'push' && github.ref == 'refs/heads/port/android-5-low-end') }}"
+    manual_armv7_gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
-    if armv7_gate not in workflow or "[armv7-validation]" in workflow:
-        fail("ARMv7/API-22 compilation must run on migration-branch pushes or explicit workflow_dispatch validation")
+    if manual_armv7_gate not in workflow or "[armv7-validation]" in workflow:
+        fail("ARMv7/API-22 compilation must remain behind explicit workflow_dispatch validation until the live GLES2 game renderer is complete")
     if workflow.count(apk_gate) < 3:
         fail("diagnostic APK preparation, build and artifact upload must remain explicitly manual")
     if not AUDIT.is_file():
