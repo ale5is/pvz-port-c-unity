@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "component": "Horizon Android 0.7.8",
+  "tag": "v0.7.8",
+  "repository": "https://github.com/starling-client/starling",
+  "historical_vendor_repository": "https://github.com/horizon-rust/horizon",
+  "commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "vendored_path": "upstream/horizon-078",
+  "vendored_mode": "ordinary-tracked-tree-not-submodule",
+  "vendored_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
+  "vendored_file_count": 4529,
+  "provenance_note": "The diagnostic workflow checks out starling-client/starling at the pinned commit. The earlier vendor import records horizon-rust/horizon as its source URL; the prior audit records both URLs resolving to the same commit object. The repository currently stores the source as a normal tracked tree, not a gitlink."
+}

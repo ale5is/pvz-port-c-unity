@@ -258,7 +258,43 @@ tiles keep the range selected by Horizon's bounded streaming plan and remain
 visible while their 600 ms retirement fade runs; applying the near-section
 radius to those tiles had hidden distant terrain and cut off that fade.
 
+## HUD crosshair shader parity
+
+The native HUD had a dedicated `kCrosshairShader` matching WGPU's
+`fs_crosshair` zero-alpha discard rule, but the draw loop sent `Blend::Invert`
+through the main `fs_main` program, whose cutout threshold is 0.004. The native
+renderer now compiles and owns a separate crosshair program and selects it for
+invert runs, preserving the exact zero-alpha behavior. The GLES2 native
+workflow also compiles the embedded HUD vertex/main/crosshair/portal shaders
+with `glslangValidator` and checks their alpha cutoffs, portal layer colors,
+and all six blend/depth mappings against the pinned WGPU HUD source.
+
 
 ## Frame v1 atlas rectangle validation (partial)
 
 Fields 61 and 62 are decoded from the validated Frame v1 field table as finite F32 arrays before any framebuffer clear. A zero rectangle is the canonical missing-sprite sentinel; otherwise width/height must be positive and the rectangle must remain within the normalized atlas. These are atlas configuration values, not portal/crack presence flags: upstream Game always looks up the sprites. Actual world portal overlays 9/10 and crumbling overlays 11/12 remain rejected by the entity material preflight until their draw passes exist.
+
+## Source-map reconciliation (2026-12-13)
+
+The canonical source/caller list is now
+`android5-migration-source-map.json`; the source schema verifier resolves the
+vendored tree using its Git tree hash rather than treating
+`upstream/horizon-078` as an independent Git checkout. In the pinned upstream
+tree, `Frame<'a>` is declared in
+`crates/horizon-client-render/src/gfx.rs`; `renderer-frame-contract.py` and
+`renderer-frame-inputs.py` extract the CPU contract into `frame.rs` only in the
+generated migration tree. A source-only check against the vendor tree must not
+mistake the not-yet-generated `frame.rs` for a missing upstream source.
+
+The 71-field source/wire manifests, nested payload layouts and WGSL inventories
+remain the reference. Field-35 HUD validation is a partial consumer only: the
+single `pavo_gles2_submit_frame_v1` transaction and all non-HUD pass consumers
+remain missing. No new frame fields or hotbar behavior are changed by this
+audit update.
+
+The terrain vertex nested record is `TerrainVertexV1` (24 bytes). The native
+terrain FFI uses a separate 24-byte `HorizonTerrainVertex`, then C++ expands it
+to the 60-byte VBO layout. The Rust terrain adapter's similarly named
+`Gles2TerrainVertex` is 48 bytes and is not used by the native FFI patchers.
+`android5-migration-source-map.json` now validates these distinct records and
+their call paths; do not infer FFI compatibility from matching type names.

@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_vendor import verify_upstream_source
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
@@ -27,11 +29,10 @@ def main() -> None:
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     pin = manifest["upstream_commit"]
-    actual_pin = subprocess.check_output(
-        ["git", "-C", str(args.upstream_root), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if actual_pin != pin:
-        fail(f"upstream HEAD {actual_pin} != pinned {pin}")
+    try:
+        source_identity = verify_upstream_source(args.upstream_root, pin)
+    except (OSError, RuntimeError) as exc:
+        fail(str(exc))
     modules = manifest.get("modules", [])
     if len(modules) != 24:
         fail(f"expected 24 runtime WGSL modules, found {len(modules)}")
@@ -113,7 +114,7 @@ def main() -> None:
             fail(f"{path}: binding inventory mismatch: {bindings!r}")
         if features != module["features"]:
             fail(f"{path}: GLES2 feature marker mismatch: {features!r}")
-    print(f"PASS: {len(modules)} runtime WGSL modules, exact entrypoint signatures, bindings and GLES2 feature markers match pinned upstream {pin}")
+    print(f"PASS: {len(modules)} runtime WGSL modules, exact entrypoint signatures, bindings and GLES2 feature markers match pinned upstream {pin} ({source_identity})")
 
 
 if __name__ == "__main__":

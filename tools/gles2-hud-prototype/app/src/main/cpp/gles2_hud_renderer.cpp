@@ -336,6 +336,36 @@ bool Gles2HudRenderer::create_program() {
         screen_ < 0 || atlas_sampler_ < 0 || glint_sampler_ < 0) {
         error_ = "HUD shader attributes or uniforms are unavailable"; return false;
     }
+    GLuint cvs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
+    GLuint cfs = compile_shader(GL_FRAGMENT_SHADER, kCrosshairShader, &error_);
+    if (!cvs || !cfs) { if (cvs) glDeleteShader(cvs); if (cfs) glDeleteShader(cfs); return false; }
+    clear_gl_errors();
+    crosshair_program_ = glCreateProgram();
+    if (!crosshair_program_) {
+        glDeleteShader(cvs); glDeleteShader(cfs);
+        error_ = "Could not allocate GLES2 HUD crosshair program";
+        return false;
+    }
+    glAttachShader(crosshair_program_, cvs); glAttachShader(crosshair_program_, cfs);
+    glBindAttribLocation(crosshair_program_, 0, "a_position");
+    glBindAttribLocation(crosshair_program_, 1, "a_uv");
+    glBindAttribLocation(crosshair_program_, 2, "a_color");
+    glBindAttribLocation(crosshair_program_, 3, "a_depth");
+    glBindAttribLocation(crosshair_program_, 4, "a_glint_uv");
+    glLinkProgram(crosshair_program_);
+    glDeleteShader(cvs); glDeleteShader(cfs);
+    GLint crosshair_linked = GL_FALSE; glGetProgramiv(crosshair_program_, GL_LINK_STATUS, &crosshair_linked);
+    if (crosshair_linked != GL_TRUE) {
+        GLint length = 0; glGetProgramiv(crosshair_program_, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\0');
+        glGetProgramInfoLog(crosshair_program_, length, nullptr, &log[0]);
+        error_ = "HUD crosshair program link failed: " + log; return false;
+    }
+    crosshair_screen_ = glGetUniformLocation(crosshair_program_, "u_screen");
+    crosshair_atlas_sampler_ = glGetUniformLocation(crosshair_program_, "u_atlas");
+    if (crosshair_screen_ < 0 || crosshair_atlas_sampler_ < 0) {
+        error_ = "HUD crosshair shader uniforms are unavailable"; return false;
+    }
     GLuint pvs = compile_shader(GL_VERTEX_SHADER, kVertexShader, &error_);
     GLuint pfs = compile_shader(GL_FRAGMENT_SHADER, kPortalShader, &error_);
     if (!pvs || !pfs) { if (pvs) glDeleteShader(pvs); if (pfs) glDeleteShader(pfs); return false; }
@@ -394,7 +424,7 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
                                   const std::uint8_t* glint_rgba, int glint_width, int glint_height,
                                    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height) {
     if (!bind_or_check_owner_thread("initialize")) return false;
-    if (program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_) { error_ = "HUD renderer already initialized"; return false; }
+    if (program_ || crosshair_program_ || portal_program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_) { error_ = "HUD renderer already initialized"; return false; }
     // release() clears stale diagnostics after a successful teardown. Preserve
     // the initialization failure that caused this rollback for the caller.
     const auto fail_after_cleanup = [this]() {
@@ -417,7 +447,7 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
 
 bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height) {
     if (!check_owner_thread("draw")) return false;
-    if (!program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_ || !glint_armor_texture_) {
+    if (!program_ || !crosshair_program_ || !portal_program_ || !vertex_buffer_ || !atlas_texture_ || !glint_texture_ || !glint_armor_texture_) {
         error_ = "HUD renderer is not initialized"; return false;
     }
     if (framebuffer_width <= 0 || framebuffer_height <= 0 || !std::isfinite(frame.scale) ||
@@ -567,6 +597,12 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
             glUniform4fv(portal_uniform_, 3, frame.end_portal);
             glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, atlas_texture_);
             glUniform1i(portal_atlas_sampler_, 0);
+        } else if (run.blend == 1) {
+            glUseProgram(crosshair_program_);
+            glUniform4f(crosshair_screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
+                        frame.scale, frame.glint_alpha);
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+            glUniform1i(crosshair_atlas_sampler_, 0);
         } else {
             glUseProgram(program_);
             glUniform4f(screen_, static_cast<float>(framebuffer_width), static_cast<float>(framebuffer_height),
@@ -646,13 +682,14 @@ void Gles2HudRenderer::release() {
     if (glint_texture_) glDeleteTextures(1, &glint_texture_);
     if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);
     if (program_) glDeleteProgram(program_);
+    if (crosshair_program_) glDeleteProgram(crosshair_program_);
     if (portal_program_) glDeleteProgram(portal_program_);
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     error_.clear();
 }
 void Gles2HudRenderer::abandon_context() noexcept {
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = portal_program_ = 0;
+    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     owner_thread_set_ = false;
     error_.clear();

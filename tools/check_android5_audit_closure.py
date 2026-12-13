@@ -8,14 +8,21 @@ from pathlib import Path
 import json
 import re
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_vendor import load_vendor_pin, verify_upstream_source
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
+PLATFORM_AUDIT = ROOT / "patches/horizon-078/ANDROID5-PLATFORM-AUDIO-INPUT-AUDIT.md"
 FRAME_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-source-schema.json"
 WGSL_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-source-inventory.json"
 WGSL_CORE_SCHEMA = ROOT / "patches/horizon-078/android5-wgsl-core-interface.json"
 WIRE_SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
-PIN = "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29"
+VENDOR_PIN = ROOT / "patches/horizon-078/android5-upstream-vendor.json"
+SOURCE_MAP = ROOT / "patches/horizon-078/android5-migration-source-map.json"
+PATCHER_MAP = ROOT / "patches/horizon-078/android5-patcher-map.json"
+MIGRATION_SEQUENCE = ROOT / "patches/horizon-078/android5-migration-sequence.json"
+PIN = load_vendor_pin()["commit"]
 WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 
 REQUIRED_SECTIONS = [
@@ -31,7 +38,7 @@ REQUIRED_SECTIONS = [
     "## 24. Final audit-to-implementation handoff checklist",
     "## 25. Proposed interface decisions: ABI, Frame dispatch and shader ownership",
     "## 26. External acceptance evidence after source readiness",
-    "## 27. Audit closure declaration — source specification closed; implementation readiness remains open",
+    "## 27. Audit coverage checkpoint — source inventory mapped; closure not yet established",
     "## 28. Implementation readiness and external acceptance checklist",
     "## 29. Exact one-shot source replacement map",
     "## 30. Exact pinned runtime WGSL entry-point and binding inventory",
@@ -41,7 +48,8 @@ REQUIRED_SECTIONS = [
     "## 34. Render-target lifetime and aliasing map",
     "## 35. Proposed Frame ABI v1 wire schema",
     "## 36. First-playable vanilla feature acceptance matrix",
-    "## 31. Core WGSL uniform and vertex interface schema",
+    "## 86. Android platform, audio and input source closure (2026-12-13)",
+    "## 87. Source map, patcher graph and unresolved migration dependencies (2026-12-13)",
 ]
 
 REQUIRED_EVIDENCE = [
@@ -73,8 +81,14 @@ REQUIRED_EVIDENCE = [
     "world_post.wgsl",
     "transactional",
     "Philips QM152E installation",
-    "The source audit and one-pass migration specification are closed",
-    "the audit specification is closed;",
+    "Do not treat this audit as closed",
+    "android5-migration-source-map.json",
+    "android5-patcher-map.json",
+    "android5-migration-sequence.json",
+    "vendored_git_tree",
+    "b7d09a67bb39b52ae14643e753e0982767c293a0",
+    "ordinary tracked source tree, not a gitlink",
+    "closure is not declared",
     "shader migration ledger",
     "shader source inventory",
     "Call-site map",
@@ -119,9 +133,18 @@ REQUIRED_EVIDENCE = [
     "offsets/sizes of 11 uniform",
     "source vertex stride inventory",
     "paired Rust/C++ assertions",
+    "terrain-vertex-conversion-owner",
+    "TerrainVertexV1",
+    "HorizonTerrainVertex",
+    "Gles2TerrainVertex",
+    "24-byte FFI",
+    "48-byte Rust CPU staging",
+    "60-byte VBO",
+    "not referenced by either native stream/build patcher",
 ]
 
 REQUIRED_FILES = [
+    "patches/horizon-078/android5-audit/README.md",
     "patches/horizon-078/renderer-game-dispatch.py",
     "patches/horizon-078/renderer-game-lifecycle.py",
     "tools/check_android5_frame_field_inventory.py",
@@ -139,14 +162,419 @@ REQUIRED_FILES = [
     "patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md",
     "patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md",
     "patches/horizon-078/ANDROID5-RENDERER-CALLSITE-INVENTORY.md",
+    "patches/horizon-078/ANDROID5-PLATFORM-AUDIO-INPUT-AUDIT.md",
+    "patches/horizon-078/android5-upstream-vendor.json",
+    "patches/horizon-078/android5-migration-source-map.json",
+    "patches/horizon-078/android5-patcher-map.json",
+    "patches/horizon-078/android5-migration-sequence.json",
+    "tools/android5_vendor.py",
+    "tools/check_android5_audit_closure.py",
+    "tools/check_android5_renderer_callsite_inventory.py",
+    "tools/check_android5_game_loop.py",
+    "tools/check_android5_platform_dependencies.py",
+    "tools/check_gles2_terrain_shaders.py",
+    "tools/check_gles2_terrain_renderer.py",
+    "tools/android5_patch.py",
     ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
+    ".github/workflows/svc-client-check.yml",
+    "UPSTREAM.md",
+    ".gitmodules",
+    "docs/ANDROID5_GLES2_RENDERER_PLAN.md",
     "ANDROID5_CONTINUATION_RULES.md",
+    "upstream/horizon-078/AGENTS.md",
 ]
 
 def fail(message: str) -> None:
     raise SystemExit(f"Android 5 GLES2 audit inventory integrity: FAIL: {message}")
 
+
+def read_json(path: Path, label: str) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"invalid {label}: {exc}")
+
+
+def resolve_repo_reference(value: str, *, base: Path) -> Path:
+    return (base / value).resolve()
+
+
+def check_source_map() -> tuple[int, int, int, int]:
+    data = read_json(SOURCE_MAP, "migration source map")
+    if data.get("schema_version") != 1:
+        fail("unsupported migration source-map schema version")
+    target = data.get("target", {})
+    expected_target = {
+        "horizon": "0.7.8", "android_api": 22, "abi": "armeabi-v7a",
+        "graphics": "OpenGL ES 2.0 / GLSL ES 1.00", "gpu": "Mali-450",
+    }
+    for key, value in expected_target.items():
+        if target.get(key) != value:
+            fail(f"source map target mismatch for {key}: {target.get(key)!r}")
+    if target.get("hotbar_scope") != "excluded; do not modify":
+        fail("source map must explicitly keep hotbar changes out of scope")
+    upstream = data.get("upstream", {})
+    if upstream.get("commit") != PIN or upstream.get("path") != "upstream/horizon-078":
+        fail("source map upstream identity/path does not match the pinned vendor manifest")
+
+    subsystem_items = data.get("subsystems", [])
+    subsystem_ids = [item.get("id") for item in subsystem_items]
+    if len(subsystem_ids) != len(set(subsystem_ids)):
+        fail("duplicate subsystem IDs in source map")
+    required_subsystems = {
+        "game-loop", "game-simulation", "network-runtime", "world-simulation", "entity-simulation", "world-streaming",
+        "resources", "frame-v1", "renderer", "egl-lifecycle", "platform-input",
+        "audio", "android-platform-packaging", "narrator", "simple-voice-chat",
+    }
+    if not required_subsystems.issubset(set(subsystem_ids)):
+        fail(f"unclassified required subsystems: {sorted(required_subsystems - set(subsystem_ids))}")
+    allowed_classifications = {"reuse", "adapt", "reimplement", "missing"}
+    allowed_scopes = {"baseline", "feature-parity", "optional"}
+    referenced_dependencies: set[str] = set()
+    for subsystem in subsystem_items:
+        sid = subsystem["id"]
+        if subsystem.get("classification") not in allowed_classifications:
+            fail(f"subsystem {sid} has no valid reuse/adapt/reimplement/missing classification")
+        if subsystem.get("scope") not in allowed_scopes:
+            fail(f"subsystem {sid} has no valid baseline/feature-parity/optional scope")
+        if not subsystem.get("migration_state"):
+            fail(f"subsystem {sid} has no explicit migration state")
+
+    scopes = data.get("coverage_scopes", [])
+    scope_ids = [item.get("id") for item in scopes]
+    if len(scope_ids) != len(set(scope_ids)):
+        fail("duplicate source coverage-scope IDs")
+    scope_by_id = {item["id"]: item for item in scopes}
+    referenced_scopes: set[str] = set()
+    source_root = ROOT / "upstream/horizon-078"
+    for scope in scopes:
+        matches = sorted(source_root.glob(scope["glob"]))
+        if len(matches) != scope.get("expected_count"):
+            fail(f"coverage scope {scope['id']} has {len(matches)} files, expected {scope.get('expected_count')}: {scope['glob']}")
+        if not scope.get("subsystems"):
+            fail(f"coverage scope {scope['id']} has no owning subsystem classification")
+        for sid in scope["subsystems"]:
+            if sid not in subsystem_ids:
+                fail(f"coverage scope {scope['id']} refers to unknown subsystem {sid}")
+
+    generated_paths: dict[str, dict] = {}
+    for generated in data.get("generated_targets", []):
+        relative = generated["path"]
+        if relative in generated_paths:
+            fail(f"duplicate generated target declaration: {relative}")
+        if (source_root / relative).exists():
+            fail(f"generated target already exists in the pinned vendor tree; update its state: {relative}")
+        generator = ROOT / generated["generator"]
+        if not generator.is_file() or not generated.get("reason"):
+            fail(f"generated target {relative} has no valid generator or rationale")
+        generated_paths[relative] = generated
+
+    vertex_abis = data.get("vertex_abis", [])
+    vertex_abi_ids = [item.get("id") for item in vertex_abis]
+    if len(vertex_abi_ids) != len(set(vertex_abi_ids)):
+        fail("duplicate terrain/entity vertex ABI IDs")
+    for abi in vertex_abis:
+        raw = abi["path"]
+        base = ROOT if raw.startswith(("patches/", "tools/")) else source_root
+        path = resolve_repo_reference(raw, base=base)
+        if not path.is_file():
+            fail(f"vertex ABI {abi['id']} references missing file: {raw}")
+        if abi.get("size_bytes") not in (24, 36, 48, 60):
+            fail(f"vertex ABI {abi['id']} has an unrecognized size")
+        if not abi.get("boundary"):
+            fail(f"vertex ABI {abi['id']} has no boundary/ownership explanation")
+        content = path.read_text(encoding="utf-8")
+        for marker in abi.get("symbols", []):
+            if marker not in content:
+                fail(f"vertex ABI {abi['id']} missing marker {marker!r} in {raw}")
+        for unused_path in abi.get("unreferenced_by", []):
+            unused_file = resolve_repo_reference(unused_path, base=ROOT)
+            if not unused_file.is_file():
+                fail(f"vertex ABI {abi['id']} unreferenced_by path missing: {unused_path}")
+            if abi["type"] in unused_file.read_text(encoding="utf-8"):
+                fail(f"vertex ABI {abi['id']} is now referenced by {unused_path}; update the ownership map")
+    vertex_abi_ids = set(vertex_abi_ids)
+    conversions = data.get("vertex_conversions", [])
+    conversion_ids = [item.get("id") for item in conversions]
+    if len(conversion_ids) != len(set(conversion_ids)):
+        fail("duplicate terrain/entity vertex conversion IDs")
+    for conversion in conversions:
+        if conversion.get("input_abi") not in vertex_abi_ids or conversion.get("output_abi") not in vertex_abi_ids:
+            fail(f"vertex conversion {conversion['id']} has an unresolved input/output ABI")
+        raw = conversion["path"]
+        path = resolve_repo_reference(raw, base=ROOT if raw.startswith(("patches/", "tools/")) else source_root)
+        if not path.is_file():
+            fail(f"vertex conversion {conversion['id']} references missing file: {raw}")
+        content = path.read_text(encoding="utf-8")
+        for marker in conversion.get("symbols", []):
+            if marker not in content:
+                fail(f"vertex conversion {conversion['id']} missing marker {marker!r} in {raw}")
+        if not conversion.get("semantics"):
+            fail(f"vertex conversion {conversion['id']} lacks an explicit conversion contract")
+
+    dependency_items = data.get("dependencies", [])
+    dependency_ids = [item.get("id") for item in dependency_items]
+    if len(dependency_ids) != len(set(dependency_ids)):
+        fail("duplicate dependency IDs in source map")
+    dependency_set = set(dependency_ids)
+    unresolved = []
+    allowed_dependency_states = {"resolved", "partial", "missing", "candidate", "blocked", "unsupported-explicitly"}
+    for dependency in dependency_items:
+        did = dependency["id"]
+        state = dependency.get("state")
+        if state not in allowed_dependency_states:
+            fail(f"dependency {did} has an unknown/unclassified state {state!r}")
+        if state != "resolved":
+            unresolved.append(did)
+            for key in ("blocker", "acceptance", "evidence"):
+                if not dependency.get(key):
+                    fail(f"unresolved dependency {did} lacks {key} evidence")
+    for subsystem in subsystem_items:
+        sid = subsystem["id"]
+        for scope_id in subsystem.get("coverage_scopes", []):
+            if scope_id not in scope_by_id:
+                fail(f"subsystem {sid} references missing coverage scope {scope_id}")
+            if sid not in scope_by_id[scope_id].get("subsystems", []):
+                fail(f"coverage scope {scope_id} does not classify owner subsystem {sid}")
+            referenced_scopes.add(scope_id)
+        for did in subsystem.get("dependencies", []):
+            if did not in dependency_set:
+                fail(f"subsystem {sid} references unresolved/unknown dependency ID {did}")
+            referenced_dependencies.add(did)
+        for item in subsystem.get("sources", []) + subsystem.get("callers", []):
+            raw = item["path"]
+            if raw.startswith("../../"):
+                path = resolve_repo_reference(raw, base=SOURCE_MAP.parent)
+            else:
+                path = resolve_repo_reference(raw, base=source_root)
+            if not path.is_file():
+                fail(f"subsystem {sid} references nonexistent source/caller file: {raw}")
+            source = path.read_text(encoding="utf-8")
+            for marker in item.get("symbols", []):
+                if marker not in source:
+                    fail(f"subsystem {sid} unresolved source/caller symbol {marker!r} in {raw}")
+        for raw in subsystem.get("local_targets", []):
+            if not resolve_repo_reference(raw, base=ROOT).is_file():
+                fail(f"subsystem {sid} references nonexistent local target/patcher: {raw}")
+        for missing in subsystem.get("missing_targets", []):
+            if resolve_repo_reference(missing["path"], base=ROOT).exists():
+                fail(f"subsystem {sid} target is no longer missing; update the map: {missing['path']}")
+            if not missing.get("reason"):
+                fail(f"subsystem {sid} missing target has no reason: {missing['path']}")
+        for missing in subsystem.get("missing_symbols", []):
+            path = resolve_repo_reference(missing["path"], base=ROOT)
+            if not path.is_file():
+                fail(f"subsystem {sid} missing-symbol check references nonexistent file: {missing['path']}")
+            if missing["symbol"] in path.read_text(encoding="utf-8"):
+                fail(f"subsystem {sid} symbol marked missing now exists; update the map: {missing['symbol']}")
+        for missing in subsystem.get("missing_files", []):
+            path = resolve_repo_reference(missing["path"], base=SOURCE_MAP.parent)
+            if path.exists():
+                fail(f"subsystem {sid} file marked missing now exists; update the map: {missing['path']}")
+            if not missing.get("reason"):
+                fail(f"subsystem {sid} missing file has no blocker reason: {missing['path']}")
+    if referenced_scopes != set(scope_ids):
+        fail(f"unreferenced source coverage scopes: {sorted(set(scope_ids) - referenced_scopes)}")
+    if referenced_dependencies != dependency_set:
+        fail(f"unreferenced migration dependencies: {sorted(dependency_set - referenced_dependencies)}")
+    document_path_count = check_document_path_references(generated_paths)
+    return len(scopes), len(subsystem_items), len(unresolved), len(vertex_abis), document_path_count
+
+
+def check_document_path_references(generated_paths: dict[str, dict]) -> int:
+    """Resolve literal file paths in audit Markdown, including declared outputs.
+
+    Pair shorthand such as `foo.h/.cpp` is expanded to both files. Generated
+    paths are accepted only when their exact generator is declared above and
+    the output is still absent from the pinned upstream tree.
+    """
+    upstream = ROOT / "upstream/horizon-078"
+    cpp_root = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp"
+    suffixes = (
+        ".rs", ".wgsl", ".cpp", ".h", ".py", ".toml", ".json", ".xml",
+        ".gradle", ".java", ".patch", ".yml", ".yaml", ".md", ".sh",
+        ".kt", ".cmake",
+    )
+    documents = sorted((ROOT / "patches/horizon-078").glob("*.md"))
+    documents += sorted((ROOT / "docs").glob("ANDROID5*.md"))
+    documents.append(ROOT / "UPSTREAM.md")
+    checked: set[tuple[str, str]] = set()
+    for document_path in documents:
+        content = document_path.read_text(encoding="utf-8")
+        for raw in re.findall(r"`([^`]+)`", content):
+            token = raw.strip().replace("\\", "/")
+            if not token.lower().endswith(suffixes) or "/" not in token:
+                continue
+            if any(part in token for part in ("...", "*", "{", "}", "<", ">", "$", "://")):
+                continue
+            token = re.sub(r":\d+(?:[-–]\d+)?$", "", token)
+            key = (str(document_path.relative_to(ROOT)), token)
+            if key in checked:
+                continue
+            checked.add(key)
+
+            variants = [token]
+            if token.endswith(".h/.cpp"):
+                base = token[:-len(".h/.cpp")]
+                variants = [base + ".h", base + ".cpp"]
+            elif token.endswith(".cpp/.h"):
+                base = token[:-len(".cpp/.h")]
+                variants = [base + ".h", base + ".cpp"]
+
+            resolved = True
+            for variant in variants:
+                normalized = variant
+                if normalized.startswith("horizon-client-render/"):
+                    normalized = "crates/" + normalized
+                if normalized.startswith("horizon-client/"):
+                    normalized = "crates/" + normalized
+                if normalized in generated_paths:
+                    if (upstream / normalized).exists():
+                        fail(f"generated path unexpectedly exists in vendor tree: {normalized}")
+                    continue
+                candidates = [ROOT / normalized, upstream / normalized]
+                if normalized.startswith("src/"):
+                    candidates.extend((
+                        upstream / "crates/horizon-client-render" / normalized,
+                        upstream / "crates/horizon-client" / normalized,
+                    ))
+                if normalized.startswith("gfx/"):
+                    candidates.append(upstream / "crates/horizon-client-render/src" / normalized)
+                if normalized.startswith("game/"):
+                    candidates.append(upstream / "crates/horizon-client/src" / normalized)
+                if normalized.startswith("android/"):
+                    candidates.append(upstream / "crates/horizon-client/src" / normalized)
+                if normalized.startswith("crates/"):
+                    candidates.append(upstream / normalized)
+                if normalized.startswith("packaging/"):
+                    candidates.append(upstream / normalized)
+                if normalized.startswith("tools/"):
+                    candidates.append(ROOT / normalized)
+                if "/" not in normalized:
+                    candidates.extend((cpp_root / normalized, ROOT / "patches/horizon-078" / normalized))
+                if normalized.startswith("horizon-client-render/"):
+                    candidates.append(upstream / "crates" / normalized)
+                if not any(candidate.is_file() for candidate in candidates):
+                    resolved = False
+                    break
+            if not resolved:
+                fail(f"unresolved literal path reference in {key[0]}: {raw}")
+    return len(checked)
+
+
+def check_patcher_map() -> tuple[int, int]:
+    data = read_json(PATCHER_MAP, "patcher map")
+    workflow_path = ROOT / data["diagnostic_workflow"]
+    svc_path = ROOT / data["separate_feature_workflow"]
+    workflow = workflow_path.read_text(encoding="utf-8")
+    svc_workflow = svc_path.read_text(encoding="utf-8")
+    for watched_path in (
+        "tools/android5_vendor.py", "upstream/horizon-078/**", "UPSTREAM.md",
+        ".gitmodules", ".github/workflows/svc-client-check.yml",
+    ):
+        if f'"{watched_path}"' not in workflow:
+            fail(f"diagnostic workflow path filter does not watch {watched_path}")
+    expected_order = data.get("diagnostic_workflow_order", [])
+    invoked = re.findall(r"python3 patches/horizon-078/([A-Za-z0-9_-]+\.py)", workflow)
+    actual_order = list(dict.fromkeys(invoked))
+    if actual_order != expected_order:
+        fail(f"diagnostic patcher order drift: actual={actual_order!r}, map={expected_order!r}")
+    patchers = data.get("patchers", [])
+    files = [item.get("file") for item in patchers]
+    if len(files) != len(set(files)):
+        fail("duplicate patcher inventory entries")
+    actual_files = {path.name for path in (ROOT / "patches/horizon-078").glob("*.py")}
+    if set(files) != actual_files:
+        fail(f"unclassified/missing patchers: unclassified={sorted(actual_files - set(files))}, stale={sorted(set(files) - actual_files)}")
+    status_values = {"active-diagnostic-workflow", "deferred-required", "deferred-optional", "separate-feature-workflow"}
+    file_set = set(files)
+    statuses = {item["file"]: item.get("status") for item in patchers}
+    for item in patchers:
+        filename = item["file"]
+        status = item.get("status")
+        if status not in status_values:
+            fail(f"patcher {filename} is not classified")
+        if not item.get("reason"):
+            fail(f"patcher {filename} has no status rationale")
+        for dependency in item.get("depends_on", []):
+            if dependency not in file_set:
+                fail(f"patcher {filename} has unresolved dependency {dependency}")
+        if status == "active-diagnostic-workflow" and filename not in actual_order:
+            fail(f"active patcher {filename} is not invoked by the diagnostic workflow")
+        if status == "separate-feature-workflow" and f"patches/horizon-078/{filename}" not in svc_workflow:
+            fail(f"separate-feature patcher {filename} is not invoked by its declared workflow")
+        if status in {"deferred-required", "deferred-optional"} and (filename in actual_order or f"patches/horizon-078/{filename}" in svc_workflow):
+            fail(f"deferred patcher {filename} is already invoked; update its workflow status")
+
+    # Check dependency cycles for the complete patcher graph.
+    graph = {item["file"]: item.get("depends_on", []) for item in patchers}
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(node: str) -> None:
+        if node in visiting:
+            fail(f"patcher dependency cycle includes {node}")
+        if node in visited:
+            return
+        visiting.add(node)
+        for dependency in graph[node]:
+            visit(dependency)
+        visiting.remove(node)
+        visited.add(node)
+
+    for filename in files:
+        visit(filename)
+
+    order_index = {filename: index for index, filename in enumerate(actual_order)}
+    for filename in actual_order:
+        for dependency in graph[filename]:
+            if dependency in order_index and order_index[dependency] > order_index[filename]:
+                fail(f"workflow invokes {filename} before its dependency {dependency}")
+    for item in data.get("preparatory_tools", []):
+        if not resolve_repo_reference(item["file"], base=ROOT).is_file():
+            fail(f"patcher map references missing preparatory tool {item['file']}")
+        if not item.get("purpose"):
+            fail(f"preparatory tool {item['file']} has no purpose")
+    if "git submodule update --init --depth 1 upstream/horizon-078" in svc_workflow:
+        fail("SVC workflow still treats the vendored Horizon tree as a submodule")
+    if "git -C upstream/horizon-078 apply" in svc_workflow:
+        fail("SVC workflow applies patches through a nonexistent nested Git checkout")
+    return len(files), len(actual_order)
+
+
+def check_migration_sequence() -> int:
+    data = read_json(MIGRATION_SEQUENCE, "migration sequence")
+    steps = data.get("steps", [])
+    ids = [item.get("id") for item in steps]
+    if len(ids) != len(set(ids)):
+        fail("duplicate migration sequence step IDs")
+    if [item.get("order") for item in steps] != list(range(1, len(steps) + 1)):
+        fail("migration sequence order must be contiguous and explicit")
+    order = {item["id"]: item["order"] for item in steps}
+    states = {"completed-static", "pending", "authorization-required"}
+    for step in steps:
+        sid = step["id"]
+        if step.get("state") not in states:
+            fail(f"migration step {sid} has no valid state")
+        if not step.get("deliverables") or not step.get("acceptance"):
+            fail(f"migration step {sid} lacks deliverables or objective acceptance")
+        for dependency in step.get("depends_on", []):
+            if dependency not in order:
+                fail(f"migration step {sid} has unresolved dependency {dependency}")
+            if order[dependency] >= order[sid]:
+                fail(f"migration sequence is not topological: {sid} precedes dependency {dependency}")
+    if not any("hotbar" in item.lower() for item in data.get("invariants", [])):
+        fail("migration sequence lost the explicit hotbar exclusion")
+    if steps[-2].get("state") != "authorization-required" or steps[-1].get("state") != "authorization-required":
+        fail("ARMv7 build and physical device acceptance must remain authorization-gated")
+    return len(steps)
+
 def main() -> None:
+    try:
+        vendor = load_vendor_pin()
+        vendor_identity = verify_upstream_source(ROOT / vendor["vendored_path"], PIN)
+    except (OSError, RuntimeError) as exc:
+        fail(f"upstream vendor identity is not verified: {exc}")
     workflow = WORKFLOW.read_text(encoding="utf-8")
     manual_armv7_gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
     push_armv7_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
@@ -175,6 +603,35 @@ def main() -> None:
     for relative in REQUIRED_FILES:
         if not (ROOT / relative).is_file():
             fail(f"missing referenced implementation/verification file: {relative}")
+    platform_document = PLATFORM_AUDIT.read_text(encoding="utf-8")
+    for evidence in (
+        "CPAL 0.16",
+        "API 26",
+        "Oboe 0.6",
+        "OpenSL ES",
+        "sound_cache_budget",
+        "android_gamepad.rs",
+        "audio-permission.patch",
+        "Unsupported platform android",
+        "first-playable vanilla blocker",
+    ):
+        if evidence.lower() not in platform_document.lower():
+            fail(f"platform/audio/input audit is missing evidence: {evidence}")
+    for relative in (
+        "upstream/horizon-078/crates/horizon-client-render/src/audio.rs",
+        "upstream/horizon-078/crates/horizon-client-render/src/sound_engine.rs",
+        "upstream/horizon-078/crates/horizon-client-render/src/android_runtime.rs",
+        "upstream/horizon-078/crates/horizon-client-render/src/android_gamepad.rs",
+        "upstream/horizon-078/crates/horizon-client-render/src/touch.rs",
+        "upstream/horizon-078/crates/horizon-client/src/game/android_input.rs",
+        "upstream/horizon-078/crates/horizon-client/src/game/pad.rs",
+        "upstream/horizon-078/crates/horizon-client/src/android/native_ime.rs",
+        "upstream/horizon-078/crates/horizon-client/src/music.rs",
+        "upstream/horizon-078/crates/horizon-narrator/src/speech.rs",
+        "upstream/horizon-078/packaging/android/java/dev/horizon/android/HorizonActivity.java",
+    ):
+        if not (ROOT / relative).is_file():
+            fail(f"missing platform/audio/input source audited: {relative}")
     continuation_rules = (ROOT / "ANDROID5_CONTINUATION_RULES.md").read_text(encoding="utf-8")
     for required_rule in ("ANTES DE CADA CONTINUACIÓN", "No fingir duración ni actividad", "Corregir y continuar", "Loading → Game"):
         if required_rule.lower() not in continuation_rules.lower():
@@ -266,24 +723,46 @@ def main() -> None:
             cursor = offset + size
         if cursor != record["size"]:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
-    # The audit must keep the distinction between completed source inventory
-    # and incomplete implementation/device acceptance explicit.
+    # Cross-check all source/caller symbols, patcher workflow states, dependency
+    # IDs and the one-pass migration DAG against the actual repository tree.
+    scope_count, subsystem_count, unresolved_count, vertex_abi_count, document_path_count = check_source_map()
+    patcher_count, workflow_patcher_count = check_patcher_map()
+    migration_step_count = check_migration_sequence()
+    for schema_path in (FRAME_SCHEMA, WGSL_SCHEMA, WGSL_CORE_SCHEMA):
+        schema_data = read_json(schema_path, schema_path.name)
+        if schema_data.get("upstream_commit") != PIN:
+            fail(f"{schema_path.name} is pinned to a different upstream commit")
+    if vendor.get("repository") not in (ROOT / "UPSTREAM.md").read_text(encoding="utf-8"):
+        fail("UPSTREAM.md does not record the canonical source repository")
+    if "https://github.com/starling-client/starling" not in workflow:
+        fail("diagnostic workflow does not clone the canonical pinned source repository")
+    gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
+    if "upstream/horizon-078" in gitmodules:
+        fail("Horizon vendor source must remain a tracked tree, not a submodule")
+    # The audit must keep source coverage, unresolved implementation dependencies
+    # and external acceptance as distinct states; it must not declare closure.
     normalized_document = re.sub(r"\s+", " ", document)
-    if "the audit specification is closed; the gles2 gameplay migration and target-device acceptance are not" not in normalized_document.lower():
-        fail("document lost the explicit audit-closure versus implementation-readiness boundary")
-    if not re.search(r"implementation readiness remains open", document, re.I):
+    if "do not treat this audit as closed" not in normalized_document.lower():
+        fail("document must not declare the audit closed while source/dependency blockers remain")
+    if not re.search(r"implementation readiness", document, re.I) or not re.search(r"remains open", document, re.I):
         fail("document no longer distinguishes implementation readiness from audit closure")
     if not re.search(r"not a claim that the native\s+renderer already implements", document, re.I | re.S):
         fail("document lost the distinction between source inventory and implementation")
     print(
-        "Android 5 GLES2 audit inventory integrity: PASS "
-        f"({len(REQUIRED_SECTIONS)} sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
+        "Android 5 GLES2 source-map integrity: PASS "
+        f"({len(REQUIRED_SECTIONS)} required sections, {len(REQUIRED_EVIDENCE)} evidence anchors, "
+        f"{scope_count} source scopes, {subsystem_count} classified subsystems, "
+        f"{vertex_abi_count} verified terrain/entity vertex ABIs, "
+        f"{document_path_count} literal documentation path references, "
+        f"{unresolved_count} explicitly unresolved dependencies, "
+        f"{patcher_count} classified patchers/{workflow_patcher_count} workflow patchers, "
+        f"{migration_step_count} ordered migration steps; "
         f"71 Frame fields + {len(schema['nested_types'])} nested types + "
         f"{len(schema['layout_assertions'])} vertex strides + "
         f"{len(modules)} WGSL modules + {sum(len(m['structs']) for m in core_wgsl['modules'])} core WGSL structs + "
         f"{len(core_wgsl['uniform_layouts'])} uniform layouts; "
-        f"pinned upstream {PIN}). "
-        "Migration readiness remains OPEN per section 28; no compilation performed."
+        f"pinned upstream {PIN}, {vendor_identity}). "
+        "Audit closure and migration readiness remain OPEN; no compilation performed."
     )
 
 if __name__ == "__main__":

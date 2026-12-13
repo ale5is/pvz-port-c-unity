@@ -151,6 +151,30 @@ timestamps.
    armeabi-v7a, GLES2/Mali-450, suspend/resume, texture reload, chunk streaming,
    LOD transitions, translucent geometry and real HUD interaction.
 
+## Patcher and workflow cross-check — 2026-12-13
+
+The executable patcher inventory is now `android5-patcher-map.json`; the
+complete ordered implementation plan is `android5-migration-sequence.json`.
+The current diagnostic workflow invokes 19 unique Horizon patchers. It does
+**not** invoke the following existing migration patchers:
+
+- `gles2-native-stream-adapter.py`: creates the `NativeTerrainStreamBackend`
+  and `NativeLodStreamBackend` contracts and the Runtime adapters.
+- `gles2-native-lod-queue.py`: adds the bounded, generation-aware queue with
+  byte/count limits, detail-revision rejection and source-mesh return on error.
+- `renderer-native-game-backend.py`: composes the Frame/terrain/LOD operations
+  into Game-facing delegation; it is not itself a complete GLES2 renderer.
+- `renderer-game-object.py`: moves Game to an object-safe backend slot and
+  routes section clears; WGPU remains the only adapter in this patcher.
+- `renderer-loading-gles2.py`: routes Loading HUD frames to the Runtime, but
+  leaves the world handoff fail-closed and does not implement the full frame.
+
+The remaining deferred API patchers for capabilities, queries, frustum,
+metrics, LOD and visible block entities are also listed in the patcher map.
+They must be integrated in dependency order, not applied opportunistically or
+assumed to be part of the current diagnostic workflow. The source-map checker
+validates the exact file inventory and workflow membership.
+
 ## Explicit blockers at this revision
 
 - `Game` still stores `Option<Renderer>`; no Game-owned GLES2 Runtime exists.
@@ -158,8 +182,24 @@ timestamps.
 - `Game::render` still derives framebuffer size and many effects from WGPU.
 - Loading's current GLES2 `finish` intentionally returns an error before the
   incomplete world handoff.
-- No build, tests, patcher execution, APK packaging or Philips TV validation
-  has been performed for this revision.
+- No full patcher sequence, ARMv7 build, APK packaging or Philips QM152E
+  validation has been performed for the current checkout. This audit turn
+  performs source/inventory/static checks only; it does not modify the hotbar.
 
 This contract is a guard against mistaking a working EGL clear or launcher HUD
 for a playable game renderer.
+
+## Terrain vertex ABI ownership (2026-12-13)
+
+Do not confuse the two `Gles2TerrainVertex` names. The Rust adapter generated
+by `gles2-terrain-adapter.py` contains a 48-byte CPU staging record; the native
+C++ VBO record in `gles2_terrain_renderer.h` is 60 bytes. The native stream
+path stages `HorizonTerrainVertex` at 24 bytes in Rust, passes that 24-byte C
+ABI record to C++, then `horizon_terrain_adapter.cpp` expands it to the 60-byte
+VBO record. The Rust 48-byte adapter is not referenced by
+`gles2-native-stream-adapter.py` or `gles2-native-build.py` and is not part of
+that FFI path. `check_gles2_terrain_shaders.py` validates the 48-byte CPU
+adapter; `check_gles2_terrain_renderer.py` validates the 24-byte FFI and
+60-byte native renderer layout. The source map records this as a partial
+conversion-ownership dependency until one canonical path is documented and
+cross-layout misuse is explicitly rejected.

@@ -370,3 +370,30 @@ A transition must not report success until the old owner has relinquished its su
 
 This audit is based on the pinned upstream source at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. It refines the integration design; it does not claim that the application has been migrated or that the target TV has been tested.
 
+## Current source-map reconciliation (2026-12-13)
+
+The file/symbol/caller ledger is now machine-readable in
+`android5-migration-source-map.json`; patcher invocation and dependency order
+are in `android5-patcher-map.json`. The native terrain and HUD C++ classes are
+the only live prototype renderer primitives. The source map explicitly marks
+the missing world/entity/effect/resource renderer modules and the missing
+`pavo_gles2_submit_frame_v1` bridge transaction. A valid EGL clear, terrain
+upload, HUD draw or native C++ compile must not be reported as full Frame or
+Game integration.
+
+The source inventory covers all 71 Frame fields and all 24 WGSL modules, but
+the current native pass graph does not consume every required field. The
+checker now fails on nonexistent source paths, missing symbol/caller markers,
+unclassified patchers, patcher workflow drift and unresolved dependency IDs.
+The audit remains open while those blockers remain explicit.
+
+The terrain upload boundary has three distinct sizes that must not be
+collapsed: Horizon `TerrainVertexV1` / Rust `HorizonTerrainVertex` / C++
+`HorizonTerrainVertex` are 24-byte records; C++ `Gles2TerrainVertex` is the
+60-byte VBO record; Rust `Gles2EntityVertex` is the matching 60-byte entity
+FFI record. The separate Rust `Gles2TerrainVertex` emitted by
+`gles2-terrain-adapter.py` is 48 bytes and is not used by the native stream or
+native build patchers. The similarly named 48- and 60-byte records are not
+ABI-compatible. `android5-migration-source-map.json` now verifies all seven
+source/FFI/VBO layouts and this non-use boundary.
+

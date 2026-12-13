@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_vendor import verify_upstream_source
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "patches/horizon-078/android5-wgsl-core-interface.json"
@@ -74,11 +76,10 @@ def main() -> None:
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     pin = manifest["upstream_commit"]
-    actual_pin = subprocess.check_output(
-        ["git", "-C", str(args.upstream_root), "rev-parse", "HEAD"], text=True
-    ).strip()
-    if actual_pin != pin:
-        fail(f"upstream HEAD {actual_pin} != pinned {pin}")
+    try:
+        source_identity = verify_upstream_source(args.upstream_root, pin)
+    except (OSError, RuntimeError) as exc:
+        fail(str(exc))
     checked = 0
     for module in manifest["modules"]:
         path = module["path"]
@@ -160,7 +161,7 @@ def main() -> None:
             fail(f"{source_path}:{name} uniform size mismatch: {expected_size} != {layout['expected_size']}")
         if layout["expected_align"] != 16:
             fail(f"{source_path}:{name} expected uniform alignment must be 16")
-    print(f"PASS: {checked} core WGSL struct interfaces and uniform offsets match pinned upstream {pin}")
+    print(f"PASS: {checked} core WGSL struct interfaces and uniform offsets match pinned upstream {pin} ({source_identity})")
 
 
 if __name__ == "__main__":

@@ -2544,22 +2544,24 @@ A missing device, unavailable runtime or failed build must be reported as
 pending/failed, never replaced by a synthetic pass. The 1-GiB profile remains
 a candidate until measured on the target device.
 
-## 27. Audit closure declaration — source specification closed; implementation readiness remains open
+## 27. Audit coverage checkpoint — source inventory mapped; closure not yet established
 
-The earlier draft below this heading treated source inventory, implementation
-contracts and implementation acceptance as one combined gate. That wording is
-superseded by the completed source-level work in §§29–39 and §§67–75.
+The earlier declaration that the source audit and one-pass migration
+specification were closed was too broad. The detailed ledgers in §§29–39 and
+§§67–86 are valuable source references, but their existence did not prove that
+every cross-document path, caller, patcher invocation, dependency and
+platform-specific blocker had been checked against the live checkout.
 
-**The source audit and one-pass migration specification are closed for the
-pinned upstream revision.** The audit now identifies the exact source owners,
-the replacement units and their interfaces, the ABI and shader contracts,
-the dependency order, error/rollback behavior, static checks, and the
-positive/negative verification expected at each boundary. The closure is
-limited to the inspected upstream revision
-`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`; it is not a claim that the
-renderer implementation is complete.
+**Do not treat this audit as closed.** The current source map, patcher graph and
+migration sequence are now machine-checked separately. A subsystem is not
+considered covered merely because a document mentions it: source paths and
+symbols must exist, caller markers must match, patcher files must be classified
+and their workflow state must agree, and every dependency must be resolved or
+explicitly blocked with an acceptance condition. The pinned revision remains
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 
-The source-level deliverables formerly listed as open are now documented:
+The existing source-level deliverables provide the following detailed
+references, but their completeness is subject to the new cross-checks:
 
 1. **Frame ABI:** `android5-frame-v1-wire-schema.json` defines all 71 field
    IDs, 36 value tags, 25 nested record layouts, optional semantics, strides,
@@ -2591,10 +2593,11 @@ The source-level deliverables formerly listed as open are now documented:
    acceptance gates and rollback behavior are consolidated in §39 and the
    implementation handoff documents.
 
-The source audit does not defer an architectural choice for the inspected
-scope to the implementation step. Where the source evidence cannot establish
-a device-specific value, the contract explicitly requires measurement rather
-than inventing a value.
+The new machine-readable maps explicitly retain unresolved implementation
+dependencies, including the full Frame consumer, world pass graph, EGL
+Loading→Game owner transfer, live streaming/LOD policy, final API-22 package
+metadata, and the unvalidated API-22 audio backend. No candidate backend or
+unimplemented pass is promoted to a proven implementation.
 
 ### Machine-checked audit evidence index
 
@@ -2619,11 +2622,11 @@ implemented.
 
 ## 28. Implementation readiness and external acceptance checklist
 
-This checklist is intentionally **not** the audit-closure test. It tracks
-implementation and runtime acceptance after the source specification has
-closed. An unchecked item below does not mean the source audit is unfinished;
-it means the corresponding code path or target-device evidence is not yet
-complete.
+This checklist is intentionally **not** the source-map integrity test. It
+tracks implementation and runtime acceptance independently. An unchecked
+item means the corresponding code path or target-device evidence is not yet
+complete; a green documentation checker does not convert it into a completed
+implementation dependency.
 
 - [x] Pinned Frame source schema: all 71 field names/types and nested payload
   declarations are recorded and checked against the pinned source.
@@ -2658,10 +2661,12 @@ complete.
   Mali-450/API-22 device.
 - [ ] Verify the desktop WGPU path remains functional after integration.
 
-**Current boundary:** the audit specification is closed; the GLES2 gameplay
-migration and target-device acceptance are not. No playable APK or device
-result is claimed. Do not remove the fail-closed guard or label the build
-playable until the implementation and external acceptance items above pass.
+**Current boundary:** source inventories and contracts are extensive, but audit
+closure is not declared while any source/caller/patcher reference remains
+unresolved. The GLES2 gameplay migration and target-device acceptance remain
+open. No playable APK or device result is claimed. Do not remove the fail-closed
+guard or label the build playable until implementation and external acceptance
+items above pass.
 
 ## 29. Exact one-shot source replacement map
 
@@ -5098,15 +5103,13 @@ revision rather than the new live head.
 - Repository: `ale5is/pvz-port-c-unity`.
 - Branch: `port/android-5-low-end`.
 - Verified branch head: `eca9bcd94d46cb1c08c8bafb103cae4803fa1b9e`.
-- Submodule gitlink: `upstream/horizon-078` resolves to
-  `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
-- `.gitmodules` names `https://github.com/horizon-rust/horizon.git`,
-  while `UPSTREAM.md` names `https://github.com/starling-client/starling`.
-  GitHub resolves the pinned commit SHA in both repositories, and both commit
-  endpoints report the same commit object, message and parents. The URL
-  discrepancy is therefore a source-provenance/reproducibility discrepancy,
-  not evidence that the checked-out gitlink points to a different revision.
-  Keep the SHA authoritative; do not silently retarget the submodule.
+- `upstream/horizon-078` is an ordinary tracked source tree, not a gitlink.
+- `.gitmodules` contains only `sources/jade-horizon`; it has no Horizon entry.
+- The diagnostic workflow clones `starling-client/starling` and checks out
+  `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` directly. The earlier vendor
+  import records `horizon-rust/horizon` as its source URL; the historical
+  audit records both URLs resolving to the same commit object. Keep the pinned
+  commit SHA and the separately recorded vendor-tree hash authoritative.
 
 ### 78.2 CI executed for the verified head
 
@@ -5140,8 +5143,9 @@ continues to expose validation and separate terrain/entity/HUD operations.
 
 Accordingly, the current verified status remains:
 
-- audit/source inventory and ABI specification: **closed for the pinned
-  source revision**;
+- audit/source inventory and ABI specification: **historically marked closed
+  at that time; this status is superseded by §87 and is not a current closure
+  declaration**;
 - covered native GLES2 C++ renderer and shaders: **compiled and checked by
   run #721**;
 - static audit and Frame v1 patcher checks: **passed by run #1413**;
@@ -6006,3 +6010,178 @@ weather, water, lightning, cloud, hand, outline, screen/post-effect and
 resource-pack passes remain incomplete or fail-closed; Game still does not
 own a complete GLES2 backend through Loading → Game. No ARMv7/API-22 client
 compile or physical Philips QM152E gameplay validation is established.
+
+## 87. Source map, patcher graph and unresolved migration dependencies (2026-12-13)
+
+This section supersedes any earlier statement that the complete audit or
+one-pass migration specification was closed. The audit now has machine-readable
+cross-references, but the source map intentionally retains unresolved
+implementation dependencies. A successful inventory check means that the
+listed files, symbols, callers, patchers and dependency states are internally
+consistent; it does not mean the GLES2 renderer is complete.
+
+### 87.1 Reproducible upstream identity
+
+The canonical pin is recorded in
+`android5-upstream-vendor.json`:
+
+- repository checked out by the diagnostic workflow:
+  `starling-client/starling`;
+- pinned Horizon 0.7.8 commit:
+  `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`;
+- local vendor path: `upstream/horizon-078/`;
+- committed vendor tree object:
+  `b7d09a67bb39b52ae14643e753e0982767c293a0`;
+- canonical pin manifest field: `vendored_git_tree`;
+- tracked file count: 4,529;
+- vendor mode: ordinary tracked directory, not a Git submodule.
+
+The `.gitmodules` file contains only `sources/jade-horizon`. A command such as
+`git -C upstream/horizon-078 rev-parse HEAD` resolves the parent repository,
+not the upstream source commit. The updated source checkers therefore verify
+the independent clone's exact commit in CI, or the clean committed subtree hash
+and file count when run against the vendored path. A dirty vendor subtree is
+rejected rather than silently treated as the pinned source.
+
+### 87.2 Runtime source coverage and classifications
+
+`android5-migration-source-map.json` defines 15 source coverage scopes and 15
+classified subsystems. The scopes count the pinned runtime Rust sources for
+Game feature modules, Android modules, render modules, world/core/items,
+input/assets/protocol and narrator, and also pin the Android Java entrypoints.
+For each key subsystem it records exact upstream files, symbol markers,
+consumer/caller markers, local patchers/native targets and expected-missing
+targets/symbols. The checker rejects missing paths, changed symbols, an
+unclassified subsystem, an unowned coverage scope or a dependency ID that
+does not resolve.
+
+| Subsystem | Classification | Current migration state |
+|---|---|---|
+| Game loop and simulation | Reuse | Preserve upstream tick/event/simulation logic; concrete renderer ownership still needs migration. |
+| Entity and block-entity simulation | Reuse | CPU/entity logic exists; complete GLES2 entity/material passes do not. |
+| World, chunks, meshing and streaming | Adapt | Reuse CPU generation/meshing; native upload, eviction, LOD and cutout policy are not connected to Game. |
+| Resources, sprites, fonts and HUD | Adapt | CPU conversion adapters exist; full generation-scoped cache and all resource-pack consumers remain incomplete. |
+| Frame v1 | Adapt | Source/wire schemas and partial validators exist; no complete 71-field frame transaction. |
+| Renderer and pass graph | Reimplement | GLES2 terrain/HUD primitives exist; complete world/entity/effect/resource renderers remain missing. |
+| EGL lifecycle | Reimplement | Native owner prototype exists; one Launcher/Loading/Game owner and complete handoff remain missing. |
+| Touch, gamepad, keyboard and IME | Reuse | Upstream Android path exists; final live HUD/backend route needs integration. |
+| Built-in audio | Adapt | Reuse mixer; CPAL 0.16 backend is not API-22-compatible. |
+| Android package/platform | Adapt | Diagnostic API-22 patch exists; final GLES2-required manifest and full ARMv7 link remain unverified. |
+| Narrator | Missing, optional | No Android TTS backend. |
+| Simple Voice Chat | Missing/blocked, optional | License evidence is incomplete; source review is withheld. |
+
+The Frame schema remains exact: 71 fields, 24 nested source types, 7 POD
+vertex strides, 25 wire records, 36 numeric value tags and a 48-byte ARMv7
+descriptor. The WGSL inventory covers 24 modules, 128 entrypoint signatures
+and 139 bindings; the core interface covers 22 structs and 11 uniform layouts.
+These source contracts do not imply that all corresponding GLES2 passes exist.
+
+The terrain/entity vertex map separately verifies seven layouts and their
+ownership boundaries. Frame `TerrainVertexV1` and the actual Rust/C++ terrain
+FFI record `HorizonTerrainVertex` are 24 bytes; the 48-byte Rust CPU staging
+`Gles2TerrainVertex` is separate from the native C++ `Gles2TerrainVertex`
+60-byte VBO;
+the Rust entity FFI record is also 60 bytes. A distinct Rust CPU staging
+`Gles2TerrainVertex` in `gles2-terrain-adapter.py` is 48 bytes and is not referenced by either native stream/build patcher. The 48-byte and 60-byte
+records share a type name but are not interchangeable. This is now an explicit
+partial dependency `terrain-vertex-conversion-owner` requiring one documented
+canonical conversion path. The actual terrain boundary is a 24-byte FFI record,
+not either GLES2-expanded representation.
+
+### 87.3 Patcher graph versus actual workflow
+
+`android5-patcher-map.json` inventories every Python patcher under
+`patches/horizon-078/` and compares its status with actual workflow commands.
+The diagnostic workflow invokes 19 unique patchers. Two patchers belong to
+the separate optional SVC workflow. The remaining patchers are explicitly
+deferred-required or deferred-optional; none is silently assumed to run.
+
+In particular, the diagnostic workflow does not yet invoke:
+
+- `gles2-native-stream-adapter.py` and `gles2-native-lod-queue.py`;
+- `renderer-native-game-backend.py` and `renderer-game-object.py`;
+- `renderer-loading-gles2.py` and `launcher-gles2-ui.py`;
+- the deferred capability/query/frustum/LOD/visible-block-entity API patchers.
+
+The native stream/LOD patchers define useful bounded, generation-aware
+contracts, but their existence is not proof that Game uses them. The
+Game-facing backend patcher is also only a delegation seam; it does not create
+the missing complete Frame consumer or native pass graph. The checker rejects
+workflow order drift, unclassified patchers, missing patcher files, unresolved
+patcher dependencies and dependency cycles.
+
+### 87.4 Known unresolved dependency states
+
+The source map currently records 13 explicit dependency states. Nine affect
+the required baseline: full Frame consumer, complete GLES2 world pass graph,
+single EGL owner/handoff, Game streaming/LOD policy, resource/context recovery,
+final API-22 package metadata, Android target dependency closure and live
+input/HUD routing, plus terrain vertex-conversion ownership. Built-in sound is
+a separate feature-parity candidate.
+Android narrator and Simple Voice Chat are optional; shader-pack/OIT parity is
+explicitly unsupported until implemented or rejected before frame clear.
+
+CPAL 0.15.3/Oboe/OpenSL ES remains a hypothesis for built-in sound, not proven
+API-22 compatibility. No ARMv7/API-22 audio build or physical playback test is
+claimed. The SVC API-80 adaptation README and the separate game-26.3/hooks-359
+clean-room metadata README describe different local trees; both refer to a
+missing LICENSE. Neither source is reviewed or reused. SVC is not a vanilla
+startup dependency.
+
+### 87.5 Migration sequence and acceptance
+
+`android5-migration-sequence.json` supplies the 17-step topological order from
+source pin and API-22 packaging through CPU Frame extraction, GLES2 core,
+resources, streaming/LOD, entities, world effects, HUD/loading, one Frame
+transaction, EGL owner, Game/Launcher handoff, input/audio and optional feature
+policy. It then gates static integration, the ARMv7/API-22 build and Philips
+device acceptance. The last two steps remain authorization-required. The
+sequence explicitly excludes hotbar changes and preserves desktop WGPU.
+
+The SVC workflow was corrected to consume the vendored tree as a normal tracked
+directory rather than attempting to initialize a nonexistent submodule; its
+patches now use `git apply --directory=upstream/horizon-078`. Both patch files
+passed `git apply --check` against the pinned vendor tree.
+
+**Current audit status:** `tools/check_android5_audit_closure.py` passes with
+24 required sections, 88 evidence anchors, 15 source scopes, 15 classified
+subsystems, 7 verified terrain/entity vertex ABIs, 88 literal documentation
+path references, 38 classified patchers (19 in the diagnostic workflow) and
+17 topologically ordered migration steps. It explicitly retains 13 unresolved
+dependencies. Audit closure is therefore not declared. No APK build, ARMv7
+compilation or Philips QM152E test was started in this audit pass.
+
+## 86. Android platform, audio and input source closure (2026-12-13)
+
+The renderer ledger is now accompanied by the separate exact source inventory
+in `ANDROID5-PLATFORM-AUDIO-INPUT-AUDIT.md`. It closes the Android API-22
+packaging, native Activity/JNI, touch/controller, built-in sound, narrator and
+optional Simple Voice Chat dependency map.
+
+Important migration blockers found by reading the pinned source and current
+patchers, not inferred from a failed build:
+
+- The upstream Android manifest requires GLES 3.0 and Gradle defaults to
+  minSdk 28. The current diagnostic patch lowers ARMv7 to API 22 and permits
+  GLES2 installation, but leaves GLES2 `required=false`; the final playable
+  manifest must require GLES2.
+- The API-22 patcher deliberately disables all default features for ARMv7,
+  which also disables built-in sound. The renderer crate uses CPAL 0.16; its
+  Android backend raises the minimum to API 26, so built-in audio cannot be
+  enabled unchanged on Android 5.1. The optional Simple Voice Chat
+  implementation is not source-audited because its claimed MIT LICENSE file
+  is absent; do not infer its backend or dependency closure from vanilla audio.
+- The existing mixer/sound engine, Ogg decoder, sound registry, music and
+  launcher-to-Game audio ownership are reusable. The required change is the
+  Android output device/stream backend, with Oboe/OpenSL ES as the leading
+  API-16-compatible candidate; this remains unvalidated on ARMv7/API 22.
+- Android touch, key, IME and gamepad paths already exist and should be reused;
+  their HUD output must be carried by the live GLES2 Frame path. The Android
+  narrator has no TTS implementation. SVC microphone capture is a separate,
+  optional feature requiring both API-22 capture and playback.
+
+This is a **platform/audio/input inventory checkpoint**, not an audit-closure
+declaration. The source map and patcher graph in §87 cross-check its references.
+Full ARMv7/API-22 linking, final APK capability metadata, live renderer passes,
+audio playback, input devices, context recovery and physical-device acceptance
+remain open.

@@ -64,6 +64,7 @@ public:
 
 private:
     GLuint program_ = 0;
+    GLuint crosshair_program_ = 0;
     GLuint portal_program_ = 0;
     GLuint vertex_buffer_ = 0;
     GLuint atlas_texture_ = 0;
@@ -72,6 +73,7 @@ private:
     GLint position_ = -1, uv_ = -1, color_ = -1, depth_ = -1, glint_uv_ = -1;
     GLint screen_ = -1, atlas_sampler_ = -1, glint_sampler_ = -1;
     GLint portal_ = -1;
+    GLint crosshair_screen_ = -1, crosshair_atlas_sampler_ = -1;
     GLint portal_screen_ = -1, portal_atlas_sampler_ = -1, portal_uniform_ = -1;
     std::size_t vertex_capacity_ = 0;
     int atlas_width_ = 0, atlas_height_ = 0;

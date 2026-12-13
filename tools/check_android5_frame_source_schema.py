@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_vendor import verify_upstream_source
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "patches/horizon-078/android5-frame-v1-source-schema.json"
@@ -25,14 +26,9 @@ def main() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     expected_commit = manifest["upstream_commit"]
     try:
-        actual_commit = subprocess.check_output(
-            ["git", "-C", str(args.upstream_root), "rev-parse", "HEAD"],
-            text=True,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        fail(f"cannot resolve upstream checkout HEAD: {exc}")
-    if actual_commit != expected_commit:
-        fail(f"upstream HEAD {actual_commit} != pinned {expected_commit}")
+        source_identity = verify_upstream_source(args.upstream_root, expected_commit)
+    except (OSError, RuntimeError) as exc:
+        fail(str(exc))
 
     source = args.upstream_root / manifest["source_path"]
     text = source.read_text(encoding="utf-8")
@@ -172,7 +168,7 @@ def main() -> None:
     if profile_at < 0 or return_at < 0 or profile_at > return_at:
         fail("Game::hud must resolve inline player profiles before returning HudBatch")
 
-    print(f"PASS: {len(actual)} Frame fields, nested payload records, POD strides and exact Rust types match pinned upstream {expected_commit}")
+    print(f"PASS: {len(actual)} Frame fields, nested payload records, POD strides and exact Rust types match pinned upstream {expected_commit} ({source_identity})")
 
 
 if __name__ == "__main__":

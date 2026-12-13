@@ -157,3 +157,20 @@ The workflow's check_gles2_abandoned_handle_ownership.py enforces this Rust/C++ 
 The EGL suspend path must check the result of detaching the current context before releasing the surface or its acquired ANativeWindow reference. If eglMakeCurrent reports EGL_CONTEXT_LOST, invalidate the old context immediately, then destroy the old surface and release the window; the next successful resume creates a new ES2 context and advances the context generation. If unbinding fails for another EGL error, preserve the surface and native-window reference and return failure so the Rust runtime does not mark itself detached while native EGL still owns the window. Surface-destruction failures are also surfaced rather than silently treated as a successful suspend.
 
 The check_gles2_egl_suspend_context_loss.py source audit is part of the manual diagnostic workflow. It verifies the error branches and resource-release ordering; it is not a substitute for exercising suspend/resume on the API-22 device.
+
+## Current integration state (2026-12-13)
+
+The native owner prototype and generated Runtime patcher are not the same as a
+live application owner. The current diagnostic workflow creates/checks the
+native prototype but does not invoke `renderer-loading-gles2.py`,
+`renderer-game-object.py` or `renderer-native-game-backend.py`. The pinned
+Game and Loading source still retain separate concrete WGPU renderer fields;
+Launcher also creates its own WGPU renderer. No single owner currently spans
+Launcher → Loading → Game.
+
+The machine-readable source map checks the EGL C++ owner symbols, current
+Game/Loading fields and the absence of the full-frame submit symbol. The
+patcher map records the deferred owner/handoff patchers and their dependencies.
+Keep the fail-closed Android OpenGL path until all three application owners,
+all frame/resource call sites and the context-generation recovery route are
+connected and verified. No physical lifecycle test was run in this audit.

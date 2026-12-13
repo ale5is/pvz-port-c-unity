@@ -253,3 +253,24 @@ The GLES2 native renderer workflow completed successfully on commit `232358f6885
 - No final build, APK, or TV gameplay validation.
 
 This document is a blocking engineering audit, not a claim of completion.
+
+## Current workflow reconciliation (2026-12-13)
+
+The executable patcher map is `android5-patcher-map.json`. The diagnostic
+workflow currently invokes 19 unique patchers and does not invoke
+`gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`,
+`renderer-native-game-backend.py`, `renderer-game-object.py` or
+`renderer-loading-gles2.py`. Therefore statements above describing the
+post-patcher boxed Game owner or installed native stream traits describe
+generated/experimental patcher output, not the current pinned vendor tree or
+the current diagnostic workflow result. The current upstream Game still has
+`renderer: Option<Renderer>` and Loading has its own concrete
+`renderer: Option<Renderer>`.
+
+The native stream and queue patchers are substantial and should be retained,
+but their dependencies must be applied in the order recorded in the patcher
+map. The queue still does not prove Game's nearest-first scheduling, cutout
+residency, WGPU wait-time policy translation or source-mesh ownership unless
+the Game adapter actually calls it and the static integration gate verifies
+those call sites. The single Frame transaction and full pass graph remain
+separate required dependencies.

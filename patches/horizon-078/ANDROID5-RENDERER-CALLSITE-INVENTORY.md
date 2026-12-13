@@ -73,3 +73,21 @@ Do not implement a broad trait or enum wrapper until the call-site groups and re
 The first code change should not attempt to make the entire world renderer polymorphic. It should introduce an Android-only renderer factory boundary shared by the launcher loading path and the Game loading/world paths, while keeping the desktop `Renderer::new` path untouched. The factory can initially return the current wgpu renderer on all targets; this is a compile-preserving seam only. The next commit can then add the GLES2 implementation behind that seam and expand the interface one responsibility group at a time.
 
 Until that factory and lifecycle contract exist, do not connect the CPU terrain queue to Game and do not build a diagnostic APK as though it were a playable game.
+
+## Exact source-map and workflow reconciliation (2026-12-13)
+
+`android5-migration-source-map.json` now checks the key pinned call sites and
+symbols, including `Game::render` → `renderer.render(&frame)`, section upload,
+unloaded-column removal, `Game::window_event`, `Game::hud`, and the separate
+Loading/Launcher renderer owners. The same map checks the caller files for
+touch/gamepad/IME, audio and Android lifecycle paths.
+
+The active diagnostic patcher sequence ends with
+`renderer-game-dispatch.py` and `renderer-game-lifecycle.py`; it does not install
+the native Game backend, box Game's owner, or route Loading through the native
+Runtime. `renderer-game-object.py`, `renderer-native-game-backend.py` and
+`renderer-loading-gles2.py` remain deferred patchers. Therefore the source
+inventory continues to classify Game/Loading renderer ownership as an
+unresolved baseline dependency. Direct WGPU reads for metrics, screenshots,
+blur, occlusion, resource replacement and renderer configuration must also be
+neutralized or capability-gated before the Android GLES2 path can be enabled.
