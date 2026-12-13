@@ -1,13 +1,13 @@
 # Android 5.1 GLES2 — master replacement audit
 
-Status: **source inventory is extensive; one-pass replacement code package is still incomplete**.
+Status: **source audit and replacement specification are closed for the pinned Horizon 0.7.8 revision; executable one-pass replacement package and gameplay migration remain incomplete**.
 This document is the authoritative replacement map for the Android 5.1 / API 22 / ARMv7 / GLES 2.0 port. It is not a claim that the listed GLES2 implementations already exist.
 
 ## Fixed scope and upstream
 
 - Product: PavoHorizon Minecraft Android 5.1 low-memory port.
 - Repository/branch: `ale5is/pvz-port-c-unity`, `port/android-5-low-end`.
-- Latest verified branch head for this audit update: `c1f5f8d909b61ee69e70dcb0e2e10361d1d82087` (2026-12-13).
+- Latest verified branch head for this audit update: `bc02388d988dc6528df112833a5d75b5d5b360fc` (2026-12-13).
 - Vendored upstream: `horizon-rust/horizon`, pinned commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 - Device target: Philips QM152E, MT5861, Mali-450 MP, Android 5.1/API 22, ARMv7 32-bit, GLES 2.0, 1 GB physical RAM; application memory can be around 192 MB.
 - Desktop WGPU must remain intact for non-Android targets. Do not globally replace WGPU, remove desktop functionality, or change unrelated Android/ARM64/PvZ/Unity/JourneyMap work.
@@ -5278,3 +5278,377 @@ patcher/fixture coverage and successful clean-checkout CI, the audit is
 **not complete as a one-pass replacement package**. Keep the fail-closed
 Loading → Game guard. Do not build or publish a playable APK during this
 audit phase.
+
+
+## 80. Final exhaustive reconciliation of the remaining replacement code (2026-12-13)
+
+This section closes the **audit work** by recording the exact remaining code
+seams, the upstream source responsibilities, the existing repository
+components, the required replacement interfaces, and the acceptance tests.
+It supersedes the older branch-head and CI status in §§77–79 where they
+differ. It does not claim that missing renderer implementations have been
+written.
+
+### 80.1 Exact branch and fresh CI evidence
+
+- Repository: `ale5is/pvz-port-c-unity`.
+- Branch: `port/android-5-low-end`.
+- Head: `bc02388d988dc6528df112833a5d75b5d5b360fc`.
+- Parent: `4f76f480a515c23a133d0f6f6bc0d59b97c8bc2d`.
+- Upstream source remains the vendored Horizon 0.7.8 tree at
+  `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+
+Fresh runs triggered by this head:
+
+| Workflow | Run | Result | What the result proves |
+|---|---:|---|---|
+| PavoHorizon GLES2 native renderer checks | `49064851104` (#771) | **success** | Frame ABI metadata, Android NDK ARMv7 C++ renderer compile, embedded GLSL ES 1.00 compile, native renderer ABI/overlay/texture lifecycle checks, HUD 32-bit allocation checks, terrain shader contract, Frame v1 native validation fixtures, glint phase and LOD fade tests. |
+| PavoHorizon Android 5 API-22 diagnostic | `49064851076` (#1447) | **audit-closure success** | Static audit inventory, exact pinned Frame field/type verification, all 24 runtime WGSL entry points/bindings, core WGSL interfaces, Frame v1 ABI metadata and Rust patcher idempotence/conflict tests. |
+| Separate `armv7-api22` job in #1447 | same run | **skipped** | No Rust Horizon cdylib/API-22 target link was performed. |
+
+The native run #771 followed the previous failed checker run. The prior
+failure expected `finite_values(fog_range, 2)`; the source now validates
+four fog values and the checker was corrected to `finite_values(fog_range,
+4)`. The rerun passed the complete listed native job. This is native C++
+ARMv7 compilation and native/shader validation, not a Rust cdylib build or
+gameplay proof.
+
+### 80.2 Frame v1 consumer — exact missing source and interface
+
+**Pinned source inputs**
+
+- `upstream/horizon-078/crates/horizon-client-render/src/gfx.rs`:
+  `Frame<'a>` at line 451; it contains the 71 fields enumerated in §30
+  and the typed wire schema.
+- `upstream/horizon-078/crates/horizon-client/src/game.rs`:
+  `Game::render` and the frame construction path in the main Game impl.
+- `patches/horizon-078/renderer-frame-v1-abi.py`: generated Rust encoder.
+- `patches/horizon-078/gles2-native-build.py`: Runtime currently encodes
+  the live Frame and invokes native validation before clearing.
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h`:
+  `FrameViewV1::bind`, `read_scalar_typed`, `read_array_bytes`,
+  `read_array_element_typed`, `read_composite`,
+  `read_composite_header`, `read_nested_span` and
+  `read_nested_element`.
+- `tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h/.cpp`:
+  exports `pavo_gles2_validate_frame_v1` and independent terrain/entity/HUD
+  operations, but no full-frame submit export.
+
+**Required replacement**
+
+Add one synchronous native entry point, with the descriptor pointer borrowed
+only for the duration of the call:
+
+```cpp
+int pavo_gles2_submit_frame_v1(
+    PavoGles2Handle* handle,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id);
+```
+
+The implementation must:
+
+1. reject a null handle/frame and validate the exact window generation;
+2. bind `FrameViewV1` and preserve its typed `FrameError` and field ID;
+3. decode every scalar, array and nested arena through the typed
+   `FrameViewV1` methods (never reinterpret Rust payload memory as C++
+   structs and never use unchecked offset arithmetic);
+4. validate feature/capability support and all required resources before
+   clearing the current framebuffer;
+5. execute the complete pass graph in the source order specified in §§20,
+   32, 34 and 36, restoring GL state between passes;
+6. keep all GL calls on the EGL owner thread and all Rust pointers strictly
+   borrowed for the call;
+7. return an error before presentation if any required pass or upload fails;
+8. present exactly once after all mandatory passes and HUD work succeed.
+
+The matching Rust FFI wrapper belongs beside
+`Backend::validate_frame_v1` in the generated native backend. Runtime's
+public Game entry point must become one call to this transaction; separate
+terrain/entity/HUD drawing calls remain internal pass helpers, not a second
+Game-side render graph.
+
+**Negative fixtures required**
+
+- wrong ABI version, stale generation, field ID order/tag/stride mismatch;
+- every top-level field with wrong scalar/array/composite type;
+- every nested offset/count/stride/alignment overflow and invalid UTF-8 ref;
+- non-finite F32/F64 values, including mixed records with integer fields;
+- aggregate payload over 16 MiB rejected before any payload read;
+- unsupported mandatory feature rejected before `begin_frame`;
+- simulated pass failure proves no stale/incomplete back buffer is presented.
+
+### 80.3 Complete pass graph — exact renderer replacement units
+
+**Existing native files**
+
+- `gles2_terrain_renderer.h/.cpp`: terrain section/LOD programs and
+  entity-batch primitive.
+- `gles2_hud_renderer.h/.cpp`: HUD vertex, run and patch renderer.
+- `horizon_egl_owner.h/.cpp`: EGL context, surface, owner-thread and swap
+  lifecycle.
+- `horizon_gles2_bridge.cpp`: currently exposes the primitives listed in
+  §80.2.
+
+**Required new/expanded implementation files**
+
+- `gles2_world_renderer.h/.cpp`: frame-scoped world pass owner, camera and
+  projection conversion, sky/fog state, world background and dimension
+  geometry.
+- `gles2_entity_renderer.h/.cpp`: explicit entity material groups, per-pass
+  vertex conversion and draw state.
+- `gles2_effect_renderer.h/.cpp`: water, weather, lightning, particles,
+  outlines, hand, screen overlays and post-effect capability handling.
+- `gles2_resource_cache.h/.cpp`: generation-scoped textures, FBOs, retained
+  CPU source assets, transactional reload and context-loss replay.
+- `horizon_gles2_bridge.h/.cpp`: add the submit function and typed error
+  mapping; keep existing ABI exports stable.
+- `patches/horizon-078/gles2-native-build.py`: install every new source,
+  header and Rust module into the pinned Android cdylib.
+- `tools/gles2-hud-prototype/app/src/main/cpp/CMakeLists.txt` and the
+  Android build script: include the same source list for standalone native
+  validation so test and production source sets cannot diverge.
+
+**Pass order and state ownership**
+
+1. Validate frame descriptors, capabilities, resources, generation and
+   framebuffer dimensions before clear.
+2. Make the one EGL context current; set viewport and reset all pass state.
+3. Update lightmap, sprite animation and dynamic atlas patches.
+4. Clear color/depth according to dimension, sky visibility and fog.
+5. Draw title panorama or dimension background; Overworld sky, End sky,
+   stars/celestial and dark disc as applicable.
+6. Draw opaque terrain and opaque entity groups.
+7. Draw cutout terrain and cutout entity/material groups with GLES2 alpha
+   test emulation.
+8. Draw block entities and their animation/material state.
+9. Draw translucent terrain, fluids/water, water mask, weather and particles
+   in source-defined depth order.
+10. Draw lightning, additive geometry, dynamic/colored light contribution,
+    emissive layers and supported pack spans.
+11. Draw outlines, debug geometry, world border, first-person hand and held
+    item with the correct hand projection/depth clear.
+12. Draw screen effects, End portal/crumbling overlays and supported post
+    effects; resolve menu blur only when a valid FBO path exists.
+13. Draw live HUD, font/glyph patches, text, glint and GUI blend/scissor runs.
+14. Swap once; propagate EGL errors and invalidate frame-ready state on error.
+
+Every pass must set the state it consumes: program, framebuffer, viewport,
+active texture, texture bindings, vertex attributes, blend equation/function,
+depth test/function/write mask, culling/front-face, scissor and polygon offset.
+The renderer must restore or re-establish state before the next pass. No pass
+may depend on state left by the previous frame.
+
+### 80.4 World, dimension and environment replacement ledger
+
+| Frame fields | Required real draw/CPU operation | Native owner / source inputs | Fail-closed condition |
+|---|---|---|---|
+| 1–9 | Camera position, yaw/pitch, FOV, eye/rotation, first-person, bob and spin matrices | World renderer; pinned `camera.rs` and `gfx.rs` | Reject invalid matrix/projection or unsupported transform. |
+| 10–12, 20–24, 28 | Sky state, shadow revision/cache, title, sky blocking, skybox, End sky/sprite, dark disc | World renderer; dimension and panorama assets | Reject title/sky features until their geometry and assets exist. |
+| 13–18, 25–27 | Render/detail distance, depth far, underwater/water plane, environment/water/frame fog | World renderer and terrain shader | Reject invalid ranges; preserve both environmental and distance fog, plus water fog. |
+| 19 | Cave culling | Game's live visibility graph + terrain backend | Reject enabled culling until graph data is supplied to the same frame. |
+| 42–48, 53 | Weather/time, dynamic/colored lights, emissive layers, clouds, lightning and stars | Effect/world renderer and retained CPU asset cache | Reject any non-empty unsupported input before clear. |
+| 52, 59–60 | Celestial vertices, game time and shader game time | World/effect renderer | Reject until the dimension/time transforms are implemented. |
+| 61–62 | End portal sprite rectangles and crumbling/destroy-stage sprite | Effect renderer and atlas | Reject portal/breaking stages until both UV and shader paths are wired. |
+| 64–70 | Darkness, night vision, flicker, boss darkening, menu blur/cache and chunk fade | Lightmap/effect/terrain | No fake blur; chunk fade must be attached to section residency. |
+
+The lightmap CPU equation already exists in
+`crates/horizon-client-render/src/gles2_lightmap.rs` and is derived from
+`gfx.rs::Renderer::update_lightmap`; it must be invoked by the complete
+Frame transaction using the exact frame values. The current Runtime helper
+does this for the partial path only.
+
+### 80.5 Entity and material replacement ledger
+
+The upstream Frame stores camera-relative entity vertices, but the renderer
+must preserve their per-vertex layer/material/overlay metadata. Do not treat
+all entities as translucent geometry. The current GLES2 60-byte vertex ABI
+and batch helper are only a primitive.
+
+Required groups and behavior:
+
+- opaque solid entity models with depth writes;
+- cutout entity models with alpha discard semantics;
+- translucent entities with correct blend/depth ordering;
+- item and armour glint with their separate atlas textures and scroll phase;
+- translucent items and translucent-layer particles;
+- polygon-offset text and see-through text;
+- entity shadows and water mask;
+- glowing/team-colour silhouettes and post-hand outline;
+- additive entities and lightning-related additive geometry;
+- block entities, including model transform, texture, lighting and animation;
+- shader-pack `EntitySpan` runs and `shadow_only` geometry, or an explicit
+  capability error before clear;
+- HDR tiers, emissive layers and colored lights, or explicit capability
+  errors; never infer emission from alpha;
+- OIT only when the required GLES2 target/blend semantics are proven. Classic
+  alpha blending must not be labelled OIT.
+
+**Exact code destinations**
+
+- Upstream source: `gfx.rs::Frame`, entity shader/material definitions and
+  `draw_frame` pass ordering; `game.rs` model and block-entity frame
+  extraction.
+- Native implementation: `gles2_entity_renderer.h/.cpp` and the
+  `FrameViewV1` decoders for fields 39–41 and 49–55.
+- ABI extension: preserve the current 60-byte vertex layout unless a deliberate
+  versioned schema change is made; add static size/offset assertions in Rust
+  and C++ for every material field.
+- Tests: one fixture per material group, exact order assertions, alpha/depth
+  write assertions, no duplicate pack-span vertices, and malformed/unsupported
+  tier rejection before clear.
+
+### 80.6 Visibility, terrain metadata and LOD replacement ledger
+
+**Pinned source owners**
+
+- `upstream/horizon-078/crates/horizon-client/src/game.rs`: Game's section
+  upload queue, visibility graph, culling update and world-layout changes.
+- `upstream/horizon-078/crates/horizon-client-render/src/gfx.rs`:
+  section residency, visible ranges, culling and chunk fade.
+- `upstream/horizon-078/crates/horizon-client-render/src/streaming.rs`:
+  mesh ownership, worker free/requeue, priority and nearest-first queue.
+- Existing patchers: `renderer-terrain-api.py`, `renderer-lod-api.py`,
+  `renderer-frustum-api.py`, `renderer-frustum-followup.py`,
+  `renderer-native-game-backend.py`, `gles2-native-stream-adapter.py`
+  and `gles2-native-lod-queue.py`.
+
+**Metadata that must survive**
+
+- section key and dimension/world layout (min Y and section count);
+- solid, cutout and translucent vertex streams/ranges;
+- visible face/side ranges and occlusion visibility;
+- camera eye-in-section and frustum state;
+- chunk fade start time, configured fade duration and per-section fade;
+- complete-column residency and detail revision used by far LOD;
+- cutout-column coverage, removed LOD keys and queued upload revision;
+- CPU mesh ownership until upload success; rejected meshes returned for retry;
+- bounded recovery copies for context loss, with replacement-aware accounting.
+
+Do not convert a failed upload into a successful free. A pending eviction or
+LOD clear must block conflicting new uploads until it succeeds. World/dimension
+layout changes invalidate old LOD revisions before any new tile is accepted.
+Cave culling must use the live visibility graph; a frustum-only approximation
+is not equivalent.
+
+### 80.7 HUD, text, atlas and resource-pack replacement ledger
+
+**Pinned source owners**
+
+- `upstream/horizon-078/crates/horizon-client-render/src/hud.rs`:
+  `HudAtlas`, `HudBatch`, glyph patches, blend runs, clipping, GUI layout,
+  sprite animations and inline profile resolution.
+- `upstream/horizon-078/crates/horizon-client-render/src/sprites.rs`:
+  `SpriteAnimation::blend`, `pixels`, frame interpolation and sprite data.
+- `upstream/horizon-078/crates/horizon-client/src/game.rs`:
+  live Game HUD extraction, chat, inventory, menus and resource reload.
+- Existing native files: `gles2_hud_renderer.h/.cpp`, atlas/texture adapter,
+  and `horizon_gles2_bridge.cpp`.
+
+**Required behavior**
+
+- use the real Game `HudBatch` and `HudAtlas`, not only Loading's HUD;
+- preserve glyph patch rectangles, RGBA bytes, clipping, blend/scissor runs,
+  GUI scale, safe area, portal fill and text shader fallback;
+- resolve `inline_profiles` on the CPU before Frame encoding (currently
+  rejected); never drop them from the packet;
+- drive sprite animation from Horizon's `Frame::ticks` and exact
+  `SpriteAnimation::blend(tick)` output; commit previous animation state
+  only after the texture upload succeeds;
+- upload font/glyph, skin, GUI and resource-pack atlas patches transactionally;
+- keep old world/pack textures alive until all replacement uploads succeed;
+- retain bounded CPU source data for context-loss replay and reject a pack
+  whose dimensions/format exceed GLES2 or memory limits;
+- local and server resource-pack install, reload, rollback and world-switch
+  must share the same generation-scoped transaction.
+
+The current HUD renderer is a real GLES2 component but does not by itself
+supply Game's asset lifecycle or the full GUI/input behavior. The hotbar is
+outside this audit's change scope and must not be modified.
+
+### 80.8 Single EGL owner — exact Launcher/Loading/Game handoff
+
+**Pinned source owners**
+
+- `upstream/horizon-078/crates/horizon-client/src/android/launcher.rs`:
+  `Launcher.renderer`, `open()`, `resumed()`, `suspended()` and
+  `exiting()`.
+- `upstream/horizon-078/crates/horizon-client/src/game.rs`:
+  `Game.renderer`, `build_renderer()`, `loading_renderer()`,
+  `Loading::finish()`, `start_game()`, Game `ApplicationHandler`
+  lifecycle and renderer replacement paths.
+- Existing patchers:
+  `renderer-backend-api.py`, `renderer-game-dispatch.py`,
+  `renderer-game-lifecycle.py`, `renderer-game-object.py`,
+  `renderer-loading-gles2.py`, `gles2-native-build.py`.
+
+**Required owner contract**
+
+- `Runtime` owns the EGL display/config/context/surface, native window
+  reference, native backend handle, all GL names, resource caches, generation
+  clock and frame-ready token.
+- `Runtime` remains `!Send + !Sync`; no `Arc<Mutex<Runtime>>`, worker
+  ownership, channel transfer or `Any + Send` erasure is allowed.
+- Launcher creates one owner on the Android event thread. Loading uses that
+  same owner. `Loading::finish` transfers it directly to Game on that same
+  thread; it must not construct a second EGL context or WGPU renderer.
+- Resize/resume advances or validates window generation. Suspend detaches
+  the surface; context loss abandons stale GL names without issuing deletes
+  against the lost context. Resume rebuilds all names from bounded CPU caches.
+- Game's entire renderer surface (frame, streaming, LOD, world assets,
+  metrics/capabilities, screenshot policy, suspend/resume/release) dispatches
+  through the backend object. No direct WGPU field or WGPU construction may
+  be reached by the Android GLES2 path.
+- Desktop WGPU construction, render and lifecycle paths remain unchanged.
+
+The present fail-closed Loading → Game guard is correct and must remain until
+all pass and resource gates in this section pass.
+
+### 80.9 Exact verification and test artifact matrix
+
+| Concern | Required checked-in proof |
+|---|---|
+| Frame schema, 71 fields, IDs/types/strides and Rust/C++ parity | `patches/horizon-078/android5-frame-v1-wire-schema.json`, `renderer-frame-v1-abi.py`, `tools/check_android5_frame_v1_abi_patch.py` |
+| Native Frame descriptor and nested validation | `horizon_gles2_frame_v1.h`, `horizon_gles2_frame_v1_test.cpp` |
+| Full native submit and pass graph | New native submit tests plus one fixture for every Frame field/pass; source checker must assert actual calls, not comments |
+| Terrain metadata and retries | Existing terrain/LOD adapter tests extended for visibility, cutout, section fade, replacement and context recovery |
+| Entity/material groups | New entity renderer fixtures for all ten ordered groups, overlays, pack spans, HDR and OIT capability rejection |
+| HUD and resources | New live Game HUD/resource-pack tests for glyph patches, animation retry, rollback and context replay |
+| EGL owner/handoff | Existing EGL lifecycle tests plus integration tests proving the same Runtime identity across Launcher, Loading and Game |
+| Clean patcher application | Apply the complete workflow sequence twice to a clean copy of the pinned vendored source; second application must be idempotent and conflicting source must fail closed |
+| ARMv7/API22 Rust target | Explicit `armv7-api22` workflow job, Rust Frame encoder compile, Horizon cdylib link and native system-library link |
+| Device | Separate Philips QM152E/Mali-450/API22 gameplay test; no CI source check substitutes for this |
+
+### 80.10 Exact acceptance boundary and final audit status
+
+The source audit now has explicit, reconciled answers for:
+
+- exact pinned upstream identity and vendored source provenance;
+- every one of the 71 Frame fields and nested ABI layouts;
+- runtime WGSL entry points, bindings and core interfaces;
+- Game/Launcher/Loading source owners and all backend ownership seams;
+- exact native Frame decoder APIs and required full-frame C ABI entry point;
+- world/dimension pass responsibilities and render order;
+- entity/material grouping and unsupported-feature policy;
+- terrain visibility, section metadata, LOD revisions, retry and recovery;
+- live HUD, text, font/glyph atlas, sprite animation and resource-pack lifecycle;
+- single EGL Runtime transfer and Android event-thread rules;
+- memory/API-22 constraints, clean-checkout patcher requirements and test matrix;
+- exact current CI evidence and the target/device proof still absent.
+
+**Audit status:** source inventory, architecture, ABI contract, source-to-source
+replacement map and verification plan are closed for the pinned Horizon
+revision. The audit is now a complete technical handoff specification.
+
+**Replacement-code package status:** not complete. The eight implementation
+groups in §79.4 and §§80.2–80.8 still require actual production source,
+patchers and fixtures. A specification, ABI reader or source checker is not
+the implementation.
+
+**Gameplay migration status:** not complete. The native C++ renderer and
+shader checks pass, but the Rust Horizon cdylib ARMv7/API-22 link, full
+Frame submit/pass graph, single-owner Game integration and physical device
+acceptance have not passed. Keep the Loading → Game guard. Do not build or
+publish a playable APK as part of this audit.
+
