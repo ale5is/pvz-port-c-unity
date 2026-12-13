@@ -389,6 +389,14 @@ else:
     ):
         if marker not in rust_frame_view:
             blockers.append("Rust Frame v1 field-view lifetime guard is missing: " + marker)
+render_consumer_start = native_build.find("let native_frame_fields = self.renderer.validate_frame_v1")
+render_consumer_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", render_consumer_start)
+if render_consumer_start < 0 or render_consumer_end < 0 or render_consumer_end <= render_consumer_start:
+    blockers.append("Cannot isolate the post-validation native Frame v1 render transaction")
+else:
+    render_consumer = native_build[render_consumer_start:render_consumer_end]
+    if re.search(r"\bframe\.[A-Za-z_][A-Za-z0-9_]*", render_consumer):
+        blockers.append("Native render transaction still reads fields directly from the original Frame instead of Frame v1 views")
 validate_start = native_build.find("pub(crate) fn validate_frame_v1")
 validate_end = native_build.find("\n    pub(crate) fn initialize(", validate_start)
 if validate_start < 0 or validate_end < 0:
