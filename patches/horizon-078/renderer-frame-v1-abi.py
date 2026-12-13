@@ -335,10 +335,10 @@ fn validate_hud_arena(bytes: &[u8]) -> Result<(), FrameError> {{
     finite_f32s(&bytes[72..80])?;
     let (vertices_offset, vertices_count) = nested_ref(bytes, 0)?;
     let vertices = nested_bytes(bytes, vertices_offset, vertices_count, 36)?;
-    for vertex in vertices.chunks_exact(36) {
+    for vertex in vertices.chunks_exact(36) {{
         finite_f32s(&vertex[0..16])?;
         finite_f32s(&vertex[20..32])?;
-    }
+    }}
     let (patches_offset, patches_count) = nested_ref(bytes, 20)?;
     let patches = nested_bytes(bytes, patches_offset, patches_count, 24)?;
     for patch in patches.chunks_exact(24) {{
@@ -379,12 +379,12 @@ fn validate_clouds_arena(bytes: &[u8]) -> Result<(), FrameError> {{
         return Err(FrameError::InvalidCount);
     }}
     finite_f32s(&bytes[16..24])?;
-    for axis in 0..3 {
+    for axis in 0..3 {{
         let start = 24 + axis * 8;
-        if !f64::from_bits(u64::from_le_bytes(bytes[start..start + 8].try_into().unwrap())).is_finite() {
+        if !f64::from_bits(u64::from_le_bytes(bytes[start..start + 8].try_into().unwrap())).is_finite() {{
             return Err(FrameError::InvalidCount);
-        }
-    }
+        }}
+    }}
     if !f64::from_bits(u64::from_le_bytes(bytes[56..64].try_into().unwrap())).is_finite() {{
         return Err(FrameError::InvalidCount);
     }}
