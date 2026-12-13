@@ -66,9 +66,15 @@ def main() -> None:
             if offset < 0 or size <= 0 or offset + size > record["bytes"]:
                 raise SystemExit(f"{name}.{field[0]} exceeds its record bounds")
             ranges.append((offset, offset + size, field[0]))
-        for left, right in zip(sorted(ranges), sorted(ranges)[1:]):
-            if left[1] > right[0]:
-                raise SystemExit(f"{name} fields overlap: {left[2]} and {right[2]}")
+        cursor = 0
+        for start, end, field_name in sorted(ranges):
+            if start < cursor:
+                raise SystemExit(f"{name} fields overlap at {field_name}")
+            if start != cursor:
+                raise SystemExit(f"{name} has an undefined byte gap before {field_name}")
+            cursor = end
+        if cursor != record["bytes"]:
+            raise SystemExit(f"{name} layout ends at {cursor}, expected {record['bytes']}")
     if len(fields) != 71 or [f["id"] for f in fields] != list(range(1, 72)):
         raise SystemExit("wire schema must contain the contiguous 71 field IDs")
     if not {f["value_type"] for f in fields} <= set(SIZE):
