@@ -696,12 +696,13 @@ public:
         static_assert(std::is_trivially_copyable_v<T>, "Frame element must be trivially copyable");
         if (!output || !count) return false;
         const std::uint8_t* bytes = nullptr;
-        std::uint32_t stride = 0u;
-        if (!read_array_bytes(id, expected_value_type, &bytes, count, &stride) ||
-            stride != sizeof(T) || index >= *count || !bytes) return false;
+        std::uint32_t element_count = 0u, stride = 0u;
+        if (!read_array_bytes(id, expected_value_type, &bytes, &element_count, &stride) ||
+            stride != sizeof(T) || index >= element_count || !bytes) return false;
         const std::uint64_t offset = static_cast<std::uint64_t>(index) * stride;
         if (offset > std::numeric_limits<std::uint32_t>::max()) return false;
         std::memcpy(output, bytes + static_cast<std::uint32_t>(offset), sizeof(T));
+        *count = element_count;
         return true;
     }
 
