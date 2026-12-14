@@ -60,7 +60,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - name: Install host audio build headers for Rust contract tests
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
       - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
         run: python3 tools/check_android5_audit_closure.py
       - name: Verify exact pinned upstream Frame field names and Rust types
@@ -188,7 +188,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - name: Install host audio build headers for Rust source tests
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |
