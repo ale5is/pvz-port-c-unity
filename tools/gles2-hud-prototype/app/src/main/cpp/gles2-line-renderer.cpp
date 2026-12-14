@@ -184,7 +184,7 @@ private:
     GLint program_=0, array_buffer_=0, depth_func_=GL_LEQUAL;
     GLint blend_equation_rgb_=GL_FUNC_ADD, blend_equation_alpha_=GL_FUNC_ADD;
     GLint blend_src_rgb_=GL_ONE, blend_dst_rgb_=GL_ZERO, blend_src_alpha_=GL_ONE, blend_dst_alpha_=GL_ZERO;
-    GLboolean blend_=GL_FALSE, depth_=GL_FALSE, cull_=GL_FALSE, scissor_=GL_FALSE, polygon_offset_=GL_FALSE, stencil_=GL_FALSE;
+    GLboolean blend_=GL_FALSE, depth_=GL_FALSE, depth_mask_=GL_TRUE, cull_=GL_FALSE, scissor_=GL_FALSE, polygon_offset_=GL_FALSE, stencil_=GL_FALSE;
     GLboolean color_mask_[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     Attribute attributes_[5];
 };
@@ -273,7 +273,7 @@ bool Gles2LineRenderer::initialize() {
 bool Gles2LineRenderer::reserve(std::size_t line_count) {
     if (!check_owner("reserve")) return false;
     if (line_count > kMaxLineRecords) {
-        set_error("line count exceeds the GLES2 per-pass safety limit");
+        std::snprintf(error_, sizeof(error_), "line count exceeds the GLES2 per-pass safety limit");
         return false;
     }
     if (line_count > std::numeric_limits<std::size_t>::max() / 54u ||
@@ -301,7 +301,7 @@ bool Gles2LineRenderer::draw(const float* lines, std::size_t line_count, const f
     error_[0] = '\0';
     if (line_count == 0) return true;
     if (line_count > kMaxLineRecords) {
-        set_error("line count exceeds the GLES2 per-pass safety limit");
+        std::snprintf(error_, sizeof(error_), "line count exceeds the GLES2 per-pass safety limit");
         return false;
     }
     if (!program_ || !vbo_ || (line_count && !lines) || !mvp || !fog_color || !fog_range ||
