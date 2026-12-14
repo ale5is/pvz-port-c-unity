@@ -186,7 +186,8 @@ pub mod gfx {
         (root / "Cargo.toml").write_text(
             "[package]\nname = \"frame-v1-abi-fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n"
             "[lib]\npath = \"crates/horizon-client-render/src/lib.rs\"\n\n"
-            "[dev-dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nsha2 = \"0.10.9\"\n",
+            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\n\n"
+            "[dev-dependencies]\nsha2 = \"0.10.9\"\n",
             encoding="utf-8",
         )
 
