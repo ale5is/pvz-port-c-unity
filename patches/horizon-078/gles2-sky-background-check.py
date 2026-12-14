@@ -94,7 +94,8 @@ def check_sources(upstream):
     require("ensure_sky_initialized()?" in patcher and "begin_frame(generation, frame_clear)?" in patcher,
             "shader preparation must precede frame clear")
     require("draw_sky_background(" in patcher
-            and "still rejects sky occlusion, the dark disc and night stars" in patcher,
+            and "skips sky/celestial passes when sky_blocked" in patcher
+            and "dark disc and night stars" in patcher,
             "daytime sky background must retain fail-closed handling for unsupported sky variants")
 
 def make_fixture(root):
@@ -116,8 +117,8 @@ def make_fixture(root):
     runtime = '''impl Runtime {
     pub(crate) fn render_terrain_and_hud(
         let unsupported = if frame.title {
-        } else if frame.sky_blocked || frame.dark_disc {
-            Some("sky occlusion or the dark disc")
+        } else if frame.dark_disc {
+            Some("the dark disc")
         } else {
             None
         };
@@ -125,8 +126,12 @@ def make_fixture(root):
         let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
         let resolved_frame_fog = native_frame_fog(frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog, frame_sky.fog_color, frame_distance);
         let native_fog_color = resolved_frame_fog.color;
+        let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
-        if !frame_celestial.is_empty() {
+        if frame_end_sky && !frame_sky_blocked {
+            self.draw_end_sky(uv, &native_mvp)?;
+        }
+        if !frame_sky_blocked && !frame_celestial.is_empty() {
             self.renderer.draw_celestial_batch(&frame_celestial, &native_mvp, &[0.0; 3], false)?;
         }
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
@@ -151,17 +156,20 @@ def check_fixture():
         clear = runtime.index("self.begin_frame(generation, frame_clear)?")
         draw = runtime.index("self.renderer.draw_sky_background(")
         celestial = runtime.index("self.renderer.draw_celestial_batch(")
+        end_sky = runtime.index("self.draw_end_sky(")
         terrain = runtime.index("self.draw_sections(")
         prepare = runtime.index("self.renderer.ensure_sky_initialized()?")
-        gate = runtime.index("frame.sky_blocked || frame.dark_disc")
-        require(gate < prepare < clear < draw < celestial < terrain,
-                "daytime sky background and celestial bodies must precede terrain")
+        gate = runtime.index("frame.dark_disc")
+        require(gate < prepare < clear < draw < end_sky < celestial < terrain,
+                "daytime sky background, End sky and celestial bodies must precede terrain")
         invalid = runtime.index("Vanilla GLES2 sky inputs are invalid")
         require(invalid < clear, "invalid sky inputs must fail before the back buffer is cleared")
         for marker in ("decode_frame_v1_bool32(native_frame_fields.field(21)",
                        "decode_frame_v1_bool32(native_frame_fields.field(22)",
                        "decode_frame_v1_bool32(native_frame_fields.field(28)",
                        "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky",
+                       "if frame_end_sky && !frame_sky_blocked",
+                       "if !frame_sky_blocked && !frame_celestial.is_empty()",
                        "gles2_sunrise_fan_normals", "frame_view.view.inverse()",
                        "let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
                        "let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",

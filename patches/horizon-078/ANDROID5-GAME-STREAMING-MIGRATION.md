@@ -183,7 +183,8 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
   ring without locks or callback-time allocations.
 - `gles2-sky-background.py` installs the vanilla sky-background shader and
   enables daytime Overworld sky/sun/moon through the shared celestial shader.
-  Sky occlusion, dark disc, night stars, clouds and lightning remain fail-closed.
+  Sky-blocked frames suppress the sky/celestial passes; dark disc, night stars,
+  clouds and lightning remain fail-closed.
 
 The generated `Loading -> Game` handoff is still deliberately rejected before
 consuming Loading state: `Runtime` does not yet implement the complete

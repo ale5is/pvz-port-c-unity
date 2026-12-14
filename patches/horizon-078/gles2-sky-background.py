@@ -114,7 +114,8 @@ helper = Path(__file__).with_name("gles2-sky-fan-helper.rs").read_text(encoding=
 rt = runtime.read_text(encoding="utf-8")
 rt = once(rt, 'impl Runtime {\n', helper + 'impl Runtime {\n', "sunrise fan helper")
 # The background and sunrise pass supports daytime Overworld frames. The
-# generated Runtime still rejects sky occlusion, the dark disc and night stars.
+# generated Runtime skips sky/celestial passes when sky_blocked and still rejects
+# the dark disc and night stars.
 rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
           '        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;\n        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n        let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;\n', "sky flags")
 rt = once(rt, '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n',

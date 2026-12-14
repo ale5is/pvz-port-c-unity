@@ -466,7 +466,7 @@ def main() -> None:
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_celestial.is_empty()",
+        "if !frame_sky_blocked && !frame_celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",

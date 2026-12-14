@@ -460,7 +460,7 @@ else:
         "self.renderer.ensure_hud_initialized(hud)?",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
-        "let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
+        "let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
@@ -2130,7 +2130,7 @@ else:
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_celestial.is_empty()",
+        "if !frame_sky_blocked && !frame_celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
@@ -2295,6 +2295,7 @@ else:
         "frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",
         "let native_fog_color = resolved_frame_fog.color;",
         "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;",
+        "let frame_clear = if frame_end_sky && !frame_sky_blocked",
         "self.renderer.ensure_sky_initialized()?",
         "self.renderer.draw_sky_background(",
     )
@@ -2304,10 +2305,11 @@ else:
     sky_init_at = egl.find("self.renderer.ensure_sky_initialized()?")
     sky_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     sky_draw_at = egl.find("self.renderer.draw_sky_background(")
+    sky_end_at = egl.find("self.draw_end_sky(", sky_draw_at + len("self.renderer.draw_sky_background("))
     sky_celestial_at = egl.find("self.renderer.draw_celestial_batch(", sky_draw_at + len("self.renderer.draw_sky_background("))
     sky_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
-    if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_celestial_at < sky_terrain_at):
-        blockers.append("Daytime sky background and celestial bodies must draw after clear and before opaque terrain")
+    if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_end_at < sky_celestial_at < sky_terrain_at):
+        blockers.append("Sky background, End dome and celestial bodies must draw after clear and before opaque terrain")
     sky_cpp_contract = (
         "GL_FRAGMENT_PRECISION_HIGH",
         "GL_MAX_FRAGMENT_UNIFORM_VECTORS",
@@ -2331,10 +2333,12 @@ else:
         blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
     if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
-    if "frame.sky_blocked || frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
-        blockers.append("Sky occlusion, dark-disc and night stars must remain fail-closed")
-    if "if !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
+    if "frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
+        blockers.append("Dark-disc and night stars must remain fail-closed")
+    if "if !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
         blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
+    if "if frame_end_sky && !frame_sky_blocked" not in native_build:
+        blockers.append("Sky-blocked frames must suppress the End sky dome")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)

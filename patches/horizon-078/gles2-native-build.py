@@ -3238,8 +3238,8 @@ impl Runtime {
             Some("an End sky sprite without the End sky flag")
         } else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty() {
             Some("End flash geometry without the resident End sky sprite")
-        } else if frame.sky_blocked || frame.dark_disc {
-            Some("sky occlusion or the dark disc")
+        } else if frame.dark_disc {
+            Some("the dark disc")
         } else if frame.cave_culling {
             Some("the chunk visibility graph and cave-occlusion traversal")
         } else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0 {
@@ -3535,10 +3535,10 @@ impl Runtime {
         // Upload the frame's existing lightmap before clear as weather samples it
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
-        let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
+        let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         let relative_origin = [0.0f32; 3];
-        if frame_end_sky {
+        if frame_end_sky && !frame_sky_blocked {
             if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, &native_mvp)?;
             }
@@ -3547,7 +3547,7 @@ impl Runtime {
         // stars/dark-disc. The same validated overlay-2 path handles the
         // Overworld sun/moon and the End flash; night stars/dark-disc remain
         // rejected by preflight until their ordered passes are available.
-        if !frame_celestial.is_empty() {
+        if !frame_sky_blocked && !frame_celestial.is_empty() {
             super::gles2_native::copy_entity_vertices_into(
                 &frame_celestial, &[], &mut self.entity_scratch,
             )?;
