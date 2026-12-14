@@ -6,6 +6,9 @@ struct Gles2GameBackend {
     gamma: f32,
     fullbright: bool,
     animated_textures: bool,
+    sprite_size: u32,
+    sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,
+    sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>,
 }
 
 #[cfg(target_os = "android")]
@@ -22,7 +25,111 @@ impl Gles2GameBackend {
             gamma: 0.0,
             fullbright: false,
             animated_textures: true,
+            sprite_size: 0,
+            sprite_animations: Vec::new(),
+            sprite_animation_states: Vec::new(),
         }
+    }
+
+    /// Install the block atlas and a placeholder lightmap before the first
+    /// world frame. The frame path replaces the lightmap from its live Sky,
+    /// gamma, darkness and vision inputs before clearing the framebuffer.
+    pub(crate) fn initialize_world_assets(
+        &mut self,
+        pack: &PackResources,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        const INITIAL_LIGHTMAP: [u8; 16 * 16 * 4] = [0; 16 * 16 * 4];
+        let sprite_size = i32::try_from(pack.render.sprite_size).map_err(|_| {
+            horizon_render_api::RenderBackendError::new(
+                "Native GLES2 sprite size exceeds the signed GL dimension range",
+            )
+        })?;
+        let layers = usize::try_from(pack.render.texture_layers).map_err(|_| {
+            horizon_render_api::RenderBackendError::new(
+                "Native GLES2 sprite layer count exceeds usize",
+            )
+        })?;
+        let generation = self.runtime.window_generation();
+        self.runtime
+            .initialize(
+                generation,
+                &pack.render.pixels,
+                layers,
+                sprite_size,
+                &INITIAL_LIGHTMAP,
+                16,
+                16,
+                32768.0,
+            )
+            .map_err(horizon_render_api::RenderBackendError::new)?;
+        self.sprite_size = pack.render.sprite_size;
+        self.sprite_animations.clone_from(&pack.render.animations);
+        self.sprite_animation_states.clear();
+        self.sprite_animation_states.resize(self.sprite_animations.len(), None);
+        Ok(())
+    }
+
+    /// Match WGPU's active-layer animation policy and integer interpolation.
+    /// Update only after the native texture upload succeeds so a failed GL
+    /// transfer is retried on the next Game frame.
+    fn animate_block_textures(
+        &mut self,
+        tick: u64,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let active_layers = self.runtime.active_animated_layers();
+        let sprite_size = self.sprite_size;
+        let runtime = &mut self.runtime;
+        let animations = &self.sprite_animations;
+        let states = &mut self.sprite_animation_states;
+        for (animation, shown) in animations.iter().zip(states.iter_mut()) {
+            if active_layers.binary_search(&animation.layer).is_err() {
+                continue;
+            }
+            let blend = animation.blend(tick);
+            if *shown == Some(blend) {
+                continue;
+            }
+            if blend.frame >= animation.frame_count()
+                || blend.next >= animation.frame_count()
+                || blend.millis > 1000
+                || sprite_size == 0
+            {
+                return Err(horizon_render_api::RenderBackendError::new(
+                    "Native GLES2 sprite animation produced an invalid frame blend or atlas size",
+                ));
+            }
+            let mut pixels = animation.resized_pixels(blend.frame, sprite_size, sprite_size);
+            let expected = usize::try_from(sprite_size)
+                .ok()
+                .and_then(|edge| edge.checked_mul(edge))
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or_else(|| horizon_render_api::RenderBackendError::new(
+                    "Native GLES2 animated sprite dimensions overflow",
+                ))?;
+            if pixels.len() != expected {
+                return Err(horizon_render_api::RenderBackendError::new(
+                    "Native GLES2 animated sprite frame does not match the block atlas layer size",
+                ));
+            }
+            if blend.millis != 0 {
+                let next = animation.resized_pixels(blend.next, sprite_size, sprite_size);
+                if next.len() != pixels.len() {
+                    return Err(horizon_render_api::RenderBackendError::new(
+                        "Native GLES2 interpolated sprite frames have different dimensions",
+                    ));
+                }
+                for (current, next) in pixels.iter_mut().zip(next) {
+                    *current = ((u32::from(*current) * (1000 - blend.millis)
+                        + u32::from(next) * blend.millis + 500) / 1000) as u8;
+                }
+            }
+            let generation = runtime.window_generation();
+            runtime
+                .update_atlas_layer(generation, animation.layer, &pixels)
+                .map_err(horizon_render_api::RenderBackendError::new)?;
+            *shown = Some(blend);
+        }
+        Ok(())
     }
 }
 
@@ -352,6 +459,9 @@ impl GameRendererBackend for Gles2GameBackend {
         fullbright: bool,
         framebuffer_size: [u32; 2],
     ) -> Result<bool, horizon_render_api::RenderBackendError> {
+        if self.animated_textures {
+            self.animate_block_textures(frame.ticks)?;
+        }
         self.runtime
             .render_game_frame(
                 frame,

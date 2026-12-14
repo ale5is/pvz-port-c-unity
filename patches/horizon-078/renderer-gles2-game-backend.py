@@ -98,6 +98,14 @@ game_source = once(
 game.write_text(game_source, encoding="utf-8")
 
 egl_source = egl.read_text(encoding="utf-8")
+for marker in (
+    "pub(crate) fn active_animated_layers(&self) -> Vec<u32>",
+    "section.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "tile.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "retiring_lods.values()",
+):
+    if marker not in egl_source:
+        raise SystemExit("GLES2 Runtime sprite-animation residency support is missing " + marker)
 egl_source = once(
     egl_source,
     "impl Drop for Runtime {",
@@ -147,6 +155,21 @@ for marker in (
     "fn set_detailed_gpu_timing(&mut self, _enabled: bool)",
     "fn apply_ui_settings(",
     "self.animated_textures,",
+    "pub(crate) fn initialize_world_assets(",
+    "&pack.render.pixels,",
+    "&INITIAL_LIGHTMAP,",
+    "32768.0,",
+    "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
+    "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>",
+    "self.sprite_animations.clone_from(&pack.render.animations);",
+    "self.runtime.active_animated_layers()",
+    "animation.blend(tick)",
+    "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
+    ".update_atlas_layer(generation, animation.layer, &pixels)",
+    "active_layers.binary_search(&animation.layer)",
+    "u32::from(*current) * (1000 - blend.millis)",
+    "u32::from(next) * blend.millis + 500) / 1000",
+    "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
     "gamma: f32,",
     "fullbright: bool,",
     "animated_textures: bool,",

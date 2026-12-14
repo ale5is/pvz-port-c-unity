@@ -174,6 +174,21 @@ upscaling and HDR. HDR calibration crosses the object boundary as a neutral
 `(step, nits, band)` tuple. Game options obtains framebuffer dimensions through
 `screen_size`; it no longer reads WGPU config fields. Every Game frame passes
 the current gamma and fullbright values alongside its borrowed Frame and HUD.
+`Gles2GameBackend::initialize_world_assets` now stages the live
+`PackResources.render` atlas pixels, layer count and sprite size into Runtime
+before its first world frame. It supplies a zeroed 16×16 lightmap only as an
+initial allocation; the first frame replaces it from the live sky, gamma,
+darkness and vision inputs before clearing the back buffer. The UV fixed-point
+scale matches the native bridge's established `32768.0` contract.
+The same handoff retains the resource pack's `SpriteAnimation` clips. Runtime
+keeps each resident section and LOD mesh's `sprite_layers` in its bounded EGL
+recovery cache; Game updates only animated layers referenced by resident or
+fading meshes. Each changed clip uses Horizon's `FrameBlend`, nearest-resamples
+the two source frames to the atlas layer size, applies the upstream rounded
+integer 0..1000 interpolation, then commits the shown state only after the
+owner-thread GL upload succeeds. Animated layer pixels are retained with the
+other atlas recovery data, so context recreation restores the exact current
+frame. The live setting gates block animation updates.
 
 The native LOD cutout patcher is applied after the GLES2 Game wrapper exists,
 because it adds the fallible `queue_lods` override to that generated adapter.

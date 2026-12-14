@@ -53,7 +53,24 @@ impl GameRendererBackend for Renderer {
 }
 let _ = (self.settings.gamma, self.settings.extras.fullbright,);
 """, encoding="utf-8")
-        egl.write_text("impl Drop for Runtime {\n}\n", encoding="utf-8")
+        egl.write_text("""impl Runtime {
+    pub(crate) fn active_animated_layers(&self) -> Vec<u32> {
+        let mut layers = Vec::new();
+        for section in self.cached_sections.values() {
+            layers.extend(section.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        for tile in self.cached_lods.values() {
+            layers.extend(tile.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        for (tile, _) in self.retiring_lods.values() {
+            layers.extend(tile.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        layers
+    }
+}
+impl Drop for Runtime {
+}
+""", encoding="utf-8")
         gfx.write_text("/// Vanilla's `Projection`:\n", encoding="utf-8")
         backend.write_text("""impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Gles2GameBackend {}
 impl GameRendererBackend for Gles2GameBackend {
@@ -96,6 +113,21 @@ impl GameRendererBackend for Gles2GameBackend {
             "fn window_generation(&self)",
             ".resume(generation, &self.window)",
             ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,",
+            "pub(crate) fn initialize_world_assets(",
+            "&pack.render.pixels,",
+            "&INITIAL_LIGHTMAP,",
+            "32768.0,",
+            "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
+            "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>",
+            "self.sprite_animations.clone_from(&pack.render.animations);",
+            "self.runtime.active_animated_layers()",
+            "animation.blend(tick)",
+            "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
+            ".update_atlas_layer(generation, animation.layer, &pixels)",
+            "active_layers.binary_search(&animation.layer)",
+            "u32::from(*current) * (1000 - blend.millis)",
+            "u32::from(next) * blend.millis + 500) / 1000",
+            "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
             "drawn_sections: None,",
             "last_encode_ns: 0,",
         ):

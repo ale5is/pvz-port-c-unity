@@ -72,6 +72,8 @@ jobs:
           python3 -m py_compile \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
+            patches/horizon-078/gles2-native-stream-adapter.py \
+            patches/horizon-078/gles2-native-lod-queue.py \
             patches/horizon-078/game-stream-upload-drain.py \
             patches/horizon-078/gles2-stars.py \
             patches/horizon-078/gles2-stars-check.py \

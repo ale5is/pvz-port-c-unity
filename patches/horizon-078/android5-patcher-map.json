@@ -96,7 +96,7 @@
       "depends_on": [
         "gles2-egl-diagnostics.py"
       ],
-      "reason": "Copies native EGL/GLES2 sources, including Frame v1 outline/debug, rain/snow weather and shared Overworld/End celestial rendering, into the generated Android cdylib and emits the Rust Runtime wrapper; night sky, other world passes and Game handoff remain partial and guarded."
+      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -503,7 +503,7 @@
         "game-stream-upload-drain.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Extends the installed GLES2 GameRendererBackend queue path with upstream WGPU cutout-column visibility and section retirement: queue admission precedes staging, Runtime commits after bounded uploads, retains covered sections, fades released sections for 600 ms and restores state after EGL context recovery."
+      "reason": "Extends the installed GLES2 GameRendererBackend queue path with upstream WGPU cutout-column visibility and section retirement: queue admission precedes staging, Runtime commits after bounded uploads, retains covered sections, fades released sections for 600 ms and restores state after EGL context recovery. Sprite-layer metadata remains part of the retained LOD allocation."
     },
     {
       "file": "check_android5_gles2_lod_cutout.py",
@@ -529,9 +529,11 @@
         "renderer-loading-gles2.py",
         "renderer-game-object.py",
         "renderer-metrics-api.py",
+        "gles2-native-stream-adapter.py",
+        "gles2-native-lod-queue.py",
         "gles2-stars.py"
       ],
-      "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle, native terrain and LOD operations. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
+      "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle and native terrain/LOD operations. It stages PackResources block atlas assets and updates only active changed SpriteAnimation layers with Horizon's integer interpolation, committing state after successful GL uploads. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
     },
     {
       "file": "test_android5_gles2_game_backend_patcher.py",

@@ -1257,6 +1257,21 @@ loading_game_backend = read_repo("patches/horizon-078/renderer-loading-gles2.py"
 lod_backend_checker = read_repo("tools/check_android5_lod_backend.py")
 cutout_patcher = read_repo("patches/horizon-078/gles2-native-lod-cutout.py")
 cutout_checker = read_repo("tools/check_android5_gles2_lod_cutout.py")
+game_backend_template = read_repo("patches/horizon-078/game/gles2_game_backend.rs")
+for marker in (
+    "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
+    "self.sprite_animations.clone_from(&pack.render.animations);",
+    "self.runtime.active_animated_layers()",
+    "animation.blend(tick)",
+    "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
+    ".update_atlas_layer(generation, animation.layer, &pixels)",
+    "active_layers.binary_search(&animation.layer)",
+    "u32::from(*current) * (1000 - blend.millis)",
+    "u32::from(next) * blend.millis + 500) / 1000",
+    "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
+):
+    if marker not in game_backend_template:
+        blockers.append("GLES2 Game backend is missing block-sprite animation support: " + marker)
 for marker in (
     "fn queue_native_lods(",
     "Native LOD backend must preserve cutout-column residency",
@@ -1413,6 +1428,15 @@ for marker in (
     "detail_sections: u32",
     "detail_columns: std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>",
     "detail_revision: u64",
+    "sprite_layers: Vec<u16>",
+    "fn active_animated_layers(&self) -> Vec<u32>",
+    "section.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "tile.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "retiring_lods.values()",
+    "fn section_recovery_size(solid: usize, translucent: usize, ranges: usize, sprite_layers: usize)",
+    "fn lod_recovery_size(solid: usize, translucent: usize, sprite_layers: usize)",
+    "mesh.sprite_layers.len()",
+    "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
 ):
     if marker not in egl:
         blockers.append("Runtime native streaming adapter is missing " + marker)
@@ -1934,10 +1958,11 @@ else:
         "self.ensure_window_generation(generation)?",
         "self.ensure_surface_attached()?",
         "visible_solid_ranges(&mesh.sides, eye_in_section)?",
-        "self.check_section_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), ranges.len())?",
+        "self.check_section_cache_budget(\n            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(), mesh.sprite_layers.len(),\n        )?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
-        "self.upload_section(generation, key, solid, translucent, ranges)",
+        "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers)",
+        "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
     ):
         if marker not in section_upload:
             blockers.append("Horizon section staging is missing " + marker)
@@ -1952,10 +1977,11 @@ if lod_upload_start < 0 or lod_upload_end < 0:
 else:
     lod_upload = egl[lod_upload_start:lod_upload_end]
     for marker in (
-        "self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len())?",
+        "self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), mesh.sprite_layers.len())?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
-        "self.upload_lod(generation, key, solid, translucent)",
+        "self.upload_lod(generation, key, solid, translucent, sprite_layers)",
+        "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
     ):
         if marker not in lod_upload:
             blockers.append("Horizon LOD staging is missing " + marker)
@@ -1988,9 +2014,11 @@ for marker in (
     "section.solid.capacity()",
     "section.translucent.capacity()",
     "section.ranges.capacity()",
+    "section.sprite_layers.capacity()",
     "fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize>",
     "tile.solid.capacity()",
     "tile.translucent.capacity()",
+    "tile.sprite_layers.capacity()",
     "fn section_budget_counts_reserved_capacity_not_only_length()",
     "fn lod_budget_counts_reserved_capacity_not_only_length()",
     "fn terrain_recovery_size_rejects_integer_overflow()",

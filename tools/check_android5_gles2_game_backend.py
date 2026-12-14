@@ -19,7 +19,6 @@ required = (
     (game, "self.settings.extras.fullbright", "live fullbright setting"),
     (game, "fn screen_size(&self) -> [u32; 2];", "backend screen-size method"),
     (game, "fn camera_frustum(", "shared CPU camera-frustum method"),
-    (game, "fn camera_frustum(", "shared CPU camera-frustum method"),
     (game, "fn display_changed(&mut self) -> bool;", "backend display-change method"),
     (game, "fn wants_water_plane(&self) -> bool;", "backend water-plane capability"),
     (game, "fn set_pass_timing(&mut self, on: bool);", "backend pass-timing method"),
@@ -48,6 +47,22 @@ required = (
     (backend, "fn has_cached_menu_blur(&self, _radius: f32) -> bool", "native menu blur cache query"),
     (backend, "fn set_detailed_gpu_timing(&mut self, _enabled: bool)", "native detailed timing control"),
     (backend, "fn apply_ui_settings(", "native UI settings hook"),
+    (backend, "pub(crate) fn initialize_world_assets(", "native world atlas initialization"),
+    (backend, "&pack.render.pixels,", "live block atlas pixel handoff"),
+    (backend, "pack.render.texture_layers", "live block atlas layer count"),
+    (backend, "&INITIAL_LIGHTMAP,", "initial lightmap for pre-frame Runtime setup"),
+    (backend, "32768.0,", "native terrain UV fixed-point scale"),
+    (backend, "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,", "retained block sprite animation metadata"),
+    (backend, "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>", "committed block animation states"),
+    (backend, "self.sprite_animations.clone_from(&pack.render.animations);", "loaded resource-pack animation handoff"),
+    (backend, "self.runtime.active_animated_layers()", "active terrain/LOD animation filtering"),
+    (backend, "animation.blend(tick)", "upstream sprite animation clock"),
+    (backend, "animation.resized_pixels(blend.frame, sprite_size, sprite_size)", "native sprite frame resampling"),
+    (backend, ".update_atlas_layer(generation, animation.layer, &pixels)", "owner-thread animated atlas upload"),
+    (backend, "active_layers.binary_search(&animation.layer)", "resident-layer animation filtering"),
+    (backend, "u32::from(*current) * (1000 - blend.millis)", "vanilla integer interpolation weight"),
+    (backend, "u32::from(next) * blend.millis + 500) / 1000", "vanilla rounded sprite interpolation"),
+    (backend, "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }", "live animated-texture setting dispatch"),
     (backend, ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,", "native Game frame dispatch"),
     (runtime_adapter, "horizon_client_render::hud::HudBatch", "correct HUD batch type"),
     (runtime_adapter, "gamma: f32,", "live gamma argument"),
@@ -74,6 +89,19 @@ if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native LOD operations")
+for marker in (
+    "pub(crate) fn active_animated_layers(&self) -> Vec<u32>",
+    "section.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "tile.sprite_layers.iter().map(|&layer| u32::from(layer))",
+    "retiring_lods.values()",
+    "sprite_layers: Vec<u16>",
+    "fn section_recovery_size(solid: usize, translucent: usize, ranges: usize, sprite_layers: usize)",
+    "fn lod_recovery_size(solid: usize, translucent: usize, sprite_layers: usize)",
+    "mesh.sprite_layers.len()",
+    "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
+):
+    if marker not in egl:
+        raise SystemExit("GLES2 Runtime does not retain active sprite animation layers: " + marker)
 gfx = (root / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
 if "pub fn camera_frustum_for_screen(" not in gfx:
     raise SystemExit("WGPU/GLES2 shared CPU camera-frustum helper is missing")

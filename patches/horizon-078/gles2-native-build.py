@@ -2141,11 +2141,13 @@ struct CachedSection {
     solid: Vec<super::gles2_native::HorizonTerrainVertex>,
     translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
     ranges: Vec<u32>,
+    sprite_layers: Vec<u16>,
 }
 
 struct CachedLod {
     solid: Vec<super::gles2_native::HorizonTerrainVertex>,
     translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
+    sprite_layers: Vec<u16>,
 }
 
 const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
@@ -2242,25 +2244,30 @@ fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
     )
 }
 
-fn section_recovery_size(solid: usize, translucent: usize, ranges: usize) -> Option<usize> {
+fn section_recovery_size(solid: usize, translucent: usize, ranges: usize, sprite_layers: usize) -> Option<usize> {
     solid.checked_add(translucent)?
         .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
-        .checked_add(ranges.checked_mul(std::mem::size_of::<u32>())?)
+        .checked_add(ranges.checked_mul(std::mem::size_of::<u32>())?)?
+        .checked_add(sprite_layers.checked_mul(std::mem::size_of::<u16>())?)
 }
 
 fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
     // Account allocator-reserved storage, not only initialized elements.
-    section_recovery_size(section.solid.capacity(), section.translucent.capacity(), section.ranges.capacity())
+    section_recovery_size(
+        section.solid.capacity(), section.translucent.capacity(),
+        section.ranges.capacity(), section.sprite_layers.capacity(),
+    )
 }
 
-fn lod_recovery_size(solid: usize, translucent: usize) -> Option<usize> {
+fn lod_recovery_size(solid: usize, translucent: usize, sprite_layers: usize) -> Option<usize> {
     solid.checked_add(translucent)?
         .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())
+        .and_then(|bytes| bytes.checked_add(sprite_layers.checked_mul(std::mem::size_of::<u16>())?))
 }
 
 fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
     // Vec capacity is the actual retained allocation and may exceed its length.
-    lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity())
+    lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity(), tile.sprite_layers.capacity())
 }
 
 #[cfg(test)]
@@ -2275,6 +2282,7 @@ mod terrain_recovery_cache_tests {
             solid: Vec::with_capacity(17),
             translucent: Vec::with_capacity(9),
             ranges: Vec::with_capacity(5),
+            sprite_layers: Vec::with_capacity(7),
         };
         assert_eq!(
             section_recovery_bytes(&section),
@@ -2282,6 +2290,7 @@ mod terrain_recovery_cache_tests {
                 section.solid.capacity(),
                 section.translucent.capacity(),
                 section.ranges.capacity(),
+                section.sprite_layers.capacity(),
             ),
         );
         assert_eq!(section.solid.len(), 0);
@@ -2293,10 +2302,11 @@ mod terrain_recovery_cache_tests {
         let tile = CachedLod {
             solid: Vec::with_capacity(13),
             translucent: Vec::with_capacity(7),
+            sprite_layers: Vec::with_capacity(3),
         };
         assert_eq!(
             lod_recovery_bytes(&tile),
-            lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity()),
+            lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity(), tile.sprite_layers.capacity()),
         );
         assert_eq!(tile.solid.len(), 0);
         assert!(lod_recovery_bytes(&tile).unwrap() > 0);
@@ -2304,9 +2314,10 @@ mod terrain_recovery_cache_tests {
 
     #[test]
     fn terrain_recovery_size_rejects_integer_overflow() {
-        assert!(section_recovery_size(usize::MAX, 1, 0).is_none());
-        assert!(lod_recovery_size(usize::MAX, 1).is_none());
-        assert!(section_recovery_size(0, 0, usize::MAX).is_none());
+        assert!(section_recovery_size(usize::MAX, 1, 0, 0).is_none());
+        assert!(lod_recovery_size(usize::MAX, 1, 0).is_none());
+        assert!(section_recovery_size(0, 0, usize::MAX, 0).is_none());
+        assert!(section_recovery_size(0, 0, 0, usize::MAX).is_none());
     }
 }
 
@@ -2740,11 +2751,29 @@ impl Runtime {
         self.initialized
     }
 
+    /// Animated atlas layers referenced by resident sections, active far tiles,
+    /// or LOD tiles retained during their leave/fade transition.
+    pub(crate) fn active_animated_layers(&self) -> Vec<u32> {
+        let mut layers = Vec::new();
+        for section in self.cached_sections.values() {
+            layers.extend(section.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        for tile in self.cached_lods.values() {
+            layers.extend(tile.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        for (tile, _) in self.retiring_lods.values() {
+            layers.extend(tile.sprite_layers.iter().map(|&layer| u32::from(layer)));
+        }
+        layers.sort_unstable();
+        layers.dedup();
+        layers
+    }
+
     /// Reject oversized meshes before allocating duplicate CPU staging buffers.
     fn check_section_cache_budget(
-        &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize,
+        &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize, sprite_layers: usize,
     ) -> Result<(), String> {
-        let replacement = section_recovery_size(solid, translucent, ranges)
+        let replacement = section_recovery_size(solid, translucent, ranges, sprite_layers)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
         let previous = match self.cached_sections.get(&key) {
             Some(section) => section_recovery_bytes(section)
@@ -2765,9 +2794,9 @@ impl Runtime {
     }
 
     fn check_lod_cache_budget(
-        &self, key: [i32; 3], solid: usize, translucent: usize,
+        &self, key: [i32; 3], solid: usize, translucent: usize, sprite_layers: usize,
     ) -> Result<(), String> {
-        let replacement = lod_recovery_size(solid, translucent)
+        let replacement = lod_recovery_size(solid, translucent, sprite_layers)
             .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?;
         let cached = match self.cached_lods.get(&key) {
             Some(tile) => lod_recovery_bytes(tile)
@@ -2820,10 +2849,16 @@ impl Runtime {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
-        self.check_section_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), ranges.len())?;
+        self.check_section_cache_budget(
+            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(), mesh.sprite_layers.len(),
+        )?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
-        self.upload_section(generation, key, solid, translucent, ranges)
+        let mut sprite_layers = Vec::new();
+        sprite_layers.try_reserve_exact(mesh.sprite_layers.len())
+            .map_err(|_| "Not enough memory to retain section sprite-layer metadata".to_owned())?;
+        sprite_layers.extend_from_slice(&mesh.sprite_layers);
+        self.upload_section(generation, key, solid, translucent, ranges, sprite_layers)
     }
 
     /// Upload owned CPU staging buffers and retain those same allocations for
@@ -2834,11 +2869,12 @@ impl Runtime {
         solid: Vec<super::gles2_native::HorizonTerrainVertex>,
         translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
         ranges: Vec<u32>,
+        sprite_layers: Vec<u16>,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
-        let replacement = CachedSection { solid, translucent, ranges };
+        let replacement = CachedSection { solid, translucent, ranges, sprite_layers };
         let replacement_bytes = section_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
         let previous_bytes = match self.cached_sections.get(&key) {
@@ -2878,10 +2914,14 @@ impl Runtime {
                 expected_detail_revision, self.detail_revision,
             ));
         }
-        self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len())?;
+        self.check_lod_cache_budget(key, mesh.solid.len(), mesh.translucent.len(), mesh.sprite_layers.len())?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
-        self.upload_lod(generation, key, solid, translucent)
+        let mut sprite_layers = Vec::new();
+        sprite_layers.try_reserve_exact(mesh.sprite_layers.len())
+            .map_err(|_| "Not enough memory to retain LOD sprite-layer metadata".to_owned())?;
+        sprite_layers.extend_from_slice(&mesh.sprite_layers);
+        self.upload_lod(generation, key, solid, translucent, sprite_layers)
     }
 
     /// Stage and retain far meshes separately from near sections so EGL context
@@ -2890,6 +2930,7 @@ impl Runtime {
         &mut self, generation: WindowGeneration, key: [i32; 3],
         solid: Vec<super::gles2_native::HorizonTerrainVertex>,
         translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
+        sprite_layers: Vec<u16>,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
@@ -2899,7 +2940,7 @@ impl Runtime {
         if !(0..=22).contains(&key[2]) {
             return Err("Horizon LOD level must be between 0 and 22".to_owned());
         }
-        let replacement = CachedLod { solid, translucent };
+        let replacement = CachedLod { solid, translucent, sprite_layers };
         let replacement_bytes = lod_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?;
         let previous_cached_bytes = match self.cached_lods.get(&key) {

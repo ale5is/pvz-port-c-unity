@@ -468,7 +468,7 @@
       "id": "egl-single-owner-game-handoff",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Game now owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface, options/HDR/framebuffer calls are backend-dispatched, and the GLES2 Frame/HUD adapter plus Runtime LOD operations are generated. Loading::finish still keeps the world handoff fail-closed until the complete Game pass graph and world/HUD asset initialization are proven.",
+      "blocker": "Game owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface, options/HDR/framebuffer calls are backend-dispatched, and the GLES2 Frame/HUD adapter plus Runtime LOD operations are generated. Gles2GameBackend initializes the PackResources block atlas and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and Game uploads only active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. Loading::finish still keeps the world handoff fail-closed until this initializer is wired to the loaded pack and GUI, the remaining HUD/world assets are staged, and the complete Game pass graph is implemented.",
       "evidence": [
         "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
         "patches/horizon-078/renderer-loading-gles2.py",
@@ -481,7 +481,8 @@
         "patches/horizon-078/game/gles2_game_backend.rs",
         "patches/horizon-078/game/gles2_game_runtime_adapter.rs",
         "tools/check_android5_gles2_game_backend.py",
-        "tools/test_android5_gles2_game_backend_patcher.py"
+        "tools/test_android5_gles2_game_backend_patcher.py",
+        "patches/horizon-078/gles2-native-build.py"
       ],
       "acceptance": "Exactly one EGL/native-window owner spans launcher/loading/game; all lifecycle transitions execute on the winit owner thread; same-context resume retains objects; context loss rebuilds all objects from CPU data; no background WGPU worker captures EGL state."
     },
@@ -489,7 +490,7 @@
       "id": "streaming-and-lod-policy",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Game's section queue merge, pending replacement, loaded-column filtering, nearest-first ordering, UploadBudget, desktop burst and source-mesh failure ownership are extracted into a backend-neutral helper. Runtime implements generation-checked section/LOD adapters, bounded retry queues, WGPU-compatible LOD cutout-column masking, retained retiring sections and the 600 ms fade/release path. The GLES2 Game wrapper forwards the native operations and queues cutout only after replacement/removal admission; Loading::finish still blocks live world entry until the complete Frame pass graph and asset handoff are ready.",
+      "blocker": "Game's section queue merge, pending replacement, loaded-column filtering, nearest-first ordering, UploadBudget, desktop burst and source-mesh failure ownership are extracted into a backend-neutral helper. Runtime implements generation-checked section/LOD adapters, bounded retry queues, WGPU-compatible LOD cutout-column masking, retained retiring sections and the 600 ms fade/release path. It also retains sprite-layer metadata in the bounded recovery cache and exposes active layers across resident and fading meshes for exact block-animation updates. The GLES2 Game wrapper forwards native operations and queues cutout only after replacement/removal admission; Loading::finish still blocks live world entry until the complete Frame pass graph and asset handoff are ready.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md",
         "patches/horizon-078/game-stream-upload-drain.py",
@@ -504,7 +505,8 @@
         "patches/horizon-078/renderer-gles2-game-backend.py",
         "patches/horizon-078/game/gles2_game_backend.rs",
         "tools/check_android5_gles2_game_backend.py",
-        "tools/test_android5_gles2_game_backend_patcher.py"
+        "tools/test_android5_gles2_game_backend_patcher.py",
+        "patches/horizon-078/gles2-native-build.py"
       ],
       "acceptance": "Preserve pending replacement, loaded-column filtering, nearest-first ordering, upload budget and desktop burst, source-mesh ownership on failure, eviction, detail revision, cutout coverage, retained sections and 600 ms fade, and bounded CPU/GPU residency without fabricated WGPU timing. Connect the verified Runtime operations to Game only after the complete Frame/lifecycle backend is implemented."
     },
