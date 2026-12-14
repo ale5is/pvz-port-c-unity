@@ -47,8 +47,10 @@ bridge_h.write_text(h, encoding="utf-8")
 cpp = bridge_cpp.read_text(encoding="utf-8")
 cpp = once(cpp, '#include "gles2_hud_renderer.h"\n', '#include "gles2_hud_renderer.h"\n#include "gles2-sky-background.h"\n', "bridge include")
 cpp = once(cpp, "    pavo::Gles2HudRenderer hud_renderer;\n", "    pavo::Gles2HudRenderer hud_renderer;\n    pavo::Gles2SkyBackground sky_background;\n", "bridge owner")
-cpp = once(cpp, "    handle->weather_renderer.release();\n    delete handle;", "    handle->weather_renderer.release();\n    handle->sky_background.release();\n    delete handle;", "bridge release")
-cpp = once(cpp, "    handle->weather_renderer.abandon_context();\n    handle->initialized = false;", "    handle->weather_renderer.abandon_context();\n    handle->sky_background.abandon_context();\n    handle->initialized = false;", "bridge context loss")
+if "handle->sky_background.release();" not in cpp:
+    cpp = once(cpp, "    delete handle;", "    handle->sky_background.release();\n    delete handle;", "bridge release")
+if "handle->sky_background.abandon_context();" not in cpp:
+    cpp = once(cpp, "    handle->initialized = false;", "    handle->sky_background.abandon_context();\n    handle->initialized = false;", "bridge context loss")
 sky_api = r'''extern "C" int pavo_gles2_initialize_sky_background(PavoGles2Handle* handle) {
     if (!handle || !handle->initialized) { set_error(handle, "GLES2 sky requires initialized backend"); return 0; }
     if (!handle->sky_background.initialize()) { set_error(handle, handle->sky_background.last_error()); return 0; }
@@ -116,12 +118,24 @@ rt = once(rt, 'impl Runtime {\n', helper + 'impl Runtime {\n', "sunrise fan help
 # The background and sunrise pass supports daytime Overworld frames. The
 # generated Runtime skips sky/celestial passes when sky_blocked and submits the
 # dark-disc pass after the stars pass, matching the upstream order.
+if "let frame_underwater =" not in rt:
+    rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
+              '        let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n', "underwater visibility flag")
 rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
           '        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;\n        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n        let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;\n', "sky flags")
+rt = once(rt, "let frame_clear = if frame_end_sky && !frame_sky_blocked",
+          "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked",
+          "underwater End clear")
+rt = once(rt, "        if frame_end_sky && !frame_sky_blocked {",
+          "        if frame_end_sky && !frame_underwater && !frame_sky_blocked {",
+          "underwater End sky visibility")
+rt = once(rt, "        if !frame_sky_blocked && !frame_celestial.is_empty() {",
+          "        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {",
+          "underwater celestial visibility")
 rt = once(rt, '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n',
           '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n        let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end);\n        let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end);\n', "sky fog ends")
 pre_draw = """        let native_fog_color = resolved_frame_fog.color;
-        let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;
+        let draw_vanilla_sky = frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky;
         let draw_dark_disc = frame_dark_disc;
         let sky_inverse_view = frame_view.view.inverse().to_cols_array();
         let sky_sun_angle = frame_sky.sun_angle.to_radians();

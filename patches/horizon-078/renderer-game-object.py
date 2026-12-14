@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move Game's last concrete section-clear call behind its object-safe backend."""
+"""Make Game's renderer swappable and preserve the complete WGPU adapter."""
 import argparse
 from pathlib import Path
 
@@ -7,7 +7,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 game = root / "crates/horizon-client/src/game.rs"
+options = root / "crates/horizon-client/src/game/options.rs"
+if not game.is_file() or not options.is_file():
+    raise SystemExit("Missing Game or Game options source")
 source = game.read_text(encoding="utf-8")
+options_source = options.read_text(encoding="utf-8")
 
 def once(text, old, new, label):
     count = text.count(old)
@@ -43,6 +47,101 @@ impl_replacement = """impl GameRendererBackend for Renderer {
         Renderer::configure_hud(self, atlas);
     }
 
+    fn screen_size(&self) -> [u32; 2] {
+        Renderer::screen_size(self)
+    }
+
+    fn display_changed(&mut self) -> bool {
+        Renderer::display_changed(self)
+    }
+
+    fn wants_water_plane(&self) -> bool {
+        Renderer::wants_water_plane(self)
+    }
+
+    fn set_pass_timing(&mut self, on: bool) {
+        Renderer::set_pass_timing(self, on);
+    }
+
+    fn native_shadow(&self) -> bool {
+        Renderer::native_shadow(self)
+    }
+
+    fn invalidate_menu_blur(&mut self) {
+        Renderer::invalidate_menu_blur(self);
+    }
+
+    fn has_cached_menu_blur(&self, radius: f32) -> bool {
+        Renderer::has_cached_menu_blur(self, radius)
+    }
+
+    fn set_detailed_gpu_timing(&mut self, enabled: bool) {
+        Renderer::set_detailed_gpu_timing(self, enabled);
+    }
+
+    fn apply_ui_settings(
+        &mut self,
+        settings: &horizon_client::settings::Settings,
+        hdr_marker: &std::path::Path,
+    ) {
+        self.gamma = settings.gamma;
+        self.fullbright = settings.extras.fullbright;
+        self.improved_transparency = settings.improved_transparency;
+        self.set_present_mode(settings.vsync, settings.horizon.present_mode);
+        self.animated_textures = settings.horizon.animated_textures
+            && !horizon_client::ui_theme::motion::game_animations_disabled();
+        self.screenshot_quality = settings.horizon.screenshot_quality;
+        self.set_mipmap_levels(settings.mipmap_levels.max(0) as u32);
+        self.set_texture_filtering(
+            settings.file.int("textureFiltering"),
+            settings.file.int("maxAnisotropyBit"),
+        );
+        self.set_world_post(
+            settings.horizon.resolution_scale as f32 / 100.0,
+            settings.horizon.fxaa,
+            settings.horizon.taa,
+            settings.horizon.upscaling.ratio(),
+        );
+        self.set_hdr(
+            settings.horizon.hdr,
+            settings.horizon.paper_white_nits() as f32,
+            settings.horizon.peak_nits() as f32,
+            settings.horizon.hdr_black_level as f32 / 100.0,
+            settings.horizon.hdr_ui_brightness as f32 / 100.0,
+            hdr_marker,
+        );
+    }
+
+    fn set_hdr_calibration(
+        &mut self,
+        calibration: Option<(u32, f32, f32)>,
+    ) {
+        Renderer::set_hdr_calibration(
+            self,
+            calibration.map(|(step, nits, band)| horizon_client::gfx::HdrCalibration {
+                step,
+                nits,
+                band,
+            }),
+        );
+    }
+
+    fn render_game_frame(
+        &mut self,
+        frame: &horizon_client_render::frame::Frame<'_>,
+        _hud: &HudBatch,
+        _atlas: &HudAtlas,
+        gamma: f32,
+        fullbright: bool,
+        _framebuffer_size: [u32; 2],
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        // Frame already borrows its HudBatch. Keep the explicit live settings
+        // synchronized even when callers render without an options change.
+        self.gamma = gamma;
+        self.fullbright = fullbright;
+        horizon_render_api::RenderBackend::render_frame(self, frame)
+    }
+
     fn clear_sections(
         &mut self,
         layout: horizon_client_render::chunk::ColumnLayout,
@@ -59,6 +158,111 @@ if impl_anchor in source:
     source = once(source, impl_anchor, impl_replacement, "WGPU GameRendererBackend adapter")
 elif impl_replacement not in source:
     raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
+
+# The options module is part of Game's trait-object consumer surface too. Keep
+# every framebuffer query and HDR calibration update behind GameRendererBackend.
+def migrate_options(text: str, old: str, new: str, label: str, expected: int = 1) -> str:
+    old_count = text.count(old)
+    new_count = text.count(new)
+    if old_count == expected and new_count == 0:
+        return text.replace(old, new)
+    if old_count == 0 and new_count == expected:
+        return text
+    raise SystemExit(
+        f"{label}: expected {expected} pristine or migrated anchors, "
+        f"found old={old_count}, new={new_count}"
+    )
+
+settings_old = """        if let Some(r) = self.renderer.as_mut() {
+            r.gamma = s.gamma;
+            r.fullbright = s.extras.fullbright;
+            r.improved_transparency = s.improved_transparency;
+            r.set_present_mode(s.vsync, s.horizon.present_mode);
+            r.animated_textures = s.horizon.animated_textures
+                && !horizon_client::ui_theme::motion::game_animations_disabled();
+            r.screenshot_quality = s.horizon.screenshot_quality;
+            r.set_mipmap_levels(s.mipmap_levels.max(0) as u32);
+            r.set_texture_filtering(
+                s.file.int("textureFiltering"),
+                s.file.int("maxAnisotropyBit"),
+            );
+            r.set_world_post(
+                s.horizon.resolution_scale as f32 / 100.0,
+                s.horizon.fxaa,
+                s.horizon.taa,
+                s.horizon.upscaling.ratio(),
+            );
+            r.set_hdr(
+                s.horizon.hdr,
+                s.horizon.paper_white_nits() as f32,
+                s.horizon.peak_nits() as f32,
+                s.horizon.hdr_black_level as f32 / 100.0,
+                s.horizon.hdr_ui_brightness as f32 / 100.0,
+                &Self::options_path().with_file_name(horizon_client::graphics::HDR_MARKER),
+            );
+        }"""
+settings_new = """        let hdr_marker = Self::options_path()
+            .with_file_name(horizon_client::graphics::HDR_MARKER);
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.apply_ui_settings(s, &hdr_marker);
+        }"""
+options_source = migrate_options(
+    options_source, settings_old, settings_new,
+    "Game::apply_ui_settings renderer delegation",
+)
+
+gui_size_old = """        let size = self
+            .renderer
+            .as_ref()
+            .map_or([1280, 720], |r| [r.config.width, r.config.height]);"""
+gui_size_new = """        let size = self
+            .renderer
+            .as_ref()
+            .map_or([1280, 720], |renderer| renderer.screen_size());"""
+options_source = migrate_options(
+    options_source, gui_size_old, gui_size_new,
+    "Game options GUI framebuffer query",
+)
+
+framebuffer_old = """        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
+            [r.config.width as i32, r.config.height as i32]
+        });"""
+framebuffer_new = """        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = renderer.screen_size();
+            [width as i32, height as i32]
+        });"""
+options_source = migrate_options(
+    options_source, framebuffer_old, framebuffer_new,
+    "Game options input framebuffer queries", expected=4,
+)
+
+calibration_old = """            r.set_hdr_calibration(picture.map(|(step, nits, band)| {
+                horizon_client::gfx::HdrCalibration {
+                    step: step.number(),
+                    nits,
+                    band,
+                }
+            }));"""
+calibration_new = """            r.set_hdr_calibration(
+                picture.map(|(step, nits, band)| (step.number(), nits, band)),
+            );"""
+options_source = migrate_options(
+    options_source, calibration_old, calibration_new,
+    "Game options backend-neutral HDR calibration",
+)
+
+for marker in (
+    "r.config.width", "r.config.height", "r.gamma", "r.fullbright",
+    "r.improved_transparency", "r.set_present_mode(", "r.animated_textures",
+    "r.screenshot_quality", "r.set_mipmap_levels(", "r.set_texture_filtering(",
+    "r.set_world_post(", "r.set_hdr(",
+):
+    if marker in options_source:
+        raise SystemExit("Game options still accesses a concrete WGPU renderer member: " + marker)
+if "renderer.apply_ui_settings(s, &hdr_marker);" not in options_source:
+    raise SystemExit("Game::apply_ui_settings is not dispatched through GameRendererBackend")
+if "r.set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCalibration" in options_source or "r.screen_size()" not in options_source:
+    raise SystemExit("Game options HDR calibration or framebuffer queries are not backend-dispatched")
 
 old_clear = "            r.clear_sections(self.world.layout());"
 new_clear = """            GameRendererBackend::clear_sections(r, self.world.layout())
@@ -96,6 +300,23 @@ next_impl = source.find("\nimpl ApplicationHandler for ", game_impl + 1)
 if game_impl < 0 or next_impl < 0:
     raise SystemExit("Could not isolate Game ApplicationHandler renderer construction")
 scope = source[game_impl:next_impl]
+previous_renderer = """                &gui,
+                self.renderer.as_ref(),
+                loaded.renderer_cpu,
+                rendering_api(&self.settings),"""
+previous_none = """                &gui,
+                None,
+                loaded.renderer_cpu,
+                rendering_api(&self.settings),"""
+previous_renderer_count = scope.count(previous_renderer)
+previous_none_count = scope.count(previous_none)
+if (previous_renderer_count, previous_none_count) == (1, 0):
+    scope = once(scope, previous_renderer, previous_none, "WGPU renderer recreation without concrete Game field access")
+elif (previous_renderer_count, previous_none_count) != (0, 1):
+    raise SystemExit(
+        "Game renderer recreation is neither pristine nor fully backend-neutral: "
+        f"previous_renderer={previous_renderer_count}, previous_none={previous_none_count}"
+    )
 old_statement = "self.renderer = Some(r);"
 old_match = "Ok(r) => self.renderer = Some(r),"
 boxed_statement = "self.renderer = Some(Box::new(r));"
@@ -131,6 +352,31 @@ for marker in (
     "impl GameRendererBackend for Renderer",
     "fn clear_sections(",
     "fn lod_distance_capped(&self, distance: u32) -> u32",
+    "fn screen_size(&self) -> [u32; 2]",
+    "fn camera_frustum(",
+    "fn display_changed(&mut self) -> bool",
+    "fn wants_water_plane(&self) -> bool",
+    "fn set_pass_timing(&mut self, on: bool)",
+    "fn native_shadow(&self) -> bool",
+    "fn invalidate_menu_blur(&mut self)",
+    "fn has_cached_menu_blur(&self, radius: f32) -> bool",
+    "fn set_detailed_gpu_timing(&mut self, enabled: bool)",
+    "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
+    "fn set_hdr_calibration(\n        &mut self,\n        calibration: Option<(u32, f32, f32)>,",
+    "fn render_game_frame(\n        &mut self,\n        frame: &horizon_client_render::frame::Frame<'_>,",
+    "self.gamma = settings.gamma;",
+    "self.fullbright = settings.extras.fullbright;",
+    "self.gamma = gamma;",
+    "self.fullbright = fullbright;",
+    "horizon_render_api::RenderBackend::render_frame(self, frame)",
+    "Renderer::screen_size(self)",
+    "Renderer::display_changed(self)",
+    "Renderer::wants_water_plane(self)",
+    "Renderer::set_pass_timing(self, on)",
+    "Renderer::native_shadow(self)",
+    "Renderer::invalidate_menu_blur(self)",
+    "Renderer::has_cached_menu_blur(self, radius)",
+    "Renderer::set_detailed_gpu_timing(self, enabled)",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
     "self.renderer = Some(Box::new(r));",
     boxed_handoff,
@@ -147,4 +393,5 @@ if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?
     raise SystemExit("World/dimension section-clear failures must propagate; stale previous-dimension meshes must never be rendered")
 
 game.write_text(source, encoding="utf-8")
+options.write_text(options_source, encoding="utf-8")
 print("Game now owns an object-safe renderer slot; WGPU remains its only installed backend until GLES2 implements the complete Frame contract.")

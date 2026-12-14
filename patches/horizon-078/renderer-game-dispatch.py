@@ -19,10 +19,16 @@ for marker in ("pub trait RenderBackend<Frame>", "fn render_frame(", "fn resize(
 
 normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
-game_normal_new = """renderer.render_game_frame(&frame, &hud, &self.gui.atlas, self.view_at)
+game_normal_new = """renderer.render_game_frame(
+                    &frame, &hud, &self.gui.atlas, self.settings.gamma,
+                    self.settings.extras.fullbright, self.view_at,
+                )
                     .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"""
 loading = "return renderer.render(&loading_frame(&hud));"
-loading_new = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
+loading_new = """return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, self.view_at,
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"""
 normal_count = game_text.count(normal)
 loading_count = game_text.count(loading)
 if normal_count not in (0, 2) or loading_count not in (0, 5):
@@ -38,10 +44,10 @@ else:
 if loading_count:
     game_text = game_text.replace(loading, loading_new)
 elif game_text.count(loading_new) != 5:
-    raise SystemExit("Game loading-frame calls are neither pristine nor fully migrated")
+    raise SystemExit("Game loading-frame calls are neither pristine nor routed through GameRendererBackend")
 if normal in game_text or loading in game_text:
     raise SystemExit("Game still submits a frame through the concrete renderer API")
-if game_text.count("renderer.render_game_frame(&frame, &hud, &self.gui.atlas, self.view_at)") != 1:
+if game_text.count("renderer.render_game_frame(\n                    &frame, &hud, &self.gui.atlas, self.settings.gamma,") != 1:
     raise SystemExit("Live Game frame and HUD are not submitted exactly once through GameRendererBackend")
 
 # Screenshot requests are part of the Game backend contract, not a concrete

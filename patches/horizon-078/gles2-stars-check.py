@@ -166,8 +166,8 @@ def check_fixture():
         for marker in (
             "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
             "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",
-            "frame_stars.is_some() && frame.skybox && !frame.sky_blocked && !frame.end_sky",
-            "if frame.skybox && !frame.sky_blocked && !frame.end_sky",
+            "frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
+            "if frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
         ):
             require(marker in runtime, "generated Runtime missing stars visibility/Frame gate: " + marker)
         for marker in ("fn pavo_gles2_prepare_stars", "fn pavo_gles2_draw_stars", "decode_frame_v1_stars"):

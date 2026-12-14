@@ -339,6 +339,64 @@ trait GameRendererBackend:
     /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
 
+    /// Physical framebuffer dimensions used to build HUD batches.
+    fn screen_size(&self) -> [u32; 2];
+
+    /// Shared CPU frustum used to cull entities before backend submission.
+    fn camera_frustum(
+        &self,
+        fov_degrees: f32,
+        yaw: f32,
+        pitch: f32,
+        bob: glam::Mat4,
+        depth_far: f32,
+    ) -> horizon_client_render::gfx::Frustum {
+        let [width, height] = self.screen_size();
+        horizon_client_render::gfx::camera_frustum_for_screen(
+            fov_degrees,
+            yaw,
+            pitch,
+            bob,
+            depth_far,
+            width as f32 / height.max(1) as f32,
+        )
+    }
+
+    /// Detect a physical display-size change that requires UI layout refresh.
+    fn display_changed(&mut self) -> bool;
+
+    /// Whether the active backend can render the optional water reflection plane.
+    fn wants_water_plane(&self) -> bool;
+
+    /// Enable or disable optional per-pass timing collection.
+    fn set_pass_timing(&mut self, on: bool);
+
+    /// Apply user-facing renderer settings without exposing WGPU fields to Game.
+    fn apply_ui_settings(
+        &mut self,
+        settings: &horizon_client::settings::Settings,
+        hdr_marker: &std::path::Path,
+    );
+
+    /// Update an optional HDR calibration overlay. Backends without HDR ignore it.
+    fn set_hdr_calibration(
+        &mut self,
+        _calibration: Option<(u32, f32, f32)>,
+    ) {
+    }
+
+    /// Whether a native shader pack already supplies sun-shadow geometry.
+    fn native_shadow(&self) -> bool;
+
+    /// Invalidate an optional cached menu blur.
+    fn invalidate_menu_blur(&mut self);
+
+    /// Whether the backend has a reusable menu blur for this radius.
+    fn has_cached_menu_blur(&self, radius: f32) -> bool;
+
+    /// Enable or disable detailed GPU timing samples when supported.
+    fn set_detailed_gpu_timing(&mut self, enabled: bool);
+
     /// Submit one complete live Game frame with its HUD resources. WGPU's
     /// implementation delegates to its normal frame graph; GLES2 overrides this
     /// method to render its supported passes, draw the HUD, and present once.
@@ -347,6 +405,8 @@ trait GameRendererBackend:
         frame: &horizon_client_render::frame::Frame<'_>,
         _hud: &HudBatch,
         _atlas: &HudAtlas,
+        _gamma: f32,
+        _fullbright: bool,
         _framebuffer_size: [u32; 2],
     ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
         horizon_render_api::RenderBackend::render_frame(self, frame)
@@ -358,20 +418,17 @@ trait GameRendererBackend:
         mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
-            self, generation, key, mesh, eye_in_section,
-        )
+        let _ = eye_in_section;
+        horizon_render_api::TerrainStreamBackend::upload_section(self, key, mesh);
+        Ok(())
     }
 
     fn evict_columns(
         &mut self,
         columns: &[(i32, i32)],
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(
-            self, generation, columns,
-        )
+        horizon_render_api::TerrainStreamBackend::evict_columns(self, columns);
+        Ok(())
     }
 
     fn update_occlusion(
@@ -379,23 +436,21 @@ trait GameRendererBackend:
         camera: [f64; 3],
         distance: f32,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
-            self, generation, camera, distance,
-        )
+        horizon_render_api::TerrainStreamBackend::update_occlusion(self, camera, distance);
+        Ok(())
     }
 
     fn section_lod_revision(&self) -> u64 {
-        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self)
+        horizon_render_api::TerrainStreamBackend::section_lod_revision(self)
     }
 
     fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
-        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_columns(self)
+        horizon_render_api::LodStreamBackend::lod_detail_columns(self)
     }
 
     fn clear_lods(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)
+        horizon_render_api::LodStreamBackend::clear_lods(self);
+        Ok(())
     }
 
     fn queue_lods(
@@ -404,59 +459,7 @@ trait GameRendererBackend:
         removed: Vec<horizon_render_types::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
     ) -> std::result::Result<(), GameLodQueueFailure> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(self) {
-            return Err(GameLodQueueFailure {
-                error: horizon_render_api::RenderBackendError::new(
-                    "Native LOD backend must preserve cutout-column residency",
-                ),
-                meshes,
-                removed,
-                cutout,
-            });
-        }
-        if let Err(error) =
-            horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
-                self, generation, cutout.clone(),
-            )
-        {
-            return Err(GameLodQueueFailure { error, meshes, removed, cutout });
-        }
-        let revision =
-            horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self);
-        let mut pending_meshes = meshes.into_iter();
-        while let Some((tile, mesh)) = pending_meshes.next() {
-            let key = (tile.x, tile.z, i32::from(tile.level));
-            if let Err((error, rejected_mesh)) =
-                horizon_render_api::NativeLodStreamBackend::queue_native_lod(
-                    self, generation, revision, key, mesh,
-                )
-            {
-                let mut remaining = vec![(tile, rejected_mesh)];
-                remaining.extend(pending_meshes);
-                return Err(GameLodQueueFailure {
-                    error,
-                    meshes: remaining,
-                    removed,
-                    cutout: None,
-                });
-            }
-        }
-        let mut pending_removals = removed.into_iter();
-        while let Some(tile) = pending_removals.next() {
-            if let Err(error) =
-                horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
-                    self, generation, (tile.x, tile.z, i32::from(tile.level)),
-                )
-            {
-                return Err(GameLodQueueFailure {
-                    error,
-                    meshes: Vec::new(),
-                    removed: std::iter::once(tile).chain(pending_removals).collect(),
-                    cutout: None,
-                });
-            }
-        }
+        horizon_render_api::LodStreamBackend::queue_lods(self, meshes, removed, cutout);
         Ok(())
     }
 
@@ -464,10 +467,8 @@ trait GameRendererBackend:
         &mut self,
         budget: std::time::Duration,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let generation = horizon_render_api::RenderBackend::window_generation(self);
-        horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(
-            self, generation, budget,
-        )
+        horizon_render_api::LodStreamBackend::upload_lods(self, budget);
+        Ok(())
     }
 }
 
@@ -481,8 +482,30 @@ impl GameRendererBackend for Renderer {
 if "trait GameRendererBackend:" not in source:
     game_anchor = "struct Game<'a> {"
     source = once(source, game_anchor, game_backend + game_anchor, "Game backend trait")
-elif "impl GameRendererBackend for Renderer" not in source:
-    raise SystemExit("Game backend trait exists without its WGPU adapter")
+else:
+    trait_start = source.find("trait GameRendererBackend:")
+    game_anchor_at = source.find("struct Game<'a> {", trait_start)
+    backend_start = source.rfind(
+        "/// A failed native LOD queue operation retains every operation not yet accepted.",
+        0,
+        trait_start,
+    )
+    if backend_start < 0:
+        backend_start = trait_start
+    contract = source[trait_start:game_anchor_at] if game_anchor_at > trait_start else ""
+    complete_contract = (
+        "horizon_render_api::NativeGameRenderBackend<" in contract
+        and "fn apply_ui_settings(" in contract
+        and "fn set_hdr_calibration(" in contract
+        and "fn render_game_frame(" in contract
+        and "impl GameRendererBackend for Renderer" in contract
+    )
+    if not complete_contract:
+        if backend_start < 0 or game_anchor_at < 0:
+            raise SystemExit("Could not isolate the incomplete GameRendererBackend contract for upgrade")
+        source = source[:backend_start] + game_backend + source[game_anchor_at:]
+    elif "impl GameRendererBackend for Renderer" not in contract:
+        raise SystemExit("Game backend trait exists without its WGPU adapter")
 
 game_field = "    renderer: Option<Renderer>,"
 backend_field = (
@@ -542,6 +565,20 @@ for marker in (
     "self.renderer = Some(r);",
     "game.renderer = Some(renderer);",
     "horizon_render_api::NativeGameRenderBackend<",
+    "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
+    "        hdr_marker: &std::path::Path,\n    );",
+    "fn set_hdr_calibration(\n        &mut self,\n        _calibration: Option<(u32, f32, f32)>,",
+    "fn screen_size(&self) -> [u32; 2];",
+    "fn camera_frustum(",
+    "fn display_changed(&mut self) -> bool;",
+    "fn wants_water_plane(&self) -> bool;",
+    "fn set_pass_timing(&mut self, on: bool);",
+    "fn native_shadow(&self) -> bool;",
+    "fn invalidate_menu_blur(&mut self);",
+    "fn has_cached_menu_blur(&self, radius: f32) -> bool;",
+    "fn set_detailed_gpu_timing(&mut self, enabled: bool);",
+    "_gamma: f32,",
+    "_fullbright: bool,",
 ):
     if marker not in source:
         raise SystemExit("Concrete Game renderer boundary postcondition missing: " + marker)

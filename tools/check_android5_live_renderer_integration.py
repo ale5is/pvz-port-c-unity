@@ -24,14 +24,15 @@ def read_repo(relative: str) -> str:
 
 blockers = []
 game = read("crates/horizon-client/src/game.rs")
+native_game_backend_source = read("crates/horizon-client/src/android/gles2_game_backend.rs")
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 
 diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
-validation_job_condition = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
+validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 if diagnostic_workflow.count(validation_job_condition) != 1:
-    blockers.append("Android 5 API-22 source integration must remain behind an explicit workflow_dispatch validation")
+    blockers.append("Android 5 API-22 source integration must run on pushes or explicit workflow_dispatch validation")
 if "VALIDATION_MODE: static-only" not in diagnostic_workflow or "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib" in diagnostic_workflow:
     blockers.append("Android 5 source validation must remain static-only until ARMv7 build authorization is given")
 if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
@@ -460,7 +461,7 @@ else:
         "self.renderer.ensure_hud_initialized(hud)?",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
-        "let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
+        "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
@@ -597,7 +598,7 @@ else:
         "let native_fog_color = resolved_frame_fog.color;",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
-        "if frame_end_sky",
+        "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
         "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
         "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
         "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
@@ -605,7 +606,7 @@ else:
         "decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
-        "if frame_end_sky",
+        "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
         "fn frame_v1_field_bytes<'a>(",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
@@ -1254,28 +1255,119 @@ native_lod_queue = read_repo("patches/horizon-078/gles2-native-lod-queue.py")
 native_game_backend = read_repo("patches/horizon-078/renderer-native-game-backend.py")
 loading_game_backend = read_repo("patches/horizon-078/renderer-loading-gles2.py")
 lod_backend_checker = read_repo("tools/check_android5_lod_backend.py")
-queue_start = loading_game_backend.find("    fn queue_lods(")
-queue_end = loading_game_backend.find("    fn upload_lods(", queue_start)
-if queue_start < 0 or queue_end < 0:
-    blockers.append("Cannot isolate GameRendererBackend native LOD queue adapter")
-else:
-    queue_code = loading_game_backend[queue_start:queue_end]
-    for marker in (
-        "struct GameLodQueueFailure",
-        "impl std::fmt::Display for GameLodQueueFailure",
-        "meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>",
-        "removed: Vec<horizon_render_types::LodTileKey>",
-        "cutout: Option<Vec<(i32, i32)>>",
-        "Native LOD backend must preserve cutout-column residency",
-        "remaining.extend(pending_meshes);",
-        "std::iter::once(tile).chain(pending_removals).collect()",
-    ):
-        if marker not in loading_game_backend:
-            blockers.append("Game native LOD adapter does not preserve rejected work: " + marker)
-    if "clear_native_lods" in queue_code or "return Ok(())" in queue_code:
-        blockers.append("Game native LOD adapter silently clears or discards work when cutout residency is unsupported")
-    if "_rejected_mesh" in queue_code:
-        blockers.append("Game native LOD adapter drops the mesh returned by a rejected queue operation")
+cutout_patcher = read_repo("patches/horizon-078/gles2-native-lod-cutout.py")
+cutout_checker = read_repo("tools/check_android5_gles2_lod_cutout.py")
+for marker in (
+    "fn queue_native_lods(",
+    "Native LOD backend must preserve cutout-column residency",
+    "remaining.extend(pending_meshes);",
+    "std::iter::once(tile).chain(pending_removals).collect()",
+    "NativeLodStreamBackend::set_native_cutout_columns(",
+):
+    if marker not in cutout_patcher:
+        blockers.append("GLES2 Game native LOD adapter does not preserve rejected work: " + marker)
+if "fn queue_lods(" not in cutout_checker or "set_native_cutout_columns(" not in cutout_checker:
+    blockers.append("Native LOD cutout checker does not verify Game cutout publication ordering")
+
+for marker in (
+    "fn supports_cutout_columns(&self) -> bool { true }",
+    "self.pending_lod_cutout = Some(Some(columns.into_iter().collect()));",
+    "self.renderer.set_lod_cutout(&cutout)?;",
+    "self.renderer.set_section_lod_retiring(key, true)?;",
+    "Duration::from_millis(600)",
+    "self.lod_cutout.contains(&(x, z))",
+    "self.lod_retiring_sections.extend(keys);",
+    "fn expire_fading_sections(&mut self) -> Result<(), String>",
+):
+    if marker not in cutout_patcher:
+        blockers.append("Native GLES2 LOD cutout patcher is missing " + marker)
+for marker in (
+    "fn supports_cutout_columns(&self) -> bool { true }",
+    "self.pending_lod_cutout = Some(Some(columns.into_iter().collect()));",
+    "fn apply_pending_lod_cutout(&mut self, generation: WindowGeneration)",
+    "fn expire_fading_sections(&mut self) -> Result<(), String>",
+):
+    if marker not in egl:
+        blockers.append("Generated GLES2 Runtime has incomplete LOD cutout residency: " + marker)
+for marker in (
+    "self.renderer.set_section_lod_retiring(key, true)?;",
+    "Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now)",
+    "if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;",
+):
+    if marker not in cutout_patcher and marker not in read_repo("patches/horizon-078/gles2-native-lod-cutout.py"):
+        blockers.append("Native GLES2 LOD cutout/fade contract is missing " + marker)
+if "fn queue_lods(" not in cutout_checker or "set_native_cutout_columns(" not in cutout_checker:
+    blockers.append("Native LOD cutout checker does not verify Game cutout publication ordering")
+cutout_test = read_repo("tools/test_android5_gles2_lod_cutout.py")
+cutout_workflow_steps = (
+    "python3 tools/test_android5_gles2_lod_cutout.py \"$RUNNER_TEMP/horizon-078\"",
+    "python3 patches/horizon-078/gles2-native-lod-cutout.py \"$RUNNER_TEMP/horizon-078\"",
+    "python3 tools/check_android5_gles2_lod_cutout.py \"$RUNNER_TEMP/horizon-078\"",
+)
+cutout_workflow_positions = [diagnostic_workflow.find(step) for step in cutout_workflow_steps]
+if any(position < 0 for position in cutout_workflow_positions) or cutout_workflow_positions != sorted(cutout_workflow_positions):
+    blockers.append("Diagnostic workflow must fixture-test, apply and check the native LOD cutout migration in order")
+if "byte-identical" not in cutout_test.lower():
+    blockers.append("Native LOD cutout fixture must verify byte-for-byte patcher idempotence")
+
+game_backend_patcher = read_repo("patches/horizon-078/renderer-gles2-game-backend.py")
+game_backend_checker = read_repo("tools/check_android5_gles2_game_backend.py")
+game_backend_test = read_repo("tools/test_android5_gles2_game_backend_patcher.py")
+for marker in (
+    "impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Frame<'frame>>",
+    "drawn_sections: None,",
+    "fn screen_size(&self) -> [u32; 2]",
+    "fn display_changed(&mut self) -> bool",
+    "fn wants_water_plane(&self) -> bool",
+    "fn set_pass_timing(&mut self, _on: bool)",
+    "gamma: f32,",
+    "fullbright: bool,",
+):
+    if marker not in game_backend_patcher and marker not in read_repo("patches/horizon-078/game/gles2_game_backend.rs"):
+        blockers.append("GLES2 Game backend adapter template is missing " + marker)
+for marker in (
+    "fn screen_size(&self) -> [u32; 2];",
+    "fn camera_frustum(",
+    "fn display_changed(&mut self) -> bool;",
+    "fn wants_water_plane(&self) -> bool;",
+    "fn set_pass_timing(&mut self, on: bool);",
+    "fn native_shadow(&self) -> bool;",
+    "fn invalidate_menu_blur(&mut self);",
+    "fn has_cached_menu_blur(&self, radius: f32) -> bool;",
+    "fn set_detailed_gpu_timing(&mut self, enabled: bool);",
+    "fn apply_ui_settings(",
+    "_gamma: f32,",
+    "_fullbright: bool,",
+):
+    if marker not in read_repo("patches/horizon-078/renderer-loading-gles2.py"):
+        blockers.append("GameRendererBackend common surface is missing " + marker)
+for marker in (
+    "pub drawn_sections: Option<usize>,",
+    "pub last_encode_ns: u64,",
+    "drawn_sections: Some(self.drawn_sections),",
+    "last_encode_ns: self.last_encode.as_nanos()",
+    "RendererMetrics must represent unsupported native visibility counts explicitly",
+):
+    if marker not in metrics_patcher:
+        blockers.append("Backend-neutral renderer metrics do not preserve unsupported values: " + marker)
+if "renderer-metrics-api.py" not in diagnostic_workflow or "renderer-gles2-game-backend.py" not in diagnostic_workflow:
+    blockers.append("Diagnostic workflow must install metrics and the GLES2 Game backend adapter")
+metrics_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-metrics-api.py")
+dispatch_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-game-dispatch.py")
+object_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-game-object.py")
+cutout_at = diagnostic_workflow.find("python3 patches/horizon-078/gles2-native-lod-cutout.py")
+stars_at = diagnostic_workflow.find("python3 patches/horizon-078/gles2-stars.py")
+game_backend_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-gles2-game-backend.py")
+if min(metrics_at, dispatch_at, object_at, cutout_at, stars_at, game_backend_at) < 0 or not (metrics_at < dispatch_at < object_at < stars_at < game_backend_at < cutout_at):
+    blockers.append("GLES2 Game adapter must be installed after frame, metrics, Loading and sky passes; native LOD cutout must extend that generated adapter afterward")
+for marker in (
+    "byte-idempotent",
+    "impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Frame<'frame>>",
+    "self.settings.extras.fullbright",
+):
+    if marker not in game_backend_checker and marker not in game_backend_test:
+        blockers.append("GLES2 Game adapter checker/fixture is missing " + marker)
+
 workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
@@ -1290,7 +1382,7 @@ for marker in (
 if "Send" in render_api[render_api.find("pub trait NativeTerrainStreamBackend<Mesh>"):render_api.find("pub trait NativeLodStreamBackend<Mesh>")]:
     blockers.append("Native terrain API must not require Send or move EGL state to workers")
 for marker in (
-    "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn supports_cutout_columns(&self) -> bool { true }",
     "self.upload_horizon_section(generation, [key.0, key.1, key.2], mesh, eye_in_section)",
     "expected_detail_revision: u64",
     "self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)",
@@ -1911,8 +2003,8 @@ for marker in (
     "let retained_lod_bytes = self.cached_lods.values()",
     "self.recovery_cache_bytes = retained_section_bytes;",
     "self.recovery_cache_bytes = retained_lod_bytes;",
-    "let removed_bytes = self.cached_sections.iter()",
-    "let remaining_bytes = self.recovery_cache_bytes.checked_sub(removed_bytes)",
+    "let removed_bytes = retired.iter().try_fold(0usize",
+    "let _remaining_after_retired = self.recovery_cache_bytes.checked_sub(removed_bytes)",
     "Horizon section recovery-cache accounting underflow",
     "let expired_bytes = self.retiring_lods.values()",
     "self.recovery_cache_bytes.checked_sub(expired_bytes)",
@@ -1966,8 +2058,17 @@ if remove_column_start < 0 or remove_column_end < 0:
     blockers.append("Cannot isolate GLES2 streamed-column removal")
 else:
     remove_column = egl[remove_column_start:remove_column_end]
-    if "self.renderer.remove_column(x, z)?" not in remove_column or "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);" not in remove_column:
-        blockers.append("Unloaded columns are not removed from both GLES2 and its recovery cache")
+    for marker in (
+        "let retain_for_cutout = self.lod_cutout.contains(&(x, z));",
+        "self.lod_retiring_sections.extend(keys);",
+        "let fade_for_lod = !retain_for_cutout",
+        "self.fading_sections.insert(key, now);",
+        "let removed_bytes = keys.iter().try_fold(0usize",
+        "self.renderer.remove_column(x, z)?;",
+        "for key in keys { self.cached_sections.remove(&key); }",
+    ):
+        if marker not in remove_column:
+            blockers.append("GLES2 column eviction does not preserve cutout/fade ownership: " + marker)
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
@@ -1986,7 +2087,7 @@ if not re.search(r"\.\s*upload_section\s*\(", game_code):
     blockers.append("No Game call site submits streamed terrain through the generation-safe backend")
 if not re.search(r"\.\s*render_game_frame\s*\(", game_code):
     blockers.append("No Game call site submits the live frame and HUD through GameRendererBackend")
-if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in game or "NativeLodStreamBackend::upload_queued_native_lods(" not in game or "fn render_game_frame(" not in game:
+if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in native_game_backend_source or "NativeLodStreamBackend::upload_queued_native_lods(" not in native_game_backend_source or "fn render_game_frame(" not in game:
     blockers.append("GameRendererBackend does not forward live world streaming through native generation-aware traits")
 if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
     blockers.append("Launcher page builder does not submit HUD through the selected backend")
@@ -2130,7 +2231,7 @@ else:
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_sky_blocked && !frame_celestial.is_empty()",
+        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
@@ -2280,8 +2381,8 @@ else:
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 
-    # Daytime Overworld sky/sun/moon and vanilla night stars use ordered GLES2 passes.
-    # Sky occlusion and the dark disc remain fail-closed until their ordered pass is installed.
+    # Daytime Overworld sky/sun/moon, vanilla night stars and the dark disc use ordered GLES2 passes.
+    # Sky occlusion remains fail-closed until its exact vanilla depth/visibility behavior is ported.
     sky_cpp = read("crates/horizon-android/gles2-native/gles2-sky-background.cpp")
     sky_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
     sky_native_rs = read("crates/horizon-android/gles2_native.rs")
@@ -2290,13 +2391,16 @@ else:
     sky_runtime_contract = (
         "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;",
         "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;",
+        "let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;",
         "let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;",
         "frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
         "frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",
         "let native_fog_color = resolved_frame_fog.color;",
-        "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;",
+        "let draw_vanilla_sky = frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky;",
         "let draw_dark_disc = frame_dark_disc;",
-        "let frame_clear = if frame_end_sky && !frame_sky_blocked",
+        "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked",
+        "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
+        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
         "self.renderer.ensure_sky_initialized()?",
         "self.renderer.draw_sky_background(",
     )
@@ -2337,9 +2441,9 @@ else:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
     if "frame.dark_disc" not in native_build or "dark_disc_gate" not in sky_patcher or 'Some("the dark disc")' in egl:
         blockers.append("Frame dark-disc must be enabled only through the ordered sky patcher pass")
-    if "if !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
+    if "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
         blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
-    if "if frame_end_sky && !frame_sky_blocked" not in native_build:
+    if "if frame_end_sky && !frame_underwater && !frame_sky_blocked" not in native_build:
         blockers.append("Sky-blocked frames must suppress the End sky dome")
     stars_patcher = read_repo("patches/horizon-078/gles2-stars.py")
     stars_cpp = read("crates/horizon-android/gles2-native/gles2-stars-renderer.cpp")
@@ -2348,7 +2452,7 @@ else:
     stars_runtime_contract = (
         "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
         "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",
-        "frame_stars.is_some() && frame.skybox && !frame.sky_blocked && !frame.end_sky",
+        "frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
         "self.renderer.prepare_stars(&self.star_vertices)?",
         "self.renderer.draw_stars(&matrix, brightness)?",
     )

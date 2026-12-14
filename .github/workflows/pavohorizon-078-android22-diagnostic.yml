@@ -76,11 +76,22 @@ jobs:
             patches/horizon-078/gles2-stars.py \
             patches/horizon-078/gles2-stars-check.py \
             patches/horizon-078/test_gles2_stars.py \
+            patches/horizon-078/gles2-sky-background.py \
+            patches/horizon-078/gles2-sky-background-check.py \
+            patches/horizon-078/test_gles2_sky_background.py \
+            patches/horizon-078/gles2-native-lod-cutout.py \
+            patches/horizon-078/renderer-metrics-api.py \
+            patches/horizon-078/renderer-game-dispatch.py \
+            patches/horizon-078/renderer-loading-gles2.py \
+            patches/horizon-078/renderer-game-object.py \
+            patches/horizon-078/renderer-gles2-game-backend.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_game_renderer_object.py \
+            tools/test_android5_loading_gles2_patcher.py \
             tools/check_android5_game_stream_upload.py \
             tools/test_android5_game_stream_upload_patcher.py \
             tools/check_android5_frame_family_neutral.py \
@@ -89,7 +100,11 @@ jobs:
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py \
             tools/check_android5_crumbling_pass.py \
-            tools/test_android5_crumbling_pass.py
+            tools/test_android5_crumbling_pass.py \
+            tools/check_android5_gles2_lod_cutout.py \
+            tools/test_android5_gles2_lod_cutout.py \
+            tools/check_android5_gles2_game_backend.py \
+            tools/test_android5_gles2_game_backend_patcher.py
       - name: Check and test the vanilla GLES2 rain/snow pass contract
         run: |
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root upstream/horizon-078
@@ -128,7 +143,7 @@ jobs:
         run: cargo test -p horizon-client-render --lib gles2_hud::tests
 
   armv7-api22:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
     name: Android 5 API-22 full source integration (STATIC ONLY; no ARMv7 build)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -277,6 +292,12 @@ jobs:
           python3 tools/check_android5_gles2_lod_recovery.py patches/horizon-078/gles2-native-build.py
           python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Move Game renderer status reads behind neutral metrics
+        run: |
+          python3 patches/horizon-078/renderer-metrics-api.py "$RUNNER_TEMP/horizon-078"
+          cd "$RUNNER_TEMP/horizon-078"
+          cargo test -p horizon-render-api
+
       - name: Route Game frame submission through RenderBackend
         run: |
           python3 patches/horizon-078/renderer-game-dispatch.py "$RUNNER_TEMP/horizon-078"
@@ -314,6 +335,18 @@ jobs:
           python3 patches/horizon-078/gles2-stars.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-stars-check.py
           python3 patches/horizon-078/test_gles2_stars.py
+
+      - name: Install the event-thread GLES2 Game backend adapter
+        run: |
+          python3 tools/test_android5_gles2_game_backend_patcher.py
+          python3 patches/horizon-078/renderer-gles2-game-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Migrate native GLES2 LOD cutout and section retirement
+        run: |
+          python3 tools/test_android5_gles2_lod_cutout.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-native-lod-cutout.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_gles2_lod_cutout.py "$RUNNER_TEMP/horizon-078"
 
       - name: Transfer one EGL Runtime from Launcher into Loading
         run: |

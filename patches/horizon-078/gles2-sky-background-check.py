@@ -87,10 +87,12 @@ def check_sources(upstream):
                    "sky_fog_end: f32, cloud_fog_end: f32",
                    "fan.as_ptr().cast(), sky_fog_end, cloud_fog_end"):
         require(marker in patcher, "sky/cloud fog ends are not carried through FFI: " + marker)
-    require("handle->weather_renderer.release();" in patcher,
-            "sky patcher must extend destroy after the weather renderer without replacing earlier owners")
-    require("handle->weather_renderer.abandon_context();" in patcher,
-            "sky patcher must extend context loss after the weather renderer without replacing earlier owners")
+    require('if "handle->sky_background.release();" not in cpp:' in patcher
+            and 'cpp = once(cpp, "    delete handle;"' in patcher,
+            "sky patcher must add destroy cleanup without depending on the order of other renderer owners")
+    require('if "handle->sky_background.abandon_context();" not in cpp:' in patcher
+            and 'cpp = once(cpp, "    handle->initialized = false;"' in patcher,
+            "sky patcher must add context-loss cleanup without depending on the order of other renderer owners")
     require("ensure_sky_initialized()?" in patcher and "begin_frame(generation, frame_clear)?" in patcher,
             "shader preparation must precede frame clear")
     require("draw_sky_background(" in patcher
@@ -123,16 +125,17 @@ def make_fixture(root):
         } else {
             None
         };
+        let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
         let resolved_frame_fog = native_frame_fog(frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog, frame_sky.fog_color, frame_distance);
         let native_fog_color = resolved_frame_fog.color;
-        let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
+        let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
-        if frame_end_sky && !frame_sky_blocked {
+        if frame_end_sky && !frame_underwater && !frame_sky_blocked {
             self.draw_end_sky(uv, &native_mvp)?;
         }
-        if !frame_sky_blocked && !frame_celestial.is_empty() {
+        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {
             self.renderer.draw_celestial_batch(&frame_celestial, &native_mvp, &[0.0; 3], false)?;
         }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
@@ -168,13 +171,14 @@ def check_fixture():
                 "sky background, End sky, celestial bodies and the ordered dark disc must precede terrain")
         invalid = runtime.index("Vanilla GLES2 sky inputs are invalid")
         require(invalid < clear, "invalid sky inputs must fail before the back buffer is cleared")
-        for marker in ("decode_frame_v1_bool32(native_frame_fields.field(21)",
+        for marker in ("decode_frame_v1_bool32(native_frame_fields.field(17)",
+                       "decode_frame_v1_bool32(native_frame_fields.field(21)",
                        "decode_frame_v1_bool32(native_frame_fields.field(22)",
                        "decode_frame_v1_bool32(native_frame_fields.field(28)",
-                       "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky",
+                       "let draw_vanilla_sky = frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
                        "let draw_dark_disc = frame_dark_disc",
-                       "if frame_end_sky && !frame_sky_blocked",
-                       "if !frame_sky_blocked && !frame_celestial.is_empty()",
+                       "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
+                       "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
                        "gles2_sunrise_fan_normals", "frame_view.view.inverse()",
                        "let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
                        "let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",

@@ -2,8 +2,10 @@
 """Verify Loading/GLES2 and Game-owner patchers are idempotent together."""
 from pathlib import Path
 import difflib
+import shutil
 import subprocess
 import sys
+import tempfile
 
 if len(sys.argv) != 2:
     raise SystemExit("usage: test_android5_loading_gles2_patcher.py <horizon-source-root>")
@@ -11,14 +13,15 @@ if len(sys.argv) != 2:
 workspace = Path(__file__).resolve().parents[1]
 root = Path(sys.argv[1]).resolve()
 game = root / "crates/horizon-client/src/game.rs"
+options = root / "crates/horizon-client/src/game/options.rs"
 patchers = (
     workspace / "patches/horizon-078/renderer-loading-gles2.py",
     workspace / "patches/horizon-078/renderer-game-object.py",
 )
-if not game.is_file() or any(not path.is_file() for path in patchers):
-    raise SystemExit("Missing Loading/Game source or migration patcher")
+if not game.is_file() or not options.is_file() or any(not path.is_file() for path in patchers):
+    raise SystemExit("Missing Loading/Game/options source or migration patcher")
 
-before = game.read_bytes()
+before = {path: path.read_bytes() for path in (game, options)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -31,13 +34,120 @@ for patcher in patchers:
             f"{patcher.name} failed during idempotence replay:\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
-after = game.read_bytes()
-if after != before:
-    before_text = before.decode("utf-8").splitlines(keepends=True)
-    after_text = after.decode("utf-8").splitlines(keepends=True)
-    diff = "".join(difflib.unified_diff(
-        before_text, after_text, fromfile="before", tofile="after", n=3,
-    ))
-    raise SystemExit("Loading/GLES2 and Game-owner patcher replay changed generated game.rs:\n" + diff[:12000])
+for path, original in before.items():
+    after = path.read_bytes()
+    if after != original:
+        before_text = original.decode("utf-8").splitlines(keepends=True)
+        after_text = after.decode("utf-8").splitlines(keepends=True)
+        diff = "".join(difflib.unified_diff(
+            before_text, after_text, fromfile="before", tofile="after", n=3,
+        ))
+        raise SystemExit(
+            "Loading/GLES2 and Game-owner patcher replay changed generated "
+            f"{path.relative_to(root)}:\n{diff[:12000]}"
+        )
 
-print("PASS: Loading/GLES2 and Game-owner patchers can be replayed without changing generated source.")
+options_text = options.read_text(encoding="utf-8")
+for marker in (
+    "renderer.apply_ui_settings(s, &hdr_marker);",
+    "renderer.screen_size()",
+    "r.set_hdr_calibration(",
+    "(step.number(), nits, band)",
+):
+    if marker not in options_text:
+        raise SystemExit("Game options backend migration is missing " + marker)
+if any(marker in options_text for marker in (
+    "r.config.width", "r.config.height", "r.gamma", "r.fullbright",
+    "r.set_present_mode(", "r.set_texture_filtering(", "r.set_world_post(", "r.set_hdr(",
+    "horizon_client::gfx::HdrCalibration",
+)):
+    raise SystemExit("Game options still accesses concrete WGPU renderer state")
+
+print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs and game/options.rs.")
+
+# Also exercise the first-pass transformation from the pinned, pristine Horizon
+# source. The normal diagnostic chain supplies many earlier renderer APIs, but
+# this focused fixture needs only the two Game files and Android module anchor.
+upstream = workspace / "upstream/horizon-078"
+with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as temp:
+    fixture = Path(temp)
+    for relative in (
+        "crates/horizon-client/src/game.rs",
+        "crates/horizon-client/src/game/options.rs",
+        "crates/horizon-client/src/android_main.rs",
+    ):
+        source_path = upstream / relative
+        target_path = fixture / relative
+        if not source_path.is_file():
+            raise SystemExit("Missing pinned fixture source: " + str(source_path))
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_path, target_path)
+
+    # Earlier diagnostic steps install the Android GLES2 module declaration.
+    # Keep this fixture focused on the Loading/Game patchers while supplying
+    # that already-validated prerequisite explicitly.
+    android_main = fixture / "crates/horizon-client/src/android_main.rs"
+    android_text = android_main.read_text(encoding="utf-8")
+    module_anchor = "pub(crate) mod gles2_egl;"
+    if module_anchor not in android_text:
+        android_main.write_text(android_text.rstrip() + "\n\n" + module_anchor + "\n", encoding="utf-8")
+
+    def run_patchers() -> None:
+        for patcher in patchers:
+            result = subprocess.run(
+                [sys.executable, str(patcher), str(fixture)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode:
+                raise SystemExit(
+                    f"{patcher.name} failed on pristine pinned fixture:\n"
+                    f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+                )
+
+    run_patchers()
+    fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+    fixture_options = (fixture / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
+    for marker in (
+        "horizon_render_api::NativeGameRenderBackend<",
+        "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
+        "hdr_marker: &std::path::Path,\n    );",
+        "_calibration: Option<(u32, f32, f32)>",
+        "fn render_game_frame(\n        &mut self,\n        frame: &horizon_client_render::frame::Frame<'_>,",
+        "self.gamma = settings.gamma;",
+        "self.fullbright = settings.extras.fullbright;",
+        "self.gamma = gamma;",
+        "self.fullbright = fullbright;",
+        "horizon_render_api::RenderBackend::render_frame(self, frame)",
+    ):
+        if marker not in fixture_game:
+            raise SystemExit("Pristine fixture is missing Game backend contract output: " + marker)
+    for marker in (
+        "renderer.apply_ui_settings(s, &hdr_marker);",
+        "renderer.screen_size()",
+        "r.set_hdr_calibration(",
+        "(step.number(), nits, band)",
+    ):
+        if marker not in fixture_options:
+            raise SystemExit("Pristine fixture is missing options backend migration: " + marker)
+    if any(marker in fixture_options for marker in (
+        "r.config.width", "r.config.height", "r.gamma", "r.fullbright",
+        "r.set_present_mode(", "r.set_texture_filtering(", "r.set_world_post(", "r.set_hdr(",
+        "horizon_client::gfx::HdrCalibration",
+    )):
+        raise SystemExit("Pristine fixture retained a concrete WGPU options renderer access")
+
+    first_pass = {
+        path: path.read_bytes()
+        for path in (
+            fixture / "crates/horizon-client/src/game.rs",
+            fixture / "crates/horizon-client/src/game/options.rs",
+        )
+    }
+    run_patchers()
+    for path, original in first_pass.items():
+        if path.read_bytes() != original:
+            raise SystemExit("Pristine Game renderer patchers are not idempotent: " + str(path))
+
+print("PASS: pristine pinned Game/options fixture installs the WGPU adapter and replays idempotently.")

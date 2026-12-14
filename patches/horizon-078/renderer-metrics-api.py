@@ -26,9 +26,11 @@ pub struct RendererMetrics {
     pub width: u32,
     pub height: u32,
     pub suspended: bool,
-    pub drawn_sections: usize,
+    /// `None` when a native backend cannot report visibility counts honestly.
+    pub drawn_sections: Option<usize>,
     pub screenshot_pending: bool,
     pub last_wait_ns: u64,
+    pub last_encode_ns: u64,
     pub pending_gpu_time_samples: usize,
 }
 
@@ -38,6 +40,16 @@ if "pub struct RendererMetrics" not in api_text:
     if api_text.count(marker) != 1:
         raise SystemExit("Could not uniquely locate RenderBackend trait marker")
     api_text = api_text.replace(marker, metrics_type + marker, 1)
+elif "pub drawn_sections: Option<usize>" not in api_text:
+    old = "    pub drawn_sections: usize,"
+    if api_text.count(old) != 1:
+        raise SystemExit("RendererMetrics drawn_sections type is neither pristine nor optional")
+    api_text = api_text.replace(old, "    /// `None` when a native backend cannot report visibility counts honestly.\n    pub drawn_sections: Option<usize>,", 1)
+if "pub last_encode_ns: u64," not in api_text:
+    anchor = "    pub last_wait_ns: u64,\n"
+    if api_text.count(anchor) != 1:
+        raise SystemExit("RendererMetrics last_wait_ns field is not unique")
+    api_text = api_text.replace(anchor, anchor + "    pub last_encode_ns: u64,\n", 1)
 
 trait_marker = "    fn backend_info(&self) -> BackendInfo;\n"
 if "fn metrics(&self) -> RendererMetrics;" not in api_text:
@@ -63,9 +75,10 @@ impl Renderer {
             width: self.config.width,
             height: self.config.height,
             suspended: self.suspended,
-            drawn_sections: self.drawn_sections,
+            drawn_sections: Some(self.drawn_sections),
             screenshot_pending: self.screenshot.is_some(),
             last_wait_ns: self.last_wait.as_nanos().min(u128::from(u64::MAX)) as u64,
+            last_encode_ns: self.last_encode.as_nanos().min(u128::from(u64::MAX)) as u64,
             pending_gpu_time_samples: self.gpu_times.len(),
         }
     }
@@ -95,6 +108,13 @@ impl Renderer {
     }
 """
     gfx_text = gfx_text[:end-len("}\n")] + trait_method + "}\n" + gfx_text[end:]
+elif "drawn_sections: self.drawn_sections," in gfx_text:
+    gfx_text = gfx_text.replace("drawn_sections: self.drawn_sections,", "drawn_sections: Some(self.drawn_sections),", 1)
+if "last_encode_ns: self.last_encode.as_nanos()" not in gfx_text:
+    anchor = "            last_wait_ns: self.last_wait.as_nanos().min(u128::from(u64::MAX)) as u64,\n"
+    if gfx_text.count(anchor) != 1:
+        raise SystemExit("WGPU RendererMetrics last_wait_ns initializer is not unique")
+    gfx_text = gfx_text.replace(anchor, anchor + "            last_encode_ns: self.last_encode.as_nanos().min(u128::from(u64::MAX)) as u64,\n", 1)
 
 replacements = [
     ("r.config.width", "r.metrics().width"),
@@ -105,6 +125,8 @@ replacements = [
     ("renderer.screenshot.is_some()", "renderer.metrics().screenshot_pending"),
     ("renderer.last_wait,", "std::time::Duration::from_nanos(renderer.metrics().last_wait_ns),"),
     ("|r| r.suspended", "|r| r.metrics().suspended"),
+    ("if horizon_render_api::RenderBackend::metrics(renderer).drawn_sections <= 10 {",
+     "if !horizon_render_api::RenderBackend::metrics(renderer).drawn_sections.is_some_and(|drawn| drawn > 10) {"),
 ]
 for old, new in replacements:
     game_text = game_text.replace(old, new)
@@ -125,12 +147,17 @@ for marker in (
     "renderer.screenshot = Some(",
     "renderer.last_wait,",
     "|r| r.suspended",
+    "if horizon_render_api::RenderBackend::metrics(renderer).drawn_sections <= 10 {",
 ):
     if marker in game_text:
         raise SystemExit(f"Renderer metrics migration incomplete: {marker}")
 
 if "pub struct RendererMetrics" not in api_text:
     raise SystemExit("RendererMetrics type was not installed")
+if "pub drawn_sections: Option<usize>" not in api_text:
+    raise SystemExit("RendererMetrics must represent unsupported native visibility counts explicitly")
+if "pub last_encode_ns: u64," not in api_text or "last_encode_ns: self.last_encode.as_nanos()" not in gfx_text:
+    raise SystemExit("RendererMetrics must expose WGPU encode duration in backend-neutral nanoseconds")
 if "pub fn metrics(&self)" not in gfx_text:
     raise SystemExit("Concrete wgpu Renderer metrics accessor was not installed")
 if "fn metrics(&self) -> horizon_render_api::RendererMetrics" not in gfx_text:

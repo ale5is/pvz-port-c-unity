@@ -6568,7 +6568,7 @@ remains authorization-required, APK packaging and device testing remain
 separate, and the Game handoff must stay fail-closed until the Overworld and
 remaining Frame graph are implemented.
 
-## 94. Vanilla sky, celestial bodies and night stars (2026-12-14)
+## 94. Vanilla sky, celestial bodies, night stars and dark disc (2026-12-14)
 
 The sky background pass is now reachable for the supported daytime Overworld
 case, and the vanilla night-stars and dark-disc passes are integrated through
@@ -6603,8 +6603,9 @@ tests were not run locally because this Windows environment has no Rust/Cargo
 or C++ toolchain. That run
 exposed and fixed a checker ordering bug: its first textual match for
 `draw_celestial_batch` was the helper definition, not the Overworld draw call
-after the sky background. The new ARMv7 native C++/GLSL build and the Game helper Cargo tests still need
-GitHub CI evidence after this code is pushed. The push-triggered API-22 full
-source integration job is configured for manual `workflow_dispatch` with
-`run_validation=true`. No Rust Android target build, APK packaging or device
-test was performed.
+after the sky background. The ARMv7 native C++/GLSL build passed on the pushed
+stars revision. The API-22 full source integration job now runs on pushes to
+`port/android-5-low-end` and can also be requested with `workflow_dispatch` and
+`run_validation=true`, so the Game helper Cargo tests will be checked on the
+next push. No Rust Android target build, APK packaging or device test was
+performed.

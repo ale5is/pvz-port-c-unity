@@ -3,9 +3,18 @@
   "diagnostic_workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
   "separate_feature_workflow": ".github/workflows/svc-client-check.yml",
   "preparatory_tools": [
-    {"file":"tools/android5_patch.py","purpose":"API-22 source policy: API-26 DocumentsProvider removal, minSdk override, GLES2 diagnostic manifest, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."},
-    {"file":"tools/check_android5_platform_dependencies.py","purpose":"Checks Android target GPU isolation, explicit ARMv7 audio feature activation and the API-22 narrator-unavailable policy."},
-    {"file":"tools/check_android5_opensl_audio.py","purpose":"Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."}
+    {
+      "file": "tools/android5_patch.py",
+      "purpose": "API-22 source policy: API-26 DocumentsProvider removal, minSdk override, GLES2 diagnostic manifest, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."
+    },
+    {
+      "file": "tools/check_android5_platform_dependencies.py",
+      "purpose": "Checks Android target GPU isolation, explicit ARMv7 audio feature activation and the API-22 narrator-unavailable policy."
+    },
+    {
+      "file": "tools/check_android5_opensl_audio.py",
+      "purpose": "Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+    }
   ],
   "diagnostic_workflow_order": [
     "gles2-weather-pass-check.py",
@@ -34,6 +43,7 @@
     "renderer-unified-lod-backend.py",
     "renderer-frame-family-neutral.py",
     "renderer-native-game-backend.py",
+    "renderer-metrics-api.py",
     "renderer-game-dispatch.py",
     "renderer-game-lifecycle.py",
     "renderer-loading-gles2.py",
@@ -45,63 +55,499 @@
     "gles2-stars.py",
     "gles2-stars-check.py",
     "test_gles2_stars.py",
+    "renderer-gles2-game-backend.py",
+    "test_android5_gles2_lod_cutout.py",
+    "gles2-native-lod-cutout.py",
+    "check_android5_gles2_lod_cutout.py",
+    "test_android5_gles2_game_backend_patcher.py",
+    "check_android5_gles2_game_backend.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
     "android-api22-input.py",
     "android-opensl-audio.py"
   ],
   "patchers": [
-    {"file":"gles2-egl-diagnostics.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Installs EGL/driver diagnostics used by the API-22 diagnostic path."},
-    {"file":"gles2-frame-v1-hud-check.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","renderer-frame-v1-abi.py"],"reason":"Checks the live HUD field-35 source boundary."},
-    {"file":"gles2-hud-adapter.py","status":"active-diagnostic-workflow","depends_on":["renderer-frame-v1-abi.py"],"reason":"Installs the CPU HUD batch/atlas adapter; invoked in audit and ARMv7 stages."},
-      {"file":"gles2-native-build.py","status":"active-diagnostic-workflow","depends_on":["gles2-egl-diagnostics.py"],"reason":"Copies native EGL/GLES2 sources, including Frame v1 outline/debug, rain/snow weather and shared Overworld/End celestial rendering, into the generated Android cdylib and emits the Rust Runtime wrapper; night sky, other world passes and Game handoff remain partial and guarded."},
-    {"file":"gles2-weather-pass-check.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Preflights Frame v1 fields 42/43 decode→FFI→C++ wiring, shared entity-atlas identity for both weather and entity batches, nearest Atlas sampling, exact rain/snow UV/time/light/fog math, alpha/depth state, pre-clear preparation, native build source inclusion, ordering and context lifecycle against pinned upstream sources before the patcher chain runs."},
-    {"file":"test_gles2_weather_pass.py","status":"active-diagnostic-workflow","depends_on":["gles2-weather-pass-check.py"],"reason":"Runs source-contract regression fixtures for weather wiring, resource identity, shader semantics, bounds, pass order and release/abandon behavior; it is not an NDK build or device test."},
-    {"file":"gles2-outline-debug-check.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","renderer-frame-v1-abi.py"],"reason":"Checks the Rust decoder/FFI/Runtime and C++ triangle renderer for Frame v1 outline/debug, first-person hand and End sky/flash celestial passes against pinned WGSL/gfx.rs formulas, GL state and ordering."},
-    {"file":"test_gles2_outline_debug.py","status":"active-diagnostic-workflow","depends_on":["gles2-outline-debug-check.py"],"reason":"Runs outline/debug, hand and End sky/flash source-contract regression gates; it is not a GPU runtime or device test."},
-    {"file":"gles2-native-lod-queue.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-stream-adapter.py"],"reason":"Adds bounded generation-aware native LOD queue with byte accounting, stale revision rejection, retry ownership and event-thread budget."},
-    {"file":"gles2-native-stream-adapter.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","renderer-terrain-api.py"],"reason":"Adds native terrain/LOD stream contracts to the generated EGL Runtime with window-generation checks and propagated errors."},
-    {"file":"gles2-probe-bootstrap.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py"],"reason":"Bootstraps the standalone API-22 EGL/GLES2 diagnostic path, not a playable Game."},
-    {"file":"gles2-terrain-adapter.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py"],"reason":"Converts Horizon SectionMesh/Sprites CPU data to the prototype terrain payload."},
-    {"file":"launcher-gles2-ui.py","status":"active-diagnostic-workflow","depends_on":["renderer-loading-gles2.py","gles2-hud-adapter.py"],"reason":"Routes launcher/install pages, touch editing and activation HUD batches through the selected WGPU or native GLES2 owner."},
-    {"file":"launcher-gles2-runtime-handoff.py","status":"active-diagnostic-workflow","depends_on":["launcher-gles2-ui.py","renderer-loading-gles2.py"],"reason":"Suspends and transfers the exact Launcher EGL Runtime into Loading on the same event thread; restores ownership if game startup fails."},
-    {"file":"android-api22-input.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Gates runtime permissions, WindowInsets and VibrationEffect to supported SDKs; preserves API22 install-time storage permission and fixes gamepad removal/Back-key semantics."},
-    {"file":"android-opensl-audio.py","status":"active-diagnostic-workflow","depends_on":["platform-dependency-split.py"],"reason":"Replaces Android CPAL/AAudio output with an API22 OpenSL ES PCM backend; mixes on a worker thread and drains a bounded SPSC PCM ring in the native callback."},
-    {"file":"native-mod-system.py","status":"separate-feature-workflow","depends_on":[],"reason":"Optional native mod loader/builder integration; not part of the vanilla GLES2 renderer baseline."},
-    {"file":"pavorizon-brand.py","status":"separate-feature-workflow","depends_on":[],"reason":"Optional Simple Voice Chat integration/branding and microphone permission flow; not part of the vanilla renderer baseline."},
-    {"file":"platform-dependency-split.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Moves WGPU/GPU dependencies into target-specific manifest sections before Android dependency validation."},
-    {"file":"renderer-backend-api.py","status":"active-diagnostic-workflow","depends_on":["renderer-types-crate.py","renderer-frame-contract.py"],"reason":"Introduces the backend-neutral frame/lifecycle API used by later dispatch patchers."},
-    {"file":"renderer-capabilities-api.py","status":"deferred-required","depends_on":["renderer-backend-api.py"],"reason":"Required to expose explicit GLES2 capabilities and fail-closed feature selection; not in the current workflow."},
-    {"file":"renderer-debug-timing.py","status":"deferred-optional","depends_on":["renderer-metrics-api.py"],"reason":"Optional diagnostic timing surface; never fabricate WGPU GPU timestamps for GLES2."},
-    {"file":"renderer-feature-api.py","status":"deferred-optional","depends_on":["renderer-capabilities-api.py"],"reason":"Optional shader-pack/renderer feature switches; unsupported features still require explicit fail-closed handling."},
-    {"file":"renderer-frame-contract.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Extracts the CPU Frame/BorderDraw contract from gfx.rs; invoked in audit and ARMv7 stages."},
-    {"file":"renderer-frame-family-neutral.py","status":"active-diagnostic-workflow","depends_on":["renderer-unified-backend.py","renderer-frame-inputs.py"],"reason":"Moves the frame family behind the shared backend contract."},
-    {"file":"renderer-frame-inputs.py","status":"active-diagnostic-workflow","depends_on":["renderer-frame-contract.py"],"reason":"Extracts EntitySpan, lightning inputs and PackInputs from WGPU implementation modules."},
-    {"file":"renderer-frame-v1-abi.py","status":"active-diagnostic-workflow","depends_on":["renderer-frame-contract.py"],"reason":"Generates schema-derived Rust Frame v1 serialization and layout assertions; invoked in audit and ARMv7 stages."},
-    {"file":"renderer-frustum-api.py","status":"deferred-required","depends_on":["renderer-types-crate.py","renderer-backend-api.py"],"reason":"Moves camera-frustum data/math behind GPU-free render types and the backend API."},
-    {"file":"renderer-frustum-followup.py","status":"deferred-required","depends_on":["renderer-frustum-api.py"],"reason":"Completes frustum/residency integration after the initial API extraction."},
-    {"file":"renderer-game-dispatch.py","status":"active-diagnostic-workflow","depends_on":["renderer-unified-backend.py","renderer-frame-family-neutral.py","renderer-frame-v1-abi.py"],"reason":"Routes Game frame submission through the backend-neutral API but does not install a GLES2 Runtime implementation."},
-    {"file":"renderer-game-lifecycle.py","status":"active-diagnostic-workflow","depends_on":["renderer-game-dispatch.py"],"reason":"Moves lifecycle calls behind the API; does not itself transfer a complete GLES2 owner."},
-    {"file":"renderer-game-object.py","status":"active-diagnostic-workflow","depends_on":["renderer-native-game-backend.py","renderer-loading-gles2.py"],"reason":"Moves Game to an object-safe backend owner while preserving the concrete WGPU fallback and fail-closed world handoff."},
-    {"file":"gles2-sky-background.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","gles2-weather-pass-check.py","renderer-loading-gles2.py"],"reason":"Installs the vanilla sky-background gradient/sunrise GLES2 source with exact sky/cloud fog ends and restored GL state. Daytime Overworld sky and Frame v1 field-52 sun/moon use the native background and shared celestial path; sky_blocked suppresses sky/celestial draws; the dark disc is a separate pass after stars, while clouds and lightning remain fail-closed."},
-    {"file":"gles2-sky-background-check.py","status":"active-diagnostic-workflow","depends_on":["gles2-sky-background.py"],"reason":"Checks the generated GLSL ES 1.00 sky pass against upstream terrain.wgsl, sunrise-fan math, uniform limits and state restoration."},
-    {"file":"test_gles2_sky_background.py","status":"active-diagnostic-workflow","depends_on":["gles2-sky-background.py"],"reason":"Applies the sky patcher to a pinned-source fixture and verifies idempotence, FFI wiring and pass order."},
-    {"file":"gles2-stars.py","status":"active-diagnostic-workflow","depends_on":["gles2-sky-background.py","renderer-game-object.py"],"reason":"Installs the pinned vanilla Frame v1 field-53 star mesh and GLES2 pass; composes the frame sky rotation with the Game view-projection and draws after celestial bodies before terrain, with the upstream blend/depth/cull state."},
-    {"file":"gles2-stars-check.py","status":"active-diagnostic-workflow","depends_on":["gles2-stars.py"],"reason":"Checks pinned LegacyRandom star geometry, WGSL blend/depth contract, Frame v1 68-byte decoder, bridge, context lifecycle and generated pass order."},
-    {"file":"test_gles2_stars.py","status":"active-diagnostic-workflow","depends_on":["gles2-stars.py"],"reason":"Runs the star patcher fixture/idempotence regression test; it is not a GPU runtime or device test."},
-    {"file":"renderer-gles2-event-thread.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py"],"reason":"Keeps GLES2 creation and lifecycle on the event thread and guards the WGPU background worker handoff."},
-    {"file":"renderer-hud-boundary.py","status":"active-diagnostic-workflow","depends_on":["gles2-hud-adapter.py"],"reason":"Extracts CPU HUD preparation from concrete WGPU renderer setup."},
-    {"file":"renderer-loading-gles2.py","status":"active-diagnostic-workflow","depends_on":["gles2-native-build.py","gles2-hud-adapter.py","renderer-native-game-backend.py"],"reason":"Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and rejects world handoff until the complete Game Frame backend exists."},
-    {"file":"renderer-lod-api.py","status":"active-diagnostic-workflow","depends_on":["renderer-terrain-api.py"],"reason":"Moves far-terrain LOD scheduling/queries into a backend-neutral contract and migrates Game queue/retry call sites."},
-    {"file":"game-stream-upload-drain.py","status":"active-diagnostic-workflow","depends_on":["renderer-game-object.py"],"reason":"Extracts Game's section queue merge, stale/unloaded filtering, nearest-first ordering, UploadBudget and desktop burst into a CPU-only fallible helper; adapts the existing WGPU upload and preserves source meshes on failure. Uses the object-safe backend's upload_wait for existing WGPU timing. Does not connect Runtime or change Loading-to-Game."},
-    {"file":"renderer-metrics-api.py","status":"deferred-optional","depends_on":["renderer-backend-api.py"],"reason":"Optional neutral timing/metrics API; GLES2 must report unsupported GPU timing honestly."},
-    {"file":"renderer-native-game-backend.py","status":"active-diagnostic-workflow","depends_on":["renderer-unified-backend.py","gles2-native-stream-adapter.py","gles2-native-lod-queue.py"],"reason":"Defines an object-safe event-thread native frame/terrain/LOD contract with WGPU adapters and borrowed-frame compile-time dispatch fixtures; not itself a complete GLES2 Frame renderer."},
-    {"file":"renderer-opaque-context.py","status":"deferred-required","depends_on":["renderer-backend-api.py","renderer-capabilities-api.py"],"reason":"Separates WGPU opaque context from native thread-affine context ownership."},
-    {"file":"renderer-query-api.py","status":"deferred-required","depends_on":["renderer-capabilities-api.py","renderer-metrics-api.py"],"reason":"Moves direct Game renderer queries/metadata behind neutral query snapshots."},
-    {"file":"renderer-terrain-api.py","status":"active-diagnostic-workflow","depends_on":["renderer-backend-api.py","renderer-types-crate.py"],"reason":"Adds section streaming operations to the backend contract."},
-    {"file":"renderer-types-crate.py","status":"active-diagnostic-workflow","depends_on":[],"reason":"Extracts GPU-independent vertex and mesh value types."},
-    {"file":"renderer-unified-backend.py","status":"active-diagnostic-workflow","depends_on":["renderer-backend-api.py","renderer-terrain-api.py"],"reason":"Composes frame and terrain interfaces into the initial Game backend contract."},
-    {"file":"renderer-unified-lod-backend.py","status":"active-diagnostic-workflow","depends_on":["renderer-unified-backend.py","renderer-lod-api.py"],"reason":"Adds far-terrain LOD operations to the single frame/terrain game backend and its object-dispatch fixture."},
-    {"file":"renderer-visible-block-entities.py","status":"deferred-required","depends_on":["renderer-backend-api.py"],"reason":"Moves block-entity visibility/fade queries behind the backend API."}
+    {
+      "file": "gles2-egl-diagnostics.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Installs EGL/driver diagnostics used by the API-22 diagnostic path."
+    },
+    {
+      "file": "gles2-frame-v1-hud-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "renderer-frame-v1-abi.py"
+      ],
+      "reason": "Checks the live HUD field-35 source boundary."
+    },
+    {
+      "file": "gles2-hud-adapter.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-v1-abi.py"
+      ],
+      "reason": "Installs the CPU HUD batch/atlas adapter; invoked in audit and ARMv7 stages."
+    },
+    {
+      "file": "gles2-native-build.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-egl-diagnostics.py"
+      ],
+      "reason": "Copies native EGL/GLES2 sources, including Frame v1 outline/debug, rain/snow weather and shared Overworld/End celestial rendering, into the generated Android cdylib and emits the Rust Runtime wrapper; night sky, other world passes and Game handoff remain partial and guarded."
+    },
+    {
+      "file": "gles2-weather-pass-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Preflights Frame v1 fields 42/43 decode→FFI→C++ wiring, shared entity-atlas identity for both weather and entity batches, nearest Atlas sampling, exact rain/snow UV/time/light/fog math, alpha/depth state, pre-clear preparation, native build source inclusion, ordering and context lifecycle against pinned upstream sources before the patcher chain runs."
+    },
+    {
+      "file": "test_gles2_weather_pass.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-weather-pass-check.py"
+      ],
+      "reason": "Runs source-contract regression fixtures for weather wiring, resource identity, shader semantics, bounds, pass order and release/abandon behavior; it is not an NDK build or device test."
+    },
+    {
+      "file": "gles2-outline-debug-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "renderer-frame-v1-abi.py"
+      ],
+      "reason": "Checks the Rust decoder/FFI/Runtime and C++ triangle renderer for Frame v1 outline/debug, first-person hand and End sky/flash celestial passes against pinned WGSL/gfx.rs formulas, GL state and ordering."
+    },
+    {
+      "file": "test_gles2_outline_debug.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-outline-debug-check.py"
+      ],
+      "reason": "Runs outline/debug, hand and End sky/flash source-contract regression gates; it is not a GPU runtime or device test."
+    },
+    {
+      "file": "gles2-native-lod-queue.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-stream-adapter.py"
+      ],
+      "reason": "Adds bounded generation-aware native LOD queue with byte accounting, stale revision rejection, retry ownership and event-thread budget."
+    },
+    {
+      "file": "gles2-native-stream-adapter.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "renderer-terrain-api.py"
+      ],
+      "reason": "Adds native terrain/LOD stream contracts to the generated EGL Runtime with window-generation checks and propagated errors."
+    },
+    {
+      "file": "gles2-probe-bootstrap.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py"
+      ],
+      "reason": "Bootstraps the standalone API-22 EGL/GLES2 diagnostic path, not a playable Game."
+    },
+    {
+      "file": "gles2-terrain-adapter.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py"
+      ],
+      "reason": "Converts Horizon SectionMesh/Sprites CPU data to the prototype terrain payload."
+    },
+    {
+      "file": "launcher-gles2-ui.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-loading-gles2.py",
+        "gles2-hud-adapter.py"
+      ],
+      "reason": "Routes launcher/install pages, touch editing and activation HUD batches through the selected WGPU or native GLES2 owner."
+    },
+    {
+      "file": "launcher-gles2-runtime-handoff.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "launcher-gles2-ui.py",
+        "renderer-loading-gles2.py"
+      ],
+      "reason": "Suspends and transfers the exact Launcher EGL Runtime into Loading on the same event thread; restores ownership if game startup fails."
+    },
+    {
+      "file": "android-api22-input.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Gates runtime permissions, WindowInsets and VibrationEffect to supported SDKs; preserves API22 install-time storage permission and fixes gamepad removal/Back-key semantics."
+    },
+    {
+      "file": "android-opensl-audio.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "platform-dependency-split.py"
+      ],
+      "reason": "Replaces Android CPAL/AAudio output with an API22 OpenSL ES PCM backend; mixes on a worker thread and drains a bounded SPSC PCM ring in the native callback."
+    },
+    {
+      "file": "native-mod-system.py",
+      "status": "separate-feature-workflow",
+      "depends_on": [],
+      "reason": "Optional native mod loader/builder integration; not part of the vanilla GLES2 renderer baseline."
+    },
+    {
+      "file": "pavorizon-brand.py",
+      "status": "separate-feature-workflow",
+      "depends_on": [],
+      "reason": "Optional Simple Voice Chat integration/branding and microphone permission flow; not part of the vanilla renderer baseline."
+    },
+    {
+      "file": "platform-dependency-split.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Moves WGPU/GPU dependencies into target-specific manifest sections before Android dependency validation."
+    },
+    {
+      "file": "renderer-backend-api.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-types-crate.py",
+        "renderer-frame-contract.py"
+      ],
+      "reason": "Introduces the backend-neutral frame/lifecycle API used by later dispatch patchers."
+    },
+    {
+      "file": "renderer-capabilities-api.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-backend-api.py"
+      ],
+      "reason": "Required to expose explicit GLES2 capabilities and fail-closed feature selection; not in the current workflow."
+    },
+    {
+      "file": "renderer-debug-timing.py",
+      "status": "deferred-optional",
+      "depends_on": [
+        "renderer-metrics-api.py"
+      ],
+      "reason": "Optional diagnostic timing surface; never fabricate WGPU GPU timestamps for GLES2."
+    },
+    {
+      "file": "renderer-feature-api.py",
+      "status": "deferred-optional",
+      "depends_on": [
+        "renderer-capabilities-api.py"
+      ],
+      "reason": "Optional shader-pack/renderer feature switches; unsupported features still require explicit fail-closed handling."
+    },
+    {
+      "file": "renderer-frame-contract.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Extracts the CPU Frame/BorderDraw contract from gfx.rs; invoked in audit and ARMv7 stages."
+    },
+    {
+      "file": "renderer-frame-family-neutral.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-unified-backend.py",
+        "renderer-frame-inputs.py"
+      ],
+      "reason": "Moves the frame family behind the shared backend contract."
+    },
+    {
+      "file": "renderer-frame-inputs.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-contract.py"
+      ],
+      "reason": "Extracts EntitySpan, lightning inputs and PackInputs from WGPU implementation modules."
+    },
+    {
+      "file": "renderer-frame-v1-abi.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-contract.py"
+      ],
+      "reason": "Generates schema-derived Rust Frame v1 serialization and layout assertions; invoked in audit and ARMv7 stages."
+    },
+    {
+      "file": "renderer-frustum-api.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-types-crate.py",
+        "renderer-backend-api.py"
+      ],
+      "reason": "Moves camera-frustum data/math behind GPU-free render types and the backend API."
+    },
+    {
+      "file": "renderer-frustum-followup.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-frustum-api.py"
+      ],
+      "reason": "Completes frustum/residency integration after the initial API extraction."
+    },
+    {
+      "file": "renderer-game-dispatch.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-unified-backend.py",
+        "renderer-frame-family-neutral.py",
+        "renderer-frame-v1-abi.py",
+        "renderer-metrics-api.py"
+      ],
+      "reason": "Routes Game frame submission through the backend-neutral API but does not install a GLES2 Runtime implementation."
+    },
+    {
+      "file": "renderer-game-lifecycle.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-dispatch.py"
+      ],
+      "reason": "Moves lifecycle calls behind the API; does not itself transfer a complete GLES2 owner."
+    },
+    {
+      "file": "renderer-game-object.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-native-game-backend.py",
+        "renderer-loading-gles2.py"
+      ],
+      "reason": "Makes Game's backend slot object-safe while preserving the WGPU adapter's full settings, HDR calibration and borrowed-Frame behavior; migrates Game options framebuffer/settings access and routes dimension clears through the trait. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
+    },
+    {
+      "file": "gles2-sky-background.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "gles2-weather-pass-check.py",
+        "renderer-loading-gles2.py"
+      ],
+      "reason": "Installs the vanilla sky-background gradient/sunrise GLES2 source with exact sky/cloud fog ends and restored GL state. Daytime Overworld sky and Frame v1 field-52 sun/moon use the native background and shared celestial path; sky_blocked suppresses sky/celestial draws; the dark disc is a separate pass after stars, while clouds and lightning remain fail-closed."
+    },
+    {
+      "file": "gles2-sky-background-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-sky-background.py"
+      ],
+      "reason": "Checks the generated GLSL ES 1.00 sky pass against upstream terrain.wgsl, sunrise-fan math, uniform limits and state restoration."
+    },
+    {
+      "file": "test_gles2_sky_background.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-sky-background.py"
+      ],
+      "reason": "Applies the sky patcher to a pinned-source fixture and verifies idempotence, FFI wiring and pass order."
+    },
+    {
+      "file": "gles2-stars.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-sky-background.py",
+        "renderer-game-object.py"
+      ],
+      "reason": "Installs the pinned vanilla Frame v1 field-53 star mesh and GLES2 pass; composes the frame sky rotation with the Game view-projection and draws after celestial bodies before terrain, with the upstream blend/depth/cull state."
+    },
+    {
+      "file": "gles2-stars-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-stars.py"
+      ],
+      "reason": "Checks pinned LegacyRandom star geometry, WGSL blend/depth contract, Frame v1 68-byte decoder, bridge, context lifecycle and generated pass order."
+    },
+    {
+      "file": "test_gles2_stars.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-stars.py"
+      ],
+      "reason": "Runs the star patcher fixture/idempotence regression test; it is not a GPU runtime or device test."
+    },
+    {
+      "file": "renderer-gles2-event-thread.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py"
+      ],
+      "reason": "Keeps GLES2 creation and lifecycle on the event thread and guards the WGPU background worker handoff."
+    },
+    {
+      "file": "renderer-hud-boundary.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-hud-adapter.py"
+      ],
+      "reason": "Extracts CPU HUD preparation from concrete WGPU renderer setup."
+    },
+    {
+      "file": "renderer-loading-gles2.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "gles2-hud-adapter.py",
+        "renderer-native-game-backend.py"
+      ],
+      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and rejects world handoff until the complete Game Frame backend exists."
+    },
+    {
+      "file": "renderer-lod-api.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-terrain-api.py"
+      ],
+      "reason": "Moves far-terrain LOD scheduling/queries into a backend-neutral contract and migrates Game queue/retry call sites."
+    },
+    {
+      "file": "game-stream-upload-drain.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-object.py"
+      ],
+      "reason": "Extracts Game's section queue merge, stale/unloaded filtering, nearest-first ordering, UploadBudget and desktop burst into a CPU-only fallible helper; adapts the existing WGPU upload and preserves source meshes on failure. Uses the object-safe backend's upload_wait for existing WGPU timing. Does not connect Runtime or change Loading-to-Game."
+    },
+    {
+      "file": "renderer-metrics-api.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-backend-api.py"
+      ],
+      "reason": "Extracts a backend-neutral RendererMetrics snapshot used by Game; native backends represent unsupported visibility counts as None instead of fabricating WGPU draw counts."
+    },
+    {
+      "file": "renderer-native-game-backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-unified-backend.py",
+        "gles2-native-stream-adapter.py",
+        "gles2-native-lod-queue.py"
+      ],
+      "reason": "Defines an object-safe event-thread native frame/terrain/LOD contract with WGPU adapters and borrowed-frame compile-time dispatch fixtures; not itself a complete GLES2 Frame renderer."
+    },
+    {
+      "file": "renderer-opaque-context.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-backend-api.py",
+        "renderer-capabilities-api.py"
+      ],
+      "reason": "Separates WGPU opaque context from native thread-affine context ownership."
+    },
+    {
+      "file": "renderer-query-api.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-capabilities-api.py",
+        "renderer-metrics-api.py"
+      ],
+      "reason": "Moves direct Game renderer queries/metadata behind neutral query snapshots."
+    },
+    {
+      "file": "renderer-terrain-api.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-backend-api.py",
+        "renderer-types-crate.py"
+      ],
+      "reason": "Adds section streaming operations to the backend contract."
+    },
+    {
+      "file": "renderer-types-crate.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Extracts GPU-independent vertex and mesh value types."
+    },
+    {
+      "file": "renderer-unified-backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-backend-api.py",
+        "renderer-terrain-api.py"
+      ],
+      "reason": "Composes frame and terrain interfaces into the initial Game backend contract."
+    },
+    {
+      "file": "renderer-unified-lod-backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-unified-backend.py",
+        "renderer-lod-api.py"
+      ],
+      "reason": "Adds far-terrain LOD operations to the single frame/terrain game backend and its object-dispatch fixture."
+    },
+    {
+      "file": "renderer-visible-block-entities.py",
+      "status": "deferred-required",
+      "depends_on": [
+        "renderer-backend-api.py"
+      ],
+      "reason": "Moves block-entity visibility/fade queries behind the backend API."
+    },
+    {
+      "file": "gles2-native-lod-cutout.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "gles2-native-stream-adapter.py",
+        "gles2-native-lod-queue.py",
+        "renderer-native-game-backend.py",
+        "renderer-game-object.py",
+        "game-stream-upload-drain.py",
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Extends the installed GLES2 GameRendererBackend queue path with upstream WGPU cutout-column visibility and section retirement: queue admission precedes staging, Runtime commits after bounded uploads, retains covered sections, fades released sections for 600 ms and restores state after EGL context recovery."
+    },
+    {
+      "file": "check_android5_gles2_lod_cutout.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-gles2-game-backend.py",
+        "gles2-native-lod-cutout.py"
+      ],
+      "reason": "Checks generated Rust/C++ FFI ownership, Runtime generation guards, cutout commit ordering, section retention and native fade state."
+    },
+    {
+      "file": "test_android5_gles2_lod_cutout.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Runs the native LOD cutout patcher twice against the generated GLES2 Game backend and verifies byte-for-byte idempotence plus the checker."
+    },
+    {
+      "file": "renderer-gles2-game-backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-loading-gles2.py",
+        "renderer-game-object.py",
+        "renderer-metrics-api.py",
+        "gles2-stars.py"
+      ],
+      "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle, native terrain and LOD operations. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
+    },
+    {
+      "file": "test_android5_gles2_game_backend_patcher.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Runs the adapter installer twice against an isolated Game/Runtime fixture and verifies byte-for-byte idempotence, generic borrowed Frame impl and live settings inputs."
+    },
+    {
+      "file": "check_android5_gles2_game_backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Checks the borrowed Frame lifetime implementation, native terrain/LOD forwarding, Game surface methods, live gamma/fullbright inputs and retained Loading handoff guard."
+    }
   ]
 }

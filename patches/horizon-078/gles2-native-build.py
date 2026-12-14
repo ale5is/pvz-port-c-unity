@@ -3163,8 +3163,8 @@ impl Runtime {
     /// Draw the currently supported terrain/entity/HUD subset, End sky/flash and
     /// constrained first-person hand subset as one event-thread transaction.
     /// This is deliberately NOT a complete Horizon Frame renderer: daytime
-    /// Overworld sky/sun/moon are supported; night stars, dark disc, water,
-    /// clouds, remaining hand materials and post effects remain absent.
+    /// Overworld sky/sun/moon, night stars and the dark disc are supported;
+    /// water, clouds, remaining hand materials and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
     fn prepare_end_sky(&mut self, uv: [f32; 4]) -> Result<(), String> {
@@ -3535,19 +3535,19 @@ impl Runtime {
         // Upload the frame's existing lightmap before clear as weather samples it
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
-        let frame_clear = if frame_end_sky && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
+        let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         let relative_origin = [0.0f32; 3];
-        if frame_end_sky && !frame_sky_blocked {
+        if frame_end_sky && !frame_underwater && !frame_sky_blocked {
             if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, &native_mvp)?;
             }
         }
         // gfx.rs draws celestial bodies over the sky background and before
         // stars/dark-disc. The same validated overlay-2 path handles the
-        // Overworld sun/moon and the End flash; night stars/dark-disc remain
-        // rejected by preflight until their ordered passes are available.
-        if !frame_sky_blocked && !frame_celestial.is_empty() {
+        // Overworld sun/moon and the End flash; dedicated sky/stars patchers
+        // remove their base preflight gates and install those ordered passes.
+        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {
             super::gles2_native::copy_entity_vertices_into(
                 &frame_celestial, &[], &mut self.entity_scratch,
             )?;

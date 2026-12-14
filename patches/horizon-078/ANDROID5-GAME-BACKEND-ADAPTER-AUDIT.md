@@ -74,7 +74,7 @@ Current neutral contract in `renderer-lod-api.py`:
 - `clear_lods()` returns no result.
 - `lod_detail_columns()` returns a plain vector.
 
-GLES2 now implements `NativeLodStreamBackend` for per-mesh upload, remove, and clear. Each operation receives the current generation and returns a propagated error. This is deliberately a low-level residency adapter, not a WGPU-equivalent pending queue: bounded queueing and replacement scheduling now exist in Runtime, but Game scheduling, cutout semantics, and frame-budget policy parity remain unimplemented.
+GLES2 implements `NativeLodStreamBackend` for generation-scoped upload, removal, clear, bounded queueing and retry ownership. The separate `gles2-native-lod-cutout.py` migration now ports the WGPU cutout-column behavior: Runtime suppresses full-detail sections covered by far LOD, retains unloaded section GPU/CPU data while a cutout still covers the column, fades released sections for the upstream 600 ms interval, and removes native buffers and recovery entries together after expiry. Cutout publication is staged after Game admits every replacement mesh/removal and is committed only after Runtime's bounded queue drains. The behavior is implemented and fixture-checked, but the live Game loop still cannot reach Runtime until the complete Frame/lifecycle adapter is installed.
 
 ### 3. Bounded native LOD queue is now staged, but not connected to Game
 
@@ -94,7 +94,7 @@ The new `gles2-native-lod-queue.py` patcher adds a queue directly to the EGL-own
 - Failed upload/removal is put back at the front of the queue; failures are returned to the caller.
 - Clearing native LOD residency also clears pending operations and accounting.
 
-This is a native low-level queue, not proof of WGPU parity. The existing WGPU cutout-column policy and Game's nearest-first LOD selection are not yet connected. The native trait now exposes `supports_cutout_columns()`; Runtime explicitly returns `false`, so callers can gate cutout-dependent scheduling instead of assuming WGPU parity.
+This is a native low-level queue, not proof that the live Game scheduler uses Runtime. The native trait exposes `supports_cutout_columns()`; Runtime now returns `true` only after the cutout/retirement patcher installs its matching C++ visibility set, section fade state, recovery ownership and generation-checked FFI. `GameRendererBackend::queue_lods` retains the failed source mesh/removals/cutout on rejection and stages the cutout only after all queue admissions succeed. The Runtime commits the pending cutout after the bounded queue drains. This preserves the policy at the adapter boundary; live Game-to-Runtime dispatch is still blocked by the incomplete Frame backend.
 
 ### 3. Thread and window generation are part of the contract
 
@@ -142,8 +142,8 @@ CPU data without stale-name reuse.
 
 1. The native-only terrain and LOD adapter contracts are present; keep the WGPU convenience contracts intact until Game is migrated.
 2. Game's section-upload queue policy is now extracted into a CPU-only helper. It preserves pending replacement, unloaded filtering, nearest-first ordering, the existing UploadBudget/desktop burst, WGPU wait input through the backend trait, and `Streaming::free` ownership on success/discard while retaining failed source meshes for retry.
-3. Connect that helper to the native queue on the EGL owner thread. Preserve cutout-dependent scheduling as unsupported until the native backend can retain its exact coverage policy; Runtime currently reports `false`.
-4. Route the remaining LOD detail revision, column eviction, queue replacement, cutout and per-frame upload policy through the native backend while preserving all WGPU desktop behavior.
+3. Connect that helper to the native queue on the EGL owner thread. The Runtime cutout-column set, retained retiring sections, 600 ms fade/release and context-recovery state are implemented and checked by `gles2-native-lod-cutout.py`; Game still needs the live Runtime adapter.
+4. Finish routing LOD detail revision, column eviction, queue replacement and the existing 2 ms per-frame upload policy through the live native Game backend while preserving all WGPU desktop behavior.
 5. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
 6. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
 7. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
@@ -248,7 +248,7 @@ The GLES2 native renderer workflow completed successfully on commit `232358f6885
 - No GLES2 implementation of the complete object-safe `GameRendererBackend` Frame contract.
 - The low-level native terrain/LOD adapter and bounded queue are now installed by the active patcher chain, but the object-safe Game slot still has only the WGPU implementation. Game does not yet dispatch its frame/streaming calls to the native Runtime.
 - Native LOD queue rejection returns the source mesh to its caller; the future Runtime-backed Game adapter must retain or deliberately free it according to streaming ownership rules.
-- The bounded native LOD queue is not yet the active Game scheduler; Runtime advertises cutout-column policy support as false.
+- Runtime now advertises cutout-column support and implements WGPU-compatible cutout masking, retiring-section retention and the 600 ms fade/release path. The Game LOD queue helper stages cutout only after successful queue admission, but the live Game scheduler still uses the WGPU implementation because Runtime's complete Frame/lifecycle backend is unfinished.
 - No complete migration of the Game streaming loop to Runtime.
 - No complete Game frame pass graph or Loading-to-Game transfer.
 - No final build, APK, or TV gameplay validation.
@@ -271,9 +271,10 @@ Android GLES2 Runtime for the loading HUD. Launcher OpenGL pages use a native
 Runtime, and the exact same Runtime is suspended and transferred from Launcher
 into Loading on the event thread; failed game startup restores it to Launcher.
 The sky-background shader supports daytime Overworld sky/sun/moon through the
-shared celestial path; sky-blocked frames skip all sky/celestial draws. Dark
-disc and night stars remain fail-closed. End sky and Frame v1 End flash use the
-same celestial shader path.
+shared celestial path; sky-blocked frames skip sky/celestial draws. Frame v1
+night stars and the dark disc now draw in their own ordered passes after the
+celestial bodies. End sky and Frame v1 End flash use the same celestial shader
+path.
 The API22 input patcher applies SDK-specific
 permission, insets and haptic guards plus gamepad disconnect cleanup. The
 OpenSL ES patcher restores the vanilla mixer output without CPAL/AAudio on
