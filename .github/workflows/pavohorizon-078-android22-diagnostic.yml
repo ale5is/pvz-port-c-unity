@@ -72,6 +72,8 @@ jobs:
           python3 -m py_compile \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
+            patches/horizon-078/gles2-weather-pass-check.py \
+            patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
@@ -80,6 +82,10 @@ jobs:
             tools/test_android5_frame_v1_field_lifetime.py \
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py
+      - name: Check and test the vanilla GLES2 rain/snow pass contract
+        run: |
+          python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root upstream/horizon-078
+          python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root upstream/horizon-078
       - name: Test Frame v1 HUD consumer patcher idempotence
         run: python3 tools/test_android5_hud_frame_consumer.py
       - name: Compile-check Frame v1 borrowed field-view lifetime
@@ -165,6 +171,8 @@ jobs:
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-outline-debug-check.py
           python3 patches/horizon-078/test_gles2_outline_debug.py
           python3 tools/check_gles2_reversed_z.py

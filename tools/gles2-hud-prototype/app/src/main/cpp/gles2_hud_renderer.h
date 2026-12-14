@@ -55,10 +55,16 @@ public:
     bool initialize(const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
                     const std::uint8_t* glint_rgba, int glint_width, int glint_height,
                     const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
+    bool upload_patches(const Gles2HudPatch* patches, std::size_t patch_count);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
     void release();
     void abandon_context() noexcept;
     const char* last_error() const { return error_.c_str(); }
+    // The shared HudAtlas also contains the entity/environment rain and snow sprites.
+    // Weather borrows this exact texture; it must never sample the terrain sprite atlas.
+    GLuint shared_entity_atlas_texture() const { return atlas_texture_; }
+    int shared_entity_atlas_width() const { return atlas_width_; }
+    int shared_entity_atlas_height() const { return atlas_height_; }
     GLuint glint_texture() const { return glint_texture_; }
     GLuint glint_armor_texture() const { return glint_armor_texture_; }
 
@@ -85,7 +91,7 @@ private:
     bool check_owner_thread(const char* operation);
     bool create_program();
     bool upload_texture(GLuint* texture, const std::uint8_t* pixels, int width, int height,
-                        GLint wrap);
+                        GLint wrap, GLint filter);
 };
 
 } // namespace pavo

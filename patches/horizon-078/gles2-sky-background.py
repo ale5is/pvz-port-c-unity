@@ -47,8 +47,8 @@ bridge_h.write_text(h, encoding="utf-8")
 cpp = bridge_cpp.read_text(encoding="utf-8")
 cpp = once(cpp, '#include "gles2_hud_renderer.h"\n', '#include "gles2_hud_renderer.h"\n#include "gles2-sky-background.h"\n', "bridge include")
 cpp = once(cpp, "    pavo::Gles2HudRenderer hud_renderer;\n", "    pavo::Gles2HudRenderer hud_renderer;\n    pavo::Gles2SkyBackground sky_background;\n", "bridge owner")
-cpp = once(cpp, "    handle->hud_renderer.release();\n    handle->line_renderer.release();\n    delete handle;", "    handle->hud_renderer.release();\n    handle->line_renderer.release();\n    handle->sky_background.release();\n    delete handle;", "bridge release")
-cpp = once(cpp, "    handle->hud_renderer.abandon_context();\n    handle->line_renderer.abandon_context();\n    handle->initialized = false;", "    handle->hud_renderer.abandon_context();\n    handle->line_renderer.abandon_context();\n    handle->sky_background.abandon_context();\n    handle->initialized = false;", "bridge context loss")
+cpp = once(cpp, "    handle->weather_renderer.release();\n    delete handle;", "    handle->weather_renderer.release();\n    handle->sky_background.release();\n    delete handle;", "bridge release")
+cpp = once(cpp, "    handle->weather_renderer.abandon_context();\n    handle->initialized = false;", "    handle->weather_renderer.abandon_context();\n    handle->sky_background.abandon_context();\n    handle->initialized = false;", "bridge context loss")
 sky_api = r'''extern "C" int pavo_gles2_initialize_sky_background(PavoGles2Handle* handle) {
     if (!handle || !handle->initialized) { set_error(handle, "GLES2 sky requires initialized backend"); return 0; }
     if (!handle->sky_background.initialize()) { set_error(handle, handle->sky_background.last_error()); return 0; }

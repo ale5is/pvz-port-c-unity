@@ -274,6 +274,44 @@ GLuint compile_shader(GLenum type, const char* source, std::string* error) {
 
 Gles2HudRenderer::~Gles2HudRenderer() { release(); }
 
+bool Gles2HudRenderer::upload_patches(const Gles2HudPatch* patches, std::size_t patch_count) {
+    if (!bind_or_check_owner_thread("upload_patches")) return false;
+    if (!atlas_texture_ || atlas_width_ <= 0 || atlas_height_ <= 0 || (patch_count && !patches)) {
+        error_ = "HUD atlas patch upload requires an initialized atlas and valid patch array";
+        return false;
+    }
+    // Validate the complete patch list before the first texture write. A bad
+    // final patch must not leave earlier glyph/animation rectangles committed.
+    for (std::size_t i = 0; i < patch_count; ++i) {
+        const Gles2HudPatch& patch = patches[i];
+        if (!patch.rgba || patch.width == 0 || patch.height == 0 ||
+            patch.x > static_cast<std::uint32_t>(atlas_width_) ||
+            patch.y > static_cast<std::uint32_t>(atlas_height_) ||
+            patch.width > static_cast<std::uint32_t>(atlas_width_) - patch.x ||
+            patch.height > static_cast<std::uint32_t>(atlas_height_) - patch.y) {
+            error_ = "HUD glyph/animation patch is outside the shared atlas";
+            return false;
+        }
+    }
+    if (patch_count == 0) { error_.clear(); return true; }
+    HudTextureUploadState upload_state(GL_TEXTURE0);
+    clear_gl_errors();
+    glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (std::size_t i = 0; i < patch_count; ++i) {
+        const Gles2HudPatch& patch = patches[i];
+        glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(patch.x), static_cast<GLint>(patch.y),
+                        static_cast<GLsizei>(patch.width), static_cast<GLsizei>(patch.height),
+                        GL_RGBA, GL_UNSIGNED_BYTE, patch.rgba);
+    }
+    if (glGetError() != GL_NO_ERROR) {
+        error_ = "HUD glyph/animation atlas patch upload failed";
+        return false;
+    }
+    error_.clear();
+    return true;
+}
+
 bool Gles2HudRenderer::bind_or_check_owner_thread(const char* operation) {
     const std::thread::id current = std::this_thread::get_id();
     if (!owner_thread_set_) {
@@ -401,7 +439,7 @@ bool Gles2HudRenderer::create_program() {
 }
 
 bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixels,
-                                     int width, int height, GLint wrap) {
+                                     int width, int height, GLint wrap, GLint filter) {
     if (!pixels || width <= 0 || height <= 0) { error_ = "Invalid HUD texture data"; return false; }
     GLint maximum = 0; glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) { error_ = "HUD texture exceeds GL_MAX_TEXTURE_SIZE"; return false; }
@@ -410,8 +448,8 @@ bool Gles2HudRenderer::upload_texture(GLuint* texture, const std::uint8_t* pixel
     glGenTextures(1, texture);
     if (!*texture) { error_ = "Could not allocate HUD texture"; return false; }
     glBindTexture(GL_TEXTURE_2D, *texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -434,9 +472,9 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
         return false;
     };
     if (!create_program()) return fail_after_cleanup();
-    if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE) ||
-        !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT) ||
-        !upload_texture(&glint_armor_texture_, glint_armor_rgba, glint_armor_width, glint_armor_height, GL_REPEAT)) {
+    if (!upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_CLAMP_TO_EDGE, GL_NEAREST) ||
+        !upload_texture(&glint_texture_, glint_rgba, glint_width, glint_height, GL_REPEAT, GL_LINEAR) ||
+        !upload_texture(&glint_armor_texture_, glint_armor_rgba, glint_armor_width, glint_armor_height, GL_REPEAT, GL_LINEAR)) {
         return fail_after_cleanup();
     }
     glGenBuffers(1, &vertex_buffer_);
@@ -505,35 +543,12 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     // This state guard is intentionally created only after all CPU-side
     // validation succeeds; its destructor restores caller state on every GL
     // upload/draw error return as well as the successful epilogue.
-    // Validate every patch before the first atlas write. A malformed final
-    // patch must not leave earlier glyphs partially applied to the live atlas.
-    for (std::size_t i = 0; i < frame.patch_count; ++i) {
-        const Gles2HudPatch& p = frame.patches[i];
-        if (!p.rgba || p.width == 0 || p.height == 0 ||
-            p.x > static_cast<std::uint32_t>(atlas_width_) ||
-            p.y > static_cast<std::uint32_t>(atlas_height_) ||
-            p.width > static_cast<std::uint32_t>(atlas_width_) - p.x ||
-            p.height > static_cast<std::uint32_t>(atlas_height_) - p.y) {
-            error_ = "HUD glyph patch is outside the atlas"; return false;
-        }
-    }
     if (frame.vertex_count == 0 && frame.patch_count == 0) { error_.clear(); return true; }
     HudDrawState draw_state;
     HudArrayBufferState array_buffer_state;
     HudDrawTextureState draw_texture_state;
     clear_gl_errors();
-    if (frame.patch_count != 0) {
-        HudTextureUploadState upload_state(GL_TEXTURE0);
-        clear_gl_errors();
-        glBindTexture(GL_TEXTURE_2D, atlas_texture_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        for (std::size_t i = 0; i < frame.patch_count; ++i) {
-            const Gles2HudPatch& p = frame.patches[i];
-            glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height,
-                            GL_RGBA, GL_UNSIGNED_BYTE, p.rgba);
-        }
-        if (glGetError() != GL_NO_ERROR) { error_ = "HUD glyph patch upload failed"; return false; }
-    }
+    if (!upload_patches(frame.patches, frame.patch_count)) return false;
     if (frame.vertex_count == 0) { error_.clear(); return true; }
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     if (glGetError() != GL_NO_ERROR) {

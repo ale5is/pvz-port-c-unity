@@ -12,6 +12,10 @@ required = (
     "gles2_lod_fade.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
+    "gles2_hud_renderer.h",
+    "gles2_hud_renderer.cpp",
+    "gles2_weather_renderer.h",
+    "gles2_weather_renderer.cpp",
     "gles2-line-renderer.h",
     "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
@@ -43,6 +47,8 @@ if "pavo_gles2_validate_frame_v1" not in bridge_header or "validate_frame(frame,
 for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 outline/debug line bridge is missing {symbol}")
+if "pavo_gles2_upload_hud_patches" not in bridge_header or "pavo_gles2_upload_hud_patches" not in bridge_cpp:
+    raise SystemExit("FAIL: shared HudAtlas pre-world patch upload is not exposed through the C++ bridge")
 print("PASS: Frame v1 descriptor header and validation bridge are part of the Android cdylib source set")
 
 build = root / "crates/horizon-android/build.rs"
@@ -56,6 +62,8 @@ for marker in (
     'cargo:rustc-link-lib=EGL',
     'cargo:rustc-link-lib=GLESv2',
     '.file(native.join("horizon_egl_owner.cpp"))',
+    '.file(native.join("gles2_hud_renderer.cpp"))',
+    '.file(native.join("gles2_weather_renderer.cpp"))',
     '.file(native.join("gles2-line-renderer.cpp"))',
     '.file(native.join("gles2-sky-background.cpp"))',
 ):
@@ -72,20 +80,32 @@ cmake = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if "gles2-line-renderer.cpp" not in cmake:
     raise SystemExit("FAIL: GLES2 prototype CMake target omits the outline/debug renderer")
 print("PASS: GLES2 prototype CMake target includes the outline/debug renderer")
+for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp"):
+    if source not in cmake:
+        raise SystemExit(f"FAIL: GLES2 prototype CMake target omits {source}")
+    print(f"PASS: GLES2 prototype CMake target includes {source}")
 
 rust_ffi = root / "crates/horizon-android/gles2_native.rs"
 if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
+initialize_start = ffi_text.find("pub(crate) fn initialize(")
+initialize_end = ffi_text.find("pub(crate) fn upload_section(", initialize_start)
+initialize_body = ffi_text[initialize_start:initialize_end] if initialize_start >= 0 and initialize_end > initialize_start else ""
+if "let handle = self.check_owner()?;" not in initialize_body or "lines.is_empty()" in initialize_body:
+    raise SystemExit("FAIL: GLES2 initialization must always validate the owner and initialize GPU resources; line-batch early return leaked into initialize")
+print("PASS: GLES2 initialize cannot be bypassed by an unrelated empty line batch")
 for marker in (
     "fn pavo_gles2_frame_v1_read_fields(",
     "fn pavo_gles2_initialize_lines(",
     "fn pavo_gles2_reserve_lines(",
     "fn pavo_gles2_draw_lines(",
+    "fn pavo_gles2_upload_hud_patches(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
     "pub(crate) fn validate_frame_v1",
+    "pub(crate) fn upload_hud_patches(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",

@@ -454,9 +454,10 @@ else:
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
         "self.renderer.ensure_hud_initialized(hud)?",
+        "self.renderer.prepare_weather(&self.weather_scratch)?",
+        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
-        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "if let Some(uv) = frame_end_sky_sprite",
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?",
@@ -468,6 +469,7 @@ else:
         "super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
         "self.draw_hud(generation, hud, framebuffer_size)?",
@@ -491,6 +493,8 @@ else:
         "rebind_frame_v1(frame_hud_batch, hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
         "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
         "runtime_source.replace(blur_gate, \"\", 1)",
     )
@@ -514,6 +518,8 @@ else:
         "rebind_frame_v1(frame_hud_batch, hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
         "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     )
     hud_runtime_positions = [hud_patcher.find(marker) for marker in hud_runtime_order]
@@ -523,11 +529,29 @@ else:
         "decode_frame_v1_hud_batch(hud_field)?;",
         "rebind_frame_v1(frame_hud_batch, hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
         'assert "frame.hud.blur_at" not in first_runtime',
         'assert "frame_hud_batch.blur_at != 0" in first_runtime',
     ):
         if marker not in hud_test:
             blockers.append("Frame v1 HUD regression test is missing " + marker)
+    game_frame_start = egl.find("pub(crate) fn render_terrain_and_hud(")
+    game_frame_end = egl.find("pub(crate) fn update_lightmap_from_frame(", game_frame_start)
+    game_frame = egl[game_frame_start:game_frame_end] if game_frame_start >= 0 and game_frame_end > game_frame_start else ""
+    atlas_world_order = (
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
+        "self.renderer.prepare_weather(&self.weather_scratch)?;",
+        "self.update_lightmap_from_frame(generation, &frame_sky",
+        "let framebuffer_size = self.begin_frame",
+        "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
+        "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
+    )
+    atlas_world_positions = [game_frame.find(marker) for marker in atlas_world_order]
+    if any(position < 0 for position in atlas_world_positions) or atlas_world_positions != sorted(atlas_world_positions):
+        blockers.append("Shared HudAtlas glyph/animation patches must upload before weather/entity sampling and before framebuffer clear")
     end_sky_start = native_build.find("fn draw_end_sky(")
     end_sky_end = native_build.find("pub(crate) fn render_terrain_and_hud(", end_sky_start)
     end_sky_body = native_build[end_sky_start:end_sky_end] if end_sky_start >= 0 and end_sky_end > end_sky_start else ""
@@ -691,7 +715,7 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
-        "Some(\"weather, clouds, lightning, or celestial geometry\")",
+        "Some(\"clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -1969,7 +1993,7 @@ else:
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty()",
-        "!frame.weather.is_empty() || frame.clouds.is_some()",
+        "frame.clouds.is_some()",
         "!frame.hand.is_empty()",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
@@ -1981,6 +2005,16 @@ else:
     missing_rejections = [marker for marker in rejected_frame_inputs if marker not in partial_frame]
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
+    weather_decode = (
+        "native_frame_fields.field(42)?",
+        "native_frame_fields.field(43)?",
+        "decode_frame_v1_weather_vertices_into(",
+        "self.renderer.prepare_weather(&self.weather_scratch)?",
+        "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
+    )
+    missing_weather = [marker for marker in weather_decode if marker not in partial_frame]
+    if missing_weather:
+        blockers.append("Frame v1 rain/snow is not consumed through Runtime prepare/draw: " + ", ".join(missing_weather))
 
     # Frame v1 fields 29–34 are now consumed by a dedicated GLES2 triangle
     # renderer. Keep this gate tied to the generated Runtime, Rust decoders,

@@ -20,6 +20,8 @@ for name in (
     "gles2_terrain_renderer.cpp",
     "gles2_hud_renderer.h",
     "gles2_hud_renderer.cpp",
+    "gles2_weather_renderer.h",
+    "gles2_weather_renderer.cpp",
     "gles2-line-renderer.h",
     "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
@@ -192,6 +194,8 @@ fn main() {
         "gles2_terrain_renderer.cpp",
         "gles2_hud_renderer.h",
         "gles2_hud_renderer.cpp",
+        "gles2_weather_renderer.h",
+        "gles2_weather_renderer.cpp",
         "gles2-line-renderer.h",
         "gles2-line-renderer.cpp",
         "horizon_terrain_adapter.h",
@@ -210,6 +214,7 @@ fn main() {
         .include(&native)
         .file(native.join("gles2_terrain_renderer.cpp"))
         .file(native.join("gles2_hud_renderer.cpp"))
+        .file(native.join("gles2_weather_renderer.cpp"))
         .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
@@ -289,6 +294,21 @@ const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, light) == 42);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, opaque_layer) == 44);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, entity_tier) == 48);
 const _: () = assert!(std::mem::offset_of!(Gles2EntityVertex, glint_uv) == 52);
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Gles2WeatherVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub rect: [f32; 4],
+    pub color: [u8; 4],
+    pub light: [f32; 2],
+}
+const _: () = assert!(std::mem::size_of::<Gles2WeatherVertex>() == 48);
+const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, uv) == 12);
+const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, rect) == 20);
+const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, color) == 36);
+const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, light) == 40);
 
 /// Verify quad-local material identity before any frame can clear the EGL back buffer.
 /// Bits 0..15 are the overlay, 16..23 the HDR tier and bit 24 the OIT tag;
@@ -405,6 +425,163 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
     let bytes = frame_v1_field_bytes(field, 44, 16)?;
     horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
+}
+
+// Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.
+const MAX_WEATHER_SOURCE_VERTICES: usize = 31 * 31 * 4;
+
+/// entity.wgsl::weather_phase evaluated on the CPU so GLSL ES 1.00 does not
+/// need uint64 arithmetic. Rust's f64 addition rounds the snow base + f32 drift
+/// to the same IEEE-754 binary64 result before the final f32 cast.
+fn weather_phase(animation: [f32; 4], bases: [u32; 4], snow: bool, time: [f32; 4]) -> Result<[f32; 2], String> {
+    let phase = if !snow {
+        let ticks = time[0] + animation[1];
+        let t = ticks + time[2];
+        let step = -t / 32.0;
+        let offset = step * animation[0];
+        [0.0, offset % 32.0]
+    } else {
+        let t = time[0] + time[2];
+        let u_time = t * 0.01;
+        let du = u_time * animation[2];
+        let v_time = t * animation[3];
+        let dv = v_time * 0.001;
+        let base_u = f64::from_bits(u64::from(bases[0]) | (u64::from(bases[1]) << 32));
+        let base_v = f64::from_bits(u64::from(bases[2]) | (u64::from(bases[3]) << 32));
+        if !base_u.is_finite() || !base_v.is_finite() || !(0.0..1.0).contains(&base_u)
+            || !(0.0..1.0).contains(&base_v)
+        {
+            return Err("Frame v1 weather snow base is outside the upstream [0,1) range".to_owned());
+        }
+        let u = (base_u + f64::from(du)) as f32;
+        let v = (base_v + f64::from(dv)) as f32;
+        let fall_time = time[1] + time[2];
+        let fall = -fall_time / 512.0;
+        [u, fall + v]
+    };
+    if phase.iter().all(|value| value.is_finite()) { Ok(phase) }
+    else { Err("Frame v1 weather animation produced a non-finite UV phase".to_owned()) }
+}
+
+pub(crate) fn decode_frame_v1_weather_vertices_into(
+    vertices_field: &NativeFrameFieldViewV1,
+    time_field: &NativeFrameFieldViewV1,
+    dynamic_lights: &[[f32; 4]],
+    atlas_width: u32,
+    atlas_height: u32,
+    output: &mut Vec<Gles2WeatherVertex>,
+) -> Result<(), String> {
+    output.clear();
+    let bytes = frame_v1_field_bytes(vertices_field, 42, 80)?;
+    let time_bytes = frame_v1_field_bytes(time_field, 43, 16)?;
+    if time_field.element_count != 1 || atlas_width == 0 || atlas_height == 0 {
+        return Err("Frame v1 weather requires one time record and a non-empty shared entity atlas".to_owned());
+    }
+    if vertices_field.element_count as usize > MAX_WEATHER_SOURCE_VERTICES {
+        return Err(format!("Frame v1 weather exceeds the vanilla 31×31 column limit ({MAX_WEATHER_SOURCE_VERTICES} vertices)"));
+    }
+    if bytes.len() % 320 != 0 {
+        return Err("Frame v1 weather must contain complete four-vertex quads".to_owned());
+    }
+    let mut time = [0.0f32; 4];
+    for (index, value) in time.iter_mut().enumerate() {
+        let offset = index * 4;
+        *value = f32::from_le_bytes(time_bytes[offset..offset + 4].try_into().unwrap());
+        if !value.is_finite() { return Err("Frame v1 weather time contains a non-finite value".to_owned()); }
+    }
+    if !(0.0..=131_071.0).contains(&time[0]) || time[0].fract() != 0.0
+        || !(0.0..=511.0).contains(&time[1]) || time[1].fract() != 0.0
+        || !(0.0..=1.0).contains(&time[2]) || time[3] != 0.0
+    {
+        return Err("Frame v1 weather time does not match WeatherTime::new".to_owned());
+    }
+    // entity_vertex samples the lightmap in the vertex stage. With dynamic
+    // lights, each corner can get a different block-light coordinate and the
+    // sampled light colours are interpolated. A fragment-stage sample of
+    // interpolated coordinates is not equivalent, and GLES2 guarantees no
+    // vertex texture units. Fail closed until CPU lightmap texel sampling is
+    // wired to this pass.
+    if !bytes.is_empty() && !dynamic_lights.is_empty() {
+        return Err("GLES2 weather is unavailable while Frame v1 dynamic block lights are active".to_owned());
+    }
+    let quad_count = bytes.len() / 320;
+    let output_count = quad_count.checked_mul(4)
+        .ok_or_else(|| "Frame v1 weather vertex count overflow".to_owned())?;
+    output.try_reserve_exact(output_count)
+        .map_err(|_| "Not enough memory to reserve GLES2 weather staging before frame clear".to_owned())?;
+
+    for (quad_index, quad) in bytes.chunks_exact(320).enumerate() {
+        let read_f32 = |record: &[u8], offset: usize| {
+            f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap())
+        };
+        let first = &quad[..80];
+        let mut rect = [0.0f32; 4];
+        let mut animation = [0.0f32; 4];
+        let mut bases = [0u32; 4];
+        for i in 0..4 {
+            rect[i] = read_f32(first, 20 + i * 4);
+            animation[i] = read_f32(first, 36 + i * 4);
+            bases[i] = u32::from_le_bytes(first[52 + i * 4..56 + i * 4].try_into().unwrap());
+        }
+        if !rect.iter().chain(animation.iter()).all(|value| value.is_finite()) {
+            return Err(format!("Frame v1 weather quad {quad_index} contains non-finite atlas or animation data"));
+        }
+        let atlas_width_f = atlas_width as f32;
+        let atlas_height_f = atlas_height as f32;
+        let origin_x = (rect[0] * atlas_width_f).round();
+        let origin_y = (rect[1] * atlas_height_f).round();
+        let pixel_width = (rect[2] * atlas_width_f).round().max(1.0);
+        let pixel_height = (rect[3] * atlas_height_f).round().max(1.0);
+        let rect_end_x = origin_x + pixel_width;
+        let rect_end_y = origin_y + pixel_height;
+        if rect[0] < 0.0 || rect[1] < 0.0 || rect[2] <= 0.0 || rect[3] <= 0.0
+            || !origin_x.is_finite() || !origin_y.is_finite()
+            || !rect_end_x.is_finite() || !rect_end_y.is_finite()
+            || origin_x < 0.0 || origin_y < 0.0
+            || rect_end_x > atlas_width_f || rect_end_y > atlas_height_f
+        {
+            return Err(format!("Frame v1 weather quad {quad_index} has a sprite rectangle outside the live entity atlas"));
+        }
+        let color_word = u32::from_le_bytes(first[68..72].try_into().unwrap());
+        let packed_light = u32::from_le_bytes(first[72..76].try_into().unwrap());
+        let snow_word = u32::from_le_bytes(first[76..80].try_into().unwrap());
+        if snow_word > 1 || packed_light >> 16 != 0 {
+            return Err(format!("Frame v1 weather quad {quad_index} has invalid snow or light flags"));
+        }
+        let sky_light = (packed_light & 0xff) as u8;
+        let block_light = ((packed_light >> 8) & 0xff) as u8;
+        if sky_light > 240 || block_light > 240 || sky_light % 16 != 0 || block_light % 16 != 0 {
+            return Err(format!("Frame v1 weather quad {quad_index} has invalid packed sky/block light"));
+        }
+        let phase = weather_phase(animation, bases, snow_word != 0, time)?;
+        let mut staged = [Gles2WeatherVertex::default(); 4];
+        for vertex_index in 0..4 {
+            let record = &quad[vertex_index * 80..(vertex_index + 1) * 80];
+            if record[20..36] != first[20..36] || record[36..52] != first[36..52]
+                || record[52..68] != first[52..68] || record[68..80] != first[68..80]
+            {
+                return Err(format!("Frame v1 weather quad {quad_index} mixes per-quad sprite, animation, colour, light or snow metadata"));
+            }
+            let mut position = [0.0f32; 3];
+            let mut uv = [0.0f32; 2];
+            for i in 0..3 { position[i] = read_f32(record, i * 4); }
+            for i in 0..2 { uv[i] = read_f32(record, 12 + i * 4) + phase[i]; }
+            if !position.iter().chain(uv.iter()).all(|value| value.is_finite()) {
+                return Err(format!("Frame v1 weather quad {quad_index} vertex {vertex_index} has a non-finite position or animated UV"));
+            }
+            staged[vertex_index] = Gles2WeatherVertex {
+                position,
+                uv,
+                rect,
+                color: color_word.to_le_bytes(),
+                light: [sky_light as f32, block_light as f32],
+            };
+        }
+        // Keep the Frame v1 four-vertex quad intact. The native retained EBO
+        // uses gfx.rs::Renderer::quad_indices [0,1,2, 0,2,3].
+        output.extend_from_slice(&staged);
+    }
+    Ok(())
 }
 pub(crate) fn decode_frame_v1_f32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<f32, String> {{
     let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
@@ -881,6 +1058,112 @@ mod entity_vertex_tests {
         assert!(copy_entity_vertices(&invalid, &[]).is_err());
     }
 }
+
+#[cfg(test)]
+mod weather_vertex_tests {
+    use super::*;
+
+    fn append_f32(bytes: &mut Vec<u8>, values: &[f32]) {
+        for value in values { bytes.extend_from_slice(&value.to_le_bytes()); }
+    }
+
+    fn weather_quad(snow: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let positions = [[1.0, 2.0, 3.0], [2.0, 2.0, 3.0], [2.0, 1.0, 3.0], [1.0, 1.0, 3.0]];
+        let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let base_u = 0.5f64.to_bits();
+        let base_v = 0.25f64.to_bits();
+        for i in 0..4 {
+            append_f32(&mut bytes, &positions[i]);
+            append_f32(&mut bytes, &uvs[i]);
+            append_f32(&mut bytes, &[0.25, 0.5, 0.125, 0.125]);
+            append_f32(&mut bytes, &[2.0, 3.0, 0.25, -0.5]);
+            for word in [base_u as u32, (base_u >> 32) as u32, base_v as u32, (base_v >> 32) as u32] {
+                bytes.extend_from_slice(&word.to_le_bytes());
+            }
+            bytes.extend_from_slice(&0x80ff_ffffu32.to_le_bytes());
+            bytes.extend_from_slice(&((32u32 << 8) | 16).to_le_bytes());
+            bytes.extend_from_slice(&snow.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn field(id: u32, stride: u32, count: u32, bytes: &[u8]) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: id, value_type: 0, element_count: count,
+            element_stride: stride, element_type: 0, payload_bytes: bytes.len() as u32,
+            data: bytes.as_ptr(),
+        }
+    }
+
+    #[test]
+    fn rain_phase_matches_weather_wgsl_operation_order_and_signed_remainder() {
+        let phase = weather_phase([2.0, 3.0, 0.25, -0.5], [0; 4], false, [100.0, 200.0, 0.5, 0.0]).unwrap();
+        assert_eq!(phase, [0.0, -6.46875]);
+    }
+
+    #[test]
+    fn snow_phase_rounds_double_base_plus_float_drift_before_f32_cast() {
+        let u = 0.5f64.to_bits();
+        let v = 0.25f64.to_bits();
+        let bases = [u as u32, (u >> 32) as u32, v as u32, (v >> 32) as u32];
+        let animation = [0.0, 0.0, 0.25, -0.5];
+        let time = [100.0, 200.0, 0.5, 0.0];
+        let phase = weather_phase(animation, bases, true, time).unwrap();
+        let t = time[0] + time[2];
+        let expected_u = (f64::from_bits(u) + f64::from((t * 0.01) * animation[2])) as f32;
+        let expected_v = -((time[1] + time[2]) / 512.0)
+            + (f64::from_bits(v) + f64::from((t * animation[3]) * 0.001)) as f32;
+        assert_eq!(phase[0].to_bits(), expected_u.to_bits());
+        assert_eq!(phase[1].to_bits(), expected_v.to_bits());
+    }
+
+    #[test]
+    fn weather_frame_v1_decoder_expands_upstream_quad_winding_and_preserves_resource_rect() {
+        let vertices = weather_quad(0);
+        let time_bytes = [100.0f32, 200.0, 0.5, 0.0].into_iter()
+            .flat_map(f32::to_le_bytes).collect::<Vec<_>>();
+        let vertices_field = field(42, 80, 4, &vertices);
+        let time_field = field(43, 16, 1, &time_bytes);
+        let mut output = Vec::new();
+        decode_frame_v1_weather_vertices_into(
+            &vertices_field, &time_field, &[], 256, 256, &mut output,
+        ).unwrap();
+        assert_eq!(output.len(), 4);
+        assert_eq!(output[0].position, [1.0, 2.0, 3.0]);
+        assert_eq!(output[1].position, [2.0, 2.0, 3.0]);
+        assert_eq!(output[2].position, [2.0, 1.0, 3.0]);
+        assert_eq!(output[3].position, [1.0, 1.0, 3.0]);
+        assert_eq!(output[0].rect, [0.25, 0.5, 0.125, 0.125]);
+        assert_eq!(output[0].color, [255, 255, 255, 128]);
+        assert_eq!(output[0].light, [16.0, 32.0]);
+        assert_eq!(output[0].uv, [0.0, -6.46875]);
+    }
+
+    #[test]
+    fn weather_decoder_fails_closed_for_invalid_snow_flags_and_missing_atlas_extent() {
+        let vertices = weather_quad(2);
+        let time_bytes = [100.0f32, 200.0, 0.5, 0.0].into_iter()
+            .flat_map(f32::to_le_bytes).collect::<Vec<_>>();
+        let vertices_field = field(42, 80, 4, &vertices);
+        let time_field = field(43, 16, 1, &time_bytes);
+        let mut output = Vec::new();
+        assert!(decode_frame_v1_weather_vertices_into(
+            &vertices_field, &time_field, &[], 256, 256, &mut output,
+        ).is_err());
+        assert!(output.is_empty());
+        let valid = weather_quad(0);
+        let valid_field = field(42, 80, 4, &valid);
+        assert!(decode_frame_v1_weather_vertices_into(
+            &valid_field, &time_field, &[], 0, 256, &mut output,
+        ).is_err());
+        assert!(output.is_empty());
+        assert!(decode_frame_v1_weather_vertices_into(
+            &valid_field, &time_field, &[[1.0, 2.0, 3.0, 15.0]], 256, 256, &mut output,
+        ).is_err());
+        assert!(output.is_empty());
+    }
+}
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, layer) == 16);
@@ -989,10 +1272,21 @@ unsafe extern "C" {
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
+    fn pavo_gles2_prepare_weather(
+        handle: *mut c_void, vertices: *const Gles2WeatherVertex, vertex_count: usize,
+    ) -> i32;
+    fn pavo_gles2_draw_weather(
+        handle: *mut c_void, mvp: *const f32, fog_color: *const f32, fog_range: *const f32,
+    ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
         glint_rgba: *const u8, glint_width: i32, glint_height: i32,
         glint_armor_rgba: *const u8, glint_armor_width: i32, glint_armor_height: i32,
+    ) -> i32;
+    fn pavo_gles2_upload_hud_patches(
+        handle: *mut c_void,
+        patches: *const horizon_client_render::gles2_hud::Gles2HudPatch,
+        patch_count: usize,
     ) -> i32;
     fn pavo_gles2_hud_release(handle: *mut c_void);
     fn pavo_gles2_draw_hud(
@@ -1139,7 +1433,6 @@ impl Backend {
         &mut self, generation: WindowGeneration, sprite_pixels: &[u8], layers: usize, sprite_size: i32,
         lightmap: &[u8], lightmap_width: i32, lightmap_height: i32, uv_steps: f32,
     ) -> Result<(), String> {
-        if lines.is_empty() { return Ok(()); }
         let handle = self.check_owner()?;
         if self.active_generation.is_some_and(|active| generation < active) {
             return Err(format!(
@@ -1309,6 +1602,20 @@ impl Backend {
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
+    pub(crate) fn prepare_weather(&mut self, vertices: &[Gles2WeatherVertex]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_prepare_weather(handle, vertices.as_ptr(), vertices.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_weather(
+        &mut self, mvp: &[f32; 16], fog_color: &[f32; 4], fog_range: &[f32; 4],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_draw_weather(handle, mvp.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
     /// Drop HUD GL objects when the loading atlas is replaced. The next draw
     /// re-uploads the new atlas and glint textures on this EGL owner thread.
     pub(crate) fn invalidate_hud(&mut self) -> Result<(), String> {
@@ -1348,6 +1655,27 @@ impl Backend {
         Ok(())
     }
 
+    /// Apply glyph and animated-sprite patches before world passes sample the shared HudAtlas.
+    /// A failed upload leaves the caller's committed animation state unchanged.
+    pub(crate) fn upload_hud_patches(
+        &mut self,
+        frame: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+    ) -> Result<(), String> {
+        if frame.patches.is_empty() { return Ok(()); }
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_upload_hud_patches(handle, frame.patches.as_ptr(), frame.patches.len())
+        };
+        if ok == 1 {
+            Ok(())
+        } else {
+            let error = self.native_error();
+            unsafe { pavo_gles2_hud_release(handle) };
+            self.hud_initialized = false;
+            Err(error)
+        }
+    }
+
     pub(crate) fn draw_hud(
         &mut self,
         frame: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
@@ -1377,7 +1705,14 @@ impl Backend {
                 framebuffer_size[1] as i32,
             )
         };
-        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+        if ok == 1 {
+            Ok(())
+        } else {
+            let error = self.native_error();
+            unsafe { pavo_gles2_hud_release(handle) };
+            self.hud_initialized = false;
+            Err(error)
+        }
     }
 
     pub(crate) fn update_lightmap(&mut self, rgba: &[u8]) -> Result<(), String> {
@@ -1744,6 +2079,8 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
+    /// Frame v1 weather quads, CPU-animated before the EGL back buffer is cleared.
+    weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
     /// Cached camera-centered End sky mesh; only atlas UV changes rebuild it.
     end_sky_cache: Option<([f32; 4], Vec<super::gles2_native::Gles2EntityVertex>)>,
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
@@ -1770,7 +2107,7 @@ impl Runtime {
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), end_sky_cache: None,
+            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(), end_sky_cache: None,
             recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
             detail_min_y: 0, detail_sections: 0,
@@ -2564,7 +2901,7 @@ impl Runtime {
 
     /// Draw the currently supported terrain, entity and HUD subset as one event-thread
     /// transaction. This is deliberately NOT a complete Horizon Frame renderer:
-    /// sky, water, weather, hand, outlines and post effects remain absent.
+    /// sky, water, clouds, hand, outlines and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
     fn draw_end_sky(&mut self, uv: [f32; 4], mvp: &[f32; 16]) -> Result<(), String> {
@@ -2642,11 +2979,11 @@ impl Runtime {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() {
             Some("glowing entity outline/composite pass")
-        } else if !frame.weather.is_empty() || frame.clouds.is_some()
+        } else if frame.clouds.is_some()
             || !frame.lightning.bolts.is_empty() || !frame.celestial.is_empty()
             || frame.stars.is_some()
         {
-            Some("weather, clouds, lightning, or celestial geometry")
+            Some("clouds, lightning, or celestial geometry")
         } else if !frame.hand.is_empty() {
             Some("first-person hand and held-item geometry")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
@@ -2728,6 +3065,22 @@ impl Runtime {
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        if native_frame_fields.field(45)?.element_count != 0 {
+            return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
+        }
+        if native_frame_fields.field(42)?.element_count != 0 {
+            let expected_atlas_bytes = (hud.atlas_width as usize)
+                .checked_mul(hud.atlas_height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or_else(|| "Shared entity atlas byte size overflow for weather".to_owned())?;
+            if hud.atlas_width == 0 || hud.atlas_height == 0 || hud.atlas_rgba.len() != expected_atlas_bytes {
+                return Err("Frame v1 weather requires the live shared entity atlas RGBA pixels and dimensions".to_owned());
+            }
+        }
+        super::gles2_native::decode_frame_v1_weather_vertices_into(
+            native_frame_fields.field(42)?, native_frame_fields.field(43)?,
+            &frame_dynamic_lights, hud.atlas_width, hud.atlas_height, &mut self.weather_scratch,
+        )?;
         let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(36)?, 36)?;
         let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(37)?, 37)?;
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
@@ -2767,6 +3120,15 @@ impl Runtime {
         );
         let native_fog_range = resolved_frame_fog.range;
         let native_fog_color = resolved_frame_fog.color;
+        // Validate uniforms shared by every world pass before any atlas/VBO
+        // initialization or framebuffer clear. Native draw-time checks remain
+        // defensive, but malformed frame inputs must not clear a valid surface.
+        if !native_mvp.iter().all(|value| value.is_finite())
+            || !native_fog_color.iter().all(|value| value.is_finite())
+            || !native_fog_range.iter().all(|value| value.is_finite())
+        {
+            return Err("GLES2 frame MVP or fog uniforms are non-finite".to_owned());
+        }
         // gfx.rs caps the line-list upload at MAX_OUTLINE_EDGES = 256.
         let outline_edges = frame_outline.len().min(256);
         let outline_vertices = horizon_client_render::gfx::outline_vertices(
@@ -2839,11 +3201,16 @@ impl Runtime {
         }
 
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
-        // Initialize them before any world batch can sample texture units 2 and 3.
+        // This is also the exact shared entity atlas bound by gfx.rs::entity_group;
+        // weather samples its environment/rain and environment/snow sprite rects.
         self.renderer.ensure_hud_initialized(hud)?;
+        // Allocate/compile/upload the complete weather batch before begin_frame clears.
+        self.renderer.prepare_weather(&self.weather_scratch)?;
+        // Upload the frame's existing lightmap before clear as weather samples it
+        // from the shared terrain resource during its later world pass.
+        self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
-        self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         if frame_end_sky {
             if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, &native_mvp)?;
@@ -2957,6 +3324,11 @@ impl Runtime {
                 framebuffer_size[0] as f32, framebuffer_size[1] as f32,
                 1.0 - 1.0 / 4096.0, true, true, true, true,
             )?;
+        }
+        // gfx.rs::executeClassicTransparency: weather follows translucent terrain,
+        // translucent particles and deferred outlines; clouds are rejected above.
+        if !self.weather_scratch.is_empty() {
+            self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;
         }
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.

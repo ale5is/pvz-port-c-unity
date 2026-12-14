@@ -5,6 +5,7 @@ add_library(
     pavo_gles2_native SHARED
     native_hud.cpp
     gles2_hud_renderer.cpp
+    gles2_weather_renderer.cpp
     gles2-line-renderer.cpp
     gles2_terrain_renderer.cpp
     horizon_terrain_adapter.cpp

@@ -83,6 +83,7 @@ public:
     bool draw_entity_batch(const Gles2TerrainVertex* vertices, std::size_t count,
                            const float* mvp, const float camera_position[3],
                            const float fog_color[4], const float fog_range[4],
+                           GLuint entity_atlas_texture, int entity_atlas_width, int entity_atlas_height,
                            GLuint item_glint_texture, GLuint armor_glint_texture,
                            float glint_alpha, float glint_ticks,
                            bool additive = false, bool see_through = false,
@@ -96,6 +97,7 @@ public:
     void abandon_context() noexcept;
 
     const char* last_error() const { return error_; }
+    GLuint lightmap_texture() const { return lightmap_texture_; }
 
 private:
     struct SectionBuffers {
@@ -161,8 +163,9 @@ private:
                      const float fog_range[4], std::uint32_t lod_fade_code = 0u,
                      std::uint32_t lod_level = 0u, bool direct_uv = false,
                      bool nether_lighting = false, GLuint item_glint_texture = 0,
-                      GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
-                      float glint_ticks = 0.0f);
+                     GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
+                      float glint_ticks = 0.0f, GLuint atlas_override = 0,
+                      int atlas_width_override = 0, int atlas_height_override = 0);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;

@@ -3,6 +3,7 @@
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
 #include "gles2-line-renderer.h"
+#include "gles2_weather_renderer.h"
 
 #include <GLES2/gl2.h>
 #include <algorithm>
@@ -15,6 +16,7 @@ struct PavoGles2Handle {
     pavo::Gles2TerrainRenderer renderer;
     pavo::Gles2HudRenderer hud_renderer;
     pavo::Gles2LineRenderer line_renderer;
+    pavo::Gles2WeatherRenderer weather_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
     float uv_steps = 32768.0f;
@@ -103,6 +105,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     handle->renderer.release();
     handle->hud_renderer.release();
     handle->line_renderer.release();
+    handle->weather_renderer.release();
     delete handle;
 }
 
@@ -111,6 +114,7 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     handle->renderer.abandon_context();
     handle->hud_renderer.abandon_context();
     handle->line_renderer.abandon_context();
+    handle->weather_renderer.abandon_context();
     handle->initialized = false;
     // Keep the opaque handle alive. Rust still owns it and will call
     // pavo_gles2_destroy() from Backend::drop(), which can now free the
@@ -295,12 +299,17 @@ extern "C" int pavo_gles2_draw_entity_batch(
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting) {
     if (!handle || !handle->initialized || (vertex_count && !vertices) ||
-        !mvp || !camera_position || !fog_color || !fog_range) {
+        !mvp || !camera_position || !fog_color || !fog_range ||
+        (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() ||
+                          handle->hud_renderer.shared_entity_atlas_width() <= 0 ||
+                          handle->hud_renderer.shared_entity_atlas_height() <= 0))) {
         set_error(handle, "Invalid or uninitialized GLES2 entity batch");
         return 0;
     }
     if (!handle->renderer.draw_entity_batch(
             vertices, vertex_count, mvp, camera_position, fog_color, fog_range,
+            handle->hud_renderer.shared_entity_atlas_texture(),
+            handle->hud_renderer.shared_entity_atlas_width(), handle->hud_renderer.shared_entity_atlas_height(),
             handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
             glint_alpha, glint_ticks,
             additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0,
@@ -343,6 +352,40 @@ extern "C" int pavo_gles2_update_atlas_layer(
     return 1;
 }
 
+extern "C" int pavo_gles2_prepare_weather(
+    PavoGles2Handle* handle, const PavoGles2WeatherVertex* vertices, std::size_t vertex_count) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices) ||
+        (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() || !handle->renderer.lightmap_texture()))) {
+        set_error(handle, "Weather preparation requires initialized GLES2 world, shared entity atlas and lightmap resources");
+        return 0;
+    }
+    if (!handle->weather_renderer.prepare(vertices, vertex_count)) {
+        set_error(handle, handle->weather_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_weather(
+    PavoGles2Handle* handle, const float mvp[16],
+    const float fog_color[4], const float fog_range[4]) {
+    if (!handle || !handle->initialized || !handle->hud_renderer.shared_entity_atlas_texture() ||
+        !handle->renderer.lightmap_texture()) {
+        set_error(handle, "Weather draw requires the live shared entity atlas and terrain lightmap");
+        return 0;
+    }
+    if (!handle->weather_renderer.draw(
+            handle->hud_renderer.shared_entity_atlas_texture(), handle->hud_renderer.shared_entity_atlas_width(),
+            handle->hud_renderer.shared_entity_atlas_height(), handle->renderer.lightmap_texture(),
+            mvp, fog_color, fog_range)) {
+        set_error(handle, handle->weather_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 
 extern "C" int pavo_gles2_hud_initialize(
     PavoGles2Handle* handle,
@@ -356,6 +399,20 @@ extern "C" int pavo_gles2_hud_initialize(
     if (!handle->hud_renderer.initialize(atlas_rgba, atlas_width, atlas_height,
                                          glint_rgba, glint_width, glint_height,
                                          glint_armor_rgba, glint_armor_width, glint_armor_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_upload_hud_patches(
+    PavoGles2Handle* handle, const PavoGles2HudPatch* patches, std::size_t patch_count) {
+    if (!handle || (patch_count && !patches)) {
+        set_error(handle, "Invalid GLES2 HUD atlas patch arguments");
+        return 0;
+    }
+    if (!handle->hud_renderer.upload_patches(patches, patch_count)) {
         set_error(handle, handle->hud_renderer.last_error());
         return 0;
     }

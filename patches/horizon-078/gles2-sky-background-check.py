@@ -85,10 +85,10 @@ def check_sources(upstream):
                    "sky_fog_end: f32, cloud_fog_end: f32",
                    "fan.as_ptr().cast(), sky_fog_end, cloud_fog_end"):
         require(marker in patcher, "sky/cloud fog ends are not carried through FFI: " + marker)
-    require("handle->line_renderer.release();" in patcher,
-            "sky patcher must preserve the existing line renderer during destroy")
-    require("handle->line_renderer.abandon_context();" in patcher,
-            "sky patcher must preserve line renderer context-loss abandonment")
+    require("handle->weather_renderer.release();" in patcher,
+            "sky patcher must extend destroy after the weather renderer without replacing earlier owners")
+    require("handle->weather_renderer.abandon_context();" in patcher,
+            "sky patcher must extend context loss after the weather renderer without replacing earlier owners")
     require("ensure_sky_initialized()?" in patcher and "begin_frame(generation, frame_clear)?" in patcher,
             "shader preparation must precede frame clear")
     require("draw_sky_background(" in patcher and "sky preflight gate" in patcher,
@@ -159,10 +159,12 @@ def check_fixture():
             require(marker in runtime, "runtime missing validated sky input " + marker)
         for marker in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background"):
             require(marker in native and marker in bridge, "FFI bridge missing " + marker)
-        require("handle->line_renderer.release();" in bridge and "handle->sky_background.release();" in bridge,
-                "bridge destroy must release both line and sky renderers")
-        require("handle->line_renderer.abandon_context();" in bridge and "handle->sky_background.abandon_context();" in bridge,
-                "bridge context loss must abandon both line and sky renderers")
+        require("handle->line_renderer.release();" in bridge and "handle->weather_renderer.release();" in bridge
+                and "handle->sky_background.release();" in bridge,
+                "bridge destroy must release line, weather and sky renderers")
+        require("handle->line_renderer.abandon_context();" in bridge and "handle->weather_renderer.abandon_context();" in bridge
+                and "handle->sky_background.abandon_context();" in bridge,
+                "bridge context loss must abandon line, weather and sky renderers")
         for marker in ("sky_fog_end: f32, cloud_fog_end: f32", "cloud_fog_end, i32::from(dark_disc)"):
             require(marker in native, "Rust FFI/method omits cloud fog end: " + marker)
         require('native.join("gles2-sky-background.cpp")' in build,

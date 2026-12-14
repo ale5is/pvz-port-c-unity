@@ -49,6 +49,8 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert "decode_frame_v1_hud_batch(hud_field)?;" in first_runtime
     assert "rebind_frame_v1(frame_hud_batch, hud)?;" in first_runtime
     assert "self.renderer.ensure_hud_initialized(&frame_hud)?;" in first_runtime
+    assert "self.renderer.upload_hud_patches(&frame_hud)?;" in first_runtime
+    assert "frame_hud.patches.clear();" in first_runtime
     assert "self.draw_hud(generation, &frame_hud, framebuffer_size)?;" in first_runtime
     assert "frame.hud.blur_at" not in first_runtime
     assert "frame_hud_batch.blur_at != 0" in first_runtime
@@ -60,6 +62,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-hud-") as temporary:
     assert first_runtime.count("validate_frame_v1_hud_payload(hud_field, &frame_hud)?;") == 1
     assert "validate_frame_v1_hud_payload(hud_field, hud)?;" not in first_runtime
     assert first_runtime.index("decode_frame_v1_hud_batch(hud_field)?;") < first_runtime.index("rebind_frame_v1(frame_hud_batch, hud)?;") < first_runtime.index("validate_frame_v1_hud_payload(hud_field, &frame_hud)?;")
+    assert first_runtime.index("self.renderer.ensure_hud_initialized(&frame_hud)?;") < first_runtime.index("self.renderer.upload_hud_patches(&frame_hud)?;") < first_runtime.index("frame_hud.patches.clear();") < first_runtime.index("self.draw_hud(generation, &frame_hud, framebuffer_size)?;")
 
     apply()
     assert native.read_text(encoding="utf-8") == first_native

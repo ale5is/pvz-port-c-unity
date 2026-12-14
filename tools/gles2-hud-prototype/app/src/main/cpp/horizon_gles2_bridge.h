@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
+#include "gles2_weather_renderer.h"
 #include "gles2-line-renderer.h"
 #include "horizon_gles2_frame_v1.h"
 
@@ -12,6 +13,7 @@ using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
 using PavoGles2HudVertex = pavo::Gles2HudVertex;
 using PavoGles2HudRun = pavo::Gles2HudRun;
 using PavoGles2HudPatch = pavo::Gles2HudPatch;
+using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;
 
 #if defined(__cplusplus)
 extern "C" {
@@ -98,6 +100,12 @@ int pavo_gles2_draw_entity_batch(
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+// Weather samples the real shared HudAtlas uploaded by pavo_gles2_hud_initialize,
+// plus the terrain renderer's existing 16x16 lightmap.
+int pavo_gles2_prepare_weather(PavoGles2Handle* handle,
+    const PavoGles2WeatherVertex* vertices, std::size_t vertex_count);
+int pavo_gles2_draw_weather(PavoGles2Handle* handle, const float mvp[16],
+    const float fog_color[4], const float fog_range[4]);
 int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
 int pavo_gles2_update_atlas_layer(
     PavoGles2Handle* handle,
@@ -109,6 +117,8 @@ int pavo_gles2_hud_initialize(
     const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
     const std::uint8_t* glint_rgba, int glint_width, int glint_height,
     const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
+int pavo_gles2_upload_hud_patches(
+    PavoGles2Handle* handle, const PavoGles2HudPatch* patches, std::size_t patch_count);
 int pavo_gles2_draw_hud(
     PavoGles2Handle* handle,
     float gui_width, float gui_height, float scale, float glint_alpha,

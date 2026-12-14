@@ -242,18 +242,29 @@ if "pub(crate) fn validate_frame_v1_hud_payload(" not in native_source:
     native_source = native_source.replace(native_anchor, consumer + "\n" + native_anchor, 1)
 
 runtime_anchor = "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n"
-runtime_call = runtime_anchor + "        let hud_field = native_frame_fields.field(35)?;\n        let frame_hud_batch = super::gles2_native::decode_frame_v1_hud_batch(hud_field)?;\n        if frame_hud_batch.blur_at != 0 {\n            return Err(\"GLES2 partial frame cannot render HUD background blur boundary yet\".to_owned());\n        }\n        let frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;\n        super::gles2_native::validate_frame_v1_hud_payload(hud_field, &frame_hud)?;\n"
+runtime_call = runtime_anchor + "        let hud_field = native_frame_fields.field(35)?;\n        let frame_hud_batch = super::gles2_native::decode_frame_v1_hud_batch(hud_field)?;\n        if frame_hud_batch.blur_at != 0 {\n            return Err(\"GLES2 partial frame cannot render HUD background blur boundary yet\".to_owned());\n        }\n        let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;\n        super::gles2_native::validate_frame_v1_hud_payload(hud_field, &frame_hud)?;\n"
 runtime_source = once(runtime_source, runtime_anchor, runtime_call, "Live Frame v1 HUD validation")
 
 blur_gate = "        } else if frame.hud.blur_at != 0 {\n            Some(\"HUD background blur boundary\")\n"
 if blur_gate in runtime_source:
     runtime_source = runtime_source.replace(blur_gate, "", 1)
-runtime_source = once(
-    runtime_source,
-    "        self.renderer.ensure_hud_initialized(hud)?;\n",
-    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n",
-    "Frame v1 HUD resource initialization",
+hud_patch_upload = (
+    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n"
+    "        self.renderer.upload_hud_patches(&frame_hud)?;\n"
+    "        frame_hud.patches.clear();\n"
 )
+if hud_patch_upload not in runtime_source:
+    anchors = (
+        "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n",
+        "        self.renderer.ensure_hud_initialized(hud)?;\n",
+    )
+    found = [anchor for anchor in anchors if runtime_source.count(anchor) == 1]
+    if len(found) != 1:
+        raise SystemExit(
+            "Frame v1 HUD resource initialization: expected one live HUD initialization anchor, "
+            f"found {[runtime_source.count(anchor) for anchor in anchors]}"
+        )
+    runtime_source = runtime_source.replace(found[0], hud_patch_upload, 1)
 runtime_source = once(
     runtime_source,
     "        self.draw_hud(generation, hud, framebuffer_size)?;\n",
@@ -267,6 +278,9 @@ for marker in (
     "decode_frame_v1_hud_batch(hud_field)?;",
     "rebind_frame_v1(frame_hud_batch, hud)?;",
     "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+    "self.renderer.upload_hud_patches(&frame_hud)?;",
+    "frame_hud.patches.clear();",
+    "let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;",
     "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     "frame_v1_hud_nested(bytes, 0, 36)?",
     "frame_v1_hud_nested(bytes, 28, 28)?",

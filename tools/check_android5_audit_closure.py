@@ -481,7 +481,7 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         path = resolve_repo_reference(raw, base=base)
         if not path.is_file():
             fail(f"vertex ABI {abi['id']} references missing file: {raw}")
-        if abi.get("size_bytes") not in (24, 36, 48, 60):
+        if abi.get("size_bytes") not in (16, 24, 36, 48, 60, 80):
             fail(f"vertex ABI {abi['id']} has an unrecognized size")
         if not abi.get("boundary"):
             fail(f"vertex ABI {abi['id']} has no boundary/ownership explanation")
