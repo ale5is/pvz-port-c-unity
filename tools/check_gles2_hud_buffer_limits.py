@@ -66,11 +66,24 @@ if "run.blend > 5" not in draw:
 if "run.first_vertex % 3 != 0 || run.vertex_count % 3 != 0" not in draw:
     raise SystemExit("BLOCKED: HUD triangle ranges must contain complete, aligned triangles")
 
-patch_preflight = draw.find("if (!p.rgba || p.width == 0 || p.height == 0")
-patch_upload = draw.find("glTexSubImage2D(")
-patch_loop_end = draw.find("if (frame.vertex_count == 0 && frame.patch_count == 0)", patch_preflight)
-if not (0 <= patch_preflight < patch_loop_end < patch_upload):
+patch_start = code.find("bool Gles2HudRenderer::upload_patches(")
+patch_end = code.find("\nbool Gles2HudRenderer::bind_or_check_owner_thread(", patch_start)
+if patch_start < 0 or patch_end < 0:
+    raise SystemExit("BLOCKED: cannot isolate the shared HUD atlas patch uploader")
+patches = code[patch_start:patch_end]
+patch_preflight = patches.find("for (std::size_t i = 0; i < patch_count; ++i)")
+patch_validation = patches.find("if (!patch.rgba || patch.width == 0 || patch.height == 0", patch_preflight)
+patch_empty = patches.find("if (patch_count == 0)", patch_preflight)
+patch_bind = patches.find("glBindTexture(GL_TEXTURE_2D, atlas_texture_)")
+patch_upload = patches.find("glTexSubImage2D(")
+if not (0 <= patch_preflight < patch_validation < patch_empty < patch_bind < patch_upload):
     raise SystemExit("BLOCKED: every HUD glyph patch must be validated before the first atlas upload")
+if patches.count("if (!patch.rgba || patch.width == 0 || patch.height == 0") != 1:
+    raise SystemExit("BLOCKED: HUD glyph patches must be validated exactly once in the shared atlas uploader")
+if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in patches:
+    raise SystemExit("BLOCKED: HUD glyph patch uploader must preserve the shared GLES2 texture state")
+if "if (glGetError() != GL_NO_ERROR)" not in patches[patch_upload:]:
+    raise SystemExit("BLOCKED: HUD glyph patch upload errors are not checked")
 if "frame.patch_count == 0" not in draw:
     raise SystemExit("BLOCKED: empty HUD frames must not perform unnecessary atlas writes")
 
@@ -105,7 +118,7 @@ guard = hud_source[guard_start:guard_end]
 for restoration in ("glBindTexture(GL_TEXTURE_2D", "glPixelStorei(GL_UNPACK_ALIGNMENT", "glActiveTexture(static_cast<GLenum>(active_texture_))"):
     if restoration not in guard:
         raise SystemExit("BLOCKED: HUD upload guard does not restore " + restoration)
-if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in draw:
+if "HudTextureUploadState upload_state(GL_TEXTURE0);" not in patches:
     raise SystemExit("BLOCKED: HUD glyph patch uploads must preserve the shared GLES2 texture state")
 
 for shader_name in ("kFragmentShader", "kPortalShader"):
@@ -163,9 +176,9 @@ for marker in ("Gles2HudRenderer(const Gles2HudRenderer&) = delete;",
 if "class HudArrayBufferState" not in hud_source:
     raise SystemExit("BLOCKED: HUD draw must restore the shared GL_ARRAY_BUFFER binding")
 draw_state_at = hud_source.find("HudArrayBufferState array_buffer_state;")
-draw_patch_at = hud_source.find("if (frame.patch_count != 0)", draw_state_at)
+draw_patch_at = hud_source.find("if (!upload_patches(frame.patches, frame.patch_count))", draw_state_at)
 if not (0 <= draw_state_at < draw_patch_at):
-    raise SystemExit("BLOCKED: HUD array-buffer state guard must cover all buffer writes and draw exits")
+    raise SystemExit("BLOCKED: HUD array-buffer state guard must cover atlas patch uploads and draw exits")
 
 if "class HudDrawTextureState" not in hud_source:
     raise SystemExit("BLOCKED: HUD draw must preserve texture-unit bindings shared with terrain")
