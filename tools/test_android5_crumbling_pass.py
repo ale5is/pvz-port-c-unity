@@ -54,9 +54,9 @@ def main() -> None:
                 pixel_origin = copied_origin(packed, atlas, sprite)
                 assert pixel_origin[0] + sprite[0] <= atlas[0]
                 assert pixel_origin[1] + sprite[1] <= atlas[1]
-                # The shader now addresses a tiny local texture, not the large
-                # shared atlas. Standard model UVs lie on binary 1/16 steps and
-                # remain exact in GLES2 mediump; no 16-bit origin math remains.
+                # The shader addresses a 64px slot in the packed atlas. Standard
+                # model UVs lie on binary 1/16 steps and remain exact in GLES2
+                # mediump; the 16-bit source origin was already resolved on CPU.
                 for uv in ((0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (-0.25, 1.25), (1.75, -1.5)):
                     sample = crumbling_local_uv(uv, sprite)
                     assert 0.0 < sample[0] <= 1.0 and 0.0 < sample[1] <= 1.0

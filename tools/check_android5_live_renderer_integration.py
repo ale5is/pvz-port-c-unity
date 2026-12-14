@@ -816,6 +816,7 @@ else:
         "(vertex.light & 0xffff) as f32 / 65535.0",
         "(vertex.light >> 16) as f32 / 65535.0",
         "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
+        "normal: [1, -1, 64, -64]",
         "source[2].normal[0] = 1;",
         "assert_eq!(vertex.atlas_origin, [0.0; 2]);",
         "crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads",
