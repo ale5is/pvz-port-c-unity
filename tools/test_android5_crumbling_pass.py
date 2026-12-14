@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
 CHECKER = Path(__file__).with_name("check_android5_crumbling_pass.py")
 
 def stage_light(u: float, v: float) -> tuple[float, float]:
