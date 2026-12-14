@@ -72,11 +72,17 @@ jobs:
           python3 -m py_compile \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
+            patches/horizon-078/game-stream-upload-drain.py \
+            patches/horizon-078/gles2-stars.py \
+            patches/horizon-078/gles2-stars-check.py \
+            patches/horizon-078/test_gles2_stars.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_game_stream_upload.py \
+            tools/test_android5_game_stream_upload_patcher.py \
             tools/check_android5_frame_family_neutral.py \
             tools/test_android5_hud_frame_consumer.py \
             tools/test_android5_frame_v1_field_lifetime.py \
@@ -289,11 +295,25 @@ jobs:
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Extract and test backend-neutral Game section upload scheduling
+        run: |
+          python3 patches/horizon-078/game-stream-upload-drain.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_stream_upload_patcher.py
+          python3 tools/check_android5_game_stream_upload.py "$RUNNER_TEMP/horizon-078"
+          cd "$RUNNER_TEMP/horizon-078"
+          cargo test -p horizon-client --bin horizon-client game::stream_upload::tests
+
       - name: Install and validate the vanilla GLES2 sky background pass
         run: |
           python3 patches/horizon-078/gles2-sky-background.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-sky-background-check.py
           python3 patches/horizon-078/test_gles2_sky_background.py
+
+      - name: Install and validate the vanilla Frame v1 night-stars pass
+        run: |
+          python3 patches/horizon-078/gles2-stars.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-stars-check.py
+          python3 patches/horizon-078/test_gles2_stars.py
 
       - name: Transfer one EGL Runtime from Launcher into Loading
         run: |

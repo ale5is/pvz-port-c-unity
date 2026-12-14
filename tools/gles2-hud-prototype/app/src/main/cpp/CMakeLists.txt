@@ -6,6 +6,7 @@ add_library(
     native_hud.cpp
     gles2_hud_renderer.cpp
     gles2_weather_renderer.cpp
+    gles2-stars-renderer.cpp
     gles2-line-renderer.cpp
     gles2_terrain_renderer.cpp
     horizon_terrain_adapter.cpp

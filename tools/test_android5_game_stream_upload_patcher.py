@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Verify the Game upload patcher applies once and is idempotent."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PATCHER = REPO / "patches/horizon-078/game-stream-upload-drain.py"
+
+GAME = r'''use std::time::Duration;
+
+mod game_tests;
+
+struct Renderer;
+trait GameRendererBackend {
+    fn lod_distance_capped(&self, distance: u32) -> u32;
+}
+impl GameRendererBackend for Renderer {
+    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        Renderer::lod_distance_capped(self, distance)
+    }
+}
+
+impl Game {
+    fn upload(&mut self) {
+            let g = &self.settings.horizon;
+            let mobile_uploads =
+                cfg!(target_os = "android") && self.options.execution_role.is_client();
+            let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0 || mobile_uploads;
+            let fast_path = !budgeted
+                && self.pending_uploads.is_empty()
+                && uploads.len() <= AUTO_UPLOADS_AT_ONCE;
+            if fast_path {
+                for (key, mesh) in uploads {
+                    renderer.upload(key, mesh);
+                }
+            }
+            self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)));
+    }
+}
+'''
+
+with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
+    root = Path(temp)
+    game_dir = root / "crates/horizon-client/src/game"
+    game_dir.mkdir(parents=True)
+    game_path = root / "crates/horizon-client/src/game.rs"
+    game_path.write_text(GAME, encoding="utf-8")
+    command = [sys.executable, str(PATCHER), str(root)]
+    for attempt in (1, 2):
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        if result.returncode:
+            raise SystemExit(f"Patcher attempt {attempt} failed:\n{result.stdout}\n{result.stderr}")
+    game = game_path.read_text(encoding="utf-8")
+    helper = (game_dir / "stream_upload.rs").read_text(encoding="utf-8")
+    if game.count("stream_upload::drain(") != 1 or game.count("mod stream_upload;") != 1:
+        raise SystemExit("Patcher did not install exactly one Game upload helper")
+    if game.count("fn upload_wait(&self) -> Duration { Duration::ZERO }") != 1:
+        raise SystemExit("Patcher did not add the backend-neutral native wait default")
+    if "fn upload_wait(&self) -> Duration {\n        self.last_wait\n    }" not in game:
+        raise SystemExit("Patcher did not preserve WGPU last_wait through the trait adapter")
+    if "fn failed_upload_retains_source_mesh_and_unvisited_queue()" not in helper:
+        raise SystemExit("Patcher-generated Rust ownership regression test is missing")
+    if "renderer.upload_section(key, mesh, eye_in_section)" not in game:
+        raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
+
+print("PASS: Game stream upload patcher applies after the object-safe backend contract and is idempotent.")

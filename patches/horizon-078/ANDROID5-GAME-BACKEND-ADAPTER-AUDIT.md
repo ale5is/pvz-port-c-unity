@@ -1,6 +1,6 @@
 # Android 5 Game backend adapter audit
 
-Status: **blocked at the Game/streaming boundary**. This audit describes concrete type and call-contract mismatches found in the current patch set; it does not claim a working GLES2 Game renderer.
+Status: **partial; Game's section-upload policy is extracted, but the native Runtime is not connected to Game**. This audit describes concrete type and call-contract mismatches found in the current patch set; it does not claim a working GLES2 Game renderer.
 
 ## Existing abstraction is not yet an adapter for Runtime
 
@@ -140,13 +140,14 @@ CPU data without stale-name reuse.
 
 ## Required implementation sequence
 
-1. The native-only terrain and LOD adapter contracts are now present; keep the WGPU convenience contracts intact until Game is migrated.
-2. Connect the bounded native queue to Game's event-thread streaming policy; preserve nearest-first ordering and removal semantics, and keep cutout-dependent scheduling disabled until its policy is migrated.
-3. Migrate the Game streaming loop to a backend-neutral policy that preserves nearest-first ordering, pending replacement behavior, `Streaming::free` ownership, unloaded-column eviction, and per-frame limits without fabricating WGPU timing. Route native queue submissions only on the EGL owner thread.
-4. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
-5. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
-6. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
-7. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
+1. The native-only terrain and LOD adapter contracts are present; keep the WGPU convenience contracts intact until Game is migrated.
+2. Game's section-upload queue policy is now extracted into a CPU-only helper. It preserves pending replacement, unloaded filtering, nearest-first ordering, the existing UploadBudget/desktop burst, WGPU wait input through the backend trait, and `Streaming::free` ownership on success/discard while retaining failed source meshes for retry.
+3. Connect that helper to the native queue on the EGL owner thread. Preserve cutout-dependent scheduling as unsupported until the native backend can retain its exact coverage policy; Runtime currently reports `false`.
+4. Route the remaining LOD detail revision, column eviction, queue replacement, cutout and per-frame upload policy through the native backend while preserving all WGPU desktop behavior.
+5. Make the GLES2 Runtime an event-thread-owned member of Game and implement the complete `GameRenderBackend` frame family without `Send`/`Sync` bounds.
+6. Move remaining WGPU-only Game dependencies behind capability-specific operations; preserve desktop WGPU behavior.
+7. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
+8. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
 
 ## Frame v1 camera, projection and distance are not yet canonical in GLES2
 

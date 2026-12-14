@@ -16,6 +16,8 @@ required = (
     "gles2_hud_renderer.cpp",
     "gles2_weather_renderer.h",
     "gles2_weather_renderer.cpp",
+    "gles2-stars-renderer.h",
+    "gles2-stars-renderer.cpp",
     "gles2-line-renderer.h",
     "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
@@ -37,8 +39,8 @@ for name in required:
     print(f"PASS: native source {name}")
 
 frame_header = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h").read_text(encoding="utf-8")
-bridge_header = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
-bridge_cpp = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+bridge_header = (native / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
+bridge_cpp = (native / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
 for marker in ("struct PavoSliceV1", "struct PavoFrameFieldV1", "struct alignas(8) PavoGles2FrameV1", "FrameValidation validate_frame"):
     if marker not in frame_header:
         raise SystemExit(f"FAIL: native Frame v1 ABI header is missing {marker}")
@@ -50,6 +52,9 @@ for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_
 for symbol in ("pavo_gles2_draw_celestial_batch", "pavo_gles2_draw_crumbling_batch", "pavo_gles2_prepare_crumbling_atlas"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 world material pass bridge is missing {symbol}")
+for symbol in ("pavo_gles2_prepare_stars", "pavo_gles2_draw_stars"):
+    if symbol not in bridge_header or symbol not in bridge_cpp:
+        raise SystemExit(f"FAIL: GLES2 night-stars bridge is missing {symbol}")
 if "pavo_gles2_upload_hud_patches" not in bridge_header or "pavo_gles2_upload_hud_patches" not in bridge_cpp:
     raise SystemExit("FAIL: shared HudAtlas pre-world patch upload is not exposed through the C++ bridge")
 print("PASS: Frame v1 descriptor header and validation bridge are part of the Android cdylib source set")
@@ -88,6 +93,7 @@ for marker in (
     '.file(native.join("horizon_egl_owner.cpp"))',
     '.file(native.join("gles2_hud_renderer.cpp"))',
     '.file(native.join("gles2_weather_renderer.cpp"))',
+    '.file(native.join("gles2-stars-renderer.cpp"))',
     '.file(native.join("gles2-line-renderer.cpp"))',
     '.file(native.join("gles2-sky-background.cpp"))',
 ):
@@ -104,7 +110,7 @@ cmake = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if "gles2-line-renderer.cpp" not in cmake:
     raise SystemExit("FAIL: GLES2 prototype CMake target omits the outline/debug renderer")
 print("PASS: GLES2 prototype CMake target includes the outline/debug renderer")
-for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp"):
+for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp", "gles2-stars-renderer.cpp"):
     if source not in cmake:
         raise SystemExit(f"FAIL: GLES2 prototype CMake target omits {source}")
     print(f"PASS: GLES2 prototype CMake target includes {source}")

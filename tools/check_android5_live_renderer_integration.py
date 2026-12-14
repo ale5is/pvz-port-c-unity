@@ -2280,8 +2280,8 @@ else:
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 
-    # Daytime Overworld sky/sun/moon use the background and celestial passes.
-    # Sky occlusion, dark disc and night stars remain fail-closed.
+    # Daytime Overworld sky/sun/moon and vanilla night stars use ordered GLES2 passes.
+    # Sky occlusion and the dark disc remain fail-closed until their ordered pass is installed.
     sky_cpp = read("crates/horizon-android/gles2-native/gles2-sky-background.cpp")
     sky_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
     sky_native_rs = read("crates/horizon-android/gles2_native.rs")
@@ -2333,12 +2333,55 @@ else:
         blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
     if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
-    if "frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
-        blockers.append("Dark-disc and night stars must remain fail-closed")
+    if "frame.dark_disc" not in native_build:
+        blockers.append("Dark-disc must remain fail-closed until its ordered pass is installed")
     if "if !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
         blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
     if "if frame_end_sky && !frame_sky_blocked" not in native_build:
         blockers.append("Sky-blocked frames must suppress the End sky dome")
+    stars_patcher = read_repo("patches/horizon-078/gles2-stars.py")
+    stars_cpp = read("crates/horizon-android/gles2-native/gles2-stars-renderer.cpp")
+    stars_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+    stars_native_rs = read("crates/horizon-android/gles2_native.rs")
+    stars_runtime_contract = (
+        "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
+        "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",
+        "frame_stars.is_some() && frame.skybox && !frame.sky_blocked && !frame.end_sky",
+        "self.renderer.prepare_stars(&self.star_vertices)?",
+        "self.renderer.draw_stars(&matrix, brightness)?",
+    )
+    missing_stars_runtime = [marker for marker in stars_runtime_contract if marker not in egl]
+    if missing_stars_runtime or "|| frame.stars.is_some()" in egl:
+        blockers.append("Vanilla night stars are not fully wired through Frame v1: " + ", ".join(missing_stars_runtime or ["stars still rejected in Runtime preflight"]))
+    stars_prepare_at = egl.find("self.renderer.prepare_stars(&self.star_vertices)?")
+    stars_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
+    stars_draw_at = egl.find("self.renderer.draw_stars(&matrix, brightness)?")
+    stars_celestial_at = egl.find("self.renderer.draw_celestial_batch(", stars_clear_at + len("self.begin_frame(generation, frame_clear)?"))
+    stars_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
+    if not (0 <= stars_prepare_at < stars_clear_at < stars_celestial_at < stars_draw_at < stars_terrain_at):
+        blockers.append("Night stars must be prepared before clear and drawn after celestial bodies before opaque terrain")
+    for marker in (
+        "frame_v1_field_bytes(field, 53, 68)", "decode_frame_v1_stars",
+        "gles2_star_triangles()", "self.renderer.draw_stars(&matrix, brightness)?",
+    ):
+        if marker not in stars_patcher:
+            blockers.append("Night stars patcher is missing " + marker)
+    for marker in (
+        "glDepthFunc(GL_ALWAYS)", "glDepthMask(GL_FALSE)",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",
+        "glDisable(GL_CULL_FACE)", "glDisable(GL_SCISSOR_TEST)", "glDisable(GL_STENCIL_TEST)",
+        "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)", "GL_COLOR_WRITEMASK", "abandon_context()",
+    ):
+        if marker not in stars_cpp:
+            blockers.append("Native night-stars renderer is missing " + marker)
+    if "pavo_gles2_prepare_stars" not in stars_bridge or "pavo_gles2_draw_stars" not in stars_bridge:
+        blockers.append("Native night-stars C++ bridge is incomplete")
+    if "fn pavo_gles2_prepare_stars" not in stars_native_rs or "fn pavo_gles2_draw_stars" not in stars_native_rs:
+        blockers.append("Native night-stars Rust FFI is incomplete")
+    if '.file(native.join("gles2-stars-renderer.cpp"))' not in build_rs:
+        blockers.append("Android native build does not compile the GLES2 night-stars renderer")
+    if "gles2-stars.py" not in diagnostic_workflow or "gles2-stars-check.py" not in diagnostic_workflow or "test_gles2_stars.py" not in diagnostic_workflow:
+        blockers.append("Diagnostic workflow must apply and validate the Frame v1 night-stars pass")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)

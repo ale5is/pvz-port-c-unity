@@ -63,6 +63,35 @@ The valid ownership sequence is:
 
 ## Backend-neutral streaming adapter
 
+### First Game upload-policy slice
+
+`game-stream-upload-drain.py` extracts the section upload queue policy into
+`patches/horizon-078/game/stream_upload.rs` and installs it as a Game submodule
+in the generated client source. The helper has no renderer,
+WGPU, EGL or Runtime dependency. Game supplies the loaded-column predicate,
+mesh byte size, existing `UploadBudget`, and a fallible upload callback; the
+current WGPU `Renderer` is the only adapter installed by this slice, through
+`GameRendererBackend::upload_section`.
+The existing WGPU queue-wait input is exposed through
+`GameRendererBackend::upload_wait()` so the budget remains unchanged after Game
+uses its object-safe renderer slot; the trait's native default is zero because
+GLES2 has no WGPU queue wait to report.
+
+The helper preserves the small unqueued desktop batch of at most eight meshes,
+pending replacement by section key, removal of stale/unloaded meshes, the
+far-to-near sort with nearest-first pop, the existing count/byte/time budget,
+and the automatic desktop queue's 2 ms continuation slice. Successful uploads
+and deliberate stale/unloaded discards are returned to `Streaming::free`.
+When an upload callback fails, the failed source mesh and every unvisited mesh
+remain in `pending_uploads`; only meshes already uploaded or deliberately
+discarded are released. The WGPU callback is currently infallible, while the
+fallible boundary is covered with synthetic failure tests.
+
+The diagnostic chain runs the patcher after `renderer-game-object.py`, checks the
+generated call boundary, verifies patcher idempotence, and runs the focused Rust
+unit tests. This is a Game policy extraction only: it does not implement a
+Runtime adapter, change EGL ownership, or relax the Loading-to-Game guard.
+
 The migration should isolate policy from graphics calls without replacing the
 desktop WGPU implementation. The Game update should select one of two
 event-thread-owned backends under Android cfg:
@@ -157,7 +186,7 @@ timestamps.
 
 The executable patcher inventory is `android5-patcher-map.json`; the ordered
 implementation plan is `android5-migration-sequence.json`. The diagnostic
-workflow now invokes 33 unique Horizon patchers, including the previously
+workflow now invokes 41 unique Horizon patchers, including the previously
 deferred native stream, LOD, Game backend, Loading and Launcher integrations:
 
 - `renderer-lod-api.py`, `gles2-native-stream-adapter.py` and
@@ -170,6 +199,11 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
   path, surface lifecycle and a fail-closed world-entry guard.
 - `renderer-game-object.py` moves Game to an object-safe backend slot; the
   concrete WGPU renderer remains its working adapter.
+- `game-stream-upload-drain.py` extracts section queue merge, stale/unloaded
+  filtering, nearest-first budgeted drain, desktop fast path and `Streaming::free`
+  ownership into a CPU-only helper. It preserves WGPU `last_wait` through an
+  explicit trait method and retains failed source meshes for retry. GLES2 Runtime
+  is still not connected to this Game policy.
 - `launcher-gles2-ui.py` routes launcher pages and touch UI through the
   selected renderer backend.
 - `launcher-gles2-runtime-handoff.py` suspends and transfers the *same* EGL
@@ -183,8 +217,11 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
   ring without locks or callback-time allocations.
 - `gles2-sky-background.py` installs the vanilla sky-background shader and
   enables daytime Overworld sky/sun/moon through the shared celestial shader.
-  Sky-blocked frames suppress the sky/celestial passes; dark disc, night stars,
-  clouds and lightning remain fail-closed.
+  Sky-blocked frames suppress the sky/celestial passes; dark disc, clouds and
+  lightning remain fail-closed.
+- `gles2-stars.py` adds the vanilla Frame v1 field-53 star matrix/brightness and
+  deterministic LegacyRandom mesh, then draws it after celestial bodies and
+  before terrain with the upstream blend/depth state.
 
 The generated `Loading -> Game` handoff is still deliberately rejected before
 consuming Loading state: `Runtime` does not yet implement the complete
