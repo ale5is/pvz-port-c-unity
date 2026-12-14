@@ -7,13 +7,15 @@ parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 api = root / "crates/horizon-render-api/src/lib.rs"
+api_manifest = root / "crates/horizon-render-api/Cargo.toml"
 gfx = root / "crates/horizon-client-render/src/gfx.rs"
 game = root / "crates/horizon-client/src/game.rs"
 manifest = root / "crates/horizon-client/Cargo.toml"
-for path in (api, gfx, game, manifest):
+for path in (api, api_manifest, gfx, game, manifest):
     if not path.is_file():
         raise SystemExit(f"Missing expected source: {path}")
 api_text = api.read_text(encoding="utf-8")
+api_manifest_text = api_manifest.read_text(encoding="utf-8")
 gfx_text = gfx.read_text(encoding="utf-8")
 game_text = game.read_text(encoding="utf-8")
 manifest_text = manifest.read_text(encoding="utf-8")
@@ -72,6 +74,13 @@ elif gfx_text.count(impl_marker) != 1:
 
 if any(token in api_text for token in ("wgpu::", "winit::", "EGLDisplay", "EGLContext", "GLuint", "DVec3")):
     raise SystemExit("Terrain stream API leaks a GPU, window, EGL or math-library type")
+
+types_dependency = 'horizon-render-types = { path = "../horizon-render-types" }\n'
+if types_dependency not in api_manifest_text:
+    dependency_anchor = "[dependencies]\n"
+    if api_manifest_text.count(dependency_anchor) != 1:
+        raise SystemExit("Could not uniquely add horizon-render-types to the neutral API manifest")
+    api_manifest_text = api_manifest_text.replace(dependency_anchor, dependency_anchor + types_dependency, 1)
 for required in ("Renderer::upload(self, key, mesh)", "columns.iter().copied()", "Renderer::lod_detail_revision(self)", "DVec3::new(camera[0], camera[1], camera[2])"):
     if required not in gfx_text:
         raise SystemExit(f"wgpu terrain adapter is incomplete: {required}")
@@ -240,6 +249,7 @@ for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_oc
         raise SystemExit(f"Game still calls concrete terrain API: {stale}")
 
 api.write_text(api_text, encoding="utf-8")
+api_manifest.write_text(api_manifest_text, encoding="utf-8")
 gfx.write_text(gfx_text, encoding="utf-8")
 game.write_text(game_text, encoding="utf-8")
 manifest.write_text(manifest_text, encoding="utf-8")

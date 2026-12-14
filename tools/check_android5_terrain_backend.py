@@ -6,13 +6,15 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_terrain_backend.py <horizon-source-root>")
 root = Path(sys.argv[1]).resolve()
 api = root / "crates/horizon-render-api/src/lib.rs"
+api_manifest = root / "crates/horizon-render-api/Cargo.toml"
 gfx = root / "crates/horizon-client-render/src/gfx.rs"
 game = root / "crates/horizon-client/src/game.rs"
 manifest = root / "crates/horizon-client/Cargo.toml"
 egl = root / "crates/horizon-client/src/android/gles2_egl.rs"
-if not all(path.is_file() for path in (api, gfx, game, manifest, egl)):
+if not all(path.is_file() for path in (api, api_manifest, gfx, game, manifest, egl)):
     raise SystemExit("FAIL: renderer API, wgpu implementation, Game or manifest is missing")
 a = api.read_text(encoding="utf-8")
+api_deps = api_manifest.read_text(encoding="utf-8")
 g = gfx.read_text(encoding="utf-8")
 m = game.read_text(encoding="utf-8")
 d = manifest.read_text(encoding="utf-8")
@@ -29,6 +31,8 @@ for marker in (
         raise SystemExit(f"FAIL: neutral terrain API missing {marker}")
 if any(token in a for token in ("wgpu::", "winit::", "EGLDisplay", "EGLContext", "GLuint", "DVec3")):
     raise SystemExit("FAIL: neutral terrain API leaks a GPU/window/math implementation type")
+if 'horizon-render-types = { path = "../horizon-render-types" }' not in api_deps:
+    raise SystemExit("FAIL: neutral renderer API must depend on the shared GPU-independent render-types crate")
 impl_marker = "impl horizon_render_api::TerrainStreamBackend<SectionMesh> for Renderer {"
 if g.count(impl_marker) != 1:
     raise SystemExit("FAIL: wgpu Renderer must implement TerrainStreamBackend exactly once")

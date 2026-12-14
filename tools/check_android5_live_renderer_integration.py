@@ -257,6 +257,9 @@ launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 android_main = read("crates/horizon-client/src/android_main.rs")
 frame = read("crates/horizon-client-render/src/frame.rs")
 render_api = read("crates/horizon-render-api/src/lib.rs")
+render_api_manifest = read("crates/horizon-render-api/Cargo.toml")
+if 'horizon-render-types = { path = "../horizon-render-types" }' not in render_api_manifest:
+    blockers.append("Backend-neutral renderer API must link the shared horizon-render-types crate used by LOD keys")
 for marker in (
     "pub struct HorizonFrameFamily;",
     "impl horizon_render_api::FrameFamily for HorizonFrameFamily",

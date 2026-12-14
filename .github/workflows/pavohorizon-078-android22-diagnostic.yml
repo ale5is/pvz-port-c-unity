@@ -88,6 +88,8 @@ jobs:
             patches/horizon-078/gles2-sky-background-check.py \
             patches/horizon-078/test_gles2_sky_background.py \
             patches/horizon-078/gles2-native-lod-cutout.py \
+            patches/horizon-078/renderer-backend-api.py \
+            patches/horizon-078/renderer-terrain-api.py \
             patches/horizon-078/renderer-metrics-api.py \
             patches/horizon-078/renderer-game-dispatch.py \
             patches/horizon-078/renderer-loading-gles2.py \

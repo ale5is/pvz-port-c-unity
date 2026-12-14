@@ -21,16 +21,17 @@ repo_root = Path(__file__).resolve().parents[1]
 hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 frame_abi_patch = (repo_root / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
+game_backend_patch = (repo_root / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
 glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
 glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
     ("renderer split terrain phases", header, (
-        "float max_section_distance, bool draw_solid, bool draw_translucent);",
+        "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       bool draw_solid, bool draw_translucent);",
     )),
     ("native bridge split terrain phases", bridge_header, (
-        "float max_section_distance, int draw_solid, int draw_translucent);",
+        "float max_section_distance, std::uint64_t chunk_fade_ms,\n    int draw_solid, int draw_translucent);",
     )),
     ("native bridge split terrain dispatch", bridge_source, (
         "draw_solid != 0, draw_translucent != 0",
@@ -181,10 +182,11 @@ for label, candidate, markers in [
         "frame_glint_alpha",
         "frame_glint_ticks",
         "frame.glint_armor_rgba",
-        "draw_solid: bool, draw_translucent: bool",
-        "frame_detail_distance, true, false",
-        "frame_detail_distance, false, true",
         "self.renderer.ensure_hud_initialized(hud)?;",
+    )),
+    ("Rust Game backend frame fade ABI", game_backend_patch, (
+        "frame_detail_distance, chunk_fade_ms, true, false",
+        "frame_detail_distance, chunk_fade_ms, false, true",
     )),
 ]:
     missing_markers = [item for item in markers if item not in candidate]
@@ -214,7 +216,7 @@ required_header = [
     "void remove_section(",
     "void remove_column(",
     "void draw_sections(",
-    "float max_section_distance, bool draw_solid, bool draw_translucent",
+    "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       bool draw_solid, bool draw_translucent",
     "std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_",
     "section_count() const",
     "offsetof(Gles2TerrainVertex, position) == 0",
@@ -468,11 +470,13 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 21:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 21 solid/translucent shader uniforms, including celestial and crumbling selectors")
-for uniform in ("u_lod_fade_code", "u_lod_level"):
-    if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
-        raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")
+if source.count("glGetUniformLocation(") != 22:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 22 solid/translucent shader uniforms, including section visibility, celestial and crumbling selectors")
+for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lod_level"),
+                       ("u_section_visibility", "section_visibility"), ("u_celestial", "celestial"),
+                       ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite")):
+    if f'uniforms->{field} = glGetUniformLocation(program, "{uniform}")' not in source:
+        raise SystemExit(f"FAIL: renderer: missing cached shader uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:
     raise SystemExit("FAIL: renderer: cached uniform locations must reset on release")
 release_start = source.index("void Gles2TerrainRenderer::release()")
