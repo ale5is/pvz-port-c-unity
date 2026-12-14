@@ -425,10 +425,13 @@ def main() -> None:
     for marker in (
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "pub(crate) fn see_through_layers_supported(",
+        "pub(crate) fn hand_layers_supported(",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
+        "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
         "layer & 0xfe00_0000 == 0",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "entity_scratch_capacity_for_batches(",
+        "counts: [usize; 4]",
         "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
@@ -444,7 +447,13 @@ def main() -> None:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
+        "!super::gles2_native::hand_layers_supported(frame.hand)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
+        "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
+        "frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),",
+        "self.renderer.clear_depth_for_hand()?;",
     ):
         if marker not in native_build:
             raise SystemExit(f"GLES2 entity quad preflight is missing {marker}")
@@ -463,9 +472,12 @@ def main() -> None:
         raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
     see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
     see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
-    hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", see_through_draw_at)
-    if min(see_through_copy_at, see_through_draw_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hud_draw_at:
-        raise SystemExit("GLES2 must draw validated see-through name tags after world passes and before HUD")
+    hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)
+    hand_clear_at = native_build.find("self.renderer.clear_depth_for_hand()?;", hand_draw_at)
+    hand_mvp_at = native_build.find("&self.entity_scratch, &hand_mvp", hand_clear_at)
+    hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", hand_mvp_at)
+    if min(see_through_copy_at, see_through_draw_at, hand_draw_at, hand_clear_at, hand_mvp_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hand_draw_at < hand_clear_at < hand_mvp_at < hud_draw_at:
+        raise SystemExit("GLES2 must draw validated see-through text, the supported hand pass, and HUD in vanilla order")
 
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
 

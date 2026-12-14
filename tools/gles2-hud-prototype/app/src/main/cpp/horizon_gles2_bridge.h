@@ -100,6 +100,7 @@ int pavo_gles2_draw_entity_batch(
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+int pavo_gles2_clear_depth_for_hand(PavoGles2Handle* handle);
 // Weather samples the real shared HudAtlas uploaded by pavo_gles2_hud_initialize,
 // plus the terrain renderer's existing 16x16 lightmap.
 int pavo_gles2_prepare_weather(PavoGles2Handle* handle,

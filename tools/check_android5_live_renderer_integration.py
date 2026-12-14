@@ -716,7 +716,7 @@ else:
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
         "Some(\"clouds, lightning, or celestial geometry\")",
-        "Some(\"first-person hand and held-item geometry\")",
+        "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
         "Some(\"colored dynamic lights or emissive resource-pack layers\")",
@@ -1994,7 +1994,7 @@ else:
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty()",
         "frame.clouds.is_some()",
-        "!frame.hand.is_empty()",
+        "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
         "!frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty()",
@@ -2074,8 +2074,62 @@ else:
         blockers.append("Frame v1 outline/debug draws must follow gfx.rs opaque/debug/translucent/deferred-outline/crosshair/HUD order")
     if "!frame.glowing.is_empty()" not in partial_frame or "!frame.outline.is_empty()" in partial_frame:
         blockers.append("Glowing must remain fail-closed while the implemented outline/debug fields 29–34 are consumed")
-    if "!frame.hand.is_empty()" not in partial_frame or "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()" not in partial_frame:
-        blockers.append("Hand and screen/post-effect passes must remain fail-closed")
+    hand_helpers = (
+        "pub(crate) fn hand_layers_supported(",
+        "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
+        "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+        "counts: [usize; 4]",
+    )
+    missing_hand_helpers = [marker for marker in hand_helpers if marker not in native_build]
+    if missing_hand_helpers:
+        blockers.append("First-person hand material/capacity helpers are incomplete: " + ", ".join(missing_hand_helpers))
+    hand_contract = (
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
+        "!super::gles2_native::hand_layers_supported(frame.hand)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
+        "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
+        "frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),",
+        "self.renderer.clear_depth_for_hand()?;",
+        "&self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],",
+    )
+    missing_hand = [marker for marker in hand_contract if marker not in partial_frame]
+    if missing_hand:
+        blockers.append("First-person hand Frame v1 consumer is incomplete: " + ", ".join(missing_hand))
+    if "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()" not in partial_frame:
+        blockers.append("Screen/post-effect passes must remain fail-closed until their complete GLES2 pipeline exists")
+    hand_order = (
+        "// Match LevelRenderer.executeSeeThrough",
+        "if !frame_hand.is_empty()",
+        "self.renderer.clear_depth_for_hand()?;",
+        "&self.entity_scratch, &hand_mvp, &relative_origin",
+        "&frame_debug_crosshair, &crosshair_mvp",
+    )
+    hand_positions = [partial_frame.find(marker) for marker in hand_order]
+    if any(position < 0 for position in hand_positions) or hand_positions != sorted(hand_positions):
+        blockers.append("First-person hand must draw after see-through text and before the crosshair")
+    hand_native = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
+    hand_header = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.h")
+    hand_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+    hand_bridge_header = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+    hand_native_rs = read("crates/horizon-android/gles2_native.rs")
+    for marker in (
+        "bool Gles2TerrainRenderer::clear_depth_for_hand()",
+        "glDisable(GL_SCISSOR_TEST)",
+        "glDepthMask(GL_TRUE)",
+        "glClearDepthf(0.0f)",
+        "glClear(GL_DEPTH_BUFFER_BIT)",
+        "glClearDepthf(previous_depth_clear)",
+        "glDepthMask(previous_depth_mask)",
+    ):
+        if marker not in hand_native:
+            blockers.append("GLES2 first-person depth clear is missing " + marker)
+    for marker in (
+        "bool clear_depth_for_hand();",
+        "pavo_gles2_clear_depth_for_hand",
+        "pub(crate) fn clear_depth_for_hand(",
+    ):
+        if marker not in hand_header + hand_bridge_header + hand_bridge + hand_native_rs:
+            blockers.append("First-person depth-clear bridge is missing " + marker)
     for marker in (
         "constexpr float corners[6] = {0.0f, 1.0f, 2.0f, 2.0f, 1.0f, 3.0f};",
         "glDrawArrays(GL_TRIANGLES",

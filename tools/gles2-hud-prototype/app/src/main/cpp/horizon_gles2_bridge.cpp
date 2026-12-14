@@ -321,6 +321,19 @@ extern "C" int pavo_gles2_draw_entity_batch(
     return 1;
 }
 
+extern "C" int pavo_gles2_clear_depth_for_hand(PavoGles2Handle* handle) {
+    if (!handle || !handle->initialized) {
+        set_error(handle, "First-person hand depth clear requires an initialized GLES2 renderer");
+        return 0;
+    }
+    if (!handle->renderer.clear_depth_for_hand()) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_update_lightmap(
     PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count) {
     if (!handle || !handle->initialized || !rgba) {

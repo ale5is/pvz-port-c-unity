@@ -133,6 +133,28 @@ for lifecycle in ("line_renderer.release()", "line_renderer.abandon_context()"):
     require(bridge_cpp, lifecycle, f"line renderer lifecycle {lifecycle}")
 require(cmake, "gles2-line-renderer.cpp", "prototype CMake source list")
 
+# The same world-frame transaction now includes the camera-relative hand after
+# see-through text. Its depth clear must be full-surface reversed-Z and restore
+# the scissor, depth write mask and clear value before the entity draw.
+terrain_h = read(CPP / "gles2_terrain_renderer.h")
+terrain_cpp = read(CPP / "gles2_terrain_renderer.cpp")
+for expression, label in (
+    ("bool clear_depth_for_hand();", "first-person depth-clear API"),
+):
+    require(terrain_h, expression, label)
+for expression, label in (
+    ("bool Gles2TerrainRenderer::clear_depth_for_hand()", "first-person depth-clear implementation"),
+    ("glDisable(GL_SCISSOR_TEST)", "full-surface first-person depth clear"),
+    ("glDepthMask(GL_TRUE)", "writable first-person depth clear"),
+    ("glClearDepthf(0.0f)", "reversed-Z first-person depth value"),
+    ("glClear(GL_DEPTH_BUFFER_BIT)", "depth-only first-person clear"),
+    ("glClearDepthf(previous_depth_clear)", "depth clear value restoration"),
+    ("glDepthMask(previous_depth_mask)", "depth write-mask restoration"),
+):
+    require(terrain_cpp, expression, label)
+require(bridge_h, "pavo_gles2_clear_depth_for_hand", "first-person depth-clear bridge declaration")
+require(bridge_cpp, 'extern "C" int pavo_gles2_clear_depth_for_hand', "first-person depth-clear bridge implementation")
+
 native_build = read(PATCHES / "gles2-native-build.py")
 for symbol in (
     "decode_frame_v1_f64x6_records", "decode_frame_v1_line_records",
@@ -151,7 +173,13 @@ for draw in (
 ):
     require(native_build, draw, "runtime GLES2 line draw call")
 require(native_build, "if !frame.glowing.is_empty()", "glowing fail-closed guard")
-require(native_build, "if !frame.hand.is_empty()", "hand fail-closed guard")
+require(native_build, "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)", "hand quad metadata preflight")
+require(native_build, "!super::gles2_native::hand_layers_supported(frame.hand)", "unsupported hand material preflight")
+require(native_build, "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays", "hand material regression tests")
+require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)", "Frame v1 hand vertex decode")
+require(native_build, "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();", "vanilla hand projection with bob")
+require(native_build, "self.renderer.clear_depth_for_hand()?;", "reversed-Z hand depth clear")
+require(native_build, "pub(crate) fn clear_depth_for_hand(", "Rust first-person depth-clear FFI")
 require(native_build, "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()", "screen/post fail-closed guard")
 require(native_build, "horizon_client_render::gfx::outline_vertices(\n            &frame_outline[..outline_edges], glam::DVec3::from_array(frame_camera)", "camera-relative outline conversion")
 require(native_build, "frame_outline_after_terrain", "outline-after-translucent selector")
@@ -183,6 +211,10 @@ ordered(native_build, [
     "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "// Match LevelRenderer.executeSeeThrough",
+    "if !frame_hand.is_empty()",
+    "self.renderer.clear_depth_for_hand()?;",
+    "&self.entity_scratch, &hand_mvp",
+    "&frame_debug_crosshair, &crosshair_mvp",
 ], "Runtime deferred outline after translucent particles")
 ordered(native_build, [
     "native_frame_fields.field(55)",
@@ -194,4 +226,4 @@ build_list = native_build[native_build.find('for name in ('):native_build.find('
 require(build_list, '"gles2-line-renderer.cpp"', "native source copy list")
 require(native_build, '.file(native.join("gles2-line-renderer.cpp"))', "Android C++ build source")
 
-print("GLES2 Frame v1 outline/debug source, ABI, FFI, depth/fog formulas and Runtime pass-order checks passed.")
+print("GLES2 Frame v1 outline/debug and first-person hand source, ABI, FFI, depth/fog formulas and Runtime pass-order checks passed.")

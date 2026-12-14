@@ -44,7 +44,7 @@ for marker in ("struct PavoSliceV1", "struct PavoFrameFieldV1", "struct alignas(
         raise SystemExit(f"FAIL: native Frame v1 ABI header is missing {marker}")
 if "pavo_gles2_validate_frame_v1" not in bridge_header or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
     raise SystemExit("FAIL: Frame v1 validation is not exposed through the linked native bridge")
-for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines"):
+for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines", "pavo_gles2_clear_depth_for_hand"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 outline/debug line bridge is missing {symbol}")
 if "pavo_gles2_upload_hud_patches" not in bridge_header or "pavo_gles2_upload_hud_patches" not in bridge_cpp:
@@ -101,11 +101,13 @@ for marker in (
     "fn pavo_gles2_reserve_lines(",
     "fn pavo_gles2_draw_lines(",
     "fn pavo_gles2_upload_hud_patches(",
+    "fn pavo_gles2_clear_depth_for_hand(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
     "pub(crate) fn validate_frame_v1",
     "pub(crate) fn upload_hud_patches(",
+    "pub(crate) fn clear_depth_for_hand(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",
@@ -115,6 +117,16 @@ for marker in (
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust native owner is missing Frame v1 validation bridge: {marker}")
     print(f"PASS: Frame v1 native FFI {marker}")
+native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+for marker in (
+    "pub(crate) fn hand_layers_supported(",
+    "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
+    "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+    "counts: [usize; 4]",
+):
+    if marker not in native_patcher:
+        raise SystemExit(f"FAIL: generated GLES2 hand pass is missing {marker}")
+    print(f"PASS: generated hand pass {marker}")
 if "if self.abandoned {" not in ffi_text or "GLES2 backend handle was abandoned after context loss" not in ffi_text:
     raise SystemExit("FAIL: abandoned GLES2 handle can still pass the FFI owner guard")
 for marker in ("fn pavo_gles2_initialize_lines(", "fn pavo_gles2_reserve_lines(", "fn pavo_gles2_draw_lines(", "pub(crate) fn ensure_lines_initialized(", "pub(crate) fn draw_lines("):

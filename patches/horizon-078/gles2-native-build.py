@@ -322,8 +322,9 @@ pub(crate) fn entity_quad_metadata_is_valid(
     })
 }
 
-/// Maximum reusable triangle staging capacity for the three entity batches.
-/// Every converter expands four source vertices into six triangle vertices.
+/// Maximum reusable triangle staging capacity for entity, additive,
+/// see-through and first-person hand batches. Every quad expands to six
+/// triangle vertices; the largest batch owns the reusable scratch allocation.
 /// The TEXT_SEE_THROUGH pipeline emits the unlit name-tag overlay (layer 2)
 /// without HDR/OIT tier bits. Other see-through materials need their own pass.
 pub(crate) fn see_through_layers_supported(
@@ -334,8 +335,23 @@ pub(crate) fn see_through_layers_supported(
     })
 }
 
+/// The hand pass reuses the native entity/glint shader only for the vanilla
+/// material overlays whose depth/blend/texture behavior is already matched.
+/// HDR tier, OIT and reserved layer bits require independent passes.
+fn hand_layer_supported(layer: u32) -> bool {
+    matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)
+        && (layer & 0x01ff_0000) == 0
+        && (layer & 0xfe00_0000) == 0
+}
+
+pub(crate) fn hand_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.iter().all(|vertex| hand_layer_supported(vertex.layer))
+}
+
 pub(crate) fn entity_scratch_capacity_for_batches(
-    counts: [usize; 3],
+    counts: [usize; 4],
 ) -> Result<usize, String> {
     if counts.iter().any(|count| count % 4 != 0) {
         return Err("Horizon entity staging requires complete four-vertex quads".to_owned());
@@ -1037,11 +1053,25 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays() {
+        for overlay in [0u32, 7, 8, 32, 33, 36] {
+            assert!(hand_layer_supported(overlay), "overlay {overlay}");
+        }
+        for overlay in [2u32, 13, 14, 15, 35, 99] {
+            assert!(!hand_layer_supported(overlay), "overlay {overlay}");
+        }
+        assert!(!hand_layer_supported(7 | (1 << 16))); // HDR tier
+        assert!(!hand_layer_supported(8 | (1 << 24))); // OIT tag
+        assert!(!hand_layer_supported(36 | 0x0200_0000)); // reserved bits
+        assert!(hand_layers_supported(&[]));
+    }
+
+    #[test]
     fn entity_scratch_capacity_is_checked_before_frame_clear() {
-        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8]).unwrap(), 12);
-        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0]).unwrap(), 0);
-        assert!(entity_scratch_capacity_for_batches([3, 0, 0]).is_err());
-        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0]).is_err());
+        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8, 12]).unwrap(), 18);
+        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0, 0]).unwrap(), 0);
+        assert!(entity_scratch_capacity_for_batches([3, 0, 0, 0]).is_err());
+        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0, 0]).is_err());
     }
 
     #[test]
@@ -1272,6 +1302,7 @@ unsafe extern "C" {
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
+    fn pavo_gles2_clear_depth_for_hand(handle: *mut c_void) -> i32;
     fn pavo_gles2_prepare_weather(
         handle: *mut c_void, vertices: *const Gles2WeatherVertex, vertex_count: usize,
     ) -> i32;
@@ -1599,6 +1630,12 @@ impl Backend {
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
             )
         };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn clear_depth_for_hand(&mut self) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_clear_depth_for_hand(handle) };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
@@ -2962,6 +2999,7 @@ impl Runtime {
         } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.additive)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.hand)
         {
             Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
         } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12)) {
@@ -2984,8 +3022,8 @@ impl Runtime {
             || frame.stars.is_some()
         {
             Some("clouds, lightning, or celestial geometry")
-        } else if !frame.hand.is_empty() {
-            Some("first-person hand and held-item geometry")
+        } else if !super::gles2_native::hand_layers_supported(frame.hand) {
+            Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
             || frame.menu_blur.is_some()
         {
@@ -3054,9 +3092,14 @@ impl Runtime {
                 drawable_size[1].max(1) as f32, frame_depth_far,
             ),
         );
+        // gfx.rs hand_globals = hand_projection * bob * view; portal/nausea
+        // spin is deliberately excluded from the first-person hand.
+        let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();
         // gfx.rs crosshair_globals = hand_projection * view (no bob, spin or fog).
         let crosshair_mvp = (hand_projection * frame_view.view).to_cols_array();
-        if !native_mvp.iter().all(|value| value.is_finite()) {{
+        if !native_mvp.iter().all(|value| value.is_finite())
+            || !hand_mvp.iter().all(|value| value.is_finite())
+        {{
             return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
         }}
         let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
@@ -3064,6 +3107,7 @@ impl Runtime {
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
+        let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
         if native_frame_fields.field(45)?.element_count != 0 {
             return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
@@ -3180,7 +3224,7 @@ impl Runtime {
         // touching HUD/world GL resources. This prevents a later try_reserve failure
         // from leaving a freshly-cleared but only partially-rendered back buffer.
         let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([
-            frame_entities.len(), frame_additive.len(), frame_see_through.len(),
+            frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),
         ])?;
         if self.entity_scratch.capacity() < required_entity_capacity {
             let additional = required_entity_capacity - self.entity_scratch.len();
@@ -3339,6 +3383,20 @@ impl Runtime {
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
             false, frame_nether_lighting,
         )?;
+        // GameRenderer.render3dHud: the hand is camera-relative, uses its own
+        // hudFov projection with bob, clears reversed-Z depth to zero, and has
+        // no world fog. Its original vertex light/glint data is already baked.
+        if !frame_hand.is_empty() {
+            super::gles2_native::copy_entity_vertices_into(
+                &frame_hand, &[], &mut self.entity_scratch,
+            )?;
+            self.renderer.clear_depth_for_hand()?;
+            self.renderer.draw_entity_batch(
+                &self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],
+                frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+                false, frame_nether_lighting,
+            )?;
+        }
         // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
         // debug crosshair after the hand/screen effects and before the HUD.
         self.renderer.draw_lines(

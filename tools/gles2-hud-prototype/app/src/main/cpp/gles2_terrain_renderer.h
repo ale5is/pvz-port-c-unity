@@ -79,6 +79,9 @@ public:
     void draw_sections(const float* mvp, const double camera_position[3],
                        const float fog_color[4], const float fog_range[4],
                        float max_section_distance, bool draw_solid, bool draw_translucent);
+    // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
+    // to zero across the full drawable while preserving the caller's GL state.
+    bool clear_depth_for_hand();
     // Draw a camera-relative entity batch after terrain using the retained frame VBO.
     bool draw_entity_batch(const Gles2TerrainVertex* vertices, std::size_t count,
                            const float* mvp, const float camera_position[3],

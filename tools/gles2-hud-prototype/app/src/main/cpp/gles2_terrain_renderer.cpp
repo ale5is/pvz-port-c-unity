@@ -1881,6 +1881,43 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     return true;
 }
 
+bool Gles2TerrainRenderer::clear_depth_for_hand() {
+    if (!check_owner_thread("clear_depth_for_hand")) return false;
+    clear_gl_errors();
+    GLboolean previous_depth_mask = GL_TRUE;
+    GLfloat previous_depth_clear = 1.0f;
+    const GLboolean previous_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previous_depth_mask);
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE, &previous_depth_clear);
+    const GLenum query_error = glGetError();
+    if (query_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_), "Could not query GLES2 depth-clear state for first-person hand (GL 0x%x)", query_error);
+        return false;
+    }
+
+    // WGPU's hand pass clears depth to 0 (reversed-Z) with no scissor. Keep
+    // colour untouched and restore every state changed by this clear.
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
+    glClearDepthf(0.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    const GLenum clear_error = glGetError();
+
+    glClearDepthf(previous_depth_clear);
+    glDepthMask(previous_depth_mask);
+    if (previous_scissor) glEnable(GL_SCISSOR_TEST);
+    else glDisable(GL_SCISSOR_TEST);
+    const GLenum restore_error = glGetError();
+    if (clear_error != GL_NO_ERROR || restore_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 first-person depth clear failed (clear 0x%x, restore 0x%x)",
+                      clear_error, restore_error);
+        return false;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
                                 const float camera_position[3], const float fog_color[4],
                                 const float fog_range[4]) {

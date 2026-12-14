@@ -196,7 +196,7 @@ implemented. The workflow runs the live-renderer gate before any build stage.
 
 - The native Runtime still implements only the current terrain/entity/HUD
   subset. Skybox, weather, clouds, lightning, water surface/underwater,
-  celestial, first-person hand, outlines/debug, world border, post effects,
+  celestial, complete entity/hand material parity, outlines/debug, world border, post effects,
   menu blur and shader-pack custom stages are not a complete GLES2 pass graph.
 - The partial Frame path rejects unsupported non-default inputs before clearing
   the back buffer. This is intentional safety behavior, not feature parity.

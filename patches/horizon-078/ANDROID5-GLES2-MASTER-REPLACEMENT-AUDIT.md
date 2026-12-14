@@ -56,7 +56,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Water / fluids | WGPU water plane/reflection and translucent terrain passes | GLES2 fluid geometry, tint, depth ordering, underwater fog and boat-water mask. Optional mirror only if a valid bounded FBO path is implemented. | Water and fluid surfaces are visible and correctly sorted; unsupported reflection path is explicit. |
 | Weather / particles | WGPU weather pipeline, rain/snow, lightning and particle vertex buffers | Vanilla rain/snow fields 42/43 now have a connected GLES2 ES 1.00 pass with exact CPU phase/UV/fog/light inputs, shared HudAtlas, pre-clear VBO preparation and bounded geometry. Generic particles and lightning remain separate pending passes. | Rain/snow source contract, phase, texel sampling, blend/depth/order, resource identity and context recovery are statically verified; particles/lightning remain fail-closed. |
 | Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 cloud/celestial batches and dynamic-light uniforms/CPU lighting policy. | Correct dimension rules and frame timing; unsupported dynamic/emissive features rejected rather than omitted. |
-| Hand / held items | WGPU hand pass and hand-specific projection/depth clear | GLES2 hand/item geometry, arm pose, held item texture/material/glint and hand FOV. | Correct first-person rendering after world passes; no missing held item. |
+| Hand / held items | WGPU hand pass and hand-specific projection/depth clear | A constrained GLES2 hand/item pass consumes Frame v1 fields 54/55, uses hand FOV plus bob/view, clears reversed-Z depth with full-surface state restoration, and draws supported entity/item-glint overlays through the shared atlas. Other material/arm variants and HDR/OIT remain unsupported. | Static pass-order/ABI/state checks and ARMv7 native compile; still requires visual/reference fixtures and device validation before claiming hand parity. |
 | Outlines / debug | WGPU line buffers, selection outline, high-contrast outline and debug gizmos | GLES2 line/triangle geometry with camera-relative transforms, widths and depth rules. | Selection, high contrast and debug overlays match intended depth/order; safe buffer bounds. |
 | Screen effects / portal / post | WGPU screen quads, portal/fire/pumpkin/powder-snow, menu blur, TAA, post chains | GLES2 fullscreen quads and supported effect shaders; bounded FBO chain only for effects actually supported. | All mandatory vanilla effects work; unsupported shader-pack/TAA/post options fail clearly, not silently. |
 | HUD / GUI | WGPU HUD atlas, text shader, batches, glyph patches, blend/depth/scissor runs | Existing CPU HUD adapter + GLES2 HUD renderer, dynamic glyph/atlas patch updates, blend runs, scissor, glint, GUI scale/safe area. | Live in-game HUD and menus, not just prototype HUD; dynamic text/inventory/chat and input interaction work. |
@@ -1167,7 +1167,7 @@ borrowed Rust pointers after return.
 |---|---|
 | Vanilla terrain solid/cutout/translucent | Implement first; preserve depth, culling, alpha cutoff, translucent sorting and fog. |
 | Vanilla HUD and loading HUD | Keep supported only for the exact tested atlas/page formats. |
-| Vanilla entities and hand | Unsupported until every material group and hand pass has a reference test. |
+| Vanilla entities and hand | Partial: existing entity material subset plus a constrained field-54/55 first-person hand pass; unknown hand overlays and HDR/OIT remain fail-closed until every material group has reference tests. |
 | Vanilla sky background/dark disc and rain/snow | Connected GLES2 ES 1.00 passes with source-contract checks; still not proof of full dimension/gameplay parity. |
 | End sky, stars, clouds, lightning | Unsupported individually until their distinct pass and shader coverage exists. |
 | Dynamic/colored lights and emissive layers | Capability false until bounded storage and shader paths are tested. |
@@ -1192,7 +1192,7 @@ order (conditional passes may be skipped only when their Frame input says so):
 9. Render late particles, deferred outline/debug geometry, vanilla rain/snow, then see-through entities in the exact upstream relative order; clouds/lightning remain rejected until their passes exist.
 10. Render opaque/translucent entity material groups, block entities and pack entity spans.
 11. Render selection/debug geometry at its specified depth/order.
-12. Clear/prepare hand depth and render first-person hand/item with its own FOV.
+12. Clear/prepare hand depth and render the supported first-person hand/item subset with its own FOV; reject unknown overlays/HDR/OIT until their material passes exist.
 13. Render glowing entity outlines and full-screen camera effects in their specified order.
 14. Render HUD and screen UI last.
 15. Submit once and present once; advance frame generation only after successful ownership-safe completion.
@@ -2325,7 +2325,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 31 | outline_high_contrast | bool | BOOL32 | Black 7px underlay plus teal primary outline |
 | 32 | debug_lines | &'a [[f32; 8]] | SLICE_F32[8] | Depth-tested debug line pass |
 | 33 | debug_lines_on_top | &'a [[f32; 8]] | SLICE_F32[8] | Overlay debug line pass |
-| 34 | debug_crosshair | &'a [[f32; 8]] | SLICE_F32[8] | No-fog hand projection; drawn after world and before HUD while hand pass remains empty |
+| 34 | debug_crosshair | &'a [[f32; 8]] | SLICE_F32[8] | No-fog hand projection; drawn after world and the supported hand pass, before HUD |
 | 35 | hud | &'a HudBatch | HUD_BATCH_V1 | Dedicated HUD record, vertices/patches/blend runs/end portal/time/blur index |
 | 36 | glint_alpha | f32 | F32 | Item/entity glint strength |
 | 37 | glint_ticks | f32 | F32 | Glint phase clock |
@@ -2345,8 +2345,8 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Shadow-only entity stream; reject non-empty initially |
 | 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Celestial/additive stream; reject non-empty initially |
 | 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
-| 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | First-person hand/item stream; reject non-empty initially |
-| 55 | hand_fov_degrees | f32 | F32 | Hand projection FOV; reject non-default unsupported hand requests |
+| 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | Validated first-person hand/item stream; supported vanilla entity/glint overlays are drawn after see-through text |
+| 55 | hand_fov_degrees | f32 | F32 | Dedicated hand projection FOV; validated and consumed with bob/view; unsupported hand material classes remain rejected |
 | 56 | screen | &'a [crate::screen_effects::ScreenQuad] | SCREEN_QUAD_SLICE | Four ScreenVertex records, Blend enum, sampling flags; reject non-empty initially |
 | 57 | pack | pack_uniforms::PackInputs | PACK_INPUTS_V1 | Exact PackInputs record; reject enabled/non-default shader-pack inputs until pack backend |
 | 58 | border | Option<BorderDraw> | OPTIONAL_BORDER_V1 | 16 BorderVertex[5], rebuilt bool, BorderTransforms, side index slice; reject Some initially |
@@ -2789,8 +2789,8 @@ select and test a coherent subset:
 - Terrain: implement solid, cutout, sky, fog and the required dimension
   clear behavior from `terrain.wgsl`; do not expose translucent terrain
   until global sorting and depth-write semantics pass.
-- Entity: implement ordinary entities/items, required vanilla overlays,
-  first-person hand, particles and the weather/cloud/lightning passes from
+- Entity: finish ordinary entities/items and remaining vanilla overlays,
+  complete first-person hand material/arm parity, particles and the weather/cloud/lightning passes from
   the entity module with independent material variants and correct order.
 - HUD: implement `vs_main/fs_main`, `fs_crosshair` and
   `fs_end_portal` if End portal HUD content is in scope; otherwise return
@@ -3250,7 +3250,7 @@ normal Overworld/Nether/End frames, common entities or the HUD.
 | Overworld sky/sunrise/fog | Required | No complete native sky/fog pass; current fail-closed gate rejects ordinary sky state | Day/night, sunrise, sky blocked, fog start/end, far depth and camera-height fixtures |
 | Nether and End transitions | Required | Dimension flags/sky/portal passes not complete | Enter/exit each dimension, sky/fog, portal sprite, respawn and context-loss fixtures |
 | Ordinary entities/mobs/players | Required | 44-byte source-to-60-byte CPU converter exists; full native material renderer missing | All ten material groups, animation, lighting, culling, overlay, alpha and ordering fixtures |
-| Items, dropped items and first-person hand | Required | Entity conversion/glint data exists; native item/hand passes incomplete | Item atlas UV, hand FOV, depth, glint phase and alpha fixtures |
+| Items, dropped items and first-person hand | Required | Constrained Frame v1 hand pass now draws supported vanilla entity/item-glint overlays with field-55 FOV, bob/view and reversed-Z depth clear; dropped-item and remaining hand/material parity incomplete | Item atlas UV, every hand/arm material, depth, glint phase, alpha and visual reference fixtures |
 | Block entities | Required | CPU metadata inventoried; renderer-owned extraction/draw path incomplete | Chest/sign/furnace and resource-pack texture ownership fixture |
 | Particles | Required | Frame streams inventoried; dedicated native particle pass incomplete | Alpha/additive/translucent particle ordering and bounded stream fixture |
 | Vanilla rain/snow | Required | Frame v1 fields 42/43 are consumed by the connected GLES2 weather pass; no device/visual validation yet | Rain/snow, exact animation, alpha/depth/fog/light and context-loss fixtures |
@@ -4221,8 +4221,10 @@ The following are still rejected or incomplete and must not be silently
 omitted: title panorama, inline HUD player-profile resolution, Overworld
 sky dome/sky occlusion, dimension/camera fog, cave visibility,
 per-section fade, unsupported entity material groups, clouds/lightning/celestial
-objects/stars, first-person hand/held item, screen and post effects/menu blur,
-water/underwater, colored dynamic lights/emissive pack layers and world border.
+objects/stars, unsupported hand/held-item material classes and HDR/OIT tiers,
+screen and post effects/menu blur, water/underwater, colored dynamic
+lights/emissive pack layers and world border. The supported hand subset now
+consumes fields 54/55; this does not close the remaining entity/hand graph.
 The vanilla rain/snow fields 42/43 and outline/debug fields 29–34 are covered by
 newer individual GLES2 passes; see §39 for their exact limits and proof boundary.
 
@@ -5490,8 +5492,8 @@ Game-side render graph.
    in source-defined depth order.
 10. Draw lightning, additive geometry, dynamic/colored light contribution,
     emissive layers and supported pack spans.
-11. Draw outlines, debug geometry, world border, first-person hand and held
-    item with the correct hand projection/depth clear.
+11. Draw outlines, debug geometry and world border; then draw the supported
+    first-person hand/held-item subset with its hand projection/depth clear.
 12. Draw screen effects, End portal/crumbling overlays and supported post
     effects; resolve menu blur only when a valid FBO path exists.
 13. Draw live HUD, font/glyph patches, text, glint and GUI blend/scissor runs.
