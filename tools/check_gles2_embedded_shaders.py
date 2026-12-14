@@ -24,6 +24,8 @@ expected = {
 missing = sorted(set(expected) - set(shaders))
 if missing:
     raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
+if "varying mediump vec2 v_glint_uv;" not in shaders["kVertexShader"]:
+    raise SystemExit("Entity vertex shader must retain the GLES2-mediump-safe stage-local UV attribute")
 
 with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
     root = Path(directory)
@@ -71,6 +73,23 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                         raise SystemExit("Entity glint composition is missing " + marker)
                 if "u_glint_ticks" in shader_source:
                     raise SystemExit("GLES2 fragment shader must receive normalized CPU scroll phases, not large millisecond ticks")
+                for marker in (
+                    "uniform float u_crumbling;",
+                    "uniform vec2 u_crumbling_sprite;",
+                    "varying mediump vec2 v_glint_uv;",
+                    "bool is_crumbling = u_crumbling > 0.5 && (overlay == 11.0 || overlay == 12.0);",
+                    "float stage = floor(v_glint_uv.x + 0.5);",
+                    "vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0));",
+                    "vec2 origin = slot * 64.0;",
+                    "floor(fract(v_uv) * extent)",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Vanilla breaking-crack shader is missing " + marker)
+                crack_uv = shader_source.find("if (is_crumbling)")
+                atlas_sample = shader_source.find("vec4 texel = texture2D(u_terrain_atlas, atlas_uv);")
+                shared_fog = shader_source.find("float environmental_span =", atlas_sample)
+                if min(crack_uv, atlas_sample, shared_fog) < 0 or not crack_uv < atlas_sample < shared_fog:
+                    raise SystemExit("Breaking-crack UV selection must precede the shared atlas sample and entity fog")
             if name == "kWaterMaskFragmentShader":
                 if "gl_FragColor = vec4(0.0);" not in shader_source:
                     raise SystemExit("Water-mask fragment shader must write zero for a colour-masked depth-only pass")

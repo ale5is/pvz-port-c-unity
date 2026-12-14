@@ -701,8 +701,11 @@ else:
         "Some(\"the configured per-section chunk fade-in transition\")",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
-        "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12))",
-        'Some("world End portal or crumbling material overlays (Frame fields 61–62)")',
+        "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10))",
+        'Some("world End portal material overlays (Frame field 61)")',
+        "!super::gles2_native::crumbling_layers_supported(frame.entities)",
+        "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
+        "crumbling_sprite_supported(frame_crumbling_sprite)",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "entity_quad_metadata_is_valid",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
@@ -711,7 +714,7 @@ else:
         "partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter()",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
@@ -720,7 +723,7 @@ else:
         "entity_scratch_capacity_for_batches",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
-        "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials\")",
         "Some(\"clouds, lightning, or stars\")",
         "Some(\"Overworld sun/moon require the complete sky-dome pass\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
@@ -809,7 +812,13 @@ else:
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
         "offset_of!(Gles2EntityVertex, glint_uv) == 52",
-        "glint_uv: vertex.glint_uv",
+        "glint_uv: if crumbling {",
+        "(vertex.light & 0xffff) as f32 / 65535.0",
+        "(vertex.light >> 16) as f32 / 65535.0",
+        "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
+        "source[2].normal[0] = 1;",
+        "assert_eq!(vertex.atlas_origin, [0.0; 2]);",
+        "crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads",
         "opaque_layer: (vertex.layer & 0xffff) as f32",
         "entity_tier: ((vertex.layer >> 16) & 0xff) as f32",
         "entity_converter_preserves_glint_uv_overlay_and_hdr_tier",
@@ -825,7 +834,7 @@ else:
         "vertex.normal[3] as f32 / 127.0",
         "dynamic_lights: &[[f32; 4]]",
         "light[3] - distance",
-        "}).clamp(0.0, 15.0) * 16.0;",
+        "}).clamp(0.0, 15.0) * 16.0 }",
         "entity_converter_applies_horizon_dynamic_block_lighting",
         "entity_converter_rejects_non_finite_dynamic_light_sources",
         "entity_converter_uses_only_the_sixteen_selected_dynamic_sources",
@@ -1110,13 +1119,14 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,\n    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]",
             "GLuint item_glint_texture, GLuint armor_glint_texture,\n    float glint_alpha, float glint_ticks",
             "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks)",
-            "item_glint_texture, armor_glint_texture,\n                          std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks",
+            "item_glint_texture, armor_glint_texture,",
+            "std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks",
             "(water_mask && !water_mask_program_)",
             "(entity_shadow && !entity_shadow_program_)",
             "(additive && (see_through || polygon_offset || water_mask || entity_shadow || translucent_item))",
@@ -1129,10 +1139,10 @@ else:
             "glDisable(GL_BLEND);",
             "const GLuint entity_program = water_mask ? water_mask_program_ :",
             "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
-            "if (see_through || polygon_offset || entity_shadow)",
-            "if (polygon_offset || entity_shadow)",
+            "if (see_through || polygon_offset || entity_shadow || crumbling)",
+            "if (polygon_offset || entity_shadow || crumbling)",
             "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
             "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
@@ -1186,6 +1196,15 @@ else:
         "u_glint_offset_v",
         "uniform float u_glint_alpha;",
         "varying mediump vec2 v_glint_uv;",
+        "uniform float u_crumbling;",
+        "uniform vec2 u_crumbling_sprite;",
+        "CRUMBLING_UV_BEGIN",
+        "vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0));",
+        "vec2 origin = slot * 64.0;",
+        "glCopyTexSubImage2D(GL_TEXTURE_2D, 0, destination_x, destination_y,",
+        "local.glint_uv[0] = static_cast<float>(stage_index);",
+        "crumbling_stage_texture_",
+        "glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ZERO)",
         "texture2D(u_glint_item, v_glint_uv)",
         "color.rgb += glint.rgb * glint.rgb;",
         "uniforms->item_glint = glGetUniformLocation(program, \"u_glint_item\");",
@@ -1213,8 +1232,8 @@ else:
         "std::numeric_limits<GLsizeiptr>::max()) /",
         "sizeof(Gles2TerrainVertex)",
         "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
-        "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW)",
-        "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+        "glBufferData(GL_ARRAY_BUFFER, required_bytes, upload_vertices, GL_STREAM_DRAW)",
+        "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices)",
         "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW)",
         "entity_vbo_capacity_bytes_ = static_cast<std::size_t>(required_bytes)",
         "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_)",
@@ -1490,11 +1509,11 @@ else:
     ):
         blockers.append("Entity VBO growth must upload successfully before replacing/deleting the previous buffer")
     orphan = entity_upload.find("glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW)")
-    sub_update = entity_upload.find("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
+    sub_update = entity_upload.find("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices);")
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false, bool celestial = false);" not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false, bool celestial = false,\n                           bool crumbling = false, bool translucent_crumbling = false,\n                           const float crumbling_sprite_size[2] = nullptr);" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
@@ -2091,6 +2110,16 @@ else:
         "&& vertex.light == 0",
         "pub(crate) fn end_sky_uv_supported(",
         "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
+        "pub(crate) fn crumbling_sprite_supported(",
+        "pub(crate) fn crumbling_layers_supported(",
+        "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
+        "crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads",
+        "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
+        "let frame_crumbling_sprite_size = [frame_crumbling_sprite[2], frame_crumbling_sprite[3]];",
+        "pavo_gles2_draw_crumbling_batch",
+        "pavo_gles2_prepare_crumbling_atlas",
+        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
+        "self.renderer.draw_crumbling_batch(",
         "counts: [usize; 6]",
     )
     missing_hand_helpers = [marker for marker in hand_helpers if marker not in native_build]
@@ -2137,6 +2166,41 @@ else:
         blockers.append("End sky cache must be prepared/reserved before clear, then End sky and flash must draw before terrain")
     if "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)" not in native_build:
         blockers.append("End sky dome must use the exact celestial blend/depth pipeline, not the ordinary entity shader")
+    hud_patch_upload_order = (
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
+    )
+    hud_patch_upload_positions = [hud_patcher.find(marker) for marker in hud_patch_upload_order]
+    if any(position < 0 for position in hud_patch_upload_positions) or hud_patch_upload_positions != sorted(hud_patch_upload_positions):
+        blockers.append("HUD Frame v1 patcher must upload patches before clearing the CPU patch list")
+    crumbling_preclear_order = (
+        "self.renderer.ensure_hud_initialized(hud)?;",
+        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
+        "self.renderer.prepare_weather(&self.weather_scratch)?;",
+        "let framebuffer_size = self.begin_frame(generation, frame_clear)?;",
+    )
+    crumbling_preclear_positions = [native_build.find(marker) for marker in crumbling_preclear_order]
+    if any(position < 0 for position in crumbling_preclear_positions) or crumbling_preclear_positions != sorted(crumbling_preclear_positions):
+        blockers.append("Destroy-stage atlas copies must use the fully patched HUD atlas and finish before begin_frame clears")
+    opaque_crumbling_order = (
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
+        "if has_opaque_crumbling {",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
+    )
+    opaque_crumbling_positions = [native_build.find(marker) for marker in opaque_crumbling_order]
+    if any(position < 0 for position in opaque_crumbling_positions) or opaque_crumbling_positions != sorted(opaque_crumbling_positions):
+        blockers.append("Opaque breaking cracks must draw after translucent items and before entity shadows/water mask")
+    translucent_crumbling_order = (
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+        "if frame_outline_after_terrain && !outline_primary.is_empty()",
+        "if has_translucent_crumbling {",
+        "if !self.weather_scratch.is_empty()",
+    )
+    translucent_crumbling_positions = [native_build.find(marker) for marker in translucent_crumbling_order]
+    if any(position < 0 for position in translucent_crumbling_positions) or translucent_crumbling_positions != sorted(translucent_crumbling_positions):
+        blockers.append("Translucent breaking cracks must draw after translucent terrain/deferred outlines and before weather")
     hand_native = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
     hand_header = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.h")
     hand_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")

@@ -269,6 +269,11 @@ required_source = [
     "uniform sampler2D u_glint_item;",
     "uniform float u_glint_alpha;",
     "varying mediump vec2 v_glint_uv;",
+    "uniform float u_crumbling;",
+    "uniform vec2 u_crumbling_sprite;",
+    "CRUMBLING_UV_BEGIN",
+    "floor(fract(v_uv) * extent)",
+    "glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ZERO)",
     "texture2D(u_glint_item, v_glint_uv)",
     "uniform sampler2D u_glint_armor;",
     "uniform float u_glint_offset_u;",
@@ -309,11 +314,11 @@ required_source = [
     "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
     "glCullFace(static_cast<GLenum>(cull_mode_))",
     "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
     "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
     "const GLuint entity_program = water_mask ? water_mask_program_ :",
     "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
-    "if (polygon_offset || entity_shadow)",
+    "if (polygon_offset || entity_shadow || crumbling)",
     "glPolygonOffset(1.0f, 10.0f);",
     "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
     "const char* kEntityShadowFragmentShader = R\"GLSL(#version 100",
@@ -334,7 +339,7 @@ required_source = [
     "draw_buffer_range(solid_program_, solid_uniforms_",
     "draw_buffer_range(translucent_program_, translucent_uniforms_",
     "bool Gles2TerrainRenderer::draw_entity_batch(",
-    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices)",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices)",
     "entity_vbo_capacity_bytes_",
     "glBufferData(GL_ARRAY_BUFFER,",
     "glActiveTexture(GL_TEXTURE1)",
@@ -411,7 +416,7 @@ required_atlas_contract = [
 if "atlas_width % sprite_size" in source or "atlas_height % sprite_size" in source:
     raise SystemExit("FAIL: renderer: gutter-packed atlas dimensions must not be required to divide by sprite size")
 atlas_update_start = source.index("bool Gles2TerrainRenderer::update_atlas_layer(")
-atlas_update_end = source.index("\nbool Gles2TerrainRenderer::upload_buffer(", atlas_update_start)
+atlas_update_end = source.index("\nbool Gles2TerrainRenderer::prepare_crumbling_atlas(", atlas_update_start)
 atlas_update_body = source[atlas_update_start:atlas_update_end]
 if "TextureUploadState upload_state(GL_TEXTURE0);" not in atlas_update_body:
     raise SystemExit("FAIL: animated atlas upload must preserve prior GLES2 texture state")
@@ -463,8 +468,8 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 19:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 19 solid/translucent shader uniforms, including the celestial selector")
+if source.count("glGetUniformLocation(") != 21:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 21 solid/translucent shader uniforms, including celestial and crumbling selectors")
 for uniform in ("u_lod_fade_code", "u_lod_level"):
     if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")
@@ -683,18 +688,18 @@ for item in [
     "(water_mask && (entity_shadow || translucent_item))",
     "(entity_shadow && translucent_item)",
     "(water_mask && !water_mask_program_)",
-    "if (see_through || polygon_offset || entity_shadow)",
-    "if (polygon_offset || entity_shadow)",
+    "if (see_through || polygon_offset || entity_shadow || crumbling)",
+    "if (polygon_offset || entity_shadow || crumbling)",
     "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
     "const GLsizeiptr required_bytes =",
     "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
     "glGenBuffers(1, &replacement_buffer);",
-    "glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);",
+    "glBufferData(GL_ARRAY_BUFFER, required_bytes, upload_vertices, GL_STREAM_DRAW);",
     "glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);",
-    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);",
+    "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices);",
     "if (water_mask)",
     "glDisable(GL_BLEND);",
     "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
@@ -708,7 +713,7 @@ new_buffer_commit = entity_draw.index("entity_vbo_ = replacement_buffer;")
 if not growth_error < replacement_cleanup < old_buffer_delete < new_buffer_commit:
     raise SystemExit("FAIL: entity VBO growth must preserve the previous buffer until replacement upload succeeds")
 orphan = entity_draw.index("glBufferData(GL_ARRAY_BUFFER,\n                         static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),\n                         nullptr, GL_STREAM_DRAW);")
-sub_update = entity_draw.index("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);")
+sub_update = entity_draw.index("glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices);")
 if orphan >= sub_update:
     raise SystemExit("FAIL: entity VBO must orphan in-flight storage before sub-update")
 abandon_start = source.index("void Gles2TerrainRenderer::abandon_context() noexcept")

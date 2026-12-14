@@ -270,10 +270,10 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     _tokens(errors, terrain_h, ("GLuint lightmap_texture() const { return lightmap_texture_; }",), "lightmap owner")
     _tokens(errors, terrain_h, (
         "GLuint entity_atlas_texture, int entity_atlas_width, int entity_atlas_height",
-        "GLuint atlas_override = 0", "int atlas_width_override = 0, int atlas_height_override = 0,\n                      bool celestial = false",
+        "GLuint atlas_override = 0", "int atlas_width_override = 0, int atlas_height_override = 0,\n                      bool celestial = false, bool crumbling = false",
     ), "entity renderer atlas override API")
     _tokens(errors, terrain_cpp, (
-        "GLuint atlas_override, int atlas_width_override", "int atlas_height_override, bool celestial)",
+        "GLuint atlas_override, int atlas_width_override", "int atlas_height_override, bool celestial,\n                                             bool crumbling, const float crumbling_sprite_size[2])",
         "atlas_override ? atlas_override : atlas_texture_", "entity_atlas_texture, int entity_atlas_width, int entity_atlas_height",
         "entity_atlas_texture, entity_atlas_width, entity_atlas_height",
         "if (u_direct_uv > 0.5)", "atlas_uv = v_uv;",

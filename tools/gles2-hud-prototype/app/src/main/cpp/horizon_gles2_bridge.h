@@ -103,6 +103,13 @@ int pavo_gles2_draw_entity_batch(
 int pavo_gles2_draw_celestial_batch(
     PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3], int nether_lighting);
+int pavo_gles2_draw_crumbling_batch(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float mvp[16], const float camera_position[3], const float fog_color[4],
+    const float fog_range[4], const float sprite_size[2], int translucent);
+int pavo_gles2_prepare_crumbling_atlas(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float sprite_size[2]);
 int pavo_gles2_clear_depth_for_hand(PavoGles2Handle* handle);
 // Weather samples the real shared HudAtlas uploaded by pavo_gles2_hud_initialize,
 // plus the terrain renderer's existing 16x16 lightmap.

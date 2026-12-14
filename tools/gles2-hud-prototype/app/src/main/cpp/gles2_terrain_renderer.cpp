@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -44,6 +45,7 @@ class TerrainDrawBindings {
 public:
     TerrainDrawBindings() {
         glGetIntegerv(GL_CURRENT_PROGRAM, &program_);
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer_);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_);
         glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0_);
@@ -77,6 +79,7 @@ public:
     }
 
     ~TerrainDrawBindings() {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(framebuffer_));
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(array_buffer_));
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0_));
@@ -117,6 +120,7 @@ private:
         else glDisable(capability);
     }
     GLint program_ = 0;
+    GLint framebuffer_ = 0;
     GLint active_texture_ = GL_TEXTURE0;
     GLint texture0_ = 0;
     GLint texture1_ = 0;
@@ -503,6 +507,8 @@ uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
 uniform float u_celestial;
+uniform float u_crumbling;
+uniform vec2 u_crumbling_sprite;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
@@ -526,9 +532,24 @@ float entity_directional_light(vec3 normal) {
 }
 
 void main() {
+    float overlay = mix(floor(v_material.y * 255.0 + 0.5),
+                        floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
+    bool is_crumbling = u_crumbling > 0.5 && (overlay == 11.0 || overlay == 12.0);
     vec2 atlas_uv;
     if (u_direct_uv > 0.5) {
-        atlas_uv = v_uv;
+        if (is_crumbling) {
+            // CRUMBLING_UV_BEGIN: the CPU copies exact stage rectangles into
+            // a 4x3 grid of 64px slots. The interpolated stage index is 0..9.
+            vec2 extent = max(floor(u_crumbling_sprite * u_atlas_size + 0.5), vec2(1.0));
+            float stage = floor(v_glint_uv.x + 0.5);
+            vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0));
+            vec2 origin = slot * 64.0;
+            vec2 local = min(floor(fract(v_uv) * extent), extent - vec2(1.0));
+            atlas_uv = (origin + local + vec2(0.5)) / u_atlas_size;
+            // CRUMBLING_UV_END
+        } else {
+            atlas_uv = v_uv;
+        }
     } else {
         vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
         vec2 half_texel = 0.5 / u_atlas_size;
@@ -541,8 +562,6 @@ void main() {
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;
-    float overlay = mix(floor(v_material.y * 255.0 + 0.5),
-                        floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
     // Match entity.wgsl's unlit overlays: celestial bodies, clouds, beacon
     // beams, End portals, breaking cracks and the related screen-space layers.
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
@@ -572,7 +591,7 @@ void main() {
     light = mix(light, vec3(1.0), emission);
     // For direct-UV entity batches atlas bounds are unused and carry the
     // source Vertex::normal (RGBA8_SNORM normalized to [-1, 1]).
-    if (u_direct_uv > 0.5) {
+    if (u_direct_uv > 0.5 && !is_crumbling) {
         vec3 normal = normalize(vec3(v_atlas_origin, v_atlas_scale.x));
         float normal_mode = v_atlas_scale.y;
         // Positive low values mean baked colour with back-face culling.
@@ -838,6 +857,8 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
     uniforms->celestial = glGetUniformLocation(program, "u_celestial");
+    uniforms->crumbling = glGetUniformLocation(program, "u_crumbling");
+    uniforms->crumbling_sprite = glGetUniformLocation(program, "u_crumbling_sprite");
     const GLenum query_error = glGetError();
     if (query_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_),
@@ -1026,6 +1047,165 @@ bool Gles2TerrainRenderer::update_atlas_layer(std::uint32_t layer,
         std::snprintf(error_, sizeof(error_), "Animated terrain atlas sub-image upload failed: 0x%x", error);
         return false;
     }
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2TerrainRenderer::prepare_crumbling_atlas(
+    GLuint entity_atlas_texture, int entity_atlas_width, int entity_atlas_height,
+    int sprite_width, int sprite_height, const Gles2TerrainVertex* vertices,
+    std::size_t vertex_count) {
+    if (!check_owner_thread("prepare_crumbling_atlas")) return false;
+    crumbling_stage_count_ = 0;
+    if (!entity_atlas_texture || entity_atlas_width <= 0 || entity_atlas_height <= 0 ||
+        sprite_width <= 0 || sprite_height <= 0 || sprite_width > 64 || sprite_height > 64 ||
+        sprite_width > entity_atlas_width || sprite_height > entity_atlas_height ||
+        !vertices || vertex_count == 0 || vertex_count % 6 != 0 ||
+        vertex_count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
+        !terrain_vertices_are_finite(vertices, vertex_count)) {
+        std::snprintf(error_, sizeof(error_),
+                      "Crumbling atlas preparation requires a valid 1..64px sprite and six-vertex quad batches");
+        return false;
+    }
+    for (std::size_t quad = 0; quad < vertex_count; quad += 6) {
+        const float overlay = vertices[quad].opaque_layer;
+        const float origin_u = vertices[quad].glint_uv[0];
+        const float origin_v = vertices[quad].glint_uv[1];
+        if ((std::fabs(overlay - 11.0f) > 0.001f && std::fabs(overlay - 12.0f) > 0.001f) ||
+            origin_u < 0.0f || origin_u > 1.0f || origin_v < 0.0f || origin_v > 1.0f) {
+            std::snprintf(error_, sizeof(error_), "Crumbling preflight found an unsupported overlay or packed stage origin");
+            return false;
+        }
+        for (std::size_t vertex = 0; vertex < 6; ++vertex) {
+            const Gles2TerrainVertex& item = vertices[quad + vertex];
+            if (std::fabs(item.opaque_layer - overlay) > 0.001f || item.entity_tier != 0.0f ||
+                item.light[0] != 0 || item.light[1] != 0 ||
+                item.color[0] != 255 || item.color[1] != 255 || item.color[2] != 255 || item.color[3] != 255 ||
+                item.atlas_origin[0] != 0.0f || item.atlas_origin[1] != 0.0f ||
+                item.atlas_scale[0] != 0.0f || item.atlas_scale[1] != 0.0f ||
+                std::fabs(item.uv[0]) > 2.0f || std::fabs(item.uv[1]) > 2.0f ||
+                std::fabs(item.glint_uv[0] - origin_u) > 0.000001f ||
+                std::fabs(item.glint_uv[1] - origin_v) > 0.000001f) {
+                std::snprintf(error_, sizeof(error_), "Crumbling preflight found a mixed stage origin, tint, light or HDR payload");
+                return false;
+            }
+        }
+        const int origin_x = static_cast<int>(std::floor(origin_u * entity_atlas_width + 0.5f));
+        const int origin_y = static_cast<int>(std::floor(origin_v * entity_atlas_height + 0.5f));
+        if (origin_x < 0 || origin_y < 0 ||
+            origin_x > entity_atlas_width - sprite_width ||
+            origin_y > entity_atlas_height - sprite_height) {
+            std::snprintf(error_, sizeof(error_), "Crumbling stage rectangle exceeds the shared entity atlas bounds");
+            return false;
+        }
+        bool known_stage = false;
+        for (std::size_t stage = 0; stage < crumbling_stage_count_; ++stage) {
+            if (crumbling_stage_origin_x_[stage] == origin_x &&
+                crumbling_stage_origin_y_[stage] == origin_y) {
+                known_stage = true;
+                break;
+            }
+        }
+        if (!known_stage) {
+            if (crumbling_stage_count_ >= 10) {
+                crumbling_stage_count_ = 0;
+                std::snprintf(error_, sizeof(error_), "Frame contains more than the ten vanilla destroy-stage sprites");
+                return false;
+            }
+            crumbling_stage_origin_x_[crumbling_stage_count_] = origin_x;
+            crumbling_stage_origin_y_[crumbling_stage_count_] = origin_y;
+            ++crumbling_stage_count_;
+        }
+    }
+    clear_gl_errors();
+    GLint previous_framebuffer = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_framebuffer);
+    GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_), "Could not query framebuffer binding for crumbling atlas: 0x%x", error);
+        return false;
+    }
+    if (!crumbling_framebuffer_) {
+        glGenFramebuffers(1, &crumbling_framebuffer_);
+        error = glGetError();
+        if (error != GL_NO_ERROR || !crumbling_framebuffer_) {
+            crumbling_framebuffer_ = 0;
+            std::snprintf(error_, sizeof(error_), "Could not allocate crumbling atlas framebuffer: 0x%x", error);
+            return false;
+        }
+    }
+    if (!crumbling_stage_texture_) {
+        glGenTextures(1, &crumbling_stage_texture_);
+        error = glGetError();
+        if (error != GL_NO_ERROR || !crumbling_stage_texture_) {
+            crumbling_stage_texture_ = 0;
+            std::snprintf(error_, sizeof(error_), "Could not allocate packed crumbling stage atlas: 0x%x", error);
+            return false;
+        }
+    }
+    if (!crumbling_stage_texture_ready_) {
+        TextureUploadState upload_state(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, crumbling_stage_texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, crumbling_stage_texture_width_,
+                     crumbling_stage_texture_height_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        error = glGetError();
+        if (error != GL_NO_ERROR) {
+            std::snprintf(error_, sizeof(error_), "Could not allocate 256x192 packed crumbling stage atlas: 0x%x", error);
+            return false;
+        }
+        crumbling_stage_texture_ready_ = true;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, crumbling_framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           entity_atlas_texture, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    error = glGetError();
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+    const GLenum restore_error = glGetError();
+    if (error != GL_NO_ERROR || restore_error != GL_NO_ERROR || status != GL_FRAMEBUFFER_COMPLETE) {
+        crumbling_stage_count_ = 0;
+        std::snprintf(error_, sizeof(error_),
+                      "Shared entity atlas cannot be used for GLES2 crumbling copies (status 0x%x, GL 0x%x/0x%x)",
+                      status, error, restore_error);
+        return false;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, crumbling_framebuffer_);
+    {
+        TextureUploadState upload_state(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, crumbling_stage_texture_);
+        for (std::size_t stage = 0; stage < crumbling_stage_count_; ++stage) {
+            const GLint destination_x = static_cast<GLint>((stage % 4) * 64);
+            const GLint destination_y = static_cast<GLint>((stage / 4) * 64);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, destination_x, destination_y,
+                                crumbling_stage_origin_x_[stage], crumbling_stage_origin_y_[stage],
+                                sprite_width, sprite_height);
+            error = glGetError();
+            if (error != GL_NO_ERROR) {
+                glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+                crumbling_stage_count_ = 0;
+                std::snprintf(error_, sizeof(error_), "Could not pre-copy destroy-stage sprite %u before frame clear: 0x%x",
+                              static_cast<unsigned>(stage), error);
+                return false;
+            }
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+    const GLenum copy_restore_error = glGetError();
+    if (copy_restore_error != GL_NO_ERROR) {
+        crumbling_stage_count_ = 0;
+        std::snprintf(error_, sizeof(error_), "Could not restore framebuffer after pre-copying destroy-stage sprites: 0x%x",
+                      copy_restore_error);
+        return false;
+    }
+    crumbling_atlas_texture_ = entity_atlas_texture;
+    crumbling_atlas_width_ = entity_atlas_width;
+    crumbling_atlas_height_ = entity_atlas_height;
+    crumbling_sprite_width_ = sprite_width;
+    crumbling_sprite_height_ = sprite_height;
     error_[0] = '\0';
     return true;
 }
@@ -1672,7 +1852,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                               GLuint item_glint_texture, GLuint armor_glint_texture,
                                              float glint_alpha, float glint_ticks,
                                              GLuint atlas_override, int atlas_width_override,
-                                             int atlas_height_override, bool celestial) {
+                                             int atlas_height_override, bool celestial,
+                                             bool crumbling, const float crumbling_sprite_size[2]) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1690,6 +1871,12 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.direct_uv >= 0) glUniform1f(uniforms.direct_uv, direct_uv ? 1.0f : 0.0f);
     if (uniforms.nether_lighting >= 0) glUniform1f(uniforms.nether_lighting, nether_lighting ? 1.0f : 0.0f);
     if (uniforms.celestial >= 0) glUniform1f(uniforms.celestial, celestial ? 1.0f : 0.0f);
+    if (uniforms.crumbling >= 0) glUniform1f(uniforms.crumbling, crumbling ? 1.0f : 0.0f);
+    if (uniforms.crumbling_sprite >= 0) {
+        glUniform2f(uniforms.crumbling_sprite,
+                    crumbling && crumbling_sprite_size ? crumbling_sprite_size[0] : 0.0f,
+                    crumbling && crumbling_sprite_size ? crumbling_sprite_size[1] : 0.0f);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_override ? atlas_override : atlas_texture_);
     if (uniforms.terrain_atlas >= 0) glUniform1i(uniforms.terrain_atlas, 0);
@@ -1760,10 +1947,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     GLuint item_glint_texture, GLuint armor_glint_texture,
     float glint_alpha, float glint_ticks,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
-    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial) {
+    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,
+    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
-    if ((count && !vertices) || count % 3 != 0 || (celestial && count % 6 != 0) || !mvp || !camera_position ||
+    if ((count && !vertices) || count % 3 != 0 || ((celestial || crumbling) && count % 6 != 0) || !mvp || !camera_position ||
         !fog_color || !fog_range || !solid_program_ || !translucent_program_ ||
         !item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks) ||
         (count && !water_mask && (!entity_atlas_texture || entity_atlas_width <= 0 || entity_atlas_height <= 0)) ||
@@ -1773,7 +1961,13 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         (see_through && (polygon_offset || water_mask || entity_shadow || translucent_item)) ||
         (polygon_offset && (water_mask || entity_shadow || translucent_item)) ||
         (water_mask && (entity_shadow || translucent_item)) || (entity_shadow && translucent_item) ||
-        (celestial && (additive || see_through || polygon_offset || water_mask || entity_shadow || translucent_item))) {
+        (celestial && (additive || see_through || polygon_offset || water_mask || entity_shadow || translucent_item || crumbling)) ||
+        (crumbling && (additive || see_through || water_mask || entity_shadow || translucent_item || celestial ||
+                       !crumbling_sprite_size || !std::isfinite(crumbling_sprite_size[0]) ||
+                       !std::isfinite(crumbling_sprite_size[1]) || crumbling_sprite_size[0] <= 0.0f ||
+                       crumbling_sprite_size[1] <= 0.0f || crumbling_sprite_size[0] > 1.0f ||
+                       crumbling_sprite_size[1] > 1.0f || polygon_offset)) ||
+        (!crumbling && translucent_crumbling)) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
         return false;
     }
@@ -1813,6 +2007,104 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             }
         }
     }
+    if (crumbling) {
+        const float expected_overlay = translucent_crumbling ? 12.0f : 11.0f;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (std::fabs(vertices[i].opaque_layer - expected_overlay) > 0.001f ||
+                vertices[i].entity_tier != 0.0f || vertices[i].light[0] != 0 || vertices[i].light[1] != 0 ||
+                vertices[i].color[0] != 255 || vertices[i].color[1] != 255 ||
+                vertices[i].color[2] != 255 || vertices[i].color[3] != 255 ||
+                vertices[i].atlas_origin[0] != 0.0f || vertices[i].atlas_origin[1] != 0.0f ||
+                vertices[i].atlas_scale[0] != 0.0f || vertices[i].atlas_scale[1] != 0.0f ||
+                std::fabs(vertices[i].uv[0]) > 2.0f || std::fabs(vertices[i].uv[1]) > 2.0f ||
+                vertices[i].glint_uv[0] < 0.0f || vertices[i].glint_uv[0] > 1.0f ||
+                vertices[i].glint_uv[1] < 0.0f || vertices[i].glint_uv[1] > 1.0f) {
+                std::snprintf(error_, sizeof(error_), "GLES2 crumbling batch contains an unsupported overlay, light, normal or HDR tier");
+                return false;
+            }
+        }
+        for (std::size_t quad = 0; quad < count; quad += 6) {
+            const float origin_u = vertices[quad].glint_uv[0];
+            const float origin_v = vertices[quad].glint_uv[1];
+            for (std::size_t vertex = 1; vertex < 6; ++vertex) {
+                if (std::fabs(vertices[quad + vertex].glint_uv[0] - origin_u) > 0.000001f ||
+                    std::fabs(vertices[quad + vertex].glint_uv[1] - origin_v) > 0.000001f) {
+                    std::snprintf(error_, sizeof(error_), "GLES2 crumbling quad has mixed destroy-stage atlas origins");
+                    return false;
+                }
+            }
+        }
+    }
+    std::vector<Gles2TerrainVertex> crumbling_vertices;
+    const Gles2TerrainVertex* upload_vertices = vertices;
+    int crumbling_sprite_width = 0;
+    int crumbling_sprite_height = 0;
+    if (crumbling) {
+        crumbling_sprite_width = static_cast<int>(std::floor(
+            crumbling_sprite_size[0] * entity_atlas_width + 0.5f));
+        crumbling_sprite_height = static_cast<int>(std::floor(
+            crumbling_sprite_size[1] * entity_atlas_height + 0.5f));
+        if (crumbling_sprite_width <= 0 || crumbling_sprite_height <= 0 ||
+            crumbling_sprite_width > 64 || crumbling_sprite_height > 64 ||
+            crumbling_sprite_width > entity_atlas_width || crumbling_sprite_height > entity_atlas_height) {
+            std::snprintf(error_, sizeof(error_), "Crumbling sprite extent is outside the mediump-safe 1..64px range");
+            return false;
+        }
+        if (crumbling_stage_count_ == 0 || crumbling_atlas_texture_ != entity_atlas_texture ||
+            crumbling_atlas_width_ != entity_atlas_width || crumbling_atlas_height_ != entity_atlas_height ||
+            crumbling_sprite_width_ != crumbling_sprite_width || crumbling_sprite_height_ != crumbling_sprite_height ||
+            !crumbling_stage_texture_ || !crumbling_stage_texture_ready_) {
+            std::snprintf(error_, sizeof(error_), "Crumbling stage sprites were not pre-copied from this frame's shared atlas");
+            return false;
+        }
+        try {
+            crumbling_vertices.reserve(count);
+            for (std::size_t quad = 0; quad < count; quad += 6) {
+                const int origin_x = static_cast<int>(std::floor(
+                    vertices[quad].glint_uv[0] * entity_atlas_width + 0.5f));
+                const int origin_y = static_cast<int>(std::floor(
+                    vertices[quad].glint_uv[1] * entity_atlas_height + 0.5f));
+                if (origin_x < 0 || origin_y < 0 ||
+                    origin_x > entity_atlas_width - crumbling_sprite_width ||
+                    origin_y > entity_atlas_height - crumbling_sprite_height) {
+                    std::snprintf(error_, sizeof(error_), "Crumbling stage origin is outside the shared entity atlas");
+                    return false;
+                }
+                std::size_t stage_index = crumbling_stage_count_;
+                for (std::size_t stage = 0; stage < crumbling_stage_count_; ++stage) {
+                    if (crumbling_stage_origin_x_[stage] == origin_x &&
+                        crumbling_stage_origin_y_[stage] == origin_y) {
+                        stage_index = stage;
+                        break;
+                    }
+                }
+                if (stage_index >= crumbling_stage_count_) {
+                    std::snprintf(error_, sizeof(error_), "Crumbling stage origin was not prepared before frame clear");
+                    return false;
+                }
+                for (std::size_t vertex = 0; vertex < 6; ++vertex) {
+                    Gles2TerrainVertex local = vertices[quad + vertex];
+                    // The 16-bit origin is mapped to one of ten fixed 64px
+                    // slots in a compact mediump-safe texture. A per-vertex
+                    // integer stage index preserves original draw order.
+                    local.glint_uv[0] = static_cast<float>(stage_index);
+                    local.glint_uv[1] = 0.0f;
+                    crumbling_vertices.push_back(local);
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            std::snprintf(error_, sizeof(error_), "Not enough memory to group GLES2 destroy-stage quads");
+            return false;
+        } catch (const std::length_error&) {
+            std::snprintf(error_, sizeof(error_), "GLES2 destroy-stage grouping exceeds vector limits");
+            return false;
+        }
+        if (crumbling_vertices.size() != count) {
+            std::snprintf(error_, sizeof(error_), "GLES2 destroy-stage grouping did not preserve the complete triangle list");
+            return false;
+        }
+        upload_vertices = crumbling_vertices.data();
+    }
     // Reuse one event-thread-owned VBO across the entity and additive batches.
     // Allocate a replacement only when this frame exceeds the retained capacity;
     // keep the old buffer intact until the replacement upload has succeeded.
@@ -1833,7 +2125,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         {
             ArrayBufferUploadState upload_state;
             glBindBuffer(GL_ARRAY_BUFFER, replacement_buffer);
-            glBufferData(GL_ARRAY_BUFFER, required_bytes, vertices, GL_STREAM_DRAW);
+            glBufferData(GL_ARRAY_BUFFER, required_bytes, upload_vertices, GL_STREAM_DRAW);
         }
         const GLenum upload_error = glGetError();
         if (upload_error != GL_NO_ERROR) {
@@ -1854,7 +2146,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             glBufferData(GL_ARRAY_BUFFER,
                          static_cast<GLsizeiptr>(entity_vbo_capacity_bytes_),
                          nullptr, GL_STREAM_DRAW);
-            glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, vertices);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices);
         }
         const GLenum upload_error = glGetError();
         if (upload_error != GL_NO_ERROR) {
@@ -1868,13 +2160,13 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         TerrainDrawBindings draw_bindings;
         VertexAttribState vertex_attrib_state;
         clear_gl_errors();
-        if (see_through || polygon_offset || entity_shadow) {
+        if (see_through || polygon_offset || entity_shadow || crumbling) {
             glEnable(GL_CULL_FACE);
             glCullFace(GL_BACK);
         } else {
             glDisable(GL_CULL_FACE);
         }
-        if (polygon_offset || entity_shadow) {
+        if (polygon_offset || entity_shadow || crumbling) {
             glEnable(GL_POLYGON_OFFSET_FILL);
             if (entity_shadow) glPolygonOffset(0.015f, 128.0f);
             else glPolygonOffset(1.0f, 10.0f);
@@ -1883,13 +2175,17 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);
-        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);
+        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
         if (celestial) {
             glDisable(GL_SCISSOR_TEST);
             glEnable(GL_BLEND);
             glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+        } else if (crumbling) {
+            glEnable(GL_BLEND);
+            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ZERO);
         } else if (water_mask) {
             glDisable(GL_BLEND);
         } else {
@@ -1901,13 +2197,27 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             (entity_shadow ? entity_shadow_program_ : translucent_program_);
         const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ :
             (entity_shadow ? entity_shadow_uniforms_ : translucent_uniforms_);
-        draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,
-                          static_cast<GLsizei>(count), mvp, origin, camera_position,
-                          fog_color, fog_range, 0u, 0u, true, nether_lighting,
-                          item_glint_texture, armor_glint_texture,
-                          std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
-                          entity_atlas_texture, entity_atlas_width, entity_atlas_height,
-                          celestial);
+        if (crumbling) {
+            const float local_sprite_size[2] = {
+                static_cast<float>(crumbling_sprite_width) / crumbling_stage_texture_width_,
+                static_cast<float>(crumbling_sprite_height) / crumbling_stage_texture_height_,
+            };
+            draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,
+                              static_cast<GLsizei>(count), mvp, origin, camera_position,
+                              fog_color, fog_range, 0u, 0u, true, nether_lighting,
+                              item_glint_texture, armor_glint_texture,
+                              std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
+                              crumbling_stage_texture_, crumbling_stage_texture_width_,
+                              crumbling_stage_texture_height_, false, true, local_sprite_size);
+        } else {
+            draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,
+                              static_cast<GLsizei>(count), mvp, origin, camera_position,
+                              fog_color, fog_range, 0u, 0u, true, nether_lighting,
+                              item_glint_texture, armor_glint_texture,
+                              std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
+                              entity_atlas_texture, entity_atlas_width, entity_atlas_height,
+                              celestial, false, nullptr);
+        }
     }
     // The scoped draw-state guard restores depth, blend and program state.
     const GLenum draw_error = glGetError();
@@ -1992,6 +2302,15 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     entity_vbo_capacity_bytes_ = 0;
     atlas_texture_ = 0;
     lightmap_texture_ = 0;
+    crumbling_framebuffer_ = 0;
+    crumbling_stage_texture_ = 0;
+    crumbling_stage_texture_ready_ = false;
+    crumbling_atlas_texture_ = 0;
+    crumbling_atlas_width_ = crumbling_atlas_height_ = 0;
+    crumbling_sprite_width_ = crumbling_sprite_height_ = 0;
+    crumbling_stage_count_ = 0;
+    std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
+    std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
     solid_program_ = 0;
     translucent_program_ = 0;
     water_mask_program_ = 0;
@@ -2023,6 +2342,8 @@ void Gles2TerrainRenderer::release() {
     if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);
     if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
     if (lightmap_texture_) glDeleteTextures(1, &lightmap_texture_);
+    if (crumbling_framebuffer_) glDeleteFramebuffers(1, &crumbling_framebuffer_);
+    if (crumbling_stage_texture_) glDeleteTextures(1, &crumbling_stage_texture_);
     if (solid_program_) glDeleteProgram(solid_program_);
     if (translucent_program_) glDeleteProgram(translucent_program_);
     if (water_mask_program_) glDeleteProgram(water_mask_program_);
@@ -2036,6 +2357,15 @@ void Gles2TerrainRenderer::release() {
     solid_vbo_ = translucent_vbo_ = atlas_texture_ = lightmap_texture_ = 0;
     entity_vbo_ = 0;
     entity_vbo_capacity_bytes_ = 0;
+    crumbling_framebuffer_ = 0;
+    crumbling_stage_texture_ = 0;
+    crumbling_stage_texture_ready_ = false;
+    crumbling_atlas_texture_ = 0;
+    crumbling_atlas_width_ = crumbling_atlas_height_ = 0;
+    crumbling_sprite_width_ = crumbling_sprite_height_ = 0;
+    crumbling_stage_count_ = 0;
+    std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
+    std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
     solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
     solid_uniforms_ = {};
     translucent_uniforms_ = {};

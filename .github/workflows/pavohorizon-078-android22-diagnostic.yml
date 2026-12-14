@@ -81,11 +81,17 @@ jobs:
             tools/test_android5_hud_frame_consumer.py \
             tools/test_android5_frame_v1_field_lifetime.py \
             tools/check_android5_frame_v1_abi.py \
-            tools/check_gles2_terrain_renderer.py
+            tools/check_gles2_terrain_renderer.py \
+            tools/check_android5_crumbling_pass.py \
+            tools/test_android5_crumbling_pass.py
       - name: Check and test the vanilla GLES2 rain/snow pass contract
         run: |
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root upstream/horizon-078
           python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root upstream/horizon-078
+      - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
+        run: |
+          python3 tools/check_android5_crumbling_pass.py
+          python3 tools/test_android5_crumbling_pass.py
       - name: Test Frame v1 HUD consumer patcher idempotence
         run: python3 tools/test_android5_hud_frame_consumer.py
       - name: Compile-check Frame v1 borrowed field-view lifetime
@@ -177,6 +183,11 @@ jobs:
           python3 patches/horizon-078/test_gles2_outline_debug.py
           python3 tools/check_gles2_reversed_z.py
           python3 tools/test_gles2_reversed_z.py
+
+      - name: Verify vanilla breaking-crack material routing and generated Frame consumer
+        run: |
+          python3 tools/check_android5_crumbling_pass.py
+          python3 tools/test_android5_crumbling_pass.py
 
       - name: Bind the live HUD draw stream to Frame v1 field 35
         run: python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"

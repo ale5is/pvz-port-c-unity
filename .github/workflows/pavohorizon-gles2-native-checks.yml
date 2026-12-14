@@ -43,6 +43,11 @@ jobs:
           python3 patches/horizon-078/gles2-outline-debug-check.py
           python3 patches/horizon-078/test_gles2_outline_debug.py
 
+      - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
+        run: |
+          python3 tools/check_android5_crumbling_pass.py
+          python3 tools/test_android5_crumbling_pass.py
+
       - name: Configure native GLES2 library for Android 5 ARMv7
         run: |
           set -euo pipefail

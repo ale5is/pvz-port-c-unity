@@ -6471,3 +6471,55 @@ checks do not substitute for that target build. APK packaging and Philips
 QM152E/Mali-450 testing remain separately authorization-gated. The
 Loading-to-Game guard remains closed because the complete Frame graph and
 resource coverage are still incomplete.
+
+## 92. Vanilla breaking-crack overlays 11/12 (2026-12-14)
+
+The live Frame v1 consumer now admits the two destroy-stage material overlays
+that were previously rejected: overlay 11 (`CRUMBLING`) and overlay 12
+(`TRANSLUCENT_CRUMBLING`). It decodes field 62 as the destroy-stage atlas
+rectangle and validates a finite normalized rectangle with positive width and
+height whenever either overlay is present. Every four-vertex quad must have one
+uniform overlay/stage-light value, the vanilla white tint, finite position/UV
+data and no HDR/OIT/reserved bits. Source block-entity normals may be non-zero;
+the converter discards them and writes zero native normal attributes because
+the vanilla breaking material is unlit. The packed `Vertex::light` value
+is not a lightmap coordinate for these overlays: `breaking::stage_light`
+stores the quantized atlas origin in its low/high 16-bit halves. The Rust
+adapter transfers those halves to the existing `glint_uv` field as two
+normalized values and zeros the lightmap bytes; the 60-byte native vertex ABI
+does not change.
+
+The native preflight reconstructs the atlas pixel origin with the same rounding
+as `entity.wgsl`, rounds the field-62 sprite extent and copies each unique
+destroy-stage rectangle from the live shared atlas into a 256×192 packed
+texture (a 4×3 grid of 64×64 slots) using an FBO and `glCopyTexSubImage2D`. This copy and FBO
+completeness check happen after HUD atlas initialization but before
+`begin_frame` clears the surface. The fragment shader then applies
+`floor(fract(uv) * extent)` to local sprite UVs, chooses the slot from the
+per-vertex integer stage index and samples the center of the selected texel.
+All original quads remain in source order in one draw, including interleaved
+destroy stages. The remaining mediump interpolation boundary behavior is not
+proven on hardware; a Mali-450 visual test is still required. This avoids relying on optional fragment `highp`, which the
+target Mali-450/Utgard path does not provide; the native preflight explicitly
+rejects destroy-stage sprites larger than 64×64 rather than allowing mediump
+precision to select the wrong atlas pixel.
+Overlay 11 and 12 use separate ordered draws with the upstream multiplicative
+RGB factors (`DST_COLOR`, `SRC_COLOR`), alpha replacement (`ONE`, `ZERO`),
+back-face culling, reversed-Z `GEQUAL`, disabled depth writes and positive
+polygon offset `(slope=1, constant=10)`. The opaque pass follows translucent
+items and precedes entity shadows/water mask; the translucent pass follows
+translucent terrain, translucent-layer particles and deferred outlines, and
+precedes weather. Both passes use the shared HUD-owned entity atlas and the
+existing fog range.
+
+`tools/check_android5_crumbling_pass.py` compares the Rust transport, native
+FBO copy, local-UV shader, FFI and pass order with the pinned upstream `breaking.rs`,
+`entity.wgsl` and `gfx.rs` contracts. `tools/test_android5_crumbling_pass.py`
+checks packed-origin quantization, sprite extent rounding, negative/positive
+projected UVs and texel-center sampling. Generated Rust tests also verify
+per-quad stage-origin consistency and reject malformed, tinted, HDR/OIT or
+reserved-bit crack payloads; block-entity normals are explicitly discarded. The C++ native workflow compiles the bridge/renderer and GLSL ES
+shaders. These source/host/native checks do not prove Android ARMv7 linking or
+Mali-450 visual parity; no APK or device test was run. End portal overlays
+9/10, energy swirl 34, OIT and the rest of the Frame material graph remain
+unsupported, and Loading-to-Game remains fail-closed.

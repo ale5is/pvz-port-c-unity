@@ -47,9 +47,33 @@ if "pavo_gles2_validate_frame_v1" not in bridge_header or "validate_frame(frame,
 for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines", "pavo_gles2_clear_depth_for_hand"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 outline/debug line bridge is missing {symbol}")
+for symbol in ("pavo_gles2_draw_celestial_batch", "pavo_gles2_draw_crumbling_batch", "pavo_gles2_prepare_crumbling_atlas"):
+    if symbol not in bridge_header or symbol not in bridge_cpp:
+        raise SystemExit(f"FAIL: GLES2 world material pass bridge is missing {symbol}")
 if "pavo_gles2_upload_hud_patches" not in bridge_header or "pavo_gles2_upload_hud_patches" not in bridge_cpp:
     raise SystemExit("FAIL: shared HudAtlas pre-world patch upload is not exposed through the C++ bridge")
 print("PASS: Frame v1 descriptor header and validation bridge are part of the Android cdylib source set")
+
+native_terrain = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+for marker in (
+    "varying mediump vec2 v_glint_uv;",
+    "uniform float u_crumbling;",
+    "uniform vec2 u_crumbling_sprite;",
+    "CRUMBLING_UV_BEGIN",
+    "floor(fract(v_uv) * extent)",
+    "glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ZERO)",
+    "glPolygonOffset(1.0f, 10.0f)",
+    "bool Gles2TerrainRenderer::prepare_crumbling_atlas(",
+    "glCopyTexSubImage2D(",
+    "GL_FRAMEBUFFER_COMPLETE",
+    "crumbling_stage_count_",
+    "crumbling_stage_texture_",
+    "local.glint_uv[0] = static_cast<float>(stage_index);",
+    "vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0));",
+):
+    if marker not in native_terrain:
+        raise SystemExit(f"FAIL: native GLES2 crumbling material pass is missing {marker}")
+print("PASS: native GLES2 mediump-safe pre-copied crumbling textures, blend and depth-bias path")
 
 build = root / "crates/horizon-android/build.rs"
 if not build.is_file():
@@ -89,6 +113,14 @@ rust_ffi = root / "crates/horizon-android/gles2_native.rs"
 if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
+for marker in (
+    "fn pavo_gles2_prepare_crumbling_atlas(",
+    "pub(crate) fn prepare_crumbling_atlas(",
+    "pavo_gles2_prepare_crumbling_atlas(handle, vertices.as_ptr(), vertices.len(), sprite_size.as_ptr())",
+):
+    if marker not in ffi_text:
+        raise SystemExit(f"FAIL: Rust FFI is missing the pre-clear crumbling atlas contract: {marker}")
+print("PASS: Rust FFI validates and pre-copies destroy-stage sprites before frame clear")
 initialize_start = ffi_text.find("pub(crate) fn initialize(")
 initialize_end = ffi_text.find("pub(crate) fn upload_section(", initialize_start)
 initialize_body = ffi_text[initialize_start:initialize_end] if initialize_start >= 0 and initialize_end > initialize_start else ""
@@ -103,6 +135,7 @@ for marker in (
     "fn pavo_gles2_upload_hud_patches(",
     "fn pavo_gles2_clear_depth_for_hand(",
     "fn pavo_gles2_draw_celestial_batch(",
+    "fn pavo_gles2_draw_crumbling_batch(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
@@ -110,6 +143,7 @@ for marker in (
     "pub(crate) fn upload_hud_patches(",
     "pub(crate) fn clear_depth_for_hand(",
     "pub(crate) fn draw_celestial_batch(",
+    "pub(crate) fn draw_crumbling_batch(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",

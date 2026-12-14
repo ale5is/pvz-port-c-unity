@@ -178,22 +178,34 @@ pub mod gfx {
 }
 ''' + "\npub mod frame;\n", encoding="utf-8")
         (source / "frame.rs").write_text("// fixture Frame module\n", encoding="utf-8")
+        # The generated ABI module's upstream-parity snapshots intentionally use
+        # the same small dependencies as horizon-client-render. Compile this
+        # fixture as a real Cargo crate rather than invoking rustc directly,
+        # which cannot resolve the crate dependencies used by the tests.
+        (root / "Cargo.toml").write_text(
+            "[package]\nname = \"frame-v1-abi-fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n"
+            "[lib]\npath = \"crates/horizon-client-render/src/lib.rs\"\n\n"
+            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nsha2 = \"0.10.9\"\n",
+            encoding="utf-8",
+        )
 
         run(PATCHER, root)
         run(CHECKER, root)
         lib_before = (source / "lib.rs").read_bytes()
         module = source / "gles2_frame_v1.rs"
-        rust_test = root / "frame_v1_abi_tests"
         compiled = subprocess.run(
-            ["rustc", "--edition=2021", "--test", str(source / "lib.rs"), "-o", str(rust_test)],
-            text=True, capture_output=True,
+            ["cargo", "test", "--manifest-path", str(root / "Cargo.toml"), "--no-run"],
+            cwd=root, text=True, capture_output=True,
         )
         if compiled.returncode != 0:
             raise AssertionError(
                 "generated Rust Frame v1 module did not compile\\n"
                 f"stdout: {compiled.stdout}\\nstderr: {compiled.stderr}"
             )
-        executed = subprocess.run([str(rust_test)], text=True, capture_output=True)
+        executed = subprocess.run(
+            ["cargo", "test", "--manifest-path", str(root / "Cargo.toml")],
+            cwd=root, text=True, capture_output=True,
+        )
         if executed.returncode != 0:
             raise AssertionError(
                 "generated Rust Frame v1 unit tests failed\\n"

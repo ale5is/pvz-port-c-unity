@@ -323,7 +323,7 @@ pub(crate) fn entity_quad_metadata_is_valid(
 }
 
 /// Maximum reusable triangle staging capacity for entity, additive,
-/// see-through, first-person hand, celestial and End-sky batches. Every quad
+/// see-through, first-person hand, celestial, End-sky and crumbling batches. Every quad
 /// expands to six triangle vertices; the largest batch owns the reusable scratch.
 /// The TEXT_SEE_THROUGH pipeline emits the unlit name-tag overlay (layer 2)
 /// without HDR/OIT tier bits. Other see-through materials need their own pass.
@@ -371,6 +371,31 @@ pub(crate) fn celestial_layers_supported(
     source: &[horizon_client_render::mesher::Vertex],
 ) -> bool {
     source.iter().all(celestial_vertex_supported)
+}
+
+pub(crate) fn crumbling_sprite_supported(rect: [f32; 4]) -> bool {
+    rect.iter().all(|value| value.is_finite())
+        && rect[0] >= 0.0 && rect[1] >= 0.0
+        && rect[2] > 0.0 && rect[3] > 0.0
+        && rect[0] + rect[2] <= 1.00001
+        && rect[1] + rect[3] <= 1.00001
+}
+
+pub(crate) fn crumbling_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        let layer = quad[0].layer;
+        if !matches!(layer & 0xffff, 11 | 12) { return true; }
+        layer & 0x01ff_0000 == 0
+            && layer & 0xfe00_0000 == 0
+            && quad.iter().all(|vertex| {
+                vertex.layer == layer && vertex.color == 0xffff_ffff
+                    && vertex.pos.iter().all(|value| value.is_finite())
+                    && vertex.uv.iter().all(|value| value.is_finite() && value.abs() <= 2.0)
+                    && vertex.light == quad[0].light
+            })
+    })
 }
 
 pub(crate) fn end_sky_uv_supported(uv: [f32; 4]) -> bool {
@@ -764,15 +789,23 @@ pub(crate) fn copy_entity_vertices_filtered_into(
             if !vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter()).all(|value| value.is_finite()) {
                 return Err("Horizon entity vertex contains non-finite position, UV, or glint data".to_owned());
             }
-            let dynamic_block_light = dynamic_lights.iter().fold(0.0f32, |level, light| {
+            let overlay = vertex.layer & 0xffff;
+            let crumbling = matches!(overlay, 11 | 12);
+            if crumbling && overlay_filter.is_empty() {
+                return Err("Crumbling overlays require their dedicated ordered material pass".to_owned());
+            }
+            if crumbling && vertex.color != 0xffff_ffff {
+                return Err("Crumbling overlay has a non-vanilla tint payload".to_owned());
+            }
+            let dynamic_block_light = if crumbling { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
                 let distance = (0..3).map(|axis| {
                     (vertex.pos[axis] - light[axis]).powi(2)
                 }).sum::<f32>().sqrt();
                 level.max(light[3] - distance)
-            }).clamp(0.0, 15.0) * 16.0;
+            }).clamp(0.0, 15.0) * 16.0 };
             let packed_light = vertex.light as u16;
-            let sky = (packed_light & 0xff) as u8;
-            let block = ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8;
+            let sky = if crumbling { 0 } else { (packed_light & 0xff) as u8 };
+            let block = if crumbling { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
             vertices[index] = Gles2EntityVertex {
                 // Horizon entity vertices are already camera-relative. Adding
                 // the camera here would translate them twice and break view projection.
@@ -781,14 +814,14 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // Direct-UV entity draws do not consume terrain atlas bounds.
                 // Reuse those four floats to preserve Horizon's packed face normal
                 // without requiring attributes beyond GLES2's guaranteed 8 slots.
-                atlas_origin: [
+                atlas_origin: if crumbling { [0.0; 2] } else { [
                     vertex.normal[0] as f32 / 127.0,
                     vertex.normal[1] as f32 / 127.0,
-                ],
-                atlas_scale: [
+                ] },
+                atlas_scale: if crumbling { [0.0; 2] } else { [
                     vertex.normal[2] as f32 / 127.0,
                     vertex.normal[3] as f32 / 127.0,
-                ],
+                ] },
                 color: vertex.color.to_le_bytes(),
                 // This entity material pass does not consume the terrain emission
                 // byte. Entity emissive tier is packed independently in Vertex::layer.
@@ -801,7 +834,16 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // these adjacent floats as vec2, avoiding a ninth GLES attribute.
                 opaque_layer: (vertex.layer & 0xffff) as f32,
                 entity_tier: ((vertex.layer >> 16) & 0xff) as f32,
-                glint_uv: vertex.glint_uv,
+                // breaking::stage_light packs the per-destroy-stage atlas origin
+                // into both 16-bit halves of Vertex::light. Cracks are unlit, so
+                // move that exact normalized origin into the otherwise-unused
+                // glint UV slot instead of interpreting it as sky/block light.
+                glint_uv: if crumbling {
+                    [
+                        (vertex.light & 0xffff) as f32 / 65535.0,
+                        (vertex.light >> 16) as f32 / 65535.0,
+                    ]
+                } else { vertex.glint_uv },
             };
         }
         output.extend_from_slice(&[
@@ -898,6 +940,72 @@ mod entity_vertex_tests {
             assert_eq!(vertex.entity_tier, 0.0);
             assert_eq!(vertex.glint_uv, [0.125, -0.375]);
         }
+    }
+
+    #[test]
+    fn crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics() {
+        let packed_stage_origin = 0x4000_8000;
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], layer: 11,
+            // Block-entity breaking keeps source normals; the unlit GLES2
+            // adapter must discard them instead of rejecting this geometry.
+            color: 0xffff_ffff, light: packed_stage_origin, normal: [1, -1, 64, -64],
+            glint_uv: [0.0; 2],
+        }; 4];
+        assert!(crumbling_layers_supported(&source));
+        assert!(crumbling_sprite_supported([0.25, 0.5, 0.0625, 0.0625]));
+        assert!(!crumbling_sprite_supported([0.98, 0.5, 0.0625, 0.0625]));
+        let mut output = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[11]).unwrap();
+        assert_eq!(output.len(), 6);
+        for vertex in &output {
+            assert_eq!(vertex.opaque_layer, 11.0);
+            assert_eq!(vertex.light, [0, 0]);
+            assert_eq!(vertex.atlas_origin, [0.0; 2]);
+            assert_eq!(vertex.atlas_scale, [0.0; 2]);
+            assert_eq!(vertex.glint_uv, [32768.0 / 65535.0, 16384.0 / 65535.0]);
+        }
+        assert!(copy_entity_vertices(&source, &[]).is_err());
+
+        let translucent_source = [horizon_client_render::mesher::Vertex {
+            layer: 12, ..source[0]
+        }; 4];
+        let mut translucent_output = Vec::new();
+        copy_entity_vertices_filtered_into(&translucent_source, &[], &mut translucent_output, &[12]).unwrap();
+        assert_eq!(translucent_output.len(), 6);
+        assert!(translucent_output.iter().all(|vertex| vertex.opaque_layer == 12.0
+            && vertex.light == [0, 0]
+            && vertex.atlas_origin == [0.0; 2]
+            && vertex.atlas_scale == [0.0; 2]
+            && vertex.glint_uv == [32768.0 / 65535.0, 16384.0 / 65535.0]));
+    }
+
+    #[test]
+    fn crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads() {
+        let mut source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 12,
+            color: 0xffff_ffff, light: 0x1234_5678, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        assert!(crumbling_layers_supported(&source));
+        source[3].light ^= 1;
+        assert!(!crumbling_layers_supported(&source));
+        source[3].light = source[0].light;
+        source[2].normal[0] = 1;
+        assert!(crumbling_layers_supported(&source));
+        let mut converted = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut converted, &[12]).unwrap();
+        assert_eq!(converted.len(), 6);
+        assert!(converted.iter().all(|vertex| vertex.atlas_origin == [0.0; 2]
+            && vertex.atlas_scale == [0.0; 2]));
+        source[2].color = 0xfffe_ffff;
+        assert!(!crumbling_layers_supported(&source));
+        source[2].color = 0xffff_ffff;
+        source[1].layer |= 0x0100_0000;
+        assert!(!crumbling_layers_supported(&source));
+        source[1].layer &= !0x0100_0000;
+        source[3].uv[0] = 2.01;
+        assert!(!crumbling_layers_supported(&source));
     }
 
     #[test]
@@ -1370,6 +1478,15 @@ unsafe extern "C" {
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, nether_lighting: i32,
     ) -> i32;
+    fn pavo_gles2_draw_crumbling_batch(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
+        sprite_size: *const f32, translucent: i32,
+    ) -> i32;
+    fn pavo_gles2_prepare_crumbling_atlas(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        sprite_size: *const f32,
+    ) -> i32;
     fn pavo_gles2_clear_depth_for_hand(handle: *mut c_void) -> i32;
     fn pavo_gles2_prepare_weather(
         handle: *mut c_void, vertices: *const Gles2WeatherVertex, vertex_count: usize,
@@ -1711,6 +1828,31 @@ impl Backend {
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), i32::from(nether_lighting),
             )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_crumbling_batch(
+        &mut self, vertices: &[Gles2EntityVertex], mvp: &[f32; 16],
+        camera: &[f32; 3], fog_color: &[f32; 4], fog_range: &[f32; 4],
+        sprite_size: &[f32; 2], translucent: bool,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_crumbling_batch(
+                handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(), camera.as_ptr(),
+                fog_color.as_ptr(), fog_range.as_ptr(), sprite_size.as_ptr(), i32::from(translucent),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn prepare_crumbling_atlas(
+        &mut self, vertices: &[Gles2EntityVertex], sprite_size: &[f32; 2],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_prepare_crumbling_atlas(handle, vertices.as_ptr(), vertices.len(), sprite_size.as_ptr())
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
@@ -3110,19 +3252,20 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)
         {
             Some("partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits")
-        } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12)) {
-            // End portal overlays 9/10 and breaking overlays 11/12 consume Frame fields 61/62.
-            // Keep them fail-closed until the world portal and crumbling passes are implemented.
-            Some("world End portal or crumbling material overlays (Frame fields 61–62)")
+        } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10)) {
+            // End portal overlays 9/10 consume the animated sprite stack in Frame field 61.
+            Some("world End portal material overlays (Frame field 61)")
+        } else if !super::gles2_native::crumbling_layers_supported(frame.entities) {
+            Some("crumbling overlay metadata, stage origin or vanilla unlit vertex payload")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
         }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
+            Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() {
             Some("glowing entity outline/composite pass")
         } else if !frame.end_sky && !frame.celestial.is_empty() {
@@ -3214,8 +3357,15 @@ impl Runtime {
             return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
         }}
         let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
-        let _crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
+        let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
+        let has_opaque_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 11);
+        let has_translucent_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 12);
+        let has_crumbling = has_opaque_crumbling || has_translucent_crumbling;
+        if has_crumbling && !super::gles2_native::crumbling_sprite_supported(frame_crumbling_sprite) {
+            return Err("Frame v1 crumbling sprite rectangle is not a finite, non-empty normalized atlas rectangle".to_owned());
+        }
+        let frame_crumbling_sprite_size = [frame_crumbling_sprite[2], frame_crumbling_sprite[3]];
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
@@ -3371,6 +3521,16 @@ impl Runtime {
         // This is also the exact shared entity atlas bound by gfx.rs::entity_group;
         // weather samples its environment/rain and environment/snow sprite rects.
         self.renderer.ensure_hud_initialized(hud)?;
+        if has_crumbling {
+            // Convert and validate all breaking quads against the live shared
+            // atlas, then copy their destroy-stage sprites before begin_frame.
+            super::gles2_native::copy_entity_vertices_filtered_into(
+                &frame_entities, &[], &mut self.entity_scratch, &[11, 12],
+            )?;
+            self.renderer.prepare_crumbling_atlas(
+                &self.entity_scratch, &frame_crumbling_sprite_size,
+            )?;
+        }
         // Allocate/compile/upload the complete weather batch before begin_frame clears.
         self.renderer.prepare_weather(&self.weather_scratch)?;
         // Upload the frame's existing lightmap before clear as weather samples it
@@ -3427,6 +3587,18 @@ impl Runtime {
             frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,
             frame_nether_lighting,
         )?;
+        // gfx.rs draws opaque breaking quads after translucent items and before
+        // entity shadows / the boat depth mask. Their stage origin is carried in
+        // Vertex::light and decoded by the dedicated unlit crumbling shader.
+        if has_opaque_crumbling {
+            super::gles2_native::copy_entity_vertices_filtered_into(
+                &frame_entities, &[], &mut self.entity_scratch, &[11],
+            )?;
+            self.renderer.draw_crumbling_batch(
+                &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color,
+                &native_fog_range, &frame_crumbling_sprite_size, false,
+            )?;
+        }
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
@@ -3501,6 +3673,17 @@ impl Runtime {
                 &outline_primary, &native_mvp, &native_fog_color, &native_fog_range,
                 framebuffer_size[0] as f32, framebuffer_size[1] as f32,
                 1.0 - 1.0 / 4096.0, true, true, true, true,
+            )?;
+        }
+        // Translucent breaking quads are deliberately after translucent terrain,
+        // translucent particles and deferred outlines, immediately before clouds/weather.
+        if has_translucent_crumbling {
+            super::gles2_native::copy_entity_vertices_filtered_into(
+                &frame_entities, &[], &mut self.entity_scratch, &[12],
+            )?;
+            self.renderer.draw_crumbling_batch(
+                &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color,
+                &native_fog_range, &frame_crumbling_sprite_size, true,
             )?;
         }
         // gfx.rs::executeClassicTransparency: weather follows translucent terrain,

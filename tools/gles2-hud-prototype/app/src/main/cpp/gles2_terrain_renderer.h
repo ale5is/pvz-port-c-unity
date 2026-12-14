@@ -57,6 +57,9 @@ public:
     bool update_atlas_layer(std::uint32_t layer, const std::uint8_t* rgba,
                             std::size_t byte_count);
     bool update_lightmap(const std::uint8_t* rgba, std::size_t byte_count);
+    bool prepare_crumbling_atlas(GLuint entity_atlas_texture, int entity_atlas_width,
+                                 int entity_atlas_height, int sprite_width, int sprite_height,
+                                 const Gles2TerrainVertex* vertices, std::size_t vertex_count);
     bool upload_section(const std::int32_t key[3],
                         const Gles2TerrainVertex* solid, std::size_t solid_count,
                         const Gles2TerrainVertex* translucent, std::size_t translucent_count,
@@ -92,7 +95,9 @@ public:
                            bool additive = false, bool see_through = false,
                            bool polygon_offset = false, bool water_mask = false,
                            bool entity_shadow = false, bool translucent_item = false,
-                           bool nether_lighting = false, bool celestial = false);
+                           bool nether_lighting = false, bool celestial = false,
+                           bool crumbling = false, bool translucent_crumbling = false,
+                           const float crumbling_sprite_size[2] = nullptr);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[4]);
@@ -150,6 +155,8 @@ private:
         GLint lod_fade_code = -1;
         GLint lod_level = -1;
         GLint celestial = -1;
+        GLint crumbling = -1;
+        GLint crumbling_sprite = -1;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -170,7 +177,8 @@ private:
                      GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
                       float glint_ticks = 0.0f, GLuint atlas_override = 0,
                       int atlas_width_override = 0, int atlas_height_override = 0,
-                      bool celestial = false);
+                      bool celestial = false, bool crumbling = false,
+                      const float crumbling_sprite_size[2] = nullptr);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
@@ -182,6 +190,19 @@ private:
     UniformLocations entity_shadow_uniforms_;
     GLuint atlas_texture_ = 0;
     GLuint lightmap_texture_ = 0;
+    GLuint crumbling_framebuffer_ = 0;
+    GLuint crumbling_stage_texture_ = 0;
+    bool crumbling_stage_texture_ready_ = false;
+    int crumbling_stage_texture_width_ = 256;
+    int crumbling_stage_texture_height_ = 192;
+    GLuint crumbling_atlas_texture_ = 0;
+    int crumbling_atlas_width_ = 0;
+    int crumbling_atlas_height_ = 0;
+    int crumbling_sprite_width_ = 0;
+    int crumbling_sprite_height_ = 0;
+    int crumbling_stage_origin_x_[10] = {};
+    int crumbling_stage_origin_y_[10] = {};
+    std::size_t crumbling_stage_count_ = 0;
     GLuint solid_vbo_ = 0;
     GLuint translucent_vbo_ = 0;
     // Reused for per-frame entity batches; grow only when a larger frame arrives.

@@ -243,7 +243,7 @@ def main() -> None:
     native_renderer_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
     for marker in (
         "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
         "glEnable(GL_BLEND);",
     ):
         if marker not in native_renderer_cpp:
@@ -428,6 +428,8 @@ def main() -> None:
         "pub(crate) fn see_through_layers_supported(",
         "pub(crate) fn hand_layers_supported(",
         "pub(crate) fn celestial_layers_supported(",
+        "pub(crate) fn crumbling_sprite_supported(",
+        "pub(crate) fn crumbling_layers_supported(",
         "pub(crate) fn end_sky_uv_supported(",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
@@ -435,6 +437,10 @@ def main() -> None:
         "&& vertex.light == 0",
         "let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };",
         "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
+        "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
+        "source[2].normal[0] = 1;",
+        "assert_eq!(vertex.atlas_origin, [0.0; 2]);",
+        "crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads",
         "layer & 0xfe00_0000 == 0",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "entity_scratch_capacity_for_batches(",
@@ -461,6 +467,13 @@ def main() -> None:
         "!frame.end_sky && !frame.celestial.is_empty()",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
+        "!super::gles2_native::crumbling_layers_supported(frame.entities)",
+        "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
+        "crumbling_sprite_supported(frame_crumbling_sprite)",
+        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
+        "if has_opaque_crumbling {",
+        "if has_translucent_crumbling {",
+        "self.renderer.draw_crumbling_batch(",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
         "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
@@ -495,6 +508,18 @@ def main() -> None:
     terrain_draw_at = native_build.find("self.draw_sections(generation, &native_mvp", celestial_draw_at)
     if min(end_sky_prepare_at, end_sky_draw_at, celestial_draw_at, terrain_draw_at) < 0 or not end_sky_prepare_at < capacity_reserve_at < clear_at < end_sky_draw_at < celestial_draw_at < terrain_draw_at:
         raise SystemExit("End sky cache must be prepared/reserved before clear and draw before End flash and terrain")
+    opaque_items_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
+    opaque_crumbling_at = native_build.find("if has_opaque_crumbling {")
+    entity_shadow_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
+    water_mask_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
+    if min(opaque_items_at, opaque_crumbling_at, entity_shadow_at, water_mask_at) < 0 or not opaque_items_at < opaque_crumbling_at < entity_shadow_at < water_mask_at:
+        raise SystemExit("Opaque crumbling must draw after translucent items and before entity shadows/water mask")
+    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;")
+    deferred_outline_at = native_build.find("if frame_outline_after_terrain && !outline_primary.is_empty()", translucent_terrain_at)
+    translucent_crumbling_at = native_build.find("if has_translucent_crumbling {", deferred_outline_at)
+    weather_at = native_build.find("if !self.weather_scratch.is_empty()", translucent_crumbling_at)
+    if min(translucent_terrain_at, deferred_outline_at, translucent_crumbling_at, weather_at) < 0 or not translucent_terrain_at < deferred_outline_at < translucent_crumbling_at < weather_at:
+        raise SystemExit("Translucent crumbling must draw after translucent terrain/outlines and before weather")
     see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
     see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
     hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)

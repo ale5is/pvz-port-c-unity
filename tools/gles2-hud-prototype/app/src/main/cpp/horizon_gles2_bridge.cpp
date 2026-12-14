@@ -7,6 +7,7 @@
 
 #include <GLES2/gl2.h>
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cmath>
 #include <new>
@@ -340,6 +341,64 @@ extern "C" int pavo_gles2_draw_celestial_batch(
             handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
             0.0f, 0.0f, false, false, false, false, false, false,
             nether_lighting != 0, true)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_crumbling_batch(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float mvp[16], const float camera_position[3], const float fog_color[4],
+    const float fog_range[4], const float sprite_size[2], int translucent) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices) || !mvp ||
+        !camera_position || !fog_color || !fog_range || !sprite_size ||
+        (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() ||
+                          handle->hud_renderer.shared_entity_atlas_width() <= 0 ||
+                          handle->hud_renderer.shared_entity_atlas_height() <= 0))) {
+        set_error(handle, "Invalid or uninitialized GLES2 crumbling batch");
+        return 0;
+    }
+    if (!handle->renderer.draw_entity_batch(
+            vertices, vertex_count, mvp, camera_position, fog_color, fog_range,
+            handle->hud_renderer.shared_entity_atlas_texture(),
+            handle->hud_renderer.shared_entity_atlas_width(), handle->hud_renderer.shared_entity_atlas_height(),
+            handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
+            0.0f, 0.0f, false, false, false, false, false, false, false, false,
+            true, translucent != 0, sprite_size)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_prepare_crumbling_atlas(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float sprite_size[2]) {
+    if (!handle || !handle->initialized || !vertices || vertex_count == 0 || !sprite_size ||
+        !handle->hud_renderer.shared_entity_atlas_texture() ||
+        handle->hud_renderer.shared_entity_atlas_width() <= 0 ||
+        handle->hud_renderer.shared_entity_atlas_height() <= 0 ||
+        !std::isfinite(sprite_size[0]) || !std::isfinite(sprite_size[1]) ||
+        sprite_size[0] <= 0.0f || sprite_size[1] <= 0.0f ||
+        sprite_size[0] > 1.0f || sprite_size[1] > 1.0f) {
+        set_error(handle, "Invalid shared atlas or destroy-stage sprite size");
+        return 0;
+    }
+    const int width = static_cast<int>(std::floor(
+        sprite_size[0] * handle->hud_renderer.shared_entity_atlas_width() + 0.5f));
+    const int height = static_cast<int>(std::floor(
+        sprite_size[1] * handle->hud_renderer.shared_entity_atlas_height() + 0.5f));
+    if (width <= 0 || height <= 0 || width > 64 || height > 64) {
+        set_error(handle, "Destroy-stage textures larger than 64x64 are unsupported on GLES2 mediump devices");
+        return 0;
+    }
+    if (!handle->renderer.prepare_crumbling_atlas(
+            handle->hud_renderer.shared_entity_atlas_texture(),
+            handle->hud_renderer.shared_entity_atlas_width(),
+            handle->hud_renderer.shared_entity_atlas_height(), width, height, vertices, vertex_count)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }
