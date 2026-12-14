@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
+#include "gles2-line-renderer.h"
 #include "horizon_gles2_frame_v1.h"
 
 using PavoHorizonTerrainVertex = pavo::HorizonTerrainVertex;
@@ -84,6 +85,13 @@ int pavo_gles2_draw_sections(
     const float fog_color[4],
     const float fog_range[4],
     float max_section_distance, int draw_solid, int draw_translucent);
+int pavo_gles2_initialize_lines(PavoGles2Handle* handle);
+int pavo_gles2_reserve_lines(PavoGles2Handle* handle, std::size_t line_count);
+int pavo_gles2_draw_lines(
+    PavoGles2Handle* handle, const float* line_records, std::size_t line_count,
+    const float mvp[16], const float fog_color[4], const float fog_range[4],
+    float framebuffer_width, float framebuffer_height, float layer_scale,
+    int outline, int depth_test, int depth_write, int fog_enabled);
 int pavo_gles2_draw_entity_batch(
     PavoGles2Handle* handle,
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and inspect API-22 OpenSL ES source and build/link configuration in isolation."""
+"""Validate the patched API-22 OpenSL ES tree; without a root, exercise an isolated fixture."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,11 +56,83 @@ def validate_installed_source(root: Path) -> None:
             and '"cc"' in lock_text,
             "workflow source root Cargo.lock does not include the OpenSL C++ build dependency")
 
+    for marker in (
+        "pavo_opensl_create", "pavo_opensl_destroy", "Arc<Mutex<Mixer>>",
+        "pavo_opensl_is_healthy", "pub(super) fn is_healthy(&self)",
+        "PcmRing", "UnsafeCell<[i16; RING_SAMPLES]>", "AtomicUsize",
+        "fn mixer_worker", "mix(&mut state", "callback.ring.pop(output)",
+        "RING_SAMPLES: usize = 16_384", "BUFFER_SAMPLES: usize = 2048",
+        "preserves_order_across_wraparound", "rejects_overflow_without_publishing_partial_pcm",
+        "partial_pop_reports_only_published_samples",
+    ):
+        require(marker in rust, f"patched source root Rust integration omits {marker}")
+    callback_start = rust.find('unsafe extern "C" fn render(')
+    callback_end = rust.find("\n}\n", callback_start)
+    callback = rust[callback_start:callback_end] if callback_start >= 0 and callback_end > callback_start else ""
+    require(bool(callback) and all(marker not in callback for marker in (
+        "Mutex", "mix(", "Vec<", "resize(", "thread::", "sleep(",
+    )), "patched source root OpenSL callback is not a bounded lock-free PCM drain")
+    require("fn push(&self, input: &[i16])" in rust and "fn pop(&self, output: &mut [i16])" in rust
+            and "Ordering::Release" in rust and "Ordering::Acquire" in rust,
+            "patched source root SPSC ring is missing publication ordering")
+    for marker in (
+        "<SLES/OpenSLES.h>", "<SLES/OpenSLES_Android.h>", "slCreateEngine",
+        "CreateOutputMix", "SLDataLocator_AndroidSimpleBufferQueue", "SLDataFormat_PCM",
+        "SL_IID_ANDROIDSIMPLEBUFFERQUEUE", "SL_PCMSAMPLEFORMAT_FIXED_16", "RegisterCallback",
+        "Enqueue", "SL_PLAYSTATE_PLAYING", "SL_PLAYSTATE_STOPPED", "Clear",
+        "RegisterCallback(s->queue, nullptr, nullptr)", "pavo_opensl_destroy",
+        "failed.store(true, std::memory_order_release)",
+    ):
+        require(marker in cpp, f"patched source root OpenSL implementation omits {marker}")
+    require("std::atomic<bool> failed{false}" in cpp and "pavo_opensl_is_healthy" in cpp
+            and "failed.load(std::memory_order_acquire)" in cpp,
+            "patched source root OpenSL queue failure is not observable")
+    callback_cpp_start = cpp.find("static void enqueue_callback(")
+    callback_cpp_end = cpp.find("\n}\n", callback_cpp_start)
+    callback_cpp = cpp[callback_cpp_start:callback_cpp_end] if callback_cpp_start >= 0 and callback_cpp_end > callback_cpp_start else ""
+    require(bool(callback_cpp) and "SetPlayState" not in callback_cpp and "failed.store(true" in callback_cpp,
+            "patched source root OpenSL callback performs recovery instead of reporting failure")
+    require('CARGO_CFG_TARGET_OS' in build and 'cargo:rustc-link-lib=OpenSLES' in build
+            and 'cc::Build::new().cpp(true)' in build,
+            "patched source root build.rs does not compile/link OpenSL for Android")
+    require('target_os = "android"' in audio and 'opensl::OpenSlStream' in audio
+            and '#![deny(unsafe_code)]' in (crate / "src/lib.rs").read_text(encoding="utf-8")
+            and '#[allow(unsafe_code)]' in audio,
+            "patched source root does not isolate the Android OpenSL FFI")
+    require('not(target_os = "android")' in audio and 'cpal::default_host()' in audio
+            and '[target.\'cfg(not(target_os = "android"))\'.dependencies]' in manifest_path.read_text(encoding="utf-8"),
+            "patched source root still exposes CPAL host calls/dependency to Android")
+    recovery_markers = (
+        "stream.is_healthy()", "self.backend.owner == 0 && self.backend.live",
+        "self._stream.as_ref().is_some_and(|stream| !stream.is_healthy())",
+        "Err(_) => { self._stream = None; self.backend.live = false; self.engine.loaded = false; }",
+        "self._stream = None;\n            match Self::open_named(self.backend.mixer.clone(), &device)",
+        "// Android supports one OpenSL ES engine per process.",
+        "self._stream = None;\n        match Self::open_named(self.backend.mixer.clone(), name)",
+        "output_requested: bool", "output_requested: output", "output_requested: false,",
+        "if !self.output_requested { self.device_name = name.to_owned(); return Ok(()); }",
+        "self.device_name = name.to_owned();\n        self._stream = None;",
+    )
+    missing = [marker for marker in recovery_markers if marker not in audio]
+    require(not missing, "patched source root OpenSL recovery/output state is incomplete: " + ", ".join(missing))
+    parsed_manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    require(parsed_manifest["features"]["audio"] == ["dep:cpal"]
+            and parsed_manifest["target"]["cfg(not(target_os = \"android\"))"]["dependencies"]["cpal"]["optional"] is True
+            and parsed_manifest["build-dependencies"]["cc"] == "1",
+            "patched source root Cargo manifest has incorrect audio/CPAL/cc target semantics")
+    require(any(item["name"] == "cc" for item in lock["package"]),
+            "patched source root Cargo.lock does not resolve cc")
+
 
 def main() -> None:
     if len(sys.argv) > 2:
         raise SystemExit("usage: check_android5_opensl_audio.py [patched-horizon-source-root]")
     source_root = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None
+    if source_root is not None:
+        require(source_root.is_dir(), f"patched Horizon source root does not exist: {source_root}")
+        validate_installed_source(source_root)
+        print(f"PASS: validated the supplied patched source tree at {source_root}; OpenSL ES source, Rust/C++ callbacks, CPAL target gating, recovery, Cargo build/link metadata; static-only, no Android compilation performed.")
+        return
     with tempfile.TemporaryDirectory(prefix="pavo-opensl-audio-") as temp:
         root = Path(temp)
         crate = root / "crates/horizon-client-render"
@@ -228,9 +300,7 @@ def main() -> None:
         require(refused.returncode != 0 and "refusing to overwrite unowned file" in refused.stderr,
                 "patcher did not protect an existing unowned native source")
 
-    if source_root is not None:
-        validate_installed_source(source_root)
-    print("PASS: Rust mixer callback and OpenSL ES queue/player source, Android build/link configuration, CPAL target gating, full patcher order, idempotence and overwrite protection; no Android compilation performed.")
+    print("PASS: isolated fixture patcher order, Rust mixer callback and OpenSL ES queue/player source, Android build/link configuration, CPAL target gating, idempotence and overwrite protection; static-only, no Android compilation performed.")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
+#include "gles2-line-renderer.h"
 
 #include <GLES2/gl2.h>
 #include <algorithm>
@@ -13,6 +14,7 @@
 struct PavoGles2Handle {
     pavo::Gles2TerrainRenderer renderer;
     pavo::Gles2HudRenderer hud_renderer;
+    pavo::Gles2LineRenderer line_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
     float uv_steps = 32768.0f;
@@ -100,6 +102,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     // it frees every GL name allocated before a later setup step failed.
     handle->renderer.release();
     handle->hud_renderer.release();
+    handle->line_renderer.release();
     delete handle;
 }
 
@@ -107,6 +110,7 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     if (!handle) return;
     handle->renderer.abandon_context();
     handle->hud_renderer.abandon_context();
+    handle->line_renderer.abandon_context();
     handle->initialized = false;
     // Keep the opaque handle alive. Rust still owns it and will call
     // pavo_gles2_destroy() from Backend::drop(), which can now free the
@@ -218,6 +222,48 @@ extern "C" void pavo_gles2_remove_column(PavoGles2Handle* handle, std::int32_t x
 extern "C" void pavo_gles2_clear_sections(PavoGles2Handle* handle) {
     if (!handle || !handle->initialized) return;
     handle->renderer.clear_sections();
+}
+
+extern "C" int pavo_gles2_initialize_lines(PavoGles2Handle* handle) {
+    if (!handle || !handle->initialized) {
+        set_error(handle, "GLES2 lines require an initialized backend");
+        return 0;
+    }
+    if (!handle->line_renderer.initialize()) {
+        set_error(handle, handle->line_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_reserve_lines(PavoGles2Handle* handle, std::size_t line_count) {
+    if (!handle || !handle->initialized || !handle->line_renderer.reserve(line_count)) {
+        set_error(handle, handle ? handle->line_renderer.last_error() : "Invalid GLES2 line handle");
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_lines(
+    PavoGles2Handle* handle, const float* line_records, std::size_t line_count,
+    const float mvp[16], const float fog_color[4], const float fog_range[4],
+    float framebuffer_width, float framebuffer_height, float layer_scale,
+    int outline, int depth_test, int depth_write, int fog_enabled) {
+    if (!handle || !handle->initialized || (line_count && !line_records) ||
+        !mvp || !fog_color || !fog_range) {
+        set_error(handle, "Invalid or uninitialized GLES2 line batch");
+        return 0;
+    }
+    if (!handle->line_renderer.draw(line_records, line_count, mvp, fog_color, fog_range,
+            framebuffer_width, framebuffer_height, layer_scale, outline != 0,
+            depth_test != 0, depth_write != 0, fog_enabled != 0)) {
+        set_error(handle, handle->line_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
 }
 
 extern "C" int pavo_gles2_draw_sections(

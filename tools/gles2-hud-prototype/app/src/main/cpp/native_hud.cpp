@@ -281,7 +281,7 @@ static void render_loop(Engine* engine, ANativeWindow* window) {
         destroy_egl(display, surface, context);
         return;
     }
-    glClearDepthf(1.0f);
+    glClearDepthf(0.0f);
     unsigned long long frames = 0;
     std::uint32_t animation_frame = 0;
     auto next_animation_update = std::chrono::steady_clock::now();

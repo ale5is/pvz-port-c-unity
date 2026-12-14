@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       run_validation:
-        description: Run Android 5 API-22 source integration checks only (no ARMv7 compile or APK)
+        description: Run the complete API-22 patcher chain and source validators only (static-only; no NDK/Rust cross-compile, Gradle, APK, or device)
         required: false
         default: false
         type: boolean
@@ -40,6 +40,7 @@ concurrency:
 
 jobs:
   audit-closure:
+    name: Host audit and contract tests (not an Android/API-22 build)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -110,11 +111,15 @@ jobs:
 
   armv7-api22:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}
-    name: Android 5 API-22 source integration (no ARMv7 cross-compilation)
+    name: Android 5 API-22 full source integration (STATIC ONLY; no ARMv7 build)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      validation_mode: ${{ steps.report.outputs.validation_mode }}
+      source_revision: ${{ steps.report.outputs.source_revision }}
     env:
       HORIZON_REV: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
+      VALIDATION_MODE: static-only
     steps:
       - uses: actions/checkout@v4
 
@@ -158,7 +163,12 @@ jobs:
           python3 tools/check_android5_egl_diagnostics.py "$GITHUB_WORKSPACE"
 
       - name: Link reusable GLES2 backend into Horizon Android cdylib
-        run: python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+        run: |
+          python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-outline-debug-check.py
+          python3 patches/horizon-078/test_gles2_outline_debug.py
+          python3 tools/check_gles2_reversed_z.py
+          python3 tools/test_gles2_reversed_z.py
 
       - name: Bind the live HUD draw stream to Frame v1 field 35
         run: python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
@@ -167,9 +177,6 @@ jobs:
         run: |
           python3 patches/horizon-078/gles2-probe-bootstrap.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_probe.py "$RUNNER_TEMP/horizon-078"
-
-      - name: Verify Android GLES2 native library linkage
-        run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
 
       - name: Verify GLES2 EGL owner survives renderer reinitialization
         run: python3 tools/check_gles2_owner_reinitialization.py tools/gles2-hud-prototype/app/src/main/cpp
@@ -276,6 +283,9 @@ jobs:
           python3 tools/test_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Verify the fully generated native GLES2 library and Runtime adapters
+        run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
+
       - name: Close Android API 22 input, permission and haptics compatibility
         run: |
           python3 patches/horizon-078/android-api22-input.py "$RUNNER_TEMP/horizon-078"
@@ -290,3 +300,18 @@ jobs:
 
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Publish the exact validation scope and source revision
+        id: report
+        run: |
+          set -euo pipefail
+          echo "validation_mode=$VALIDATION_MODE" >> "$GITHUB_OUTPUT"
+          echo "source_revision=$HORIZON_REV" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Android 5 API-22 source integration"
+            echo "- Result: **PASS — $VALIDATION_MODE source validation only**"
+            echo "- Upstream source revision: \`$HORIZON_REV\`"
+            echo "- Workspace: temporary checkout at \`$RUNNER_TEMP/horizon-078\`"
+            echo "- Scope: full configured patcher sequence; upstream-source validators receive that checkout, while patcher self-tests use isolated fixtures."
+            echo "- Not performed: NDK installation, Rust Android target installation, Cargo Android build/check, Gradle, APK packaging, or device/emulator testing."
+          } >> "$GITHUB_STEP_SUMMARY"

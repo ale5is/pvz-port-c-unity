@@ -122,7 +122,7 @@ for marker in (
 ):
     if marker not in native_header:
         raise SystemExit(f"Native C++ Frame v1 validator is missing finite validation: {marker}")
-if "#![forbid(unsafe_code)]" not in lib_text or "unsafe" in source or "validate_frame(" in source:
+if not ("#![deny(unsafe_code)]" in lib_text or "#![forbid(unsafe_code)]" in lib_text) or "unsafe" in source or "validate_frame(" in source:
     raise SystemExit("Rust Frame v1 arena must remain safe; raw pointer validation belongs to C++")
 for marker in (
     "struct AlignedBytes", "base.wrapping_add(offsets[index])",

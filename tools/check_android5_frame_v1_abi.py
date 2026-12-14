@@ -242,7 +242,7 @@ def main() -> None:
         raise SystemExit("Native Frame v1 field-view table must own non-Copy entries tied to FrameArena")
     native_renderer_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
     for marker in (
-        "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+        "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
         "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
         "glEnable(GL_BLEND);",
     ):

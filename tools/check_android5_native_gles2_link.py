@@ -12,17 +12,24 @@ required = (
     "gles2_lod_fade.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
+    "gles2-line-renderer.h",
+    "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
     "horizon_terrain_adapter.cpp",
     "horizon_gles2_bridge.h",
     "horizon_gles2_frame_v1.h",
     "horizon_gles2_bridge.cpp",
+    "gles2-sky-background.h",
+    "gles2-sky-background.cpp",
     "horizon_egl_owner.h",
     "horizon_egl_owner.cpp",
 )
 for name in required:
     if not (native / name).is_file():
         raise SystemExit(f"FAIL: missing linked native source {name}")
+    prototype_source = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp" / name)
+    if name not in {"horizon_gles2_bridge.h", "horizon_gles2_bridge.cpp"} and prototype_source.is_file() and (native / name).read_bytes() != prototype_source.read_bytes():
+        raise SystemExit(f"FAIL: generated native source {name} is stale versus the reviewed GLES2 source")
     print(f"PASS: native source {name}")
 
 frame_header = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h").read_text(encoding="utf-8")
@@ -33,6 +40,9 @@ for marker in ("struct PavoSliceV1", "struct PavoFrameFieldV1", "struct alignas(
         raise SystemExit(f"FAIL: native Frame v1 ABI header is missing {marker}")
 if "pavo_gles2_validate_frame_v1" not in bridge_header or "validate_frame(frame, expected_window_generation)" not in bridge_cpp:
     raise SystemExit("FAIL: Frame v1 validation is not exposed through the linked native bridge")
+for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines"):
+    if symbol not in bridge_header or symbol not in bridge_cpp:
+        raise SystemExit(f"FAIL: GLES2 outline/debug line bridge is missing {symbol}")
 print("PASS: Frame v1 descriptor header and validation bridge are part of the Android cdylib source set")
 
 build = root / "crates/horizon-android/build.rs"
@@ -46,6 +56,8 @@ for marker in (
     'cargo:rustc-link-lib=EGL',
     'cargo:rustc-link-lib=GLESv2',
     '.file(native.join("horizon_egl_owner.cpp"))',
+    '.file(native.join("gles2-line-renderer.cpp"))',
+    '.file(native.join("gles2-sky-background.cpp"))',
 ):
     if marker not in text:
         raise SystemExit(f"FAIL: Android native build is missing {marker}")
@@ -56,12 +68,20 @@ if '[build-dependencies]' not in cargo or 'cc = "1.2"' not in cargo:
     raise SystemExit("FAIL: cc build dependency is not installed")
 print("PASS: cc build dependency")
 
+cmake = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
+if "gles2-line-renderer.cpp" not in cmake:
+    raise SystemExit("FAIL: GLES2 prototype CMake target omits the outline/debug renderer")
+print("PASS: GLES2 prototype CMake target includes the outline/debug renderer")
+
 rust_ffi = root / "crates/horizon-android/gles2_native.rs"
 if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
 for marker in (
     "fn pavo_gles2_frame_v1_read_fields(",
+    "fn pavo_gles2_initialize_lines(",
+    "fn pavo_gles2_reserve_lines(",
+    "fn pavo_gles2_draw_lines(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
@@ -69,12 +89,17 @@ for marker in (
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",
+    "fn pavo_gles2_initialize_sky_background(",
+    "fn pavo_gles2_draw_sky_background(",
 ):
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust native owner is missing Frame v1 validation bridge: {marker}")
     print(f"PASS: Frame v1 native FFI {marker}")
 if "if self.abandoned {" not in ffi_text or "GLES2 backend handle was abandoned after context loss" not in ffi_text:
     raise SystemExit("FAIL: abandoned GLES2 handle can still pass the FFI owner guard")
+for marker in ("fn pavo_gles2_initialize_lines(", "fn pavo_gles2_reserve_lines(", "fn pavo_gles2_draw_lines(", "pub(crate) fn ensure_lines_initialized(", "pub(crate) fn draw_lines("):
+    if marker not in ffi_text:
+        raise SystemExit(f"FAIL: Rust GLES2 line FFI is missing {marker}")
 
 for marker in ('use horizon_render_api::WindowGeneration;', 'unsafe extern "C"', "pub(crate) struct Backend", "active_generation: Option<WindowGeneration>", "self.active_generation = Some(generation);", "Stale GLES2 initialization generation", "pavo_gles2_upload_section", "pavo_gles2_update_lightmap", "copy_section_vertices", "visible_solid_triangle_ranges_packed"):
     if marker not in ffi_text:
@@ -145,6 +170,16 @@ if "-> i32" not in draw_ffi:
 if "if ok == 1 { Ok(()) } else { Err(self.native_error()) }" not in rust_native_text:
     raise SystemExit("FAIL: Rust terrain draw wrapper discards native draw errors")
 print("PASS: terrain draw status crosses C++ and Rust FFI")
+
+generated_bridge_header = (native / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
+generated_bridge_cpp = (native / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+for symbol in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background"):
+    if symbol not in generated_bridge_header or symbol not in generated_bridge_cpp:
+        raise SystemExit(f"FAIL: generated sky background bridge is missing {symbol}")
+for lifecycle in ("sky_background.release()", "sky_background.abandon_context()"):
+    if lifecycle not in generated_bridge_cpp:
+        raise SystemExit(f"FAIL: generated sky renderer lifecycle is missing {lifecycle}")
+print("PASS: generated sky renderer FFI and context lifecycle")
 
 for marker in ("pavo_egl_context_generation", "pavo_egl_suspend", "pavo_egl_resume"):
     if marker not in egl_header or marker not in egl_cpp:

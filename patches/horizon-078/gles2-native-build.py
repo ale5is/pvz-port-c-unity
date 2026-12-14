@@ -20,6 +20,8 @@ for name in (
     "gles2_terrain_renderer.cpp",
     "gles2_hud_renderer.h",
     "gles2_hud_renderer.cpp",
+    "gles2-line-renderer.h",
+    "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
     "horizon_terrain_adapter.cpp",
     "horizon_gles2_bridge.h",
@@ -190,6 +192,8 @@ fn main() {
         "gles2_terrain_renderer.cpp",
         "gles2_hud_renderer.h",
         "gles2_hud_renderer.cpp",
+        "gles2-line-renderer.h",
+        "gles2-line-renderer.cpp",
         "horizon_terrain_adapter.h",
         "horizon_terrain_adapter.cpp",
         "horizon_gles2_bridge.h",
@@ -206,6 +210,7 @@ fn main() {
         .include(&native)
         .file(native.join("gles2_terrain_renderer.cpp"))
         .file(native.join("gles2_hud_renderer.cpp"))
+        .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
         .file(native.join("horizon_egl_owner.cpp"))
@@ -332,6 +337,62 @@ fn frame_v1_field_bytes<'a>(field: &'a NativeFrameFieldViewV1, expected_id: u32,
     if expected_bytes == 0 { return Ok(&[]); }
     if field.data.is_null() { return Err(format!("Frame v1 field {expected_id} has a null non-empty payload")); }
     Ok(unsafe { std::slice::from_raw_parts(field.data, expected_bytes) })
+}
+
+pub(crate) fn decode_frame_v1_f64x6_records(
+    field: &NativeFrameFieldViewV1, expected_id: u32,
+) -> Result<Vec<[f64; 6]>, String> {
+    let bytes = frame_v1_field_bytes(field, expected_id, 48)?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(field.element_count as usize)
+        .map_err(|_| format!("Frame v1 field {expected_id} allocation failed"))?;
+    for record in bytes.chunks_exact(48) {
+        let mut values = [0.0f64; 6];
+        for (index, value) in values.iter_mut().enumerate() {
+            let offset = index * 8;
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(&record[offset..offset + 8]);
+            *value = f64::from_le_bytes(raw);
+            if !value.is_finite() {
+                return Err(format!("Frame v1 outline field {expected_id} contains a non-finite endpoint"));
+            }
+        }
+        output.push(values);
+    }
+    Ok(output)
+}
+
+pub(crate) fn decode_frame_v1_line_records(
+    field: &NativeFrameFieldViewV1, expected_id: u32,
+) -> Result<Vec<[f32; 8]>, String> {
+    let bytes = frame_v1_field_bytes(field, expected_id, 32)?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(field.element_count as usize)
+        .map_err(|_| format!("Frame v1 field {expected_id} allocation failed"))?;
+    for (line_index, record) in bytes.chunks_exact(32).enumerate() {
+        let mut values = [0.0f32; 8];
+        for (index, value) in values.iter_mut().enumerate() {
+            let offset = index * 4;
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(&record[offset..offset + 4]);
+            *value = f32::from_le_bytes(raw);
+            // The colour at [6] is an opaque packed ARGB word. It may be any
+            // 32-bit pattern, including NaN bit patterns, and is never numeric.
+            if index != 6 && !value.is_finite() {
+                return Err(format!("Frame v1 line field {expected_id} record {line_index} contains a non-finite coordinate or width"));
+            }
+        }
+        let dx = values[3] - values[0];
+        let dy = values[4] - values[1];
+        let dz = values[5] - values[2];
+        if values[7] <= 0.0 || !dx.is_finite() || !dy.is_finite() || !dz.is_finite()
+            || dx * dx + dy * dy + dz * dz <= 1.0e-20
+        {
+            return Err(format!("Frame v1 line field {expected_id} record {line_index} has an invalid width or degenerate segment"));
+        }
+        output.push(values);
+    }
+    Ok(output)
 }
 
 pub(crate) fn decode_frame_v1_entity_vertices(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Vec<horizon_client_render::mesher::Vertex>, String> {
@@ -915,6 +976,14 @@ unsafe extern "C" {
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;
+    fn pavo_gles2_initialize_lines(handle: *mut c_void) -> i32;
+    fn pavo_gles2_reserve_lines(handle: *mut c_void, line_count: usize) -> i32;
+    fn pavo_gles2_draw_lines(
+        handle: *mut c_void, line_records: *const f32, line_count: usize,
+        mvp: *const f32, fog_color: *const f32, fog_range: *const f32,
+        framebuffer_width: f32, framebuffer_height: f32, layer_scale: f32,
+        outline: i32, depth_test: i32, depth_write: i32, fog_enabled: i32,
+    ) -> i32;
     fn pavo_gles2_draw_entity_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
@@ -1070,6 +1139,7 @@ impl Backend {
         &mut self, generation: WindowGeneration, sprite_pixels: &[u8], layers: usize, sprite_size: i32,
         lightmap: &[u8], lightmap_width: i32, lightmap_height: i32, uv_steps: f32,
     ) -> Result<(), String> {
+        if lines.is_empty() { return Ok(()); }
         let handle = self.check_owner()?;
         if self.active_generation.is_some_and(|active| generation < active) {
             return Err(format!(
@@ -1179,6 +1249,33 @@ impl Backend {
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
                 fog_range.as_ptr(), max_section_distance, i32::from(draw_solid),
                 i32::from(draw_translucent),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn ensure_lines_initialized(&mut self, line_capacity: usize) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_initialize_lines(handle) };
+        if ok != 1 { return Err(self.native_error()); }
+        let ok = unsafe { pavo_gles2_reserve_lines(handle, line_capacity) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_lines(
+        &mut self, lines: &[[f32; 8]], mvp: &[f32; 16], fog_color: &[f32; 4],
+        fog_range: &[f32; 4], framebuffer_width: f32, framebuffer_height: f32,
+        layer_scale: f32, outline: bool, depth_test: bool, depth_write: bool,
+        fog_enabled: bool,
+    ) -> Result<(), String> {
+        if lines.is_empty() { return Ok(()); }
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_lines(
+                handle, lines.as_ptr().cast(), lines.len(), mvp.as_ptr(),
+                fog_color.as_ptr(), fog_range.as_ptr(), framebuffer_width,
+                framebuffer_height, layer_scale, i32::from(outline),
+                i32::from(depth_test), i32::from(depth_write), i32::from(fog_enabled),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -2543,11 +2640,8 @@ impl Runtime {
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
-        } else if !frame.glowing.is_empty() || !frame.outline.is_empty()
-            || !frame.debug_lines.is_empty() || !frame.debug_lines_on_top.is_empty()
-            || !frame.debug_crosshair.is_empty()
-        {
-            Some("entity outlines or debug geometry")
+        } else if !frame.glowing.is_empty() {
+            Some("glowing entity outline/composite pass")
         } else if !frame.weather.is_empty() || frame.clouds.is_some()
             || !frame.lightning.bolts.is_empty() || !frame.celestial.is_empty()
             || frame.stars.is_some()
@@ -2600,6 +2694,7 @@ impl Runtime {
         let frame_spin_values = super::gles2_native::decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)?;
         let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
         let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
+        let frame_hand_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(55)?, 55)?;
         let aspect = drawable_size[0] as f32 / drawable_size[1].max(1) as f32;
         if !aspect.is_finite() || aspect <= 0.0
             || frame_fov_degrees <= 0.0 || frame_fov_degrees >= 180.0
@@ -2613,6 +2708,17 @@ impl Runtime {
             frame_yaw, frame_pitch, frame_fov_degrees, aspect, frame_depth_far,
         );
         let native_mvp = frame_view.view_proj(frame_bob * frame_spin).to_cols_array();
+        if frame_hand_fov_degrees <= 0.0 || frame_hand_fov_degrees >= 180.0 {
+            return Err("Frame v1 hand FOV is outside the GLES2 projection range".to_owned());
+        }
+        let hand_projection = glam::Mat4::from_cols_array(
+            &horizon_client_render::camera::hand_projection(
+                frame_hand_fov_degrees, drawable_size[0] as f32,
+                drawable_size[1].max(1) as f32, frame_depth_far,
+            ),
+        );
+        // gfx.rs crosshair_globals = hand_projection * view (no bob, spin or fog).
+        let crosshair_mvp = (hand_projection * frame_view.view).to_cols_array();
         if !native_mvp.iter().all(|value| value.is_finite()) {{
             return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
         }}
@@ -2633,6 +2739,24 @@ impl Runtime {
         let frame_water_fog = super::gles2_native::decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)?;
         let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
         let frame_sky = super::gles2_native::decode_frame_v1_sky(native_frame_fields.field(10)?, 10)?;
+        // Frame v1 fields 29–34 are the only outline/debug-line inputs. The
+        // packed ARGB word in each F32X8 record is decoded as opaque bits.
+        let frame_outline = super::gles2_native::decode_frame_v1_f64x6_records(native_frame_fields.field(29)?, 29)?;
+        let frame_outline_after_terrain = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(30)?, 30)?;
+        let frame_outline_high_contrast = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(31)?, 31)?;
+        let frame_debug_lines = super::gles2_native::decode_frame_v1_line_records(native_frame_fields.field(32)?, 32)?;
+        let frame_debug_lines_on_top = super::gles2_native::decode_frame_v1_line_records(native_frame_fields.field(33)?, 33)?;
+        let frame_debug_crosshair = super::gles2_native::decode_frame_v1_line_records(native_frame_fields.field(34)?, 34)?;
+        const MAX_DEBUG_LINE_RECORDS: usize = 16_384;
+        for (field_id, count) in [
+            (32u32, frame_debug_lines.len()),
+            (33u32, frame_debug_lines_on_top.len()),
+            (34u32, frame_debug_crosshair.len()),
+        ] {
+            if count > MAX_DEBUG_LINE_RECORDS {
+                return Err(format!("Frame v1 debug line field {field_id} exceeds the GLES2 per-pass safety limit of {MAX_DEBUG_LINE_RECORDS}"));
+            }
+        }
         let frame_darkness = super::gles2_native::decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)?;
         let frame_night_vision = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(65)?, 65)?;
         let frame_block_flicker = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(66)?, 66)?;
@@ -2643,6 +2767,51 @@ impl Runtime {
         );
         let native_fog_range = resolved_frame_fog.range;
         let native_fog_color = resolved_frame_fog.color;
+        // gfx.rs caps the line-list upload at MAX_OUTLINE_EDGES = 256.
+        let outline_edges = frame_outline.len().min(256);
+        let outline_vertices = horizon_client_render::gfx::outline_vertices(
+            &frame_outline[..outline_edges], glam::DVec3::from_array(frame_camera),
+        );
+        for (index, edge) in outline_vertices.iter().enumerate() {
+            let dx = edge[3] - edge[0];
+            let dy = edge[4] - edge[1];
+            let dz = edge[5] - edge[2];
+            let length_squared = dx * dx + dy * dy + dz * dz;
+            if !edge.iter().all(|value| value.is_finite())
+                || !length_squared.is_finite() || length_squared <= 1.0e-20
+            {
+                return Err(format!("Frame v1 outline edge {index} is outside the finite GLES2 range or degenerate"));
+            }
+        }
+        let outline_width = horizon_client_render::gfx::outline_width(drawable_size[0]);
+        let mut outline_secondary = Vec::<[f32; 8]>::new();
+        let mut outline_primary = Vec::<[f32; 8]>::new();
+        if !outline_vertices.is_empty() {
+            let strokes = if frame_outline_high_contrast { 2usize } else { 1usize };
+            let reserve = outline_vertices.len().checked_mul(strokes)
+                .ok_or_else(|| "Frame v1 outline stroke count overflow".to_owned())?;
+            if frame_outline_high_contrast {
+                outline_secondary.try_reserve_exact(outline_vertices.len())
+                    .map_err(|_| "Not enough memory to reserve secondary outline strokes".to_owned())?;
+            }
+            outline_primary.try_reserve_exact(reserve)
+                .map_err(|_| "Not enough memory to reserve primary outline strokes".to_owned())?;
+            for edge in &outline_vertices {
+                let mut line = [0.0f32; 8];
+                line[..6].copy_from_slice(edge);
+                if frame_outline_high_contrast {
+                    let mut black = line;
+                    black[6] = f32::from_bits(0xff00_0000);
+                    black[7] = 7.0;
+                    outline_secondary.push(black);
+                    line[6] = f32::from_bits(0xff57_ffe1);
+                } else {
+                    line[6] = f32::from_bits(0x6600_0000);
+                }
+                line[7] = outline_width;
+                outline_primary.push(line);
+            }
+        }
         self.frame_sequence = next_sequence;
 
         // Reserve enough CPU staging for the largest entity material batch before
@@ -2655,6 +2824,18 @@ impl Runtime {
             let additional = required_entity_capacity - self.entity_scratch.len();
             self.entity_scratch.try_reserve_exact(additional)
                 .map_err(|_| "Not enough memory to reserve GLES2 entity staging before frame clear".to_owned())?;
+        }
+        if !outline_primary.is_empty() || !frame_debug_lines.is_empty()
+            || !frame_debug_lines_on_top.is_empty() || !frame_debug_crosshair.is_empty()
+        {
+            // The same staging VBO is reused per draw call, so reserve the
+            // largest batch, not the sum of all passes in the frame.
+            let line_capacity = outline_secondary.len()
+                .max(outline_primary.len())
+                .max(frame_debug_lines.len())
+                .max(frame_debug_lines_on_top.len())
+                .max(frame_debug_crosshair.len());
+            self.renderer.ensure_lines_initialized(line_capacity)?;
         }
 
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
@@ -2725,6 +2906,33 @@ impl Runtime {
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
             false, frame_nether_lighting,
         )?;
+        // gfx.rs's ordinary outline and debug passes follow opaque world draws
+        // and precede translucent terrain. High contrast draws black secondary
+        // first (no depth write), then the bright primary stroke (depth write).
+        if !frame_outline_after_terrain && !outline_primary.is_empty() {
+            if frame_outline_high_contrast {
+                self.renderer.draw_lines(
+                    &outline_secondary, &native_mvp, &native_fog_color, &native_fog_range,
+                    framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+                    1.0 - 1.0 / 4096.0, true, true, false, true,
+                )?;
+            }
+            self.renderer.draw_lines(
+                &outline_primary, &native_mvp, &native_fog_color, &native_fog_range,
+                framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+                1.0 - 1.0 / 4096.0, true, true, true, true,
+            )?;
+        }
+        self.renderer.draw_lines(
+            &frame_debug_lines, &native_mvp, &native_fog_color, &native_fog_range,
+            framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+            1.0, false, true, false, true,
+        )?;
+        self.renderer.draw_lines(
+            &frame_debug_lines_on_top, &native_mvp, &native_fog_color, &native_fog_range,
+            framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+            1.0, false, false, false, true,
+        )?;
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
@@ -2734,6 +2942,22 @@ impl Runtime {
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
             false, frame_nether_lighting,
         )?;
+        // LevelRenderer.executeClassicTransparency draws deferred outlines
+        // after translucent terrain and translucent particles.
+        if frame_outline_after_terrain && !outline_primary.is_empty() {
+            if frame_outline_high_contrast {
+                self.renderer.draw_lines(
+                    &outline_secondary, &native_mvp, &native_fog_color, &native_fog_range,
+                    framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+                    1.0 - 1.0 / 4096.0, true, true, false, true,
+                )?;
+            }
+            self.renderer.draw_lines(
+                &outline_primary, &native_mvp, &native_fog_color, &native_fog_range,
+                framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+                1.0 - 1.0 / 4096.0, true, true, true, true,
+            )?;
+        }
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
         super::gles2_native::copy_entity_vertices_into(
@@ -2742,6 +2966,13 @@ impl Runtime {
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
             false, frame_nether_lighting,
+        )?;
+        // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
+        // debug crosshair after the hand/screen effects and before the HUD.
+        self.renderer.draw_lines(
+            &frame_debug_crosshair, &crosshair_mvp, &[0.0; 4], &native_fog_range,
+            framebuffer_size[0] as f32, framebuffer_size[1] as f32,
+            1.0, false, false, false, false,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
         self.present(generation)

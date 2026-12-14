@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail closed until native GLES2 owns and draws real Horizon frames."""
 import re
+import json
 import sys
 from pathlib import Path
 
@@ -53,6 +54,8 @@ egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_eg
 native_bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 native_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 native_frame_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
+native_line_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2-line-renderer.cpp")
+native_terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 frame_consumer_name = "pavo_gles2_frame_v1_read_fields"
 frame_consumer_start = native_bridge_cpp.find('extern "C" int ' + frame_consumer_name + "(")
 frame_consumer_end = native_bridge_cpp.find('extern "C" PavoGles2Handle* pavo_gles2_create()', frame_consumer_start)
@@ -101,14 +104,33 @@ else:
         blockers.append("GLES2 backend replacement occurs before old-context GL names are abandoned")
 if "if (error == EGL_CONTEXT_LOST)" not in egl_owner_cpp or "invalidate_lost_context(owner)" not in egl_owner_cpp:
     blockers.append("EGL owner does not explicitly invalidate a context reported lost during suspend")
+if "glClearDepthf(0.0f);" not in egl_owner_cpp:
+    blockers.append("EGL world frame must clear the reversed-Z depth buffer to 0.0")
 abandon_start = native_bridge_cpp.find('extern "C" void pavo_gles2_abandon(')
 abandon_end = native_bridge_cpp.find('extern "C" int pavo_gles2_initialize(', abandon_start)
 if abandon_start < 0 or abandon_end < 0:
     blockers.append("Cannot isolate native GLES2 context-abandon bridge")
 else:
     abandon_code = native_bridge_cpp[abandon_start:abandon_end]
-    if "handle->renderer.abandon_context();" not in abandon_code or "handle->hud_renderer.abandon_context();" not in abandon_code:
-        blockers.append("Context loss must invalidate both terrain and HUD GL names")
+    if ("handle->renderer.abandon_context();" not in abandon_code or
+        "handle->hud_renderer.abandon_context();" not in abandon_code or
+        "handle->line_renderer.abandon_context();" not in abandon_code):
+        blockers.append("Context loss must invalidate terrain, HUD and outline/debug line GL names")
+if "handle->line_renderer.release();" not in native_bridge_cpp:
+    blockers.append("Native bridge destruction must release outline/debug line GL names")
+if ("glDepthFunc(GL_GEQUAL);" not in native_line_cpp or
+    "2.0 * line_start.z - line_start.w" not in native_line_cpp):
+    blockers.append("Outline/debug renderer must share reversed-Z and WGPU-to-GLES clip-depth remapping")
+if "kMaxLineRecords = 16'384" not in native_line_cpp:
+    blockers.append("Outline/debug renderer is missing its per-pass memory bound")
+if ("const MAX_DEBUG_LINE_RECORDS: usize = 16_384;" not in native_build_lifecycle or
+    "count > MAX_DEBUG_LINE_RECORDS" not in native_build_lifecycle):
+    blockers.append("Frame debug-line records must be bounded before framebuffer clear")
+if ("clip.z = 2.0 * clip.z - clip.w;" not in native_terrain_cpp or
+    "glDepthFunc(GL_GEQUAL);" not in native_terrain_cpp or
+    "glPolygonOffset(1.0f, 10.0f);" not in native_terrain_cpp or
+    "glPolygonOffset(0.015f, 128.0f);" not in native_terrain_cpp):
+    blockers.append("Terrain/entity renderer must share reversed-Z clip remap, GEQUAL and positive polygon bias")
     if "release()" in abandon_code or "delete handle" in abandon_code:
         blockers.append("Context-abandon bridge must retain the opaque handle without GL deletion")
 if "impl Drop for Backend" not in native_build_lifecycle or "pavo_gles2_destroy(self.handle.as_ptr())" not in native_build_lifecycle:
@@ -669,7 +691,6 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
-        "Some(\"entity outlines or debug geometry\")",
         "Some(\"weather, clouds, lightning, or celestial geometry\")",
         "Some(\"first-person hand and held-item geometry\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
@@ -1079,13 +1100,13 @@ else:
             "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
             "if (see_through || polygon_offset || entity_shadow)",
             "if (polygon_offset || entity_shadow)",
-            "if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);",
+            "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
             "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
-            "glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);",
+            "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
             "glEnable(GL_POLYGON_OFFSET_FILL);",
-            "glPolygonOffset(-1.0f, -10.0f);",
+            "glPolygonOffset(1.0f, 10.0f);",
         ):
             if marker not in entity_draw:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
@@ -1947,7 +1968,7 @@ else:
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
-        "!frame.glowing.is_empty() || !frame.outline.is_empty()",
+        "!frame.glowing.is_empty()",
         "!frame.weather.is_empty() || frame.clouds.is_some()",
         "!frame.hand.is_empty()",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
@@ -1960,6 +1981,97 @@ else:
     missing_rejections = [marker for marker in rejected_frame_inputs if marker not in partial_frame]
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
+
+    # Frame v1 fields 29–34 are now consumed by a dedicated GLES2 triangle
+    # renderer. Keep this gate tied to the generated Runtime, Rust decoders,
+    # C ABI bridge, native source set and exact vanilla pass ordering.
+    line_cpp = read("crates/horizon-android/gles2-native/gles2-line-renderer.cpp")
+    line_header = read("crates/horizon-android/gles2-native/gles2-line-renderer.h")
+    line_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+    line_bridge_header = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+    line_native_rs = read("crates/horizon-android/gles2_native.rs")
+    line_build_rs = read("crates/horizon-android/build.rs")
+    line_frame_schema = json.loads(read_repo("patches/horizon-078/android5-frame-v1-wire-schema.json"))
+    line_abi_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
+    line_patcher = read_repo("patches/horizon-078/gles2-native-build.py")
+    line_runtime_fields = (
+        "decode_frame_v1_f64x6_records(native_frame_fields.field(29)?, 29)",
+        "decode_frame_v1_bool32(native_frame_fields.field(30)?, 30)",
+        "decode_frame_v1_bool32(native_frame_fields.field(31)?, 31)",
+        "decode_frame_v1_line_records(native_frame_fields.field(32)?, 32)",
+        "decode_frame_v1_line_records(native_frame_fields.field(33)?, 33)",
+        "decode_frame_v1_line_records(native_frame_fields.field(34)?, 34)",
+        "frame_outline.len().min(256)",
+        "&frame_outline[..outline_edges], glam::DVec3::from_array(frame_camera),",
+        "outline_width(drawable_size[0])",
+        "self.renderer.ensure_lines_initialized(line_capacity)?",
+    )
+    missing_line_runtime = [marker for marker in line_runtime_fields if marker not in partial_frame]
+    if missing_line_runtime:
+        blockers.append("Frame v1 outline/debug Runtime consumer is disconnected: " + ", ".join(missing_line_runtime))
+    for marker in (
+        "decode_frame_v1_f64x6_records(",
+        "decode_frame_v1_line_records(",
+        "pavo_gles2_initialize_lines(",
+        "pavo_gles2_reserve_lines(",
+        "pavo_gles2_draw_lines(",
+        "pub(crate) fn ensure_lines_initialized(",
+        "pub(crate) fn draw_lines(",
+    ):
+        if marker not in line_native_rs:
+            blockers.append("Rust Frame v1 outline/debug decoder or FFI is missing " + marker)
+    for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines"):
+        if symbol not in line_bridge_header or f'extern "C" int {symbol}' not in line_bridge:
+            blockers.append("Native GLES2 outline/debug C ABI is missing " + symbol)
+    line_draw_order = (
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;",
+        "if !frame_outline_after_terrain && !outline_primary.is_empty()",
+        "&frame_debug_lines, &native_mvp",
+        "&frame_debug_lines_on_top, &native_mvp",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "if frame_outline_after_terrain && !outline_primary.is_empty()",
+        "// Match LevelRenderer.executeSeeThrough",
+        "&frame_debug_crosshair, &crosshair_mvp",
+        "self.draw_hud(generation, hud, framebuffer_size)?;",
+    )
+    line_draw_positions = [partial_frame.find(marker) for marker in line_draw_order]
+    if any(position < 0 for position in line_draw_positions) or line_draw_positions != sorted(line_draw_positions):
+        blockers.append("Frame v1 outline/debug draws must follow gfx.rs opaque/debug/translucent/deferred-outline/crosshair/HUD order")
+    if "!frame.glowing.is_empty()" not in partial_frame or "!frame.outline.is_empty()" in partial_frame:
+        blockers.append("Glowing must remain fail-closed while the implemented outline/debug fields 29–34 are consumed")
+    if "!frame.hand.is_empty()" not in partial_frame or "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()" not in partial_frame:
+        blockers.append("Hand and screen/post-effect passes must remain fail-closed")
+    for marker in (
+        "constexpr float corners[6] = {0.0f, 1.0f, 2.0f, 2.0f, 1.0f, 3.0f};",
+        "glDrawArrays(GL_TRIANGLES",
+        "glDepthFunc(GL_GEQUAL);",
+        "glDepthMask(depth_write ? GL_TRUE : GL_FALSE);",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);",
+        "a_argb.bgra",
+        "linear_fog(v_spherical",
+        "staging_.reserve(line_count * 54u)",
+    ):
+        if marker not in line_cpp:
+            blockers.append("GLES2 line renderer differs from the vanilla line/depth/fog contract: " + marker)
+    if "GL_LINES" in line_cpp or "glLineWidth" in line_cpp or "glLineWidth" in line_header:
+        blockers.append("GLES2 outline/debug renderer must use portable triangles, not GL_LINES/wide GL lines")
+    for field_id in (32, 33, 34):
+        spans = line_frame_schema.get("finite_validation", {}).get("fields", {}).get(str(field_id), {})
+        expected_spans = [
+            {"offset": 0, "width": 24, "kind": "f32"},
+            {"offset": 28, "width": 4, "kind": "f32"},
+        ]
+        if spans.get("element_stride") != 32 or spans.get("spans") != expected_spans:
+            blockers.append(f"Frame v1 field {field_id} finite validation must skip its packed ARGB word")
+        if f"{{{field_id}u, 0u, 24u, 4u}}" not in line_abi_header or f"{{{field_id}u, 28u, 4u, 4u}}" not in line_abi_header:
+            blockers.append(f"Native Frame v1 validator field {field_id} does not preserve the packed ARGB word")
+    if '.file(native.join("gles2-line-renderer.cpp"))' not in line_build_rs:
+        blockers.append("Android native build does not compile the GLES2 outline/debug renderer")
+    if '"gles2-line-renderer.cpp"' not in line_patcher or '"gles2-line-renderer.h"' not in line_patcher:
+        blockers.append("GLES2 native patcher does not copy and track the line renderer source")
+    if "gles2-outline-debug-check.py" not in diagnostic_workflow or "test_gles2_outline_debug.py" not in diagnostic_workflow:
+        blockers.append("Diagnostic workflow must run the outline/debug checker and regression test")
     fog_contract = (
         "let resolved_frame_fog = native_frame_fog(",
         "frame_underwater, frame_environment_fog, frame_water_fog",

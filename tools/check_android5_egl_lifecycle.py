@@ -130,7 +130,7 @@ require_order(
         "glDisable(GL_BLEND)",
         "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)",
         "glDepthMask(GL_TRUE)",
-        "glClearDepthf(1.0f)",
+        "glClearDepthf(0.0f)",
         "glViewport(0, 0, width, height)",
         "glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)",
         "const GLenum error = glGetError();",

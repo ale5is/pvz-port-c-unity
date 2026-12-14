@@ -792,7 +792,7 @@ def main() -> None:
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
     source_job = workflow.split(source_job_header, 1)[1]
-    if "name: Android 5 API-22 source integration (no ARMv7 cross-compilation)" not in source_job:
+    if "name: Android 5 API-22 full source integration (STATIC ONLY; no ARMv7 build)" not in source_job:
         fail("the manual API-22 job must identify itself as source integration, not a completed ARMv7 build")
     forbidden_cross_build_steps = (
         "rustup target add", "cargo build", "cargo check", "tools/android_build.py",

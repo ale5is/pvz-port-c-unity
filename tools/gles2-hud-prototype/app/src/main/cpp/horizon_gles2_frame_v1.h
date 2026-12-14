@@ -187,9 +187,10 @@ inline constexpr FiniteSpanV1 kFiniteSpans[] = {
     {26u, 0u, 12u, 4u},
     {27u, 0u, 40u, 4u},
     {29u, 0u, 48u, 8u},
-    {32u, 0u, 32u, 4u},
-    {33u, 0u, 32u, 4u},
-    {34u, 0u, 32u, 4u},
+    // Debug line colour bytes at [24, 28) are a packed ARGB word, not a float.
+    {32u, 0u, 24u, 4u}, {32u, 28u, 4u, 4u},
+    {33u, 0u, 24u, 4u}, {33u, 28u, 4u, 4u},
+    {34u, 0u, 24u, 4u}, {34u, 28u, 4u, 4u},
     {36u, 0u, 4u, 4u},
     {37u, 0u, 4u, 4u},
     {39u, 0u, 20u, 4u},

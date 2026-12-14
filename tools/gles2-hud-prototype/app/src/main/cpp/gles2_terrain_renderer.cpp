@@ -296,7 +296,11 @@ void main() {
     // Horizon section/LOD keys and uploaded vertices stay in world coordinates.
     // Frame::view_proj contains rotation/projection and bob/spin, but no camera
     // translation: section geometry must enter clip space camera-relative.
-    gl_Position = u_mvp * vec4(world_position - u_camera_position, 1.0);
+    vec4 clip = u_mvp * vec4(world_position - u_camera_position, 1.0);
+    // Horizon's WGPU projection uses [0, 1] NDC Z; GLES2 clips in [-1, 1].
+    // Remap after the complete MVP so window depth remains exactly reversed-Z.
+    clip.z = 2.0 * clip.z - clip.w;
+    gl_Position = clip;
     v_uv = a_uv;
     v_local = a_position;
     v_atlas_origin = a_atlas_origin;
@@ -1551,7 +1555,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthRangef(0.0f, 1.0f);
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    // Horizon's world projection is reversed-Z: near=1, far=0.
+    glDepthFunc(GL_GEQUAL);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
@@ -1821,13 +1826,13 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         if (polygon_offset || entity_shadow) {
             glEnable(GL_POLYGON_OFFSET_FILL);
-            if (entity_shadow) glPolygonOffset(-0.015f, -128.0f);
-            else glPolygonOffset(-1.0f, -10.0f);
+            if (entity_shadow) glPolygonOffset(0.015f, 128.0f);
+            else glPolygonOffset(1.0f, 10.0f);
         } else {
             glDisable(GL_POLYGON_OFFSET_FILL);
         }
         glEnable(GL_DEPTH_TEST);
-        glDepthFunc(see_through ? GL_ALWAYS : GL_LEQUAL);
+        glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);
         glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
         if (water_mask) {
@@ -1867,7 +1872,7 @@ void Gles2TerrainRenderer::draw(const float* mvp, const float section_origin[3],
     VertexAttribState vertex_attrib_state;
     clear_gl_errors();
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    glDepthFunc(GL_GEQUAL);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     draw_buffer_range(solid_program_, solid_uniforms_, solid_vbo_, 0, solid_count_, mvp,
