@@ -39,7 +39,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Game renderer owner and dispatch: `game.rs` | Concrete renderer field, `render`, replacement activation, direct renderer helpers | Object-safe/lifetime-aware Game backend handle implementing frame submission, lifecycle, streaming, asset upload, queries and capabilities. | Loading-to-Game transfer owns Runtime, not WGPU; every Game render path dispatches through backend. |
 | Frame contract: `gfx.rs::Frame` and extraction patchers | WGPU-owned frame types and implementation-module references | CPU-only frame contract with no WGPU/winit/EGL types. Preserve every input and borrow/lifetime semantics. | Independent ARMv7 compile; layout tests; no silent field dropping. |
 | Camera / projection | WGPU globals, reverse-depth assumptions, view/projection and hand projection | GLES2 forward-depth camera matrices, matching camera eye/yaw/pitch/FOV, first-person, bob/spin, hand FOV and depth conventions. | Camera and held-item alignment match source; depth comparisons and polygon bias translated correctly. |
-| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | End sky dome and Frame v1 field-52 End flash use the GLES2 celestial shader; the sky-background source is staged, but Overworld skybox/sun/moon, sky occlusion/dark-disc, stars, Nether and title panorama remain fail-closed. | End dome/flash use the upstream blend/depth/tier equations; unsupported sky variants remain rejected before clear. |
+| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | Daytime Overworld sky/sun/moon and End sky/flash use GLES2 background/celestial passes; sky occlusion/dark-disc, night stars, Nether and title panorama remain fail-closed. | Supported sky draws use upstream fog, blend/depth/tier equations; unsupported variants are rejected before clear. |
 | Fog / visibility | WGPU fog uniforms, sky blocking, depth-far and cave/occlusion integration | GLES2 fog uniforms/equations for distance/environment/water/blindness/darkness/night vision; depth-far and sky visibility. | Correct water/Nether/Overworld fog and camera visibility. |
 | Terrain near chunks | WGPU solid/translucent terrain pipelines, indirect/indexed draws, texture arrays, material bind groups | GLES2 atlas sampling and vertex attributes, opaque/cutout/translucent programs, depth/cull/blend, UV conversion, lighting, section ranges and batching. | Real `SectionMesh` only; no synthetic geometry; correct opaque/cutout/translucent order and visible face ranges. |
 | Terrain streaming | Game's pending upload policy and WGPU `upload/remove_columns` | Extract policy-neutral scheduler; GLES2 upload/remove adapter with generation, eye-in-section, Result and ownership return on failure. | Preserve mobile/desktop policy, replacement/coalescing, loaded-chunk filtering, nearest-first order, frame budget, source-mesh release only after accepted upload. |
@@ -2343,7 +2343,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 49 | additive | &'a [Vertex] | ENTITY_VERTEX_SLICE | Additive material stream; reject non-empty initially |
 | 50 | see_through | &'a [Vertex] | ENTITY_VERTEX_SLICE | Depth-disabled text stream; reject non-empty initially |
 | 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Shadow-only entity stream; reject non-empty initially |
-| 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Consumed only for End flash after the End-sky dome; overlay 2, tier 0–4, zero normals, no OIT/reserved bits and normalized UVs. Overworld sun/moon remain fail-closed until the complete sky dome exists. |
+| 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Daytime Overworld sun/moon and End flash use the shared celestial shader after their respective backgrounds; overlay 2, supported tier values, zero normals, no OIT/reserved bits and normalized UVs. |
 | 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
 | 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | Validated first-person hand/item stream; supported vanilla entity/glint overlays are drawn after see-through text |
 | 55 | hand_fov_degrees | f32 | F32 | Dedicated hand projection FOV; validated and consumed with bob/view; unsupported hand material classes remain rejected |
@@ -6523,3 +6523,78 @@ shaders. These source/host/native checks do not prove Android ARMv7 linking or
 Mali-450 visual parity; no APK or device test was run. End portal overlays
 9/10, energy swirl 34, OIT and the rest of the Frame material graph remain
 unsupported, and Loading-to-Game remains fail-closed.
+
+## 93. Remaining Frame passes and the Game handoff stay gated (2026-12-14)
+
+The newly completed native crack pass does not make the Android client
+playable. The static live-renderer integration gate passes, but the
+`Loading::finish` implementation in `renderer-loading-gles2.py` deliberately
+returns an error while `self.gles2` is present. `Gles2Runtime` is still owned by
+Loading for its loading/menu surface; it has no `GameRendererBackend`/complete
+`RenderBackend<Frame>` implementation installed in Game. The Game trait object
+currently has the WGPU adapter only. Do not remove the guard or fall through to
+WGPU: that would consume Loading state without a GLES2 world renderer.
+
+The remaining independently reviewed passes are not safe to enable with the
+current contracts:
+
+- Daytime Frame field 22 (`skybox`) now draws the vanilla sky background and
+  sunrise, followed by field-52 sun/moon. Sky-blocked frames, the dark disc and
+  night stars remain rejected; this does not complete the full Overworld sky.
+- Frame field 48 (`lightning`) has a deterministic seeded mesh (224 quads per
+  bolt), camera-relative f64 offsets and a classic `SRC_ALPHA/ONE` additive
+  pass. WGPU also routes lightning through a separate OIT path when improved
+  transparency is enabled, while the Frame does not carry that renderer
+  setting. GLES2 has no OIT graph or HDR mark/resolve. Keep lightning rejected
+  until the Game/backend boundary explicitly disables or rejects OIT and the
+  SDR-only policy is enforced.
+- Entity overlay 34 (energy swirl) has per-quad packed atlas origin/extent and
+  separate classic/OIT material behavior. The OIT selection state is likewise
+  absent from Frame v1; do not infer classic mode from the vertices alone.
+- Frame field 58 (`BorderDraw`) is not a line-list pass. It needs its 16-vertex
+  geometry, side indices, transforms, the forcefield texture/mip chain and a
+  dedicated border shader/pipeline. `Gles2LineRenderer` is not a substitute.
+- Frame field 61 (End portal sprites) still needs the animated 15/16-layer
+  portal material. Fields 47/53 clouds/stars, water-plane/reflection,
+  screen/post effects and the remaining dynamic-light/resource-pack paths also
+  retain dedicated resource or pass requirements.
+
+The latest pushed native workflow compiles the Android ARMv7 GLES2 C++ library
+and exact GLSL ES 1.00 shaders; the host workflow passes Frame v1 validator and
+HUD CPU-adapter tests. These are not an Android Rust cdylib build, APK, or
+Philips QM152E/Mali-450 gameplay test. The ARMv7/API-22 Rust/native target build
+remains authorization-required, APK packaging and device testing remain
+separate, and the Game handoff must stay fail-closed until the Overworld and
+remaining Frame graph are implemented.
+
+## 94. Daytime Overworld sky and celestial bodies (2026-12-14)
+
+The sky background pass is now reachable for the supported daytime Overworld
+case. Frame `skybox` alone no longer rejects the transaction: the preflight
+still rejects `sky_blocked` and `dark_disc`, while any active stars payload is
+rejected by the existing night-sky gate. The runtime prepares the exact
+sky-background program before clear, draws the sky gradient/sunrise after clear,
+then draws Frame field 52 through the existing validated overlay-2 celestial
+renderer before terrain. This admits the vanilla sun/moon quads generated by
+`Game::celestial_geometry`; the End sky dome and End flash continue through the
+same shared celestial path.
+
+The pass ordering is sky background → sun/moon (or End sky/flash) → terrain.
+Clouds, lightning, stars, the dark disc, sky occlusion, water and the remaining
+world graph stay fail-closed. This is a daytime sky slice, not complete
+Overworld sky parity and not a playable Game backend. The sky checker fixture
+now asserts that sky initialization precedes clear and that the background and
+celestial draws precede terrain. The complete 79-step static patcher/validator
+sequence was run against a temporary copy of the pinned upstream source,
+including the final live-renderer integration gate; all steps passed. That run
+exposed and fixed a checker ordering bug: its first textual match for
+`draw_celestial_batch` was the helper definition, not the Overworld draw call
+after the sky background. The GitHub Actions API-22 diagnostic run at the
+current pushed HEAD passed its host audit job, while its full source integration
+job was skipped because it requires manual `workflow_dispatch` with
+`run_validation=true`. The native ARMv7 GLES2 C++/GLSL workflow passed at that
+pushed HEAD before these local, uncommitted sky/runtime changes. No Rust Android
+target build, APK packaging or device test was performed; no Rust compiler is
+installed in the local Windows environment. A fresh native CI run is still
+needed to attach current-revision evidence, even though this change did not edit
+the native C++ renderer sources.
