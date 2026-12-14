@@ -279,28 +279,31 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
 - `gles2-sky-background.py` installs the vanilla sky-background shader and
   enables daytime Overworld sky/sun/moon through the shared celestial shader.
   Sky-blocked frames suppress the sky/celestial passes; the dark disc is a
-  separate post-stars pass, while clouds and lightning remain fail-closed.
+  separate post-stars pass. Clouds now use the compact Frame v1 mesh, full
+  128-chunk setting range and ushort-safe multi-draw path; lightning remains
+  fail-closed.
 - `gles2-stars.py` adds the vanilla Frame v1 field-53 star matrix/brightness and
   deterministic LegacyRandom mesh, then draws it after celestial bodies and
   before terrain with the upstream blend/depth state.
 
 The generated `Loading -> Game` handoff is still deliberately rejected before
-consuming Loading state: `Runtime` does not yet implement the complete
-`GameRendererBackend` Frame contract. Remaining deferred APIs include
-capabilities, renderer queries/metrics, frustum and visible block entities.
-They remain explicit dependencies rather than silently being treated as
-implemented. The workflow runs the live-renderer gate before any build stage.
+consuming Loading state. `Gles2GameBackend` now implements the object-safe
+`GameRendererBackend` surface, including frame submission, terrain/LOD
+operations, settings, camera frustum, visible block entities and neutral
+metrics. The remaining blocker is the incomplete Frame pass graph and the
+world-asset/runtime transfer into Game. The workflow runs the live-renderer gate
+before any build stage.
 
 ## Explicit blockers at this revision
 
-- The native Runtime still implements only the current terrain/entity/HUD
-  subset. Skybox, weather, clouds, lightning, water surface/underwater,
-  celestial, complete entity/hand material parity, outlines/debug, world border, post effects,
-  menu blur and shader-pack custom stages are not a complete GLES2 pass graph.
+- The native Runtime implements sky/background, stars/celestial, clouds,
+  weather, outline/debug, terrain/LOD, entity subset and HUD. Lightning, water
+  surface/underwater, complete entity/hand material parity, world border, post
+  effects, menu blur and shader-pack custom stages remain incomplete.
 - The partial Frame path rejects unsupported non-default inputs before clearing
   the back buffer. This is intentional safety behavior, not feature parity.
-- Runtime does not yet implement the complete object-safe Game frame backend;
-  `Loading::finish` remains fail-closed and does not transfer into Game.
+- `Loading::finish` remains fail-closed and does not transfer into Game until
+  every required Frame pass and world asset handoff is complete.
 - API22 input compatibility and the OpenSL ES mixer-output adapter are now
   implemented in active patchers. Their ARMv7/API22 compile and physical
   acceptance remain unverified; output routing/background recovery and

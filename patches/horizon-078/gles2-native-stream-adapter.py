@@ -22,6 +22,9 @@ traits = r'''
 /// window generation and observer-relative visibility input. It deliberately
 /// has no Send/Sync bounds: implementations may own thread-affine EGL state.
 pub trait NativeTerrainStreamBackend<Mesh> {
+    /// Current native-window lifetime used to reject stale queued work.
+    fn window_generation(&self) -> WindowGeneration;
+
     fn upload_native_section(
         &mut self,
         generation: WindowGeneration,
@@ -94,6 +97,7 @@ elif "pub trait NativeLodStreamBackend<Mesh>" not in api_text:
     raise SystemExit("Native terrain trait exists but native LOD trait is missing")
 
 for marker in (
+    "fn window_generation(&self) -> WindowGeneration",
     "fn set_native_world_layout(",
     "fn native_lod_detail_revision(&self) -> u64",
     "fn native_lod_detail_columns(&self) -> Vec<(i32, i32)>",
@@ -103,6 +107,10 @@ for marker in (
 
 impls = r'''
 impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh> for Runtime {
+    fn window_generation(&self) -> WindowGeneration {
+        Runtime::window_generation(self)
+    }
+
     fn upload_native_section(
         &mut self,
         generation: WindowGeneration,

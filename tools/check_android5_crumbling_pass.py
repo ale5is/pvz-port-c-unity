@@ -187,7 +187,7 @@ ordered(BUILD, (
     "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
 ), "opaque crumbling before shadow and water-mask batches")
 ordered(BUILD, (
-    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "if has_translucent_crumbling {",
     "if !self.weather_scratch.is_empty()",

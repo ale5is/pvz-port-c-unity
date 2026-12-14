@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -77,11 +78,14 @@ public:
                                   std::size_t range_count);
     void remove_section(const std::int32_t key[3]);
     void remove_column(std::int32_t section_x, std::int32_t section_z);
+    bool set_lod_cutout(const std::int32_t* columns, std::size_t count);
+    bool set_section_lod_retiring(const std::int32_t key[3], bool retiring);
     void clear_sections();
     std::size_t section_count() const { return sections_.size(); }
     void draw_sections(const float* mvp, const double camera_position[3],
                        const float fog_color[4], const float fog_range[4],
-                       float max_section_distance, bool draw_solid, bool draw_translucent);
+                       float max_section_distance, std::uint64_t chunk_fade_ms,
+                       bool draw_solid, bool draw_translucent);
     // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
     // to zero across the full drawable while preserving the caller's GL state.
     bool clear_depth_for_hand();
@@ -118,6 +122,7 @@ private:
         Gles2TerrainBounds bounds{};
         bool has_solid_ranges = false;
         std::vector<std::pair<GLint, GLsizei>> solid_ranges;
+        Gles2LodFade::TimePoint uploaded_at{};
         Gles2LodFade::TimePoint lod_shown_at{};
         Gles2LodFade::TimePoint lod_dying_at{};
         bool lod_dying = false;
@@ -132,6 +137,7 @@ private:
         std::array<std::int32_t, 3> key;
         std::uint32_t fade_code;
         std::uint32_t fade_level;
+        float visibility;
         bool is_lod;
     };
 
@@ -154,6 +160,7 @@ private:
         GLint glint_offset_v = -1;
         GLint lod_fade_code = -1;
         GLint lod_level = -1;
+        GLint section_visibility = -1;
         GLint celestial = -1;
         GLint crumbling = -1;
         GLint crumbling_sprite = -1;
@@ -178,7 +185,14 @@ private:
                       float glint_ticks = 0.0f, GLuint atlas_override = 0,
                       int atlas_width_override = 0, int atlas_height_override = 0,
                       bool celestial = false, bool crumbling = false,
-                      const float crumbling_sprite_size[2] = nullptr);
+                      const float crumbling_sprite_size[2] = nullptr,
+                      float section_visibility = 1.0f);
+    void draw_section_range(GLuint program, const UniformLocations& uniforms,
+                            GLuint buffer, GLint first, GLsizei count, const float* mvp,
+                            const float section_origin[3], const float camera_position[3],
+                            const float fog_color[4], const float fog_range[4],
+                            std::uint32_t lod_fade_code, std::uint32_t lod_level,
+                            float section_visibility);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
@@ -212,6 +226,7 @@ private:
     GLsizei translucent_count_ = 0;
     std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_;
     std::map<std::array<std::int32_t, 3>, SectionBuffers> lods_;
+    std::set<std::pair<std::int32_t, std::int32_t>> lod_cutout_;
     // Capacity is retained across frames to avoid repeated visible-list heap churn.
     std::vector<VisibleSection> visible_scratch_;
     std::size_t resident_bytes_ = 0;

@@ -345,6 +345,7 @@ varying mediump float v_distance;
 
 uniform float u_lod_fade_code;
 uniform float u_lod_level;
+uniform float u_section_visibility;
 varying mediump vec3 v_local;
 #ifdef PAVO_NO_STANDARD_DERIVATIVES
 bool lod_faded() { return false; }
@@ -423,6 +424,7 @@ void main() {
     float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
     float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
+    color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -521,6 +523,7 @@ varying mediump vec2 v_opaque;
 varying mediump vec2 v_glint_uv;
 varying mediump float v_distance;
 uniform float u_nether_lighting;
+uniform float u_section_visibility;
 
 float entity_directional_light(vec3 normal) {
     // Match Horizon's shipped entity.wgsl / light.glsl exactly: Nether
@@ -631,6 +634,7 @@ void main() {
     float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
     float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
+    color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -856,6 +860,7 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->glint_offset_v = glGetUniformLocation(program, "u_glint_offset_v");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
+    uniforms->section_visibility = glGetUniformLocation(program, "u_section_visibility");
     uniforms->celestial = glGetUniformLocation(program, "u_celestial");
     uniforms->crumbling = glGetUniformLocation(program, "u_crumbling");
     uniforms->crumbling_sprite = glGetUniformLocation(program, "u_crumbling_sprite");
@@ -1390,6 +1395,7 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
 
     SectionBuffers replacement;
     replacement.byte_size = replacement_bytes;
+    replacement.uploaded_at = Gles2LodFade::Clock::now();
     replacement.center_y = gles2_terrain_mesh_center_y(
         solid, solid_count, translucent, translucent_count, 8.0f);
     replacement.bounds = gles2_terrain_mesh_bounds(
@@ -1600,6 +1606,45 @@ void Gles2TerrainRenderer::remove_section(const std::int32_t key[3]) {
     sections_.erase(it);
 }
 
+bool Gles2TerrainRenderer::set_lod_cutout(const std::int32_t* columns, std::size_t count) {
+    if (!check_owner_thread("set_lod_cutout")) return false;
+    if (count && !columns) {
+        std::snprintf(error_, sizeof(error_), "LOD cutout columns require x/z pairs");
+        return false;
+    }
+    std::set<std::pair<std::int32_t, std::int32_t>> replacement;
+    try {
+        for (std::size_t i = 0; i < count; ++i) replacement.emplace(columns[i * 2], columns[i * 2 + 1]);
+    } catch (const std::bad_alloc&) {
+        std::snprintf(error_, sizeof(error_), "Not enough memory to retain LOD cutout columns");
+        return false;
+    } catch (const std::length_error&) {
+        std::snprintf(error_, sizeof(error_), "LOD cutout column set exceeds its allocation limit");
+        return false;
+    }
+    lod_cutout_.swap(replacement);
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2TerrainRenderer::set_section_lod_retiring(const std::int32_t key[3], bool retiring) {
+    if (!check_owner_thread("set_section_lod_retiring")) return false;
+    if (!key) {
+        std::snprintf(error_, sizeof(error_), "Retiring section key is required");
+        return false;
+    }
+    const std::array<std::int32_t, 3> section_key{{key[0], key[1], key[2]}};
+    const auto it = sections_.find(section_key);
+    if (it == sections_.end()) {
+        std::snprintf(error_, sizeof(error_), "Cannot retire a nonresident GLES2 section");
+        return false;
+    }
+    it->second.lod_dying = retiring;
+    it->second.lod_dying_at = retiring ? Gles2LodFade::Clock::now() : Gles2LodFade::TimePoint{};
+    error_[0] = '\0';
+    return true;
+}
+
 void Gles2TerrainRenderer::remove_column(std::int32_t section_x, std::int32_t section_z) {
     if (!check_owner_thread("remove_column")) return;
     for (auto it = sections_.begin(); it != sections_.end();) {
@@ -1616,6 +1661,7 @@ void Gles2TerrainRenderer::remove_column(std::int32_t section_x, std::int32_t se
 
 void Gles2TerrainRenderer::clear_sections() {
     if (!check_owner_thread("clear_sections")) return;
+    lod_cutout_.clear();
     for (auto& entry : sections_) {
         if (entry.second.solid_vbo) glDeleteBuffers(1, &entry.second.solid_vbo);
         if (entry.second.translucent_vbo) glDeleteBuffers(1, &entry.second.translucent_vbo);
@@ -1627,7 +1673,8 @@ void Gles2TerrainRenderer::clear_sections() {
 
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
-                                         float max_section_distance, bool draw_solid, bool draw_translucent) {
+                                         float max_section_distance, std::uint64_t chunk_fade_ms,
+                                         bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
     for (int stale_error = 0; stale_error < 16; ++stale_error) {
@@ -1685,6 +1732,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     constexpr double kSectionSize = 16.0;
     const float relative_camera[3] = {0.0f, 0.0f, 0.0f};
     for (const auto& entry : sections_) {
+        if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;
         // Keep world coordinates in double until after subtracting the f64 Frame camera.
         const double world_origin[3] = {
             static_cast<double>(entry.first[0]) * kSectionSize,
@@ -1703,11 +1751,20 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
             return;
         }
         if (!gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)) continue;
+        float visibility = 1.0f;
+        if (chunk_fade_ms > 0) {
+            const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                lod_now - entry.second.uploaded_at).count();
+            visibility = static_cast<float>(std::clamp(
+                static_cast<double>(elapsed_ms) / static_cast<double>(chunk_fade_ms), 0.0, 1.0));
+        }
         // Store camera-relative origins for clip-space draws; shader fog distance
         // is the length of the same camera-relative vertex position.
+        const std::uint32_t fade_code = entry.second.lod_dying
+            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;
         visible.push_back({distance_squared, &entry.second,
                            {relative_origin[0], relative_origin[1], relative_origin[2]},
-                           entry.first, 0u, 0u, false});
+                           entry.first, fade_code, 0u, visibility, false});
     }
 
     // Horizon TileKey is {x, z, level}; its world origin is
@@ -1736,7 +1793,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
                 static_cast<std::uint8_t>(entry.first[2]), lod_now);
         visible.push_back({distance_squared, &entry.second,
                            {relative_origin[0], relative_origin[1], relative_origin[2]},
-                           entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2]), true});
+                           entry.first, fade_code, static_cast<std::uint32_t>(entry.first[2]), 1.0f, true});
     }
 
     // Draw coarse LOD first, finer LOD next, and near sections last. This
@@ -1772,16 +1829,16 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         for (const auto& section : visible) {
             if (section.buffers->has_solid_ranges) {
                 for (const auto& range : section.buffers->solid_ranges) {
-                    draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                                      range.first, range.second, mvp, section.origin,
-                                      relative_camera, fog_color, fog_range,
-                                      section.fade_code, section.fade_level);
+                    draw_section_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
+                                       range.first, range.second, mvp, section.origin,
+                                       relative_camera, fog_color, fog_range,
+                                       section.fade_code, section.fade_level, section.visibility);
                 }
             } else {
-                draw_buffer_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                                  0, section.buffers->solid_count, mvp, section.origin,
-                                  relative_camera, fog_color, fog_range,
-                                  section.fade_code, section.fade_level);
+                draw_section_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
+                                   0, section.buffers->solid_count, mvp, section.origin,
+                                   relative_camera, fog_color, fog_range,
+                                   section.fade_code, section.fade_level, section.visibility);
             }
         }
     }
@@ -1798,11 +1855,11 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         for (const auto& section : visible) {
-            draw_buffer_range(translucent_program_, translucent_uniforms_,
-                              section.buffers->translucent_vbo, 0,
-                              section.buffers->translucent_count, mvp, section.origin,
-                              relative_camera, fog_color, fog_range,
-                              section.fade_code, section.fade_level);
+            draw_section_range(translucent_program_, translucent_uniforms_,
+                               section.buffers->translucent_vbo, 0,
+                               section.buffers->translucent_count, mvp, section.origin,
+                               relative_camera, fog_color, fog_range,
+                               section.fade_code, section.fade_level, section.visibility);
         }
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
@@ -1853,7 +1910,8 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              float glint_alpha, float glint_ticks,
                                              GLuint atlas_override, int atlas_width_override,
                                              int atlas_height_override, bool celestial,
-                                             bool crumbling, const float crumbling_sprite_size[2]) {
+                                             bool crumbling, const float crumbling_sprite_size[2],
+                                             float section_visibility) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1863,6 +1921,9 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.fog_range >= 0) glUniform4fv(uniforms.fog_range, 1, fog_range);
     if (uniforms.lod_fade_code >= 0) glUniform1f(uniforms.lod_fade_code, static_cast<float>(lod_fade_code));
     if (uniforms.lod_level >= 0) glUniform1f(uniforms.lod_level, static_cast<float>(lod_level));
+    if (uniforms.section_visibility >= 0) {
+        glUniform1f(uniforms.section_visibility, std::clamp(section_visibility, 0.0f, 1.0f));
+    }
     const int draw_atlas_width = atlas_width_override > 0 ? atlas_width_override : atlas_width_;
     const int draw_atlas_height = atlas_height_override > 0 ? atlas_height_override : atlas_height_;
     if (uniforms.atlas_size >= 0) glUniform2f(uniforms.atlas_size,
@@ -1938,6 +1999,17 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     glDrawArrays(GL_TRIANGLES, first, count);
     for (GLuint index = 0; index <= 7; ++index) glDisableVertexAttribArray(index);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void Gles2TerrainRenderer::draw_section_range(
+    GLuint program, const UniformLocations& uniforms, GLuint buffer, GLint first, GLsizei count,
+    const float* mvp, const float section_origin[3], const float camera_position[3],
+    const float fog_color[4], const float fog_range[4], std::uint32_t lod_fade_code,
+    std::uint32_t lod_level, float section_visibility) {
+    draw_buffer_range(program, uniforms, buffer, first, count, mvp, section_origin,
+                      camera_position, fog_color, fog_range, lod_fade_code, lod_level,
+                      false, false, 0, 0, 0.0f, 0.0f, 0, 0, 0, false, false,
+                      nullptr, section_visibility);
 }
 
 bool Gles2TerrainRenderer::draw_entity_batch(

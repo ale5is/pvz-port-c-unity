@@ -2,6 +2,14 @@
 
 Status: **partial; Game's section-upload policy is extracted, but the native Runtime is not connected to Game**. This audit describes concrete type and call-contract mismatches found in the current patch set; it does not claim a working GLES2 Game renderer.
 
+## Explicitly not done
+
+- The complete Frame v1 camera/projection decoder and canonical shared view construction are not connected to the live Game frame. The current Runtime still receives some camera/projection inputs from its caller.
+- The full vanilla pass graph is not implemented: lightning, water/underwater, complete entity and hand material parity, world border, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear.
+- The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
+- No Rust/C++ compilation, ARMv7/API-22 library build, APK packaging, or Android 5.1 Mali-450 device validation has been performed.
+- The current static checks validate generated source contracts and patcher fixtures only; they do not prove a working renderer or runtime compatibility on hardware.
+
 ## Existing abstraction is not yet an adapter for Runtime
 
 The renderer extraction work has a useful backend-neutral shape:
@@ -149,6 +157,18 @@ CPU data without stale-name reuse.
 7. Implement the complete Frame pass graph and the event-thread Loading-to-Game handoff. Keep the existing fail-closed guard until all of these are real.
 8. Run static checks during development; only after all source work is complete, perform one final build and validate gameplay on the actual Android 5.1 Mali-450 TV.
 
+### Limited ARMv7 compile probe (2026-12-14)
+
+The diagnostic workflow now exposes a separately gated, user-authorized
+`build_armv7_library` dispatch input. When selected after the full static gate,
+it cross-compiles only the `horizon-android` ARMv7/API-22 `cdylib` with the
+OpenSL ES audio feature. This is an early compile probe for the generated Rust,
+C++ and linker integration; it is not the final application build, does not
+package an APK, and does not authorize removing the Loading-to-Game guard.
+The final playable build and Android 5.1/Mali-450 acceptance remain later
+milestones after the unsupported Frame passes and world-resource handoff are
+implemented.
+
 ## Frame v1 camera, projection and distance are not yet canonical in GLES2
 
 The wire schema already carries the complete camera/projection inputs:
@@ -207,7 +227,11 @@ Gamma and fullbright remain renderer configuration rather than Frame v1
 fields; keep them in an explicit typed backend render-settings value. They
 must not be guessed from the camera/frame payload.
 
-## Live Game still has WGPU-only call sites outside the Frame submission
+## Historical Game WGPU call-site inventory (2026-12-13)
+
+The table below records the pre-adapter state used to drive the migration. Its
+status is superseded by the 2026-12-14 workflow reconciliation at the end of
+this document.
 
 The pinned `game.rs` contains a concrete dependency inventory that must be migrated before `Game.renderer` can become a GLES2 Runtime or a trait object. These are not hypothetical consumers:
 
@@ -243,7 +267,7 @@ The native shader now computes clip coordinates from `world_position - u_camera_
 
 The GLES2 native renderer workflow completed successfully on commit `232358f688549197c927e32e99c6e7dc38df8b17`, including the C++ Android NDK compile, embedded GLSL ES 1.00 shader compile and static ABI/texture/LOD checks. This verifies the native renderer source change; it does not compile the full Horizon Rust Game integration or validate a device frame.
 
-## Explicitly not done
+## Historical status (2026-12-13)
 
 - No GLES2 implementation of the complete object-safe `GameRendererBackend` Frame contract.
 - The low-level native terrain/LOD adapter and bounded queue are now installed by the active patcher chain, but the object-safe Game slot still has only the WGPU implementation. Game does not yet dispatch its frame/streaming calls to the native Runtime.
@@ -255,7 +279,7 @@ The GLES2 native renderer workflow completed successfully on commit `232358f6885
 
 This document is a blocking engineering audit, not a claim of completion.
 
-## Current workflow reconciliation (2026-12-13)
+## Historical workflow reconciliation (2026-12-13)
 
 The executable patcher map is `android5-patcher-map.json`. The diagnostic
 workflow now invokes 33 unique patchers, including
@@ -293,3 +317,37 @@ Runtime-backed `GameRendererBackend` before they can be marked complete. The
 single complete Frame transaction and full pass graph remain separate required
 dependencies. Static live-renderer integration passing is not playable-game
 acceptance.
+
+## Current workflow reconciliation (2026-12-14)
+
+The active workflow now applies `renderer-game-object.py` and
+`renderer-gles2-game-backend.py`. `Game.renderer` is an object-safe
+`Option<Box<dyn GameRendererBackend>>`; `Gles2GameBackend` implements the Game
+contract over the native Runtime, `NativeTerrainStreamBackend` and
+`NativeLodStreamBackend`. The Runtime owns the bounded generation-aware LOD
+queue, including failed-mesh return, deferred column removal and cutout-column
+retirement. `game-stream-upload-drain.py` routes Game uploads through the
+fallible backend-neutral drain and preserves the failed mesh plus untouched
+tail.
+
+The Runtime's Frame v1 transaction now connects sky/background, stars,
+celestial, weather, compact clouds, outline/debug, terrain, the supported
+entity/hand subset and HUD. The cloud field decoder now reads its signed i64
+tick and i32 range exactly as encoded. The compact cloud mesh matches upstream
+fast/fancy geometry, accepts Horizon's default 128-chunk range under a
+100,000-cell bound, and uses GLES2 16-bit index batches of 16,384 quads. The
+workflow includes a range/batch arithmetic test and Rust geometry-equivalence
+tests in the generated renderer source.
+
+The live static integration gate and the Game/stream/LOD checkers pass on the
+generated API-22 source tree. These are source-contract results; the Rust
+ARMv7/API22 cross-compile and native C++/GLSL build have not been run in this
+continuation. No APK or device gameplay validation has run.
+
+`Loading::finish` remains fail-closed. The adapter is implemented but is not
+yet installed into a live Game because lightning, water/underwater, full entity
+material parity, generic particles, world border, post effects and shader-pack
+stages remain unsupported, and the world-asset transfer still needs its final
+single-owner handoff. The lifecycle checker also continues to report concrete
+WGPU fallback construction in Loading/Launcher; that fallback must remain
+isolated from the Android Game path.

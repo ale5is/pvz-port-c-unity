@@ -116,7 +116,7 @@ for marker in (
     "pending_lods: std::collections::VecDeque<PendingLodOperation>",
     "pending_lod_bytes: usize",
     "pub(crate) fn upload_queued_lods(",
-    "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn supports_cutout_columns(&self) -> bool { true }",
     "fn pending_lod_queue_accounting(&self) -> Result<usize, String>",
     "measured != self.pending_lod_bytes",
     "self.pending_lod_queue_accounting()?",
@@ -140,4 +140,4 @@ if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")
 print("PASS: Game LOD call sites target the native wrapper contract; the final backend owner is installed by the later Loading patcher.")
-print("LIMITATION: native GLES2 explicitly reports no WGPU cutout-column policy support.")
+print("PASS: Runtime advertises cutout-column support only with the matching visibility, retirement, fade and recovery implementation.")

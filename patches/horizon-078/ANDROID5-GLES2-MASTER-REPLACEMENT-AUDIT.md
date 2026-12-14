@@ -55,7 +55,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Block entities | WGPU model render path, animation, textures and lighting | GLES2 model batches for chests/signs/block entities and their animated states, using the same CPU model transforms and texture data. | Block entities render in the correct world order with animation/lighting; memory-safe retained buffers. |
 | Water / fluids | WGPU water plane/reflection and translucent terrain passes | GLES2 fluid geometry, tint, depth ordering, underwater fog and boat-water mask. Optional mirror only if a valid bounded FBO path is implemented. | Water and fluid surfaces are visible and correctly sorted; unsupported reflection path is explicit. |
 | Weather / particles | WGPU weather pipeline, rain/snow, lightning and particle vertex buffers | Vanilla rain/snow fields 42/43 now have a connected GLES2 ES 1.00 pass with exact CPU phase/UV/fog/light inputs, shared HudAtlas, pre-clear VBO preparation and bounded geometry. Generic particles and lightning remain separate pending passes. | Rain/snow source contract, phase, texel sampling, blend/depth/order, resource identity and context recovery are statically verified; particles/lightning remain fail-closed. |
-| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 cloud/celestial batches and dynamic-light uniforms/CPU lighting policy. | Correct dimension rules and frame timing; unsupported dynamic/emissive features rejected rather than omitted. |
+| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 compact cloud mesh now matches upstream fast/fancy geometry, supports Horizon's 128-chunk setting and splits ushort-indexed draws; sky/celestial passes are connected. Lightning and colored/dynamic lights remain pending. | Default cloud range fits the bounded CPU/GPU mesh budget; draw batches stay within GLES2 ushort indices; unsupported dynamic/emissive features remain rejected. |
 | Hand / held items | WGPU hand pass and hand-specific projection/depth clear | A constrained GLES2 hand/item pass consumes Frame v1 fields 54/55, uses hand FOV plus bob/view, clears reversed-Z depth with full-surface state restoration, and draws supported entity/item-glint overlays through the shared atlas. Other material/arm variants and HDR/OIT remain unsupported. | Static pass-order/ABI/state checks and ARMv7 native compile; still requires visual/reference fixtures and device validation before claiming hand parity. |
 | Outlines / debug | WGPU line buffers, selection outline, high-contrast outline and debug gizmos | GLES2 line/triangle geometry with camera-relative transforms, widths and depth rules. | Selection, high contrast and debug overlays match intended depth/order; safe buffer bounds. |
 | Screen effects / portal / post | WGPU screen quads, portal/fire/pumpkin/powder-snow, menu blur, TAA, post chains | GLES2 fullscreen quads and supported effect shaders; bounded FBO chain only for effects actually supported. | All mandatory vanilla effects work; unsupported shader-pack/TAA/post options fail clearly, not silently. |
@@ -484,13 +484,13 @@ change its description or call that APK a gameplay build.
 
 | Seam | Current code boundary | Required code change | Acceptance condition |
 |---|---|---|---|
-| Runtime as Game backend | `renderer-native-game-backend.py` installs API adapters and WGPU implementations; `renderer-game-object.py` changes Game to an object-safe owner. The GLES2 Runtime is not yet a proven implementation of the complete `GameRendererBackend`. | Implement the full object-safe Game trait for Runtime, including frame, resize, suspend/recreate/release, screenshot/metrics/query/feature, HUD, terrain, LOD and capability methods. Return explicit errors for unsupported features. | Game can own one Runtime from Loading handoff; Android Game path contains no concrete WGPU renderer access. WGPU implementation remains selected on desktop. |
+| Runtime as Game backend | `renderer-game-object.py` gives Game an object-safe owner. `renderer-gles2-game-backend.py` installs `Gles2GameBackend` over the native frame, terrain and LOD contracts, including settings, frustum, visible block entities and neutral metrics. | Finish the remaining Frame passes and transfer world assets into the existing Runtime during Loading handoff. Keep unsupported features explicit until their GLES2 implementation is complete. | Game can own one Runtime from Loading handoff; Android Game path contains no concrete WGPU renderer access. WGPU implementation remains selected on desktop. |
 | Loading-to-Game transfer | `renderer-loading-gles2.py` creates and uses GLES2 for Loading HUD, but its postconditions still name the missing complete native Frame pass graph and event-thread handoff. | Move the same Runtime handle/owner into Game; do not create a second EGL context or move it through the Loading worker. Make transfer single-use and generation-checked. | A single EGL owner identity and generation are observable before and after handoff; no worker owns EGL/GL. |
 | Complete live frame | `gles2-native-build.py::render_terrain_and_hud` is a partial transaction with fail-closed checks. | Replace the partial function with a staged frame transaction: validate all capabilities first; prepare CPU frame resources; clear; render all ordered world passes; draw HUD; present once; report frame result. No early clear before capability validation. | A real captured Game Frame exercises every non-empty pass and returns success only after present; any unsupported field returns an error before touching the current backbuffer. |
-| Game state services | Pinned Game code still consumes WGPU renderer services directly (shader pack, screenshots, diagnostics, query/capability/metrics, surface state and resource rebuild). | Migrate every callsite to the backend API and inventory it with a checker. Do not replace services with fake defaults. | Checker finds no Android-path direct WGPU access; service behavior is either implemented or capability-gated. |
+| Game state services | Game frame, terrain, LOD, settings, frustum, visible block entities and metrics callsites now route through the backend API. Loading/Launcher still retain WGPU fallback construction, while shader packs, screenshots and some diagnostics remain explicit optional capabilities. | Complete the remaining service capability behavior and the single-owner Loading-to-Game transfer. Do not replace unsupported services with fake success. | Checker finds no Android Game-path direct WGPU access; remaining Loading/Launcher WGPU construction is isolated to the fallback path. |
 | Frame data bridge | `renderer-frame-inputs.py` and `gles2-native-build.py` currently cover only a subset of full Frame data. | Add explicit native CPU-side representations for all Frame groups in §8.2; validate lengths, finite floats, enum/range values, index counts and ownership before crossing FFI. | ABI contract tests round-trip every field group and reject malformed pointers/counts. |
-| Section fade / cave visibility | Guards are in `gles2-native-build.py`; C++ bridge currently lacks section age/visibility inputs. | Add first-upload timestamps keyed by section identity, preserve timestamps across remesh, reset on eviction/world generation, compute fade from Frame duration, pass visibility per section to shader. Separately port upstream cave graph and worker-safe change propagation. | Golden CPU tests match upstream visibility/fade values; stale generations cannot revive old visibility. Until then retain both guards. |
-| Entity and effects path | `entity_batch.rs` upstream groups ten ordered materials; native terrain renderer is not an entity renderer. | Add dedicated GLES2 entity/effect renderer(s) with separate retained buffers, material grouping, texture/overlay mapping, depth/blend/cull state restoration and per-pass caps. Include block entities, particles, weather, clouds, lightning, hand and outlines. | Per-material ordering tests plus image comparisons against WGPU reference frames for each pass family. |
+| Section fade / cave visibility | Frame v1 `chunk_fade` is decoded and passed to opaque and translucent terrain draws; the bounded LOD queue retains cutout columns through its matching fade/release path. The upstream cave visibility graph is still absent. | Port the upstream cave graph and worker-safe change propagation; retain the existing section/LOD fade and generation checks. | Golden CPU tests match upstream visibility/fade values; stale generations cannot revive old visibility. |
+| Entity and effects path | Native GLES2 now connects the terrain/entity subset, weather, compact clouds, sky/celestial, outline/debug, hand subset and HUD passes. Lightning, full entity material parity, generic particles, world border and post effects remain incomplete. | Add the remaining dedicated GLES2 effect passes with retained buffers, material grouping, texture/overlay mapping, depth/blend/cull state restoration and per-pass caps. | Per-material ordering tests plus image comparisons against WGPU reference frames for each pass family. |
 | Atlas/lightmap/HUD | HUD prototype and adapters exist; Game must supply live batches and atlas updates through Runtime. | Unify the HUD/atlas transaction with Game backend ownership; ensure texture updates and GL object creation happen only on owner thread; retain CPU source for context recreation. | Loading and live Game HUD share one context generation; animation time and incremental glyph/atlas patches survive resize/recovery. |
 | Memory / 1 GB target | Streaming and queue contracts exist, but full GPU residency and frame scratch are not yet proven against 1 GB system memory. | Enforce explicit CPU/GPU byte budgets, bounded queue counts, maximum section and atlas sizes, evict-before-allocate, reuse scratch and avoid duplicate full mesh copies. | Stress test records peak RSS/GPU allocation under world travel and repeated context loss; allocation failure preserves old world and recovers without OOM. |
 | Shader-pack compatibility | Frame includes pack inputs/spans, but native GLES2 has no equivalent full shader-pack pipeline. | Declare GLES2 pack capability matrix; do not pretend WGPU packs can run unchanged. Provide deterministic user-facing unsupported-pack behavior or a separately specified ES2 pack path. | Each pack feature is either validated on GLES2 or rejected before rendering; no silent shader substitution. |
@@ -6609,3 +6609,46 @@ stars revision. The API-22 full source integration job now runs on pushes to
 `run_validation=true`, so the Game helper Cargo tests will be checked on the
 next push. No Rust Android target build, APK packaging or device test was
 performed.
+
+## 95. Current Game adapter and full-range cloud integration (2026-12-14)
+
+This section supersedes the cloud/adapter status in §94. The diagnostic
+patcher chain now installs `Gles2GameBackend` as the object-safe
+`GameRendererBackend` implementation. Runtime has concrete
+`NativeTerrainStreamBackend` and `NativeLodStreamBackend` implementations; the
+LOD adapter forwards the bounded queue, deferred removals, cutout-column
+residency and fade/release behavior. Game's upload drain preserves rejected
+mesh ownership and the untouched queue tail. This adapter exists in source,
+but `Loading::finish` still does not transfer it into a live Game.
+
+The cloud pass is now connected to Frame v1 field 47. Its decoder reads the
+wire-format signed i64 tick and i32 range, validates the full 0..=128 Horizon
+setting range, and rejects malformed dimensions and non-finite uniforms before
+the frame clear. A compact `clouds::Gles2Mesh` mirrors upstream fast/fancy
+geometry while storing only position and face shade. It counts emitted quads,
+checks the 100,000-cell bound and uses fallible allocation before generating
+vertices. The runtime no longer keeps a second expanded cloud staging vector.
+
+The native cloud renderer accepts up to 2,400,216 vertices and splits the
+geometry into 16,384-quad draws. Each batch uses local ushort indices
+0..=65,535 and advances the vertex attribute base into the shared VBO. The
+default cloud range of 128 chunks maps to radius 171 and 91,829 cells; the
+Python arithmetic test checks that count, the conservative vertex bound and
+the full/partial batch boundaries. Generated Rust tests compare compact fast
+and fancy geometry with upstream `Mesh::prepare`, preserve a tick value that
+cannot be represented exactly by f64, and reject invalid ranges/coordinates.
+
+The cloud/adapter static checks now pass: Python syntax, the Game backend
+patcher fixture, the cloud range/batch test, Game object/dispatch, terrain
+upload, stream ownership, LOD/cutout and the live-renderer integration gate.
+A separate read-only review found no remaining cloud geometry, allocation or
+ushort-index issue. These results do not include Rust test execution, ARMv7
+cross-compilation, native C++/GLSL compilation or device rendering.
+
+The live frame remains intentionally fail-closed. Lightning, water/underwater,
+complete entity material parity, generic particles, world border, post effects
+and shader-pack custom stages still need GLES2 passes. The final
+Loading-to-Game transfer must reuse the same EGL Runtime after world atlas/HUD
+assets are initialized on the event thread. Do not remove the guard or claim a
+playable Android 5 build until those passes and the single-owner handoff are
+implemented and validated.

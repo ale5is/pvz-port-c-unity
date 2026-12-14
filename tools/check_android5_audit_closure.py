@@ -713,6 +713,26 @@ def check_patcher_map() -> tuple[int, int]:
         if status in {"deferred-required", "deferred-optional"} and (filename in actual_order or f"patches/horizon-078/{filename}" in svc_workflow):
             fail(f"deferred patcher {filename} is already invoked; update its workflow status")
 
+    validation_tools = data.get("validation_tools", [])
+    validation_files = [item.get("file") for item in validation_tools]
+    if len(validation_files) != len(set(validation_files)):
+        fail("duplicate validation tool inventory entries")
+    for item in validation_tools:
+        filename = item.get("file")
+        dependency = item.get("runs_after")
+        if not filename or not (ROOT / "tools" / filename).is_file():
+            fail(f"validation tool is missing: {filename}")
+        if not item.get("purpose"):
+            fail(f"validation tool {filename} has no purpose")
+        if dependency not in file_set or dependency not in actual_order:
+            fail(f"validation tool {filename} has an unresolved patcher prerequisite: {dependency}")
+        patcher_call = f"python3 patches/horizon-078/{dependency}"
+        validator_call = f"python3 tools/{filename}"
+        if patcher_call not in workflow or validator_call not in workflow:
+            fail(f"validation tool {filename} is not invoked with its prerequisite in the diagnostic workflow")
+        if workflow.find(validator_call) < workflow.find(patcher_call):
+            fail(f"validation tool {filename} runs before its patcher prerequisite {dependency}")
+
     # Check dependency cycles for the complete patcher graph.
     graph = {item["file"]: item.get("depends_on", []) for item in patchers}
     visiting: set[str] = set()
@@ -783,23 +803,27 @@ def main() -> None:
     except (OSError, RuntimeError) as exc:
         fail(f"upstream vendor identity is not verified: {exc}")
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    manual_armv7_gate = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
-    push_armv7_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
+    validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
+    armv7_build_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library"
+    armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
-    if manual_armv7_gate not in workflow or push_armv7_gate in workflow or "[armv7-validation]" in workflow:
-        fail("ARMv7/API-22 full-source compilation must remain explicit workflow_dispatch validation until the live GLES2 Game renderer is complete")
+    if validation_job_gate not in workflow or "[armv7-validation]" in workflow:
+        fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
+    if ("build_armv7_library:" not in workflow or workflow.count(armv7_build_gate) != 3
+            or workflow.count(armv7_build_command) != 1):
+        fail("ARMv7/API-22 library compilation must require the explicit manual build_armv7_library input")
     source_job_header = "  armv7-api22:\n"
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
     source_job = workflow.split(source_job_header, 1)[1]
-    if "name: Android 5 API-22 full source integration (STATIC ONLY; no ARMv7 build)" not in source_job:
-        fail("the manual API-22 job must identify itself as source integration, not a completed ARMv7 build")
-    forbidden_cross_build_steps = (
-        "rustup target add", "cargo build", "cargo check", "tools/android_build.py",
-        "gradle/actions/setup-gradle", "Install Android SDK and NDK", "Configure Android NDK compiler",
-    )
-    if any(marker.lower() in source_job.lower() for marker in forbidden_cross_build_steps):
-        fail("the API-22 source-integration job must not start an ARMv7/NDK/Gradle build before authorization")
+    if "name: Android 5 API-22 source integration and optional ARMv7 library build" not in source_job:
+        fail("the API-22 job must identify the native-library build as optional, not an APK or gameplay release")
+    live_gate_at = source_job.find("tools/check_android5_live_renderer_integration.py")
+    build_at = source_job.find("Build the ARMv7 API-22 Android native library (no APK)")
+    if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at:
+        fail("the optional ARMv7 library build must run only after the live-renderer source gate")
+    if "VALIDATION_MODE: static-only" not in source_job or "VALIDATION_MODE=armv7-api22-library" not in source_job:
+        fail("pushes must remain static-only while an explicitly requested library build reports its own mode")
     apk_build_markers = (
         "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
         "actions/upload-artifact", "name: Build diagnostic APK",

@@ -310,6 +310,10 @@ const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, rect) == 20);
 const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, color) == 36);
 const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, light) == 40);
 
+pub(crate) type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;
+const _: () = assert!(std::mem::size_of::<Gles2CloudVertex>() == 16);
+const _: () = assert!(std::mem::offset_of!(Gles2CloudVertex, face_index) == 12);
+
 /// Verify quad-local material identity before any frame can clear the EGL back buffer.
 /// Bits 0..15 are the overlay, 16..23 the HDR tier and bit 24 the OIT tag;
 /// bits 25..31 are reserved by the pinned Horizon vertex contract.
@@ -735,6 +739,103 @@ pub(crate) fn decode_frame_v1_optional_fogdata(field: &NativeFrameFieldViewV1, e
     let bytes = frame_v1_field_bytes(field, expected_id, 40)?;
     horizon_client_render::gles2_frame_v1::decode_optional_fogdata(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 FogData field {expected_id} decode failed: {error:?}"))
+}}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FrameV1Clouds {{
+    pub uv: [f32; 2],
+    pub camera: [f64; 3],
+    pub time: i64,
+    pub partial_tick: f64,
+    pub range: i32,
+    pub fast: bool,
+    pub color: [f32; 4],
+}}
+
+pub(crate) fn decode_frame_v1_clouds(
+    field: &NativeFrameFieldViewV1,
+    texture: &mut (u32, u32, Vec<bool>),
+) -> Result<Option<FrameV1Clouds>, String> {{
+    if field.field_id != 47 {{
+        return Err(format!("Frame v1 cloud decoder received field {{}}", field.field_id));
+    }}
+    if field.element_count == 0 {{
+        if field.payload_bytes != 0 {{
+            return Err("Frame v1 absent cloud field contains payload bytes".to_owned());
+        }}
+        texture.0 = 0;
+        texture.1 = 0;
+        texture.2.clear();
+        return Ok(None);
+    }}
+    if field.element_count != 1 || field.data.is_null() || field.payload_bytes < 88 {{
+        return Err("Frame v1 cloud field has an invalid count, pointer, or header size".to_owned());
+    }}
+    let bytes = unsafe {{ std::slice::from_raw_parts(field.data, field.payload_bytes as usize) }};
+    let read_u32 = |offset: usize| -> Result<u32, String> {{
+        let end = offset.checked_add(4).ok_or_else(|| "cloud u32 offset overflow".to_owned())?;
+        let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "cloud u32 is outside its arena".to_owned())?
+            .try_into().map_err(|_| "cloud u32 has an invalid width".to_owned())?;
+        Ok(u32::from_le_bytes(raw))
+    }};
+    let read_f32 = |offset: usize| -> Result<f32, String> {{ Ok(f32::from_bits(read_u32(offset)?)) }};
+    let read_f64 = |offset: usize| -> Result<f64, String> {{
+        let end = offset.checked_add(8).ok_or_else(|| "cloud f64 offset overflow".to_owned())?;
+        let raw: [u8; 8] = bytes.get(offset..end).ok_or_else(|| "cloud f64 is outside its arena".to_owned())?
+            .try_into().map_err(|_| "cloud f64 has an invalid width".to_owned())?;
+        Ok(f64::from_le_bytes(raw))
+    }};
+    let read_i32 = |offset: usize| -> Result<i32, String> {{
+        let end = offset.checked_add(4).ok_or_else(|| "cloud i32 offset overflow".to_owned())?;
+        let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "cloud i32 is outside its arena".to_owned())?
+            .try_into().map_err(|_| "cloud i32 has an invalid width".to_owned())?;
+        Ok(i32::from_le_bytes(raw))
+    }};
+    let read_i64 = |offset: usize| -> Result<i64, String> {{
+        let end = offset.checked_add(8).ok_or_else(|| "cloud i64 offset overflow".to_owned())?;
+        let raw: [u8; 8] = bytes.get(offset..end).ok_or_else(|| "cloud i64 is outside its arena".to_owned())?
+            .try_into().map_err(|_| "cloud i64 has an invalid width".to_owned())?;
+        Ok(i64::from_le_bytes(raw))
+    }};
+    let width = read_u32(0)?;
+    let height = read_u32(4)?;
+    let bitmap_offset = read_u32(8)? as usize;
+    let bitmap_count = read_u32(12)? as usize;
+    let expected_bitmap_count = (width as usize).checked_mul(height as usize)
+        .ok_or_else(|| "cloud bitmap dimensions overflow".to_owned())?;
+    let bitmap_end = bitmap_offset.checked_add(bitmap_count)
+        .ok_or_else(|| "cloud bitmap range overflow".to_owned())?;
+    if width == 0 || height == 0 || expected_bitmap_count != bitmap_count
+        || bitmap_count > 65_536 || bitmap_offset < 88 || bitmap_end > bytes.len()
+    {{
+        return Err("Frame v1 cloud bitmap reference is outside its bounded arena".to_owned());
+    }}
+    let bitmap = &bytes[bitmap_offset..bitmap_end];
+    if bitmap.iter().any(|value| *value > 1) {{
+        return Err("Frame v1 cloud bitmap contains a value other than zero or one".to_owned());
+    }}
+    texture.2.clear();
+    texture.2.try_reserve_exact(bitmap_count)
+        .map_err(|_| "Not enough memory to decode the Frame v1 cloud bitmap".to_owned())?;
+    texture.2.extend(bitmap.iter().map(|value| *value != 0));
+    texture.0 = width;
+    texture.1 = height;
+
+    let uv = [read_f32(16)?, read_f32(20)?];
+    let camera = [read_f64(24)?, read_f64(32)?, read_f64(40)?];
+    let time = read_i64(48)?;
+    let partial_tick = read_f64(56)?;
+    let range = read_i32(64)?;
+    let fast_value = read_u32(68)?;
+    let color = [read_f32(72)?, read_f32(76)?, read_f32(80)?, read_f32(84)?];
+    if fast_value > 1 || range < 0 || range > 128 || range.checked_mul(16).is_none()
+        || uv.iter().any(|value| !value.is_finite())
+        || camera.iter().any(|value| !value.is_finite())
+        || !partial_tick.is_finite() || color.iter().any(|value| !value.is_finite())
+    {{
+        return Err("Frame v1 cloud uniforms contain non-finite or invalid values".to_owned());
+    }}
+    Ok(Some(FrameV1Clouds {{ uv, camera, time, partial_tick, range, fast: fast_value != 0, color }}))
 }}
 
 pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
@@ -1366,6 +1467,65 @@ mod weather_vertex_tests {
         assert!(output.is_empty());
     }
 }
+
+#[cfg(test)]
+mod cloud_frame_v1_tests {
+    use super::*;
+
+    fn payload(time: i64, range: i32) -> Vec<u8> {
+        let mut bytes = vec![0u8; 92];
+        bytes[0..4].copy_from_slice(&2u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&88u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&4u32.to_le_bytes());
+        bytes[16..20].copy_from_slice(&0.25f32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&0.75f32.to_le_bytes());
+        for (index, value) in [1.0f64, 2.0, 3.0].into_iter().enumerate() {
+            bytes[24 + index * 8..32 + index * 8].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[48..56].copy_from_slice(&time.to_le_bytes());
+        bytes[56..64].copy_from_slice(&0.5f64.to_le_bytes());
+        bytes[64..68].copy_from_slice(&range.to_le_bytes());
+        bytes[68..72].copy_from_slice(&0u32.to_le_bytes());
+        for (index, value) in [0.8f32, 0.9, 1.0, 0.75].into_iter().enumerate() {
+            bytes[72 + index * 4..76 + index * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[88..92].copy_from_slice(&[1, 0, 1, 1]);
+        bytes
+    }
+
+    fn field(bytes: &[u8]) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: 47, value_type: 0, element_count: 1,
+            element_stride: 88, element_type: 0, payload_bytes: bytes.len() as u32,
+            data: bytes.as_ptr(),
+        }
+    }
+
+    #[test]
+    fn cloud_decoder_preserves_signed_i64_time_and_i32_range_from_the_wire() {
+        // This tick value cannot be represented exactly by f64.
+        let time = -9_007_199_254_740_993i64;
+        let bytes = payload(time, 8);
+        let mut texture = (0, 0, Vec::new());
+        let decoded = decode_frame_v1_clouds(&field(&bytes), &mut texture).unwrap().unwrap();
+        assert_eq!(decoded.time, time);
+        assert_eq!(decoded.range, 8i32);
+        assert_eq!(decoded.partial_tick, 0.5);
+        assert_eq!(texture, (2, 2, vec![true, false, true, true]));
+    }
+
+    #[test]
+    fn cloud_decoder_rejects_negative_overflowing_and_out_of_settings_ranges_before_mesh_work() {
+        let mut texture = (0, 0, Vec::new());
+        let negative = payload(42, -1);
+        assert!(decode_frame_v1_clouds(&field(&negative), &mut texture).is_err());
+        let overflow = payload(42, i32::MAX);
+        assert!(decode_frame_v1_clouds(&field(&overflow), &mut texture).is_err());
+        let unsupported = payload(42, 129);
+        assert!(decode_frame_v1_clouds(&field(&unsupported), &mut texture).is_err());
+    }
+}
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, layer) == 16);
@@ -1459,6 +1619,7 @@ unsafe extern "C" {
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
+        chunk_fade_ms: u64,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;
     fn pavo_gles2_initialize_lines(handle: *mut c_void) -> i32;
@@ -1493,6 +1654,13 @@ unsafe extern "C" {
     ) -> i32;
     fn pavo_gles2_draw_weather(
         handle: *mut c_void, mvp: *const f32, fog_color: *const f32, fog_range: *const f32,
+    ) -> i32;
+    fn pavo_gles2_prepare_clouds(
+        handle: *mut c_void, vertices: *const Gles2CloudVertex, vertex_count: usize,
+    ) -> i32;
+    fn pavo_gles2_draw_clouds(
+        handle: *mut c_void, mvp: *const f32, offset: *const f32, colors: *const f32,
+        white_uv: *const f32, cloud_fog_end: f32,
     ) -> i32;
     fn pavo_gles2_hud_initialize(
         handle: *mut c_void, atlas_rgba: *const u8, atlas_width: i32, atlas_height: i32,
@@ -1750,13 +1918,15 @@ impl Backend {
     pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
+        chunk_fade_ms: u64,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
-                fog_range.as_ptr(), max_section_distance, i32::from(draw_solid),
+                fog_range.as_ptr(), max_section_distance, chunk_fade_ms,
+                i32::from(draw_solid),
                 i32::from(draw_translucent),
             )
         };
@@ -1874,6 +2044,26 @@ impl Backend {
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe { pavo_gles2_draw_weather(handle, mvp.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn prepare_clouds(&mut self, vertices: &[Gles2CloudVertex]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_prepare_clouds(handle, vertices.as_ptr(), vertices.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_clouds(
+        &mut self, mvp: &[f32; 16], offset: &[f32; 4], colors: &[[f32; 4]; 4],
+        white_uv: &[f32; 2], cloud_fog_end: f32,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_clouds(
+                handle, mvp.as_ptr(), offset.as_ptr(), colors.as_ptr().cast::<f32>(),
+                white_uv.as_ptr(), cloud_fog_end,
+            )
+        };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
@@ -2142,6 +2332,8 @@ struct CachedSection {
     translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
     ranges: Vec<u32>,
     sprite_layers: Vec<u16>,
+    block_entities: Vec<([i32; 3], u32)>,
+    uploaded_at: std::time::Instant,
 }
 
 struct CachedLod {
@@ -2244,11 +2436,14 @@ fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
     )
 }
 
-fn section_recovery_size(solid: usize, translucent: usize, ranges: usize, sprite_layers: usize) -> Option<usize> {
+fn section_recovery_size(
+    solid: usize, translucent: usize, ranges: usize, sprite_layers: usize, block_entities: usize,
+) -> Option<usize> {
     solid.checked_add(translucent)?
         .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
         .checked_add(ranges.checked_mul(std::mem::size_of::<u32>())?)?
-        .checked_add(sprite_layers.checked_mul(std::mem::size_of::<u16>())?)
+        .checked_add(sprite_layers.checked_mul(std::mem::size_of::<u16>())?)?
+        .checked_add(block_entities.checked_mul(std::mem::size_of::<([i32; 3], u32)>())?)
 }
 
 fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
@@ -2256,6 +2451,7 @@ fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
     section_recovery_size(
         section.solid.capacity(), section.translucent.capacity(),
         section.ranges.capacity(), section.sprite_layers.capacity(),
+        section.block_entities.capacity(),
     )
 }
 
@@ -2283,6 +2479,8 @@ mod terrain_recovery_cache_tests {
             translucent: Vec::with_capacity(9),
             ranges: Vec::with_capacity(5),
             sprite_layers: Vec::with_capacity(7),
+            block_entities: Vec::with_capacity(2),
+            uploaded_at: std::time::Instant::now(),
         };
         assert_eq!(
             section_recovery_bytes(&section),
@@ -2291,6 +2489,7 @@ mod terrain_recovery_cache_tests {
                 section.translucent.capacity(),
                 section.ranges.capacity(),
                 section.sprite_layers.capacity(),
+                section.block_entities.capacity(),
             ),
         );
         assert_eq!(section.solid.len(), 0);
@@ -2314,10 +2513,11 @@ mod terrain_recovery_cache_tests {
 
     #[test]
     fn terrain_recovery_size_rejects_integer_overflow() {
-        assert!(section_recovery_size(usize::MAX, 1, 0, 0).is_none());
+        assert!(section_recovery_size(usize::MAX, 1, 0, 0, 0).is_none());
         assert!(lod_recovery_size(usize::MAX, 1, 0).is_none());
-        assert!(section_recovery_size(0, 0, usize::MAX, 0).is_none());
-        assert!(section_recovery_size(0, 0, 0, usize::MAX).is_none());
+        assert!(section_recovery_size(0, 0, usize::MAX, 0, 0).is_none());
+        assert!(section_recovery_size(0, 0, 0, usize::MAX, 0).is_none());
+        assert!(section_recovery_size(0, 0, 0, 0, usize::MAX).is_none());
     }
 }
 
@@ -2353,6 +2553,9 @@ pub(crate) struct Runtime {
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Frame v1 weather quads, CPU-animated before the EGL back buffer is cleared.
     weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
+    /// Compact cached cloud geometry; no duplicate generic Vertex staging allocation.
+    cloud_mesh: horizon_client_render::clouds::Gles2Mesh,
+    cloud_texture: (u32, u32, Vec<bool>),
     /// Cached camera-centered End sky mesh; only atlas UV changes rebuild it.
     end_sky_cache: Option<([f32; 4], Vec<super::gles2_native::Gles2EntityVertex>)>,
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
@@ -2379,7 +2582,10 @@ impl Runtime {
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(), end_sky_cache: None,
+            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_texture: (0, 0, Vec::new()),
+            end_sky_cache: None,
             recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
             detail_min_y: 0, detail_sections: 0,
@@ -2570,6 +2776,8 @@ impl Runtime {
         self.initialized = false;
         self.hud_ready = false;
         self.hud_animation_states.clear();
+        self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
+        self.cloud_texture = (0, 0, Vec::new());
         if let Some(assets) = self.cached_assets.as_ref() {
             let restore = (|| -> Result<(), String> {
                 self.renderer.initialize(
@@ -2658,6 +2866,8 @@ impl Runtime {
             animated_layers: std::collections::HashMap::new(),
         };
         self.ensure_context_current()?;
+        self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
+        self.cloud_texture = (0, 0, Vec::new());
         self.renderer.initialize(generation, sprite_pixels, layers, sprite_size,
             lightmap, lightmap_width, lightmap_height, uv_steps)?;
         self.cached_assets = Some(cached_assets);
@@ -2769,11 +2979,38 @@ impl Runtime {
         layers
     }
 
+    /// Block entities whose owning section has crossed vanilla's 0.3 fade-in
+    /// visibility threshold. The iterator borrows retained CPU metadata.
+    pub(crate) fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        let fade_ms = (f64::from(fade_seconds) * 1000.0).floor().max(0.0) as u64;
+        let now = std::time::Instant::now();
+        Box::new(
+            self.cached_sections
+                .values()
+                .filter(move |section| {
+                    let elapsed_ms = now
+                        .saturating_duration_since(section.uploaded_at)
+                        .as_millis() as u64;
+                    let visibility = if elapsed_ms >= fade_ms {
+                        1.0
+                    } else {
+                        elapsed_ms as f32 / fade_ms as f32
+                    };
+                    visibility >= 0.3
+                })
+                .flat_map(|section| section.block_entities.iter()),
+        )
+    }
+
     /// Reject oversized meshes before allocating duplicate CPU staging buffers.
     fn check_section_cache_budget(
-        &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize, sprite_layers: usize,
+        &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize,
+        sprite_layers: usize, block_entities: usize,
     ) -> Result<(), String> {
-        let replacement = section_recovery_size(solid, translucent, ranges, sprite_layers)
+        let replacement = section_recovery_size(solid, translucent, ranges, sprite_layers, block_entities)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
         let previous = match self.cached_sections.get(&key) {
             Some(section) => section_recovery_bytes(section)
@@ -2850,7 +3087,8 @@ impl Runtime {
         self.ensure_surface_attached()?;
         let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
         self.check_section_cache_budget(
-            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(), mesh.sprite_layers.len(),
+            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(),
+            mesh.sprite_layers.len(), mesh.block_entities.len(),
         )?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
@@ -2858,7 +3096,11 @@ impl Runtime {
         sprite_layers.try_reserve_exact(mesh.sprite_layers.len())
             .map_err(|_| "Not enough memory to retain section sprite-layer metadata".to_owned())?;
         sprite_layers.extend_from_slice(&mesh.sprite_layers);
-        self.upload_section(generation, key, solid, translucent, ranges, sprite_layers)
+        let mut block_entities = Vec::new();
+        block_entities.try_reserve_exact(mesh.block_entities.len())
+            .map_err(|_| "Not enough memory to retain section block-entity metadata".to_owned())?;
+        block_entities.extend_from_slice(&mesh.block_entities);
+        self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)
     }
 
     /// Upload owned CPU staging buffers and retain those same allocations for
@@ -2870,11 +3112,15 @@ impl Runtime {
         translucent: Vec<super::gles2_native::HorizonTerrainVertex>,
         ranges: Vec<u32>,
         sprite_layers: Vec<u16>,
+        block_entities: Vec<([i32; 3], u32)>,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
-        let replacement = CachedSection { solid, translucent, ranges, sprite_layers };
+        let replacement = CachedSection {
+            solid, translucent, ranges, sprite_layers, block_entities,
+            uploaded_at: std::time::Instant::now(),
+        };
         let replacement_bytes = section_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
         let previous_bytes = match self.cached_sections.get(&key) {
@@ -3062,6 +3308,7 @@ impl Runtime {
     pub(crate) fn draw_sections(
         &mut self, generation: WindowGeneration, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
+        chunk_fade_ms: u64,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {        self.ensure_window_generation(generation)?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
@@ -3077,7 +3324,8 @@ impl Runtime {
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(expired_bytes)
             .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
         self.renderer.draw_sections(
-            mvp, camera, fog_color, fog_range, max_section_distance, draw_solid, draw_translucent,
+            mvp, camera, fog_color, fog_range, max_section_distance, chunk_fade_ms,
+            draw_solid, draw_translucent,
         )?;
         self.retiring_lods.retain(|_, (_, retired_at)| {
             retired_at.elapsed() < Duration::from_millis(600)
@@ -3283,8 +3531,6 @@ impl Runtime {
             Some("the dark disc")
         } else if frame.cave_culling {
             Some("the chunk visibility graph and cave-occlusion traversal")
-        } else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0 {
-            Some("the configured per-section chunk fade-in transition")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
@@ -3312,10 +3558,8 @@ impl Runtime {
             Some("glowing entity outline/composite pass")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
-        } else if frame.clouds.is_some()
-            || !frame.lightning.bolts.is_empty() || frame.stars.is_some()
-        {
-            Some("clouds, lightning, or night-sky stars")
+        } else if !frame.lightning.bolts.is_empty() {
+            Some("lightning bolt pass")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
             Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
@@ -3363,6 +3607,8 @@ impl Runtime {
         let frame_spin_values = super::gles2_native::decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)?;
         let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
         let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
+        let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
+        let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
         let frame_hand_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(55)?, 55)?;
         let aspect = drawable_size[0] as f32 / drawable_size[1].max(1) as f32;
         if !aspect.is_finite() || aspect <= 0.0
@@ -3444,6 +3690,9 @@ impl Runtime {
         let frame_environment_fog = super::gles2_native::decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)?;
         let frame_water_fog = super::gles2_native::decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)?;
         let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
+        let frame_clouds = super::gles2_native::decode_frame_v1_clouds(
+            native_frame_fields.field(47)?, &mut self.cloud_texture,
+        )?;
         let frame_sky = super::gles2_native::decode_frame_v1_sky(native_frame_fields.field(10)?, 10)?;
         // Frame v1 fields 29–34 are the only outline/debug-line inputs. The
         // packed ARGB word in each F32X8 record is decoded as opaque bits.
@@ -3561,6 +3810,30 @@ impl Runtime {
         // This is also the exact shared entity atlas bound by gfx.rs::entity_group;
         // weather samples its environment/rain and environment/snow sprite rects.
         self.renderer.ensure_hud_initialized(hud)?;
+        // Build/upload the exact upstream cloud mesh before begin_frame. The
+        // cached Mesh only rebuilds when its camera/range/texture key changes.
+        let cloud_draw = if let Some(clouds) = frame_clouds.as_ref() {
+            let input = horizon_client_render::clouds::Input {
+                texture: &self.cloud_texture,
+                uv: clouds.uv,
+                camera: glam::DVec3::from_array(clouds.camera),
+                time: clouds.time,
+                partial_tick: clouds.partial_tick,
+                range: clouds.range,
+                fast: clouds.fast,
+                color: clouds.color,
+            };
+            let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;
+            if rebuilt {
+                if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {
+                    self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
+                    return Err(error);
+                }
+            }
+            Some((uniform, clouds.uv))
+        } else {
+            None
+        };
         if has_crumbling {
             // Convert and validate all breaking quads against the live shared
             // atlas, then copy their destroy-stage sprites before begin_frame.
@@ -3599,7 +3872,7 @@ impl Runtime {
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
-        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
@@ -3691,7 +3964,7 @@ impl Runtime {
             framebuffer_size[0] as f32, framebuffer_size[1] as f32,
             1.0, false, false, false, true,
         )?;
-        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
@@ -3727,8 +4000,14 @@ impl Runtime {
                 &native_fog_range, &frame_crumbling_sprite_size, true,
             )?;
         }
-        // gfx.rs::executeClassicTransparency: weather follows translucent terrain,
-        // translucent particles and deferred outlines; clouds are rejected above.
+        // gfx.rs::executeClassicTransparency: clouds follow translucent terrain,
+        // translucent particles and deferred outlines, then rain/snow follows clouds.
+        if let Some((uniform, white_uv)) = cloud_draw {
+            let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);
+            self.renderer.draw_clouds(
+                &native_mvp, &uniform.offset, &uniform.colors, &white_uv, cloud_fog_end,
+            )?;
+        }
         if !self.weather_scratch.is_empty() {
             self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;
         }

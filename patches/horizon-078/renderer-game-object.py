@@ -37,14 +37,38 @@ else:
         if marker not in source:
             raise SystemExit("GameRendererBackend section/layout contract is only partially installed")
 
+visible_trait = """    /// Block entities whose section has crossed the vanilla fade-in visibility threshold.
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
+
+"""
+if "fn visible_block_entities(\n        &self,\n        fade_seconds: f32," not in source:
+    source = once(source, "    fn clear_sections(", visible_trait + "    fn clear_sections(", "object-safe visible block-entity iterator")
+
 impl_anchor = """impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
         Renderer::configure_hud(self, atlas);
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
     }
 }"""
 impl_replacement = """impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
         Renderer::configure_hud(self, atlas);
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
     }
 
     fn screen_size(&self) -> [u32; 2] {
@@ -154,10 +178,129 @@ impl_replacement = """impl GameRendererBackend for Renderer {
         Renderer::lod_distance_capped(self, distance)
     }
 }"""
+impl_replacement_with_upload_wait = impl_replacement[:-1] + """
+
+    fn upload_wait(&self) -> Duration {
+        self.last_wait
+    }
+}"""
 if impl_anchor in source:
     source = once(source, impl_anchor, impl_replacement, "WGPU GameRendererBackend adapter")
-elif impl_replacement not in source:
-    raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
+elif impl_replacement not in source and impl_replacement_with_upload_wait not in source:
+    previous_impl = """impl GameRendererBackend for Renderer {
+    fn configure_hud(&mut self, atlas: &HudAtlas) {
+        Renderer::configure_hud(self, atlas);
+    }
+
+    fn screen_size(&self) -> [u32; 2] {
+        Renderer::screen_size(self)
+    }
+
+    fn display_changed(&mut self) -> bool {
+        Renderer::display_changed(self)
+    }
+
+    fn wants_water_plane(&self) -> bool {
+        Renderer::wants_water_plane(self)
+    }
+
+    fn set_pass_timing(&mut self, on: bool) {
+        Renderer::set_pass_timing(self, on);
+    }
+
+    fn native_shadow(&self) -> bool {
+        Renderer::native_shadow(self)
+    }
+
+    fn invalidate_menu_blur(&mut self) {
+        Renderer::invalidate_menu_blur(self);
+    }
+
+    fn has_cached_menu_blur(&self, radius: f32) -> bool {
+        Renderer::has_cached_menu_blur(self, radius)
+    }
+
+    fn set_detailed_gpu_timing(&mut self, enabled: bool) {
+        Renderer::set_detailed_gpu_timing(self, enabled);
+    }
+
+    fn apply_ui_settings(
+        &mut self,
+        settings: &horizon_client::settings::Settings,
+        hdr_marker: &std::path::Path,
+    ) {
+        self.gamma = settings.gamma;
+        self.fullbright = settings.extras.fullbright;
+        self.improved_transparency = settings.improved_transparency;
+        self.set_present_mode(settings.vsync, settings.horizon.present_mode);
+        self.animated_textures = settings.horizon.animated_textures
+            && !horizon_client::ui_theme::motion::game_animations_disabled();
+        self.screenshot_quality = settings.horizon.screenshot_quality;
+        self.set_mipmap_levels(settings.mipmap_levels.max(0) as u32);
+        self.set_texture_filtering(
+            settings.file.int("textureFiltering"),
+            settings.file.int("maxAnisotropyBit"),
+        );
+        self.set_world_post(
+            settings.horizon.resolution_scale as f32 / 100.0,
+            settings.horizon.fxaa,
+            settings.horizon.taa,
+            settings.horizon.upscaling.ratio(),
+        );
+        self.set_hdr(
+            settings.horizon.hdr,
+            settings.horizon.paper_white_nits() as f32,
+            settings.horizon.peak_nits() as f32,
+            settings.horizon.hdr_black_level as f32 / 100.0,
+            settings.horizon.hdr_ui_brightness as f32 / 100.0,
+            hdr_marker,
+        );
+    }
+
+    fn set_hdr_calibration(
+        &mut self,
+        calibration: Option<(u32, f32, f32)>,
+    ) {
+        Renderer::set_hdr_calibration(
+            self,
+            calibration.map(|(step, nits, band)| horizon_client::gfx::HdrCalibration {
+                step,
+                nits,
+                band,
+            }),
+        );
+    }
+
+    fn render_game_frame(
+        &mut self,
+        frame: &horizon_client_render::frame::Frame<'_>,
+        _hud: &HudBatch,
+        _atlas: &HudAtlas,
+        gamma: f32,
+        fullbright: bool,
+        _framebuffer_size: [u32; 2],
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        self.gamma = gamma;
+        self.fullbright = fullbright;
+        horizon_render_api::RenderBackend::render_frame(self, frame)
+    }
+
+    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::clear_sections(self, layout);
+        Ok(())
+    }
+
+    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        Renderer::lod_distance_capped(self, distance)
+    }
+}"""
+    if previous_impl in source:
+        source = once(source, previous_impl, impl_replacement, "WGPU GameRendererBackend visible block-entity adapter")
+    else:
+        raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
 
 # The options module is part of Game's trait-object consumer surface too. Keep
 # every framebuffer query and HDR calibration update behind GameRendererBackend.
@@ -394,4 +537,4 @@ if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?
 
 game.write_text(source, encoding="utf-8")
 options.write_text(options_source, encoding="utf-8")
-print("Game now owns an object-safe renderer slot; WGPU remains its only installed backend until GLES2 implements the complete Frame contract.")
+print("Game now owns an object-safe renderer slot; the WGPU adapter is retained and the GLES2 Runtime adapter is installed by the later backend patcher.")

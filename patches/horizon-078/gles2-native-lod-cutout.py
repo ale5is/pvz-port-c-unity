@@ -221,12 +221,12 @@ replace_once(
     "native_cpp",
     "        visible.push_back({distance_squared, &entry.second,\n"
     "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-    "                           entry.first, 0u, 0u, false});\n",
+    "                           entry.first, 0u, 0u, visibility, false});\n",
     "        const std::uint32_t fade_code = entry.second.lod_dying\n"
     "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;\n"
     "        visible.push_back({distance_squared, &entry.second,\n"
     "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-    "                           entry.first, fade_code, 0u, false});\n",
+    "                           entry.first, fade_code, 0u, visibility, false});\n",
     "fade retiring near sections",
 )
 

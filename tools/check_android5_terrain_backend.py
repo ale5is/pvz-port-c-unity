@@ -49,14 +49,10 @@ camera_scope = """        let (far_distance, far_reduced) = self.far_terrain_cho
 if m.count(camera_scope) != 1:
     raise SystemExit("FAIL: resolved camera position must be declared in the terrain streaming upload scope")
 for marker in (
-    "renderer.upload_section(key, &mesh, eye_in_section)",
-    "let mut remaining_uploads = uploads.into_iter();",
-    "let mut uploaded = Vec::new();",
-    "self.streaming.free(uploaded);",
-    "self.pending_uploads.push((key, mesh));",
-    "self.pending_uploads.extend(remaining_uploads);",
-    "uploaded.push((key, mesh));",
-    "pending.push((key, mesh));",
+    "stream_upload::drain(",
+    "renderer.upload_section(key, mesh, eye_in_section)",
+    "self.streaming.free(outcome.free);",
+    "if let Some(error) = outcome.error",
     "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
     "GameRendererBackend::evict_columns(renderer, &pending_columns)",
     "self.pending_column_evictions.clear()", "self.pending_column_evictions.clear();\n",
@@ -65,19 +61,10 @@ for marker in (
 ):
     if marker not in m:
         raise SystemExit(f"FAIL: Game does not use terrain backend contract: {marker}")
-burst_start = m.find("let mut remaining_uploads = uploads.into_iter();")
-burst_end = m.find("log::warn!(\"Horizon: terrain upload deferred after backend error: {error}\")", burst_start)
-burst_code = m[burst_start:burst_end] if burst_start >= 0 and burst_end >= 0 else ""
-burst_order = (
-    "let mut uploaded = Vec::new();",
-    "renderer.upload_section(key, &mesh, eye_in_section)",
-    "self.streaming.free(uploaded);",
-    "self.pending_uploads.push((key, mesh));",
-    "self.pending_uploads.extend(remaining_uploads);",
-)
-burst_positions = [burst_code.find(marker) for marker in burst_order]
-if any(position < 0 for position in burst_positions) or burst_positions[0] > burst_positions[1] or burst_positions[2] > burst_positions[3] or burst_positions[3] > burst_positions[4]:
-    raise SystemExit("FAIL: immediate terrain upload must free only accepted meshes and requeue the failed mesh plus untouched tail")
+    if m.count("stream_upload::drain(") != 1:
+        raise SystemExit("FAIL: Game must submit terrain through the backend-neutral fallible upload drain exactly once")
+    if "renderer.upload_section(key, &mesh, eye_in_section)" in m or "renderer.upload(" in m:
+        raise SystemExit("FAIL: Game retains the pre-drain concrete terrain upload path")
 if "self.pending_uploads.extend(uploads)" in m:
     raise SystemExit("FAIL: immediate terrain upload still requeues already-uploaded meshes")
 retry_guard = """            if !self.pending_column_evictions.is_empty() {

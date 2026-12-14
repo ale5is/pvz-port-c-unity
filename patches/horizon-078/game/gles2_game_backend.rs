@@ -219,6 +219,10 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
 impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>
     for Gles2GameBackend
 {
+    fn window_generation(&self) -> horizon_render_api::WindowGeneration {
+        horizon_render_api::NativeTerrainStreamBackend::window_generation(&self.runtime)
+    }
+
     fn upload_native_section(
         &mut self,
         generation: horizon_render_api::WindowGeneration,
@@ -392,6 +396,13 @@ impl GameRendererBackend for Gles2GameBackend {
     fn configure_hud(&mut self, _atlas: &HudAtlas) {
         // The current atlas is supplied with each Game frame and converted into
         // a borrowed GLES2 HUD template on the EGL owner thread.
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        self.runtime.visible_block_entities(fade_seconds)
     }
 
     fn screen_size(&self) -> [u32; 2] {

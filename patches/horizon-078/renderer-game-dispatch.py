@@ -21,14 +21,20 @@ normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
 game_normal_new = """renderer.render_game_frame(
                     &frame, &hud, &self.gui.atlas, self.settings.gamma,
+                    self.settings.extras.fullbright, renderer.screen_size(),
+                )
+                    .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"""
+game_normal_previous = """renderer.render_game_frame(
+                    &frame, &hud, &self.gui.atlas, self.settings.gamma,
                     self.settings.extras.fullbright, self.view_at,
                 )
                     .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"""
 loading = "return renderer.render(&loading_frame(&hud));"
 loading_new = """return renderer.render_game_frame(
                         &loading_frame(&hud), &hud, &self.gui.atlas,
-                        self.settings.gamma, self.settings.extras.fullbright, self.view_at,
+                        self.settings.gamma, self.settings.extras.fullbright, renderer.screen_size(),
                     ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"""
+loading_previous_backend = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
 normal_count = game_text.count(normal)
 loading_count = game_text.count(loading)
 if normal_count not in (0, 2) or loading_count not in (0, 5):
@@ -37,12 +43,16 @@ if normal_count == 2:
     game_text = game_text.replace(normal, game_normal_new, 1)
     game_text = game_text.replace(normal, normal_new, 1)
 elif normal_count == 0:
+    if game_text.count(game_normal_previous) == 1:
+        game_text = game_text.replace(game_normal_previous, game_normal_new, 1)
     if game_text.count(game_normal_new) != 1 or game_text.count(normal_new) != 1:
         raise SystemExit("Normal Game and Loading frame calls are neither pristine nor fully migrated")
 else:
     raise SystemExit("Unexpected split between live Game and Loading frame submissions")
 if loading_count:
     game_text = game_text.replace(loading, loading_new)
+elif game_text.count(loading_previous_backend) == 5:
+    game_text = game_text.replace(loading_previous_backend, loading_new)
 elif game_text.count(loading_new) != 5:
     raise SystemExit("Game loading-frame calls are neither pristine nor routed through GameRendererBackend")
 if normal in game_text or loading in game_text:

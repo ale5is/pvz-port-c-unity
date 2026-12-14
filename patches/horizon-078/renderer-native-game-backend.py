@@ -27,6 +27,10 @@ for marker in (
 
 native_wgpu_impls = r'''
 impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
+    fn window_generation(&self) -> horizon_render_api::WindowGeneration {
+        horizon_render_api::WindowGeneration::INITIAL
+    }
+
     fn upload_native_section(
         &mut self,
         _generation: horizon_render_api::WindowGeneration,
@@ -173,8 +177,17 @@ if native_impl_marker not in gfx_source:
     gfx_source = gfx_source.rstrip() + "\n\n" + native_wgpu_impls + "\n"
 elif gfx_source.count(native_impl_marker) != 1:
     raise SystemExit("Duplicate WGPU native stream adapter detected")
+elif "fn window_generation(&self) -> horizon_render_api::WindowGeneration" not in gfx_source:
+    if gfx_source.count(native_impl_marker) != 1:
+        raise SystemExit("WGPU native stream generation adapter anchor is not unique")
+    gfx_source = gfx_source.replace(
+        native_impl_marker,
+        native_impl_marker + "\n    fn window_generation(&self) -> horizon_render_api::WindowGeneration {\n        horizon_render_api::WindowGeneration::INITIAL\n    }\n",
+        1,
+    )
 for marker in (
     "impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer",
+    "fn window_generation(&self) -> horizon_render_api::WindowGeneration",
     "impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer",
     "fn supports_cutout_columns(&self) -> bool { true }",
     "fn update_native_occlusion(",

@@ -31,10 +31,24 @@ backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADA
 diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
+armv7_build_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library"
+armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
 if diagnostic_workflow.count(validation_job_condition) != 1:
     blockers.append("Android 5 API-22 source integration must run on pushes or explicit workflow_dispatch validation")
-if "VALIDATION_MODE: static-only" not in diagnostic_workflow or "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib" in diagnostic_workflow:
-    blockers.append("Android 5 source validation must remain static-only until ARMv7 build authorization is given")
+if "VALIDATION_MODE: static-only" not in diagnostic_workflow:
+    blockers.append("Push and non-build workflow runs must default to static-only validation")
+if "build_armv7_library:" not in diagnostic_workflow or diagnostic_workflow.count(armv7_build_condition) != 3:
+    blockers.append("ARMv7 compilation must require the explicit manual build_armv7_library dispatch input")
+if diagnostic_workflow.count(armv7_build_command) != 1:
+    blockers.append("The workflow must contain exactly one API-22 ARMv7 native-library build command")
+if ("uses: android-actions/setup-android@v3" not in diagnostic_workflow
+        or "armv7a-linux-androideabi22-clang" not in diagnostic_workflow
+        or "VALIDATION_MODE=armv7-api22-library" not in diagnostic_workflow):
+    blockers.append("The authorized ARMv7 build must install the NDK API-22 toolchain and report its build mode")
+live_gate_at = diagnostic_workflow.find("tools/check_android5_live_renderer_integration.py")
+armv7_build_at = diagnostic_workflow.find("Build the ARMv7 API-22 Android native library (no APK)")
+if live_gate_at < 0 or armv7_build_at < 0 or armv7_build_at < live_gate_at:
+    blockers.append("ARMv7 compilation must occur only after the complete static live-renderer gate")
 if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
     blockers.append("The source-validation workflow must not build or package an APK")
 diagnostic_steps = (
@@ -453,35 +467,40 @@ if supported_frame_start < 0 or supported_frame_end < 0:
     blockers.append("Native GLES2 ordered terrain/HUD frame transaction is missing")
 else:
     supported_frame = native_build[supported_frame_start:supported_frame_end]
+    runtime_frame_start = egl.find("pub(crate) fn render_terrain_and_hud(")
+    runtime_frame_end = egl.find("pub(crate) fn update_lightmap_from_frame(", runtime_frame_start)
+    runtime_frame = egl[runtime_frame_start:runtime_frame_end] if runtime_frame_start >= 0 and runtime_frame_end > runtime_frame_start else ""
     ordered_calls = (
         "let packet = horizon_client_render::gles2_frame_v1::encode_frame(",
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
-        "self.renderer.ensure_hud_initialized(hud)?",
+        "self.renderer.ensure_hud_initialized(&frame_hud)?",
+        "if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
         "&frame_additive, &frame_dynamic_lights",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "self.renderer.draw_clouds(",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
-        "self.draw_hud(generation, hud, framebuffer_size)?",
+        "self.draw_hud(generation, &frame_hud, framebuffer_size)?",
         "self.present(generation)",
     )
-    positions = [supported_frame.find(marker) for marker in ordered_calls]
-    counts = [supported_frame.count(marker) for marker in ordered_calls]
+    positions = [runtime_frame.find(marker) for marker in ordered_calls]
+    counts = [runtime_frame.count(marker) for marker in ordered_calls]
     if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1] * len(ordered_calls):
         blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
 
@@ -666,9 +685,10 @@ else:
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
-    capacity_reserve = supported_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
-    hud_initialize = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
-    if capacity_reserve < 0 or hud_initialize < 0 or begin_frame_call < 0 or not capacity_reserve < hud_initialize < begin_frame_call:
+    capacity_reserve = runtime_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    hud_initialize = runtime_frame.find("self.renderer.ensure_hud_initialized(&frame_hud)?")
+    runtime_begin_frame_call = runtime_frame.find("self.begin_frame(generation, frame_clear)?")
+    if capacity_reserve < 0 or hud_initialize < 0 or runtime_begin_frame_call < 0 or not capacity_reserve < hud_initialize < runtime_begin_frame_call:
         blockers.append("Entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
     for metadata_guard in (
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
@@ -679,14 +699,14 @@ else:
         position = supported_frame.find(metadata_guard)
         if position < 0 or begin_frame_call < 0 or position > begin_frame_call:
             blockers.append("Entity quad metadata must be validated before begin_frame: " + metadata_guard)
-    ensure_hud_call = supported_frame.find("self.renderer.ensure_hud_initialized(hud)?")
-    if ensure_hud_call < 0 or begin_frame_call < 0 or ensure_hud_call >= begin_frame_call:
+    ensure_hud_call = runtime_frame.find("self.renderer.ensure_hud_initialized(&frame_hud)?")
+    if ensure_hud_call < 0 or runtime_begin_frame_call < 0 or ensure_hud_call >= runtime_begin_frame_call:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
-    if "frame_glint_alpha" not in supported_frame:
+    if "frame_glint_alpha" not in runtime_frame:
         blockers.append("Entity draws must use the current frame's glint alpha")
-    if supported_frame.count("self.renderer.draw_entity_batch(") != supported_frame.count("frame_glint_alpha, frame_glint_ticks"):
+    if runtime_frame.count("self.renderer.draw_entity_batch(") != runtime_frame.count("frame_glint_alpha, frame_glint_ticks"):
         blockers.append("Every entity material pass must receive the current frame's glint strength and armour scroll clock")
-    if "self.renderer.ensure_hud_initialized(hud)?" not in supported_frame:
+    if "self.renderer.ensure_hud_initialized(&frame_hud)?" not in runtime_frame:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
         "let unsupported = if frame.title",
@@ -698,8 +718,10 @@ else:
         'Some("active shader-pack uniforms and custom render stages")',
         "else if frame.cave_culling",
         "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
-        "else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0",
-        "Some(\"the configured per-section chunk fade-in transition\")",
+        "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
+        "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;",
+        "frame_detail_distance, chunk_fade_ms, true, false",
+        "frame_detail_distance, chunk_fade_ms, false, true",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
         "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10))",
@@ -725,7 +747,7 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials\")",
-        "Some(\"clouds, lightning, or night-sky stars\")",
+        "Some(\"lightning bolt pass\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -743,23 +765,23 @@ else:
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity preflight regression coverage is missing: " + marker)
-    opaque_terrain_stage = supported_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;")
-    entity_stage = supported_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
-    text_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
-    translucent_item_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
-    translucent_item_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,")
-    shadow_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
-    shadow_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,\n            false, frame_nether_lighting")
-    water_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
-    water_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
-    additive_stage = supported_frame.find("&frame_additive, &frame_dynamic_lights")
-    translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;")
-    particle_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
-    see_through_stage = supported_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,\n            false, frame_nether_lighting")
-    hud_stage = supported_frame.find("self.draw_hud(generation, hud, framebuffer_size)?")
+    opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;")
+    entity_stage = runtime_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
+    text_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
+    text_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
+    translucent_item_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
+    translucent_item_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,")
+    shadow_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
+    shadow_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,\n            false, frame_nether_lighting")
+    water_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
+    water_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
+    additive_stage = runtime_frame.find("&frame_additive, &frame_dynamic_lights")
+    translucent_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;")
+    particle_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
+    particle_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
+    see_through_stage = runtime_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
+    see_through_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,\n            false, frame_nether_lighting")
+    hud_stage = runtime_frame.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?")
     if (opaque_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
         translucent_item_stage < 0 or translucent_item_draw < 0 or shadow_stage < 0 or
         shadow_draw < 0 or water_stage < 0 or water_draw < 0 or additive_stage < 0 or
@@ -770,7 +792,7 @@ else:
         water_stage < water_draw < additive_stage < translucent_terrain_stage <
         particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
-    if "let relative_origin = [0.0f32; 3]" not in supported_frame or len(re.findall(r"&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha", supported_frame)) != 8:
+    if "let relative_origin = [0.0f32; 3]" not in runtime_frame or len(re.findall(r"&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha", runtime_frame)) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
@@ -1154,7 +1176,7 @@ else:
                 blockers.append("GLES2 entity-stage limitation audit changed; reclassify before enabling Game handoff: " + marker)
     for marker in (
         "void Gles2TerrainRenderer::draw_sections(",
-        "float max_section_distance, bool draw_solid, bool draw_translucent",
+        "float max_section_distance, std::uint64_t chunk_fade_ms,",
         "if (draw_solid)",
         "if (draw_translucent)",
         "const char* kWaterMaskFragmentShader =",
@@ -1335,6 +1357,8 @@ for marker in (
     "fn display_changed(&mut self) -> bool",
     "fn wants_water_plane(&self) -> bool",
     "fn set_pass_timing(&mut self, _on: bool)",
+    "fn visible_block_entities(",
+    "self.runtime.visible_block_entities(fade_seconds)",
     "gamma: f32,",
     "fullbright: bool,",
 ):
@@ -1350,6 +1374,7 @@ for marker in (
     "fn invalidate_menu_blur(&mut self);",
     "fn has_cached_menu_blur(&self, radius: f32) -> bool;",
     "fn set_detailed_gpu_timing(&mut self, enabled: bool);",
+    "fn visible_block_entities(",
     "fn apply_ui_settings(",
     "_gamma: f32,",
     "_fullbright: bool,",
@@ -1388,6 +1413,7 @@ for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
     "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn window_generation(&self) -> WindowGeneration",
     "generation: WindowGeneration",
     "eye_in_section: [f32; 3]",
     "Result<(), RenderBackendError>",
@@ -1433,10 +1459,17 @@ for marker in (
     "section.sprite_layers.iter().map(|&layer| u32::from(layer))",
     "tile.sprite_layers.iter().map(|&layer| u32::from(layer))",
     "retiring_lods.values()",
-    "fn section_recovery_size(solid: usize, translucent: usize, ranges: usize, sprite_layers: usize)",
+    "fn section_recovery_size(\n    solid: usize, translucent: usize, ranges: usize, sprite_layers: usize, block_entities: usize,\n)",
     "fn lod_recovery_size(solid: usize, translucent: usize, sprite_layers: usize)",
     "mesh.sprite_layers.len()",
     "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
+    "fn window_generation(&self) -> WindowGeneration",
+    "pub(crate) fn visible_block_entities(",
+    "section.block_entities.iter()",
+    "uploaded_at: std::time::Instant",
+    "mesh.block_entities.len()",
+    "block_entities.try_reserve_exact(mesh.block_entities.len())",
+    "block_entities: Vec<([i32; 3], u32)>",
 ):
     if marker not in egl:
         blockers.append("Runtime native streaming adapter is missing " + marker)
@@ -1507,7 +1540,7 @@ for marker in (
 ):
     if marker not in native_lod_queue:
         blockers.append("Bounded GLES2 LOD queue patcher is missing " + marker)
-native_lod_impl_start = native_lod_queue.find("impl_methods = r'''")
+native_lod_impl_start = native_lod_queue.find("native_lod_impl = r'''")
 queue_upload_start = native_lod_queue.find("    fn queue_native_lod(", native_lod_impl_start)
 queue_upload_end = native_lod_queue.find("    fn queue_native_lod_removal(", queue_upload_start)
 queue_upload_impl = native_lod_queue[queue_upload_start:queue_upload_end]
@@ -1958,11 +1991,15 @@ else:
         "self.ensure_window_generation(generation)?",
         "self.ensure_surface_attached()?",
         "visible_solid_ranges(&mesh.sides, eye_in_section)?",
-        "self.check_section_cache_budget(\n            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(), mesh.sprite_layers.len(),\n        )?",
+        "self.check_section_cache_budget(\n            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(),\n            mesh.sprite_layers.len(), mesh.block_entities.len(),\n        )?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
-        "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers)",
+        "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)",
         "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
+        "mesh.block_entities.len()",
+        "block_entities.try_reserve_exact(mesh.block_entities.len())",
+        "mesh.block_entities.len()",
+        "block_entities.try_reserve_exact(mesh.block_entities.len())",
     ):
         if marker not in section_upload:
             blockers.append("Horizon section staging is missing " + marker)
@@ -2015,6 +2052,10 @@ for marker in (
     "section.translucent.capacity()",
     "section.ranges.capacity()",
     "section.sprite_layers.capacity()",
+        "section.block_entities.capacity()",
+        "section.uploaded_at",
+    "section.block_entities.capacity()",
+    "section.uploaded_at",
     "fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize>",
     "tile.solid.capacity()",
     "tile.translucent.capacity()",
@@ -2115,8 +2156,15 @@ if not re.search(r"\.\s*upload_section\s*\(", game_code):
     blockers.append("No Game call site submits streamed terrain through the generation-safe backend")
 if not re.search(r"\.\s*render_game_frame\s*\(", game_code):
     blockers.append("No Game call site submits the live frame and HUD through GameRendererBackend")
-if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in native_game_backend_source or "NativeLodStreamBackend::upload_queued_native_lods(" not in native_game_backend_source or "fn render_game_frame(" not in game:
+if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in native_game_backend_source or "NativeLodStreamBackend::upload_queued_native_lods(" not in native_game_backend_source or "fn window_generation(&self) -> horizon_render_api::WindowGeneration" not in native_game_backend_source or "fn render_game_frame(" not in game:
     blockers.append("GameRendererBackend does not forward live world streaming through native generation-aware traits")
+if "NativeTerrainStreamBackend::upload_native_section(" not in read_repo("patches/horizon-078/renderer-loading-gles2.py") or "NativeLodStreamBackend::queue_native_lod(" not in read_repo("patches/horizon-078/renderer-loading-gles2.py"):
+    blockers.append("GameRendererBackend defaults still call WGPU-only convenience stream traits")
+if "fn visible_block_entities(" not in read_repo("patches/horizon-078/renderer-game-object.py") or "Renderer::visible_block_entities(self, fade_seconds)" not in read_repo("patches/horizon-078/renderer-game-object.py"):
+    blockers.append("WGPU GameRendererBackend adapter does not expose the object-safe block-entity iterator")
+dispatch_source = read_repo("patches/horizon-078/renderer-game-dispatch.py")
+if dispatch_source.count("renderer.screen_size()") < 2 or "game_normal_new" not in dispatch_source or "loading_new" not in dispatch_source:
+    blockers.append("Game/Loading frame dispatch must pass physical framebuffer size rather than the view origin")
 if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
     blockers.append("Launcher page builder does not submit HUD through the selected backend")
 if "r.present(generation)" not in launcher_pages_code:
@@ -2149,7 +2197,7 @@ else:
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty()",
-        "frame.clouds.is_some()",
+        "!frame.lightning.bolts.is_empty()",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
@@ -2214,18 +2262,18 @@ else:
         if symbol not in line_bridge_header or f'extern "C" int {symbol}' not in line_bridge:
             blockers.append("Native GLES2 outline/debug C ABI is missing " + symbol)
     line_draw_order = (
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;",
         "if !frame_outline_after_terrain && !outline_primary.is_empty()",
         "&frame_debug_lines, &native_mvp",
         "&frame_debug_lines_on_top, &native_mvp",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
         "// Match LevelRenderer.executeSeeThrough",
         "&frame_debug_crosshair, &crosshair_mvp",
-        "self.draw_hud(generation, hud, framebuffer_size)?;",
+        "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     )
-    line_draw_positions = [partial_frame.find(marker) for marker in line_draw_order]
+    line_draw_positions = [runtime_frame.find(marker) for marker in line_draw_order]
     if any(position < 0 for position in line_draw_positions) or line_draw_positions != sorted(line_draw_positions):
         blockers.append("Frame v1 outline/debug draws must follow gfx.rs opaque/debug/translucent/deferred-outline/crosshair/HUD order")
     if "!frame.glowing.is_empty()" not in partial_frame or "!frame.outline.is_empty()" in partial_frame:
@@ -2282,15 +2330,15 @@ else:
         "&self.entity_scratch, &hand_mvp, &relative_origin",
         "&frame_debug_crosshair, &crosshair_mvp",
     )
-    hand_positions = [partial_frame.find(marker) for marker in hand_order]
+    hand_positions = [runtime_frame.find(marker) for marker in hand_order]
     if any(position < 0 for position in hand_positions) or hand_positions != sorted(hand_positions):
         blockers.append("First-person hand must draw after see-through text and before the crosshair")
-    end_sky_prepare_at = partial_frame.find("self.prepare_end_sky(uv)?")
-    end_sky_capacity_at = partial_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
-    end_sky_clear_at = partial_frame.find("self.begin_frame(generation, frame_clear)?")
-    end_sky_draw_at = partial_frame.find("self.draw_end_sky(uv, &native_mvp)?")
-    end_flash_draw_at = partial_frame.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
-    end_sky_terrain_at = partial_frame.find("self.draw_sections(generation, &native_mvp", end_flash_draw_at)
+    end_sky_prepare_at = runtime_frame.find("self.prepare_end_sky(uv)?")
+    end_sky_capacity_at = runtime_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    end_sky_clear_at = runtime_frame.find("self.begin_frame(generation, frame_clear)?")
+    end_sky_draw_at = runtime_frame.find("self.draw_end_sky(uv, &native_mvp)?")
+    end_flash_draw_at = runtime_frame.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
+    end_sky_terrain_at = runtime_frame.find("self.draw_sections(generation, &native_mvp", end_flash_draw_at)
     if min(end_sky_prepare_at, end_sky_capacity_at, end_sky_clear_at, end_sky_draw_at, end_flash_draw_at, end_sky_terrain_at) < 0 or not end_sky_prepare_at < end_sky_capacity_at < end_sky_clear_at < end_sky_draw_at < end_flash_draw_at < end_sky_terrain_at:
         blockers.append("End sky cache must be prepared/reserved before clear, then End sky and flash must draw before terrain")
     if "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)" not in native_build:
@@ -2304,12 +2352,12 @@ else:
     if any(position < 0 for position in hud_patch_upload_positions) or hud_patch_upload_positions != sorted(hud_patch_upload_positions):
         blockers.append("HUD Frame v1 patcher must upload patches before clearing the CPU patch list")
     crumbling_preclear_order = (
-        "self.renderer.ensure_hud_initialized(hud)?;",
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
         "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
         "self.renderer.prepare_weather(&self.weather_scratch)?;",
         "let framebuffer_size = self.begin_frame(generation, frame_clear)?;",
     )
-    crumbling_preclear_positions = [native_build.find(marker) for marker in crumbling_preclear_order]
+    crumbling_preclear_positions = [egl.find(marker) for marker in crumbling_preclear_order]
     if any(position < 0 for position in crumbling_preclear_positions) or crumbling_preclear_positions != sorted(crumbling_preclear_positions):
         blockers.append("Destroy-stage atlas copies must use the fully patched HUD atlas and finish before begin_frame clears")
     opaque_crumbling_order = (
@@ -2318,16 +2366,16 @@ else:
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
     )
-    opaque_crumbling_positions = [native_build.find(marker) for marker in opaque_crumbling_order]
+    opaque_crumbling_positions = [runtime_frame.find(marker) for marker in opaque_crumbling_order]
     if any(position < 0 for position in opaque_crumbling_positions) or opaque_crumbling_positions != sorted(opaque_crumbling_positions):
         blockers.append("Opaque breaking cracks must draw after translucent items and before entity shadows/water mask")
     translucent_crumbling_order = (
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
         "if has_translucent_crumbling {",
         "if !self.weather_scratch.is_empty()",
     )
-    translucent_crumbling_positions = [native_build.find(marker) for marker in translucent_crumbling_order]
+    translucent_crumbling_positions = [runtime_frame.find(marker) for marker in translucent_crumbling_order]
     if any(position < 0 for position in translucent_crumbling_positions) or translucent_crumbling_positions != sorted(translucent_crumbling_positions):
         blockers.append("Translucent breaking cracks must draw after translucent terrain/deferred outlines and before weather")
     hand_native = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
@@ -2605,6 +2653,115 @@ else:
     renderer_handoff = finish_code.find("game.renderer = Some(Box::new(renderer));")
     if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
         blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
+
+terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+bridge_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+for marker, description in (
+    ("uniform float u_section_visibility;", "section visibility shader uniform"),
+    ("color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));", "WGPU fog-colour chunk fade"),
+    ("replacement.uploaded_at = Gles2LodFade::Clock::now();", "section upload timestamp"),
+    ("lod_now - entry.second.uploaded_at", "per-section fade elapsed time"),
+    ("draw_section_range(solid_program_", "solid section visibility binding"),
+    ("draw_section_range(translucent_program_", "translucent section visibility binding"),
+):
+    if marker not in terrain_cpp:
+        blockers.append("GLES2 terrain renderer is missing " + description)
+if "std::uint64_t chunk_fade_ms" not in terrain_header or "std::uint64_t chunk_fade_ms" not in bridge_header or "std::uint64_t chunk_fade_ms" not in bridge_cpp:
+    blockers.append("Chunk fade duration is not carried through the GLES2 terrain draw ABI")
+if "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;" not in native_build or "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;" not in native_build or "frame_detail_distance, chunk_fade_ms, true, false" not in native_build or "frame_detail_distance, chunk_fade_ms, false, true" not in native_build:
+    blockers.append("Runtime does not pass the current Frame chunk-fade duration to both terrain passes")
+
+clouds_api = read("crates/horizon-client-render/src/clouds.rs")
+clouds_cpp = read("crates/horizon-android/gles2-native/gles2_weather_renderer.cpp")
+clouds_cpp_header = read("crates/horizon-android/gles2-native/gles2_weather_renderer.h")
+clouds_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+clouds_bridge_header = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+clouds_native_rs = read("crates/horizon-android/gles2_native.rs")
+clouds_runtime = read("crates/horizon-client/src/android/gles2_egl.rs")
+for marker, description in (
+    ("pub struct Mesh {", "public upstream cloud mesh"),
+    ("pub struct Uniform {", "public upstream cloud uniforms"),
+    ("pub offset: [f32; 4]", "cloud camera offset"),
+    ("pub colors: [[f32; 4]; 4]", "four cloud face colours"),
+):
+    if marker not in clouds_api:
+        blockers.append("Native cloud adapter lacks " + description)
+for marker, description in (
+    ("bool Gles2CloudRenderer::prepare", "cloud VBO preparation"),
+    ("bool Gles2CloudRenderer::draw", "cloud draw pass"),
+    ("u_fog_end", "cloud fog fade"),
+    ("GL_GEQUAL", "reversed-Z cloud depth test"),
+    ("glFrontFace(static_cast<GLenum>(front_face_))", "cloud front-face state restoration"),
+    ("kMaxVertices = 2'400'216u", "full default-range cloud vertex budget"),
+    ("kMaxQuadsPerDraw = 16'384u", "GLES2 16-bit cloud index batches"),
+    ("indices_.resize(required_indices)", "bounded cloud index staging"),
+    ("for (std::size_t first_quad = 0; first_quad < quad_count_; first_quad += 16'384u)", "cloud draws split into ushort-safe batches"),
+    ("const std::uintptr_t vertex_offset = first_quad * 4u * sizeof(Gles2CloudVertex);", "cloud batch base-vertex offsets"),
+    ("batch_quads * 6u), GL_UNSIGNED_SHORT", "cloud batch index count"),
+):
+    if marker not in clouds_cpp:
+        blockers.append("GLES2 cloud renderer is missing " + description)
+if "class Gles2CloudRenderer" not in clouds_cpp_header:
+    blockers.append("GLES2 cloud renderer is missing its public C++ class declaration")
+if "std::vector<GLushort> indices_;" not in clouds_cpp_header or "std::size_t quad_count_ = 0;" not in clouds_cpp_header:
+    blockers.append("GLES2 cloud renderer is missing reusable chunked ushort-index state")
+for marker in ("pavo_gles2_prepare_clouds", "pavo_gles2_draw_clouds", "cloud_renderer.abandon_context()", "cloud_renderer.release()"):
+    if marker not in clouds_bridge:
+        blockers.append("GLES2 cloud bridge is missing " + marker)
+if "PavoGles2CloudVertex" not in clouds_bridge_header or "pavo_gles2_prepare_clouds" not in clouds_bridge_header or "pavo_gles2_draw_clouds" not in clouds_bridge_header:
+    blockers.append("GLES2 cloud bridge header does not expose the cloud ABI")
+for marker in (
+    "fn pavo_gles2_prepare_clouds", "fn pavo_gles2_draw_clouds",
+    "pub(crate) fn prepare_clouds(", "pub(crate) fn draw_clouds(",
+    "pub(crate) struct FrameV1Clouds", "pub(crate) fn decode_frame_v1_clouds(",
+):
+    if marker not in clouds_native_rs:
+        blockers.append("Rust cloud FFI is missing " + marker)
+for marker in (
+    "let frame_clouds = super::gles2_native::decode_frame_v1_clouds(",
+    "cloud_mesh: horizon_client_render::clouds::Gles2Mesh",
+    "cloud_texture: (u32, u32, Vec<bool>)",
+    "let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;",
+    "if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {",
+    "self.renderer.draw_clouds(",
+    "let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);",
+):
+    if marker not in clouds_runtime:
+        blockers.append("Frame v1 cloud integration is missing " + marker)
+for marker in (
+    "pub time: i64",
+    "pub range: i32",
+    "let time = read_i64(48)?;",
+    "let range = read_i32(64)?;",
+    "range < 0 || range > 128 || range.checked_mul(16).is_none()",
+    "cloud_decoder_preserves_signed_i64_time_and_i32_range_from_the_wire",
+    "cloud_decoder_rejects_negative_overflowing_and_out_of_settings_ranges_before_mesh_work",
+):
+    if marker not in clouds_native_rs:
+        blockers.append("Frame v1 cloud wire decoder is missing signed/checked field handling " + marker)
+for marker in (
+    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+    "pub struct Gles2Mesh",
+    "cell_count > MAX_NATIVE_CLOUD_CELLS",
+    "!(0..=128).contains(&input.range)",
+    "self.vertices.try_reserve_exact(vertex_count)",
+    "compact_gles2_cloud_geometry_matches_upstream_fast_and_fancy_meshes",
+    "compact_gles2_cloud_mesh_bounds_range_and_texture_before_allocation",
+    "compact_gles2_cloud_mesh_rejects_camera_cells_that_overflow_neighbour_coordinates",
+    "cell_x.checked_add(cell_extent).is_none()",
+):
+    if marker not in clouds_api:
+        blockers.append("Compact GLES2 cloud mesh is missing bounded/fallible preparation " + marker)
+cloud_prepare_at = clouds_runtime.find("if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {")
+cloud_clear_at = clouds_runtime.find("self.begin_frame(generation, frame_clear)?")
+cloud_draw_at = clouds_runtime.find("self.renderer.draw_clouds(")
+weather_draw_at = clouds_runtime.find("self.renderer.draw_weather(")
+if not (0 <= cloud_prepare_at < cloud_clear_at < cloud_draw_at < weather_draw_at):
+    blockers.append("Cloud geometry must be prepared before clear and drawn after translucent terrain before weather")
+if '.file(native.join("gles2_weather_renderer.cpp"))' not in build_rs:
+    blockers.append("Android native build does not compile the GLES2 cloud/weather renderer")
 
 if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")

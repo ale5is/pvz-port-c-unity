@@ -40,7 +40,9 @@ def install_template(
 game = ROOT / "crates/horizon-client/src/game.rs"
 egl = ROOT / "crates/horizon-client/src/android/gles2_egl.rs"
 gfx = ROOT / "crates/horizon-client-render/src/gfx.rs"
-if not game.is_file() or not egl.is_file() or not gfx.is_file():
+clouds = ROOT / "crates/horizon-client-render/src/clouds.rs"
+native_rs = ROOT / "crates/horizon-android/gles2_native.rs"
+if not game.is_file() or not egl.is_file() or not gfx.is_file() or not clouds.is_file() or not native_rs.is_file():
     raise SystemExit("Game/Runtime sources are missing; run renderer-game-object.py and GLES2 native build first")
 
 install_template(
@@ -72,6 +74,7 @@ required_game_contract = (
     "fn invalidate_menu_blur(&mut self);",
     "fn has_cached_menu_blur(&self, radius: f32) -> bool;",
     "fn set_detailed_gpu_timing(&mut self, enabled: bool);",
+    "fn visible_block_entities(",
     "fn apply_ui_settings(",
     "_gamma: f32,",
     "_fullbright: bool,",
@@ -85,6 +88,7 @@ required_game_contract = (
     "Renderer::invalidate_menu_blur(self)",
     "Renderer::has_cached_menu_blur(self, radius)",
     "Renderer::set_detailed_gpu_timing(self, enabled)",
+    "Renderer::visible_block_entities(self, fade_seconds)",
 )
 missing_game = [marker for marker in required_game_contract if marker not in game_source]
 if missing_game:
@@ -103,6 +107,28 @@ for marker in (
     "section.sprite_layers.iter().map(|&layer| u32::from(layer))",
     "tile.sprite_layers.iter().map(|&layer| u32::from(layer))",
     "retiring_lods.values()",
+    "fn window_generation(&self) -> WindowGeneration",
+    "self.renderer.upload_hud_patches(&frame_hud)?;",
+    "chunk_fade_ms: u64,",
+    "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
+    "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;",
+    "frame_detail_distance, chunk_fade_ms, true, false",
+    "frame_detail_distance, chunk_fade_ms, false, true",
+    "cloud_mesh: horizon_client_render::clouds::Gles2Mesh",
+    "cloud_texture: (u32, u32, Vec<bool>)",
+    "cloud_texture: (0, 0, Vec::new())",
+    "let frame_clouds = super::gles2_native::decode_frame_v1_clouds(",
+    "let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;",
+    "if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {",
+    "self.renderer.draw_clouds(",
+    "frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end)",
+    "pub(crate) fn visible_block_entities(",
+    "section.block_entities.iter()",
+    "uploaded_at: std::time::Instant",
+    "mesh.block_entities.len()",
+    "block_entities.try_reserve_exact(mesh.block_entities.len())",
+    "block_entities: Vec<([i32; 3], u32)>",
+    "fn section_recovery_size(\n    solid: usize, translucent: usize, ranges: usize, sprite_layers: usize, block_entities: usize,\n)",
 ):
     if marker not in egl_source:
         raise SystemExit("GLES2 Runtime sprite-animation residency support is missing " + marker)
@@ -113,6 +139,19 @@ egl_source = once(
     "Runtime adapter insertion",
 )
 egl.write_text(egl_source, encoding="utf-8")
+
+native_rs_source = native_rs.read_text(encoding="utf-8")
+for marker in (
+    "type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;",
+    "fn pavo_gles2_prepare_clouds(",
+    "fn pavo_gles2_draw_clouds(",
+    "pub(crate) fn prepare_clouds(",
+    "pub(crate) fn draw_clouds(",
+    "pub(crate) struct FrameV1Clouds",
+    "pub(crate) fn decode_frame_v1_clouds(",
+):
+    if marker not in native_rs_source:
+        raise SystemExit("GLES2 native cloud FFI is missing " + marker)
 
 gfx_source = gfx.read_text(encoding="utf-8")
 frustum_helper = """/// Backend-neutral CPU frustum shared by WGPU and native GLES2 Game culling.
@@ -138,6 +177,239 @@ gfx_source = once(
 )
 gfx.write_text(gfx_source, encoding="utf-8")
 
+clouds_source = clouds.read_text(encoding="utf-8")
+clouds_source = once(clouds_source, "pub(crate) struct Uniform {", "pub struct Uniform {", "public cloud uniform type")
+clouds_source = once(clouds_source, "    offset: [f32; 4],", "    pub offset: [f32; 4],", "public cloud offset")
+clouds_source = once(clouds_source, "    colors: [[f32; 4]; 4],", "    pub colors: [[f32; 4]; 4],", "public cloud face palette")
+clouds_source = once(clouds_source, "pub(crate) struct Mesh {", "pub struct Mesh {", "public cached cloud mesh")
+for marker in ("pub struct Uniform {", "pub offset: [f32; 4],", "pub colors: [[f32; 4]; 4],", "pub struct Mesh {", "pub vertices: Vec<crate::mesher::Vertex>,"):
+    if marker not in clouds_source:
+        raise SystemExit("Cloud mesh API is missing " + marker)
+native_cloud_mesh = """/// Compact cloud geometry for GLES2. It keeps only position and face shade,
+/// avoiding the much larger generic entity Vertex while retaining Mesh::prepare order.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gles2Vertex {
+    pub position: [f32; 3],
+    pub face_index: f32,
+}
+
+/// Horizon's maximum Cloud Distance is 128 chunks. Its radius-171 circle
+/// contains fewer than 100,000 cells; keep this bound ahead of all allocation.
+pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;
+
+#[derive(Default)]
+pub struct Gles2Mesh {
+    key: Option<MeshKey>,
+    pub vertices: Vec<Gles2Vertex>,
+}
+
+impl Gles2Mesh {
+    pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String> {
+        if !(0..=128).contains(&input.range) {
+            return Err("GLES2 cloud distance is outside Horizon's supported 0..=128 range".to_owned());
+        }
+        let (key, uniform) = input.state();
+        if self.key.as_ref() == Some(&key) {
+            return Ok((false, uniform));
+        }
+        let (texture_width, texture_height, bitmap) = input.texture;
+        let (w, h) = (i64::from(*texture_width), i64::from(*texture_height));
+        if w <= 0 || h <= 0 || (w as usize).checked_mul(h as usize) != Some(bitmap.len()) {
+            return Err("GLES2 cloud texture dimensions do not match its bitmap".to_owned());
+        }
+        let cell_x = key.cell_x;
+        let cell_z = key.cell_z;
+        let bottom = uniform.offset[1];
+        let cell_extent = i64::from(key.radius) + 1;
+        if cell_x.checked_add(cell_extent).is_none()
+            || cell_x.checked_sub(cell_extent).is_none()
+            || cell_z.checked_add(cell_extent).is_none()
+            || cell_z.checked_sub(cell_extent).is_none()
+        {
+            return Err("GLES2 cloud camera cell is outside the safe integer range".to_owned());
+        }
+        let filled = |cx: i64, cz: i64| bitmap[(cz.rem_euclid(h) * w + cx.rem_euclid(w)) as usize];
+        // Count the exact emitted quads first so the compact vertex allocation
+        // is fallible and bounded before any geometry is generated.
+        let mut cell_count = 0usize;
+        let mut quad_count = 0usize;
+        for (dx, dz) in cells(key.radius) {
+            cell_count += 1;
+            if cell_count > MAX_NATIVE_CLOUD_CELLS {
+                return Err(format!("GLES2 cloud mesh exceeds its {}-cell budget", MAX_NATIVE_CLOUD_CELLS));
+            }
+            let (dx, dz) = (i64::from(dx), i64::from(dz));
+            let (cx, cz) = (cell_x + dx, cell_z + dz);
+            if !filled(cx, cz) { continue; }
+            let emitted = if key.fast {
+                2
+            } else {
+                let mask = face_mask(
+                    dx as i32, dz as i32, bottom,
+                    [!filled(cx, cz - 1), !filled(cx, cz + 1),
+                     !filled(cx - 1, cz), !filled(cx + 1, cz)],
+                );
+                faces(mask).count()
+            };
+            quad_count = quad_count.checked_add(emitted)
+                .ok_or_else(|| "GLES2 cloud quad count overflow".to_owned())?;
+        }
+        let vertex_count = quad_count.checked_mul(4)
+            .ok_or_else(|| "GLES2 cloud vertex count overflow".to_owned())?;
+        self.key = None;
+        self.vertices.clear();
+        self.vertices.try_reserve_exact(vertex_count)
+            .map_err(|_| "Not enough memory to reserve the compact GLES2 cloud mesh".to_owned())?;
+
+        let mut quad = |positions: [[f32; 3]; 4], shade: u32| {
+            self.vertices.extend(positions.into_iter().map(|position| Gles2Vertex {
+                position,
+                face_index: shade as f32,
+            }));
+        };
+        for (dx, dz) in cells(key.radius) {
+            let (dx, dz) = (i64::from(dx), i64::from(dz));
+            let (cx, cz) = (cell_x + dx, cell_z + dz);
+            if !filled(cx, cz) { continue; }
+            let x0 = dx as f32 * 12.0;
+            let z0 = dz as f32 * 12.0;
+            let (x1, z1, y0, y1) = (x0 + 12.0, z0 + 12.0, 0.0, 4.0);
+            if key.fast {
+                for positions in flat_cell(x0, z0, 0.0) { quad(positions, 0); }
+                continue;
+            }
+            let quads = [
+                ([[x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y0, z0]], 1),
+                ([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], 0),
+                ([[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]], 2),
+                ([[x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [x0, y0, z1]], 2),
+                ([[x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0]], 3),
+                ([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], 3),
+            ];
+            let mask = face_mask(
+                dx as i32, dz as i32, bottom,
+                [!filled(cx, cz - 1), !filled(cx, cz + 1),
+                 !filled(cx - 1, cz), !filled(cx + 1, cz)],
+            );
+            for (direction, inside) in faces(mask) {
+                let (positions, shade) = quads[usize::from(direction)];
+                if inside {
+                    quad([positions[3], positions[2], positions[1], positions[0]], shade);
+                } else {
+                    quad(positions, shade);
+                }
+            }
+        }
+        debug_assert_eq!(self.vertices.len(), vertex_count);
+        self.key = Some(key);
+        Ok((true, uniform))
+    }
+}
+
+"""
+native_cloud_mesh += """#[cfg(test)]
+mod gles2_mesh_tests {
+    use super::*;
+
+    fn compare_with_upstream(input: &Input<'_>) {
+        let mut upstream = Mesh::default();
+        upstream.prepare(input);
+        let mut native = Gles2Mesh::default();
+        assert!(native.prepare(input).unwrap().0);
+        assert_eq!(native.vertices.len(), upstream.vertices.len());
+        for (actual, expected) in native.vertices.iter().zip(&upstream.vertices) {
+            assert_eq!(actual.position, expected.pos);
+            assert_eq!(actual.face_index, expected.light as f32);
+        }
+        let pointer = native.vertices.as_ptr();
+        assert!(!native.prepare(input).unwrap().0);
+        assert_eq!(native.vertices.as_ptr(), pointer);
+    }
+
+    #[test]
+    fn compact_gles2_cloud_geometry_matches_upstream_fast_and_fancy_meshes() {
+        let texture = (8, 8, (0..64).map(|i| i % 3 != 0).collect());
+        for (range, fast, camera_y) in [(2, false, 100.0), (3, true, 196.34), (8, false, 192.33)] {
+            let input = Input {
+                texture: &texture,
+                uv: [0.5; 2],
+                camera: glam::DVec3::new(13.0, camera_y, -5.0),
+                time: 42,
+                partial_tick: 0.5,
+                range,
+                fast,
+                color: [0.8, 0.7, 0.6, 0.5],
+            };
+            compare_with_upstream(&input);
+        }
+    }
+
+    #[test]
+    fn compact_gles2_cloud_mesh_bounds_range_and_texture_before_allocation() {
+        let texture = (1, 1, vec![true]);
+        let mut mesh = Gles2Mesh::default();
+        let mut input = Input {
+            texture: &texture,
+            uv: [0.5; 2],
+            camera: glam::DVec3::new(0.0, 100.0, 0.0),
+            time: 0,
+            partial_tick: 0.0,
+            range: 129,
+            fast: false,
+            color: [1.0; 4],
+        };
+        assert!(mesh.prepare(&input).is_err());
+        input.range = 2;
+        let mismatched = (2, 2, vec![true]);
+        input.texture = &mismatched;
+        assert!(mesh.prepare(&input).is_err());
+        assert!(mesh.vertices.is_empty());
+    }
+
+    #[test]
+    fn compact_gles2_cloud_mesh_rejects_camera_cells_that_overflow_neighbour_coordinates() {
+        let texture = (1, 1, vec![true]);
+        let input = Input {
+            texture: &texture,
+            uv: [0.5; 2],
+            camera: glam::DVec3::new(f64::MAX, 100.0, 0.0),
+            time: 0,
+            partial_tick: 0.0,
+            range: 2,
+            fast: false,
+            color: [1.0; 4],
+        };
+        assert!(Gles2Mesh::default().prepare(&input).is_err());
+    }
+}
+
+"""
+cloud_mesh_start = clouds_source.find("/// Compact cloud geometry for GLES2.")
+cloud_tests_start = clouds_source.find("#[cfg(test)]\nmod tests {", cloud_mesh_start)
+if cloud_mesh_start >= 0:
+    if cloud_tests_start < 0:
+        raise SystemExit("compact GLES2 cloud mesh has no following upstream tests module")
+    clouds_source = clouds_source[:cloud_mesh_start] + native_cloud_mesh + clouds_source[cloud_tests_start:]
+else:
+    clouds_source = once(
+        clouds_source,
+        "#[cfg(test)]\nmod tests {",
+        native_cloud_mesh + "#[cfg(test)]\nmod tests {",
+        "compact fallible GLES2 cloud mesh",
+    )
+for marker in (
+    "pub struct Gles2Vertex",
+    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+    "pub struct Gles2Mesh",
+    "pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String>",
+    "self.vertices.try_reserve_exact(vertex_count)",
+    "debug_assert_eq!(self.vertices.len(), vertex_count)",
+):
+    if marker not in clouds_source:
+        raise SystemExit("Compact GLES2 cloud mesh is missing " + marker)
+clouds.write_text(clouds_source, encoding="utf-8")
+
 backend_source = (ROOT / "crates/horizon-client/src/android/gles2_game_backend.rs").read_text(encoding="utf-8")
 runtime_adapter = (ROOT / "crates/horizon-client/src/android/gles2_game_runtime_adapter.rs").read_text(encoding="utf-8")
 for marker in (
@@ -155,6 +427,8 @@ for marker in (
     "fn set_detailed_gpu_timing(&mut self, _enabled: bool)",
     "fn apply_ui_settings(",
     "self.animated_textures,",
+    "self.runtime.visible_block_entities(fade_seconds)",
+    "fn window_generation(&self) -> horizon_render_api::WindowGeneration",
     "pub(crate) fn initialize_world_assets(",
     "&pack.render.pixels,",
     "&INITIAL_LIGHTMAP,",

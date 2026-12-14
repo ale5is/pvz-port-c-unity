@@ -22,24 +22,24 @@ if game.count(normal) != 1:
     raise SystemExit(f"FAIL: expected 1 generic backend-dispatched normal frame, got {game.count(normal)}")
 if game.count(loading) != 5:
     raise SystemExit(f"FAIL: expected 5 GameRendererBackend loading frames with HUD, got {game.count(loading)}")
+if game.count("renderer.screen_size()") < 6:
+    raise SystemExit("FAIL: loading/Game frame adapters must pass physical framebuffer dimensions from renderer.screen_size()")
 screenshot = "horizon_render_api::RenderBackend::request_screenshot("
 if game.count(screenshot) != 1 or "renderer.request_screenshot(" in game:
     raise SystemExit("FAIL: Game screenshot request does not use the backend-neutral API")
-if game.count("renderer.render_game_frame(\n                    &frame, &hud, &self.gui.atlas, self.settings.gamma,") != 1 or "self.settings.extras.fullbright" not in game:
+if game.count("renderer.render_game_frame(\n                    &frame, &hud, &self.gui.atlas, self.settings.gamma,") != 1 or "self.settings.extras.fullbright" not in game or "renderer.screen_size()" not in game:
     raise SystemExit("FAIL: live Game frame and HUD are not submitted exactly once through the backend handle")
 for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"):
     if stale in game:
         raise SystemExit(f"FAIL: concrete Game frame submission remains: {stale}")
 owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
-if not owner or "renderer: Option<Renderer>" not in owner.group(2):
-    raise SystemExit("FAIL: Game must retain the concrete WGPU renderer until all direct state consumers are migrated")
-if "game.renderer = Some(renderer);" not in game:
-    raise SystemExit("FAIL: WGPU fallback handoff must preserve the concrete renderer")
-if "game.renderer = Some(Box::new(renderer));" in game:
-    raise SystemExit("FAIL: Game must not erase concrete WGPU renderer state behind an incomplete trait object")
+if not owner or "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in owner.group(2):
+    raise SystemExit("FAIL: Game must own the object-safe GameRendererBackend slot")
+if "game.renderer = Some(Box::new(renderer));" not in game or "game.renderer = Some(renderer);" in game:
+    raise SystemExit("FAIL: WGPU fallback handoff must be boxed through GameRendererBackend")
 loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", game)
 if not loading_owner or "renderer: Option<Renderer>" not in loading_owner.group(2):
     raise SystemExit("FAIL: Loading must retain its concrete WGPU fallback until event-thread handoff")
 print("PASS: both ordinary frames use RenderBackend and all 5 Game loading frames carry their HUD through GameRendererBackend.")
-print("PASS: Game retains its concrete WGPU fallback; Loading retains its isolated WGPU fallback.")
+print("PASS: Game owns an object-safe renderer slot; Loading retains its isolated concrete WGPU fallback.")
 print("LIMITATION: native Runtime implementation and the complete Horizon Frame graph remain separate requirements.")

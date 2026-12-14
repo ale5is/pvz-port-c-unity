@@ -21,7 +21,12 @@ on:
   workflow_dispatch:
     inputs:
       run_validation:
-        description: Run the complete API-22 patcher chain and source validators only (static-only; no NDK/Rust cross-compile, Gradle, APK, or device)
+        description: Run the complete API-22 patcher chain and source validators
+        required: false
+        default: false
+        type: boolean
+      build_armv7_library:
+        description: After all source gates pass, cross-compile the Android API-22 ARMv7 native library (no APK)
         required: false
         default: false
         type: boolean
@@ -74,6 +79,7 @@ jobs:
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-native-stream-adapter.py \
             patches/horizon-078/gles2-native-lod-queue.py \
+            patches/horizon-078/gles2-outline-debug-check.py \
             patches/horizon-078/game-stream-upload-drain.py \
             patches/horizon-078/gles2-stars.py \
             patches/horizon-078/gles2-stars-check.py \
@@ -92,7 +98,18 @@ jobs:
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_audit_closure.py \
+            tools/check_android5_egl_lifecycle.py \
             tools/check_android5_game_renderer_object.py \
+            tools/check_android5_game_backend_dispatch.py \
+            tools/check_android5_lod_backend.py \
+            tools/check_android5_native_gles2_link.py \
+            tools/check_android5_terrain_backend.py \
+            tools/check_android5_platform_dependencies.py \
+            tools/check_android5_egl_diagnostics.py \
+            tools/check_android5_gles2_probe.py \
+            tools/check_android5_input_api22.py \
+            tools/check_android5_opensl_audio.py \
             tools/test_android5_loading_gles2_patcher.py \
             tools/check_android5_game_stream_upload.py \
             tools/test_android5_game_stream_upload_patcher.py \
@@ -106,7 +123,10 @@ jobs:
             tools/check_android5_gles2_lod_cutout.py \
             tools/test_android5_gles2_lod_cutout.py \
             tools/check_android5_gles2_game_backend.py \
-            tools/test_android5_gles2_game_backend_patcher.py
+            tools/test_android5_gles2_game_backend_patcher.py \
+            tools/test_android5_gles2_cloud_mesh.py \
+            tools/test_android5_input_api22_patcher.py \
+            tools/test_android5_opensl_audio_patcher.py
       - name: Check and test the vanilla GLES2 rain/snow pass contract
         run: |
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root upstream/horizon-078
@@ -146,7 +166,7 @@ jobs:
 
   armv7-api22:
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
-    name: Android 5 API-22 full source integration (STATIC ONLY; no ARMv7 build)
+    name: Android 5 API-22 source integration and optional ARMv7 library build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -161,6 +181,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |
@@ -200,6 +222,7 @@ jobs:
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_gles2_cloud_mesh.py
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-outline-debug-check.py
@@ -292,7 +315,6 @@ jobs:
           python3 patches/horizon-078/renderer-native-game-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_native_game_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_lod_recovery.py patches/horizon-078/gles2-native-build.py
-          python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Move Game renderer status reads behind neutral metrics
         run: |
@@ -303,7 +325,6 @@ jobs:
       - name: Route Game frame submission through RenderBackend
         run: |
           python3 patches/horizon-078/renderer-game-dispatch.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
 
       - name: Route Game and Launcher surface lifecycle through RenderBackend
         run: |
@@ -316,6 +337,7 @@ jobs:
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_loading_gles2_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
 
       - name: Extract and test backend-neutral Game section upload scheduling
@@ -323,6 +345,7 @@ jobs:
           python3 patches/horizon-078/game-stream-upload-drain.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_stream_upload_patcher.py
           python3 tools/check_android5_game_stream_upload.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
           cd "$RUNNER_TEMP/horizon-078"
           cargo test -p horizon-client --bin horizon-client game::stream_upload::tests
 
@@ -349,6 +372,7 @@ jobs:
           python3 tools/test_android5_gles2_lod_cutout.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-native-lod-cutout.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_lod_cutout.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_lod_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Transfer one EGL Runtime from Launcher into Loading
         run: |
@@ -375,6 +399,34 @@ jobs:
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library
+        uses: android-actions/setup-android@v3
+
+      - name: Configure ARMv7 Android API-22 cross-compilation
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;27.2.12479018"
+          rustup target add armv7-linux-androideabi
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/armv7a-linux-androideabi22-clang"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_PLATFORM=android-22" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$TOOLCHAIN/armv7a-linux-androideabi22-clang" >> "$GITHUB_ENV"
+          echo "CC_armv7_linux_androideabi=$TOOLCHAIN/armv7a-linux-androideabi22-clang" >> "$GITHUB_ENV"
+          echo "CXX_armv7_linux_androideabi=$TOOLCHAIN/armv7a-linux-androideabi22-clang++" >> "$GITHUB_ENV"
+          echo "AR_armv7_linux_androideabi=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          echo "VALIDATION_MODE=armv7-api22-library" >> "$GITHUB_ENV"
+
+      - name: Build the ARMv7 API-22 Android native library (no APK)
+        if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio
+
       - name: Publish the exact validation scope and source revision
         id: report
         run: |
@@ -383,9 +435,10 @@ jobs:
           echo "source_revision=$HORIZON_REV" >> "$GITHUB_OUTPUT"
           {
             echo "## Android 5 API-22 source integration"
-            echo "- Result: **PASS — $VALIDATION_MODE source validation only**"
+            echo "- Result: **PASS — $VALIDATION_MODE**"
             echo "- Upstream source revision: \`$HORIZON_REV\`"
             echo "- Workspace: temporary checkout at \`$RUNNER_TEMP/horizon-078\`"
             echo "- Scope: full configured patcher sequence; upstream-source validators receive that checkout, while patcher self-tests use isolated fixtures."
-            echo "- Not performed: NDK installation, Rust Android target installation, Cargo Android build/check, Gradle, APK packaging, or device/emulator testing."
+            echo "- Build scope: optional ARMv7/API-22 native library only; no APK is built by this workflow."
+            echo "- Not performed: APK packaging or device/emulator testing."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -87,11 +87,11 @@ def make_fixture(root):
         "    pavo::Gles2WeatherRenderer weather_renderer;\n",
         "    pavo::Gles2WeatherRenderer weather_renderer;\n    pavo::Gles2SkyBackground sky_background;\n", 1)
     bridge_cpp = bridge_cpp.replace(
-        "    handle->weather_renderer.release();\n    delete handle;",
-        "    handle->weather_renderer.release();\n    handle->sky_background.release();\n    delete handle;", 1)
+        "    handle->weather_renderer.release();\n",
+        "    handle->weather_renderer.release();\n    handle->sky_background.release();\n", 1)
     bridge_cpp = bridge_cpp.replace(
-        "    handle->weather_renderer.abandon_context();\n    handle->initialized = false;",
-        "    handle->weather_renderer.abandon_context();\n    handle->sky_background.abandon_context();\n    handle->initialized = false;", 1)
+        "    handle->weather_renderer.abandon_context();\n",
+        "    handle->weather_renderer.abandon_context();\n    handle->sky_background.abandon_context();\n", 1)
     (native / "horizon_gles2_bridge.cpp").write_text(bridge_cpp, encoding="utf-8")
     (root / "crates/horizon-android/build.rs").write_text(
         '        "gles2_weather_renderer.cpp",\n'
@@ -125,16 +125,17 @@ struct Runtime {
 impl Runtime {
     fn new() -> Self {
         Self {
-            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(), end_sky_cache: None,
+            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_texture: (0, 0, Vec::new()),
+            end_sky_cache: None,
         }
     }
     fn render() {
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
         let unsupported = if frame.title {
-        } else if frame.clouds.is_some()
-            || !frame.lightning.bolts.is_empty() || frame.stars.is_some()
-        {
-            Some("clouds, lightning, or night-sky stars")
+        } else if !frame.lightning.bolts.is_empty() {
+            Some("lightning bolt pass")
         };
         self.renderer.prepare_weather(&self.weather_scratch)?;
         self.begin_frame(generation, frame_clear)?;

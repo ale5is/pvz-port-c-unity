@@ -18,6 +18,7 @@ struct PavoGles2Handle {
     pavo::Gles2HudRenderer hud_renderer;
     pavo::Gles2LineRenderer line_renderer;
     pavo::Gles2WeatherRenderer weather_renderer;
+    pavo::Gles2CloudRenderer cloud_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
     float uv_steps = 32768.0f;
@@ -107,6 +108,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     handle->hud_renderer.release();
     handle->line_renderer.release();
     handle->weather_renderer.release();
+    handle->cloud_renderer.release();
     delete handle;
 }
 
@@ -116,6 +118,7 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     handle->hud_renderer.abandon_context();
     handle->line_renderer.abandon_context();
     handle->weather_renderer.abandon_context();
+    handle->cloud_renderer.abandon_context();
     handle->initialized = false;
     // Keep the opaque handle alive. Rust still owns it and will call
     // pavo_gles2_destroy() from Backend::drop(), which can now free the
@@ -277,13 +280,16 @@ extern "C" int pavo_gles2_draw_sections(
     const double camera_position[3],
     const float fog_color[4],
     const float fog_range[4],
-    float max_section_distance, int draw_solid, int draw_translucent) {
+    float max_section_distance, std::uint64_t chunk_fade_ms,
+    int draw_solid, int draw_translucent) {
     if (!handle || !handle->initialized || !mvp || !camera_position ||
         !fog_color || !fog_range || !std::isfinite(max_section_distance)) {
         set_error(handle, "Invalid or uninitialized GLES2 terrain draw");
         return 0;
     }
-    handle->renderer.draw_sections(mvp, camera_position, fog_color, fog_range, max_section_distance, draw_solid != 0, draw_translucent != 0);
+    handle->renderer.draw_sections(mvp, camera_position, fog_color, fog_range,
+                                   max_section_distance, chunk_fade_ms,
+                                   draw_solid != 0, draw_translucent != 0);
     const char* error = handle->renderer.last_error();
     if (error && error[0]) {
         set_error(handle, error);
@@ -484,6 +490,35 @@ extern "C" int pavo_gles2_draw_weather(
     return 1;
 }
 
+extern "C" int pavo_gles2_prepare_clouds(
+    PavoGles2Handle* handle, const PavoGles2CloudVertex* vertices, std::size_t vertex_count) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices)) {
+        set_error(handle, "Cloud preparation requires an initialized GLES2 world and valid vertices");
+        return 0;
+    }
+    if (!handle->cloud_renderer.prepare(vertices, vertex_count)) {
+        set_error(handle, handle->cloud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_clouds(
+    PavoGles2Handle* handle, const float mvp[16], const float offset[3],
+    const float colors[16], const float white_uv[2], float cloud_fog_end) {
+    if (!handle || !handle->initialized || !handle->hud_renderer.shared_entity_atlas_texture()) {
+        set_error(handle, "Cloud draw requires the live shared HudAtlas");
+        return 0;
+    }
+    if (!handle->cloud_renderer.draw(handle->hud_renderer.shared_entity_atlas_texture(),
+                                     mvp, offset, colors, white_uv, cloud_fog_end)) {
+        set_error(handle, handle->cloud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
 
 extern "C" int pavo_gles2_hud_initialize(
     PavoGles2Handle* handle,

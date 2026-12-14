@@ -239,9 +239,13 @@ require(native_build, "self.renderer.draw_celestial_batch(", "End flash celestia
 require(native_build, "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)", "End sky dome celestial pass")
 require(native_build, "counts: [usize; 6]", "End sky/celestial pre-clear capacity reservation")
 require(native_build, "frame.dark_disc", "dark-disc fail-closed gate")
-require(native_build, "frame.stars.is_some()", "stars fail-closed gate")
-require(native_build, "if !frame_sky_blocked && !frame_celestial.is_empty()", "sky-blocked frames suppress celestial bodies")
-require(native_build, "if frame_end_sky && !frame_sky_blocked", "sky-blocked frames suppress the End sky dome")
+stars_patcher = read(PATCHES / "gles2-stars.py")
+require(stars_patcher,
+        "if frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
+        "vanilla stars pass visibility gate")
+require(stars_patcher, "self.renderer.draw_stars(&matrix, brightness)?", "vanilla stars pass draw")
+require(native_build, "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()", "underwater and sky-blocked frames suppress celestial bodies")
+require(native_build, "if frame_end_sky && !frame_underwater && !frame_sky_blocked", "underwater and sky-blocked frames suppress the End sky dome")
 ordered(native_build, [
     "self.prepare_end_sky(uv)?;",
     "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
@@ -272,13 +276,13 @@ ordered(native_build, [
     "if !frame_outline_after_terrain && !outline_primary.is_empty()",
     "&frame_debug_lines, &native_mvp",
     "&frame_debug_lines_on_top, &native_mvp",
-    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "&frame_debug_crosshair, &crosshair_mvp",
     "self.draw_hud(generation, hud, framebuffer_size)?;",
 ], "Runtime pass order")
 ordered(native_build, [
-    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;",
+    "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
     "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "// Match LevelRenderer.executeSeeThrough",

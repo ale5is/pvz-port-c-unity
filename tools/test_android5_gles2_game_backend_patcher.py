@@ -22,11 +22,15 @@ def main() -> None:
         game = target / "crates/horizon-client/src/game.rs"
         egl = target / "crates/horizon-client/src/android/gles2_egl.rs"
         gfx = target / "crates/horizon-client-render/src/gfx.rs"
+        clouds = target / "crates/horizon-client-render/src/clouds.rs"
+        native_rs = target / "crates/horizon-android/gles2_native.rs"
         backend = target / "crates/horizon-client/src/android/gles2_game_backend.rs"
         runtime_adapter = target / "crates/horizon-client/src/android/gles2_game_runtime_adapter.rs"
         game.parent.mkdir(parents=True)
         egl.parent.mkdir(parents=True)
         gfx.parent.mkdir(parents=True)
+        clouds.parent.mkdir(parents=True, exist_ok=True)
+        native_rs.parent.mkdir(parents=True, exist_ok=True)
         backend.parent.mkdir(parents=True, exist_ok=True)
         game.write_text("""trait GameRendererBackend {
     fn screen_size(&self) -> [u32; 2];
@@ -38,6 +42,7 @@ def main() -> None:
     fn invalidate_menu_blur(&mut self);
     fn has_cached_menu_blur(&self, radius: f32) -> bool;
     fn set_detailed_gpu_timing(&mut self, enabled: bool);
+    fn visible_block_entities(&self, fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
     fn apply_ui_settings(&mut self, settings: &Settings, path: &std::path::Path);
     fn render_game_frame(&mut self, _gamma: f32, _fullbright: bool, _size: [u32; 2]);
 }
@@ -50,10 +55,38 @@ impl GameRendererBackend for Renderer {
     fn invalidate_menu_blur(&mut self) { Renderer::invalidate_menu_blur(self) }
     fn has_cached_menu_blur(&self, radius: f32) -> bool { Renderer::has_cached_menu_blur(self, radius) }
     fn set_detailed_gpu_timing(&mut self, enabled: bool) { Renderer::set_detailed_gpu_timing(self, enabled) }
+    fn visible_block_entities(&self, fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> { Box::new(Renderer::visible_block_entities(self, fade_seconds)) }
 }
 let _ = (self.settings.gamma, self.settings.extras.fullbright,);
 """, encoding="utf-8")
-        egl.write_text("""impl Runtime {
+        egl.write_text("""struct CachedSection {
+    sprite_layers: Vec<u16>,
+    block_entities: Vec<([i32; 3], u32)>,
+    uploaded_at: std::time::Instant,
+}
+fn section_recovery_size(
+    solid: usize, translucent: usize, ranges: usize, sprite_layers: usize, block_entities: usize,
+) {}
+fn draw_sections(chunk_fade_ms: u64, _other: bool) {}
+struct Gles2CloudVertex;
+fn pavo_gles2_prepare_clouds() {}
+fn pavo_gles2_draw_clouds() {}
+pub(crate) struct FrameV1Clouds;
+pub(crate) fn decode_frame_v1_clouds() {}
+impl Gles2NativeRenderer {
+    pub(crate) fn prepare_clouds(&mut self) {}
+    pub(crate) fn draw_clouds(&mut self) {}
+}
+struct Runtime {
+    cloud_mesh: horizon_client_render::clouds::Gles2Mesh,
+    cloud_texture: (u32, u32, Vec<bool>),
+}
+impl Runtime {
+    fn window_generation(&self) -> WindowGeneration { todo!() }
+    fn upload_frame_hud(&mut self, frame_hud: &HudFrame) -> Result<(), String> {
+        self.renderer.upload_hud_patches(&frame_hud)?;
+        Ok(())
+    }
     pub(crate) fn active_animated_layers(&self) -> Vec<u32> {
         let mut layers = Vec::new();
         for section in self.cached_sections.values() {
@@ -67,11 +100,60 @@ let _ = (self.settings.gamma, self.settings.extras.fullbright,);
         }
         layers
     }
+    pub(crate) fn visible_block_entities(&self, _fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(self.cached_sections.values().flat_map(|section| section.block_entities.iter()))
+    }
+    fn retain_block_entities(&mut self, mesh: &SectionMesh) {
+        let _ = mesh.block_entities.len();
+        let mut block_entities = Vec::new();
+        let _ = block_entities.try_reserve_exact(mesh.block_entities.len());
+    }
+    fn render_sections(&mut self, frame: &Frame) {
+        let _cloud_texture_default = Runtime {
+            cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_texture: (0, 0, Vec::new()),
+        };
+        let frame_detail_distance = 0.0;
+        let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
+        let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
+        self.draw_sections(frame_detail_distance, chunk_fade_ms, true, false);
+        self.draw_sections(frame_detail_distance, chunk_fade_ms, false, true);
+        let radius = horizon_client_render::clouds::radius_cells(12);
+        let _ = horizon_client_render::clouds::cells(radius).count();
+        let frame_clouds = super::gles2_native::decode_frame_v1_clouds(field, &mut self.cloud_texture)?;
+        let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;
+        if rebuilt { if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) { return Err(error); } }
+        let frame_fog_data = None;
+        let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);
+        self.renderer.draw_clouds(&mvp, &uniform.offset, &uniform.colors, &white_uv, cloud_fog_end)?;
+    }
 }
 impl Drop for Runtime {
 }
 """, encoding="utf-8")
         gfx.write_text("/// Vanilla's `Projection`:\n", encoding="utf-8")
+        clouds.write_text("""pub(crate) struct Uniform {
+    offset: [f32; 4],
+    colors: [[f32; 4]; 4],
+}
+pub(crate) struct Mesh {
+    key: Option<MeshKey>,
+    pub vertices: Vec<crate::mesher::Vertex>,
+}
+#[cfg(test)]
+mod tests {
+}
+""", encoding="utf-8")
+        native_rs.write_text("""type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;
+fn pavo_gles2_prepare_clouds() {}
+fn pavo_gles2_draw_clouds() {}
+pub(crate) struct FrameV1Clouds;
+pub(crate) fn decode_frame_v1_clouds() {}
+impl Gles2NativeRenderer {
+    pub(crate) fn prepare_clouds(&mut self) {}
+    pub(crate) fn draw_clouds(&mut self) {}
+}
+""", encoding="utf-8")
         backend.write_text("""impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Gles2GameBackend {}
 impl GameRendererBackend for Gles2GameBackend {
     fn render_game_frame(&mut self) {}
@@ -102,15 +184,20 @@ impl GameRendererBackend for Gles2GameBackend {
                 "Game backend include was not installed exactly once")
         require(egl_text.count('include!("gles2_game_runtime_adapter.rs");') == 1,
                 "Runtime helper include was not installed exactly once")
+        require("cloud_vertices" not in egl_text,
+                "GLES2 Runtime must not retain a duplicate expanded cloud staging vector")
 
         backend = backend.read_text(encoding="utf-8")
         runtime = runtime_adapter.read_text(encoding="utf-8")
+        clouds_text = clouds.read_text(encoding="utf-8")
         for marker in (
             "impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Frame<'frame>>",
             "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>",
             "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>",
             "impl GameRendererBackend for Gles2GameBackend",
             "fn window_generation(&self)",
+            "fn visible_block_entities(",
+            "self.runtime.visible_block_entities(fade_seconds)",
             ".resume(generation, &self.window)",
             ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,",
             "pub(crate) fn initialize_world_assets(",
@@ -141,6 +228,15 @@ impl GameRendererBackend for Gles2GameBackend {
             "self.render_terrain_and_hud(",
         ):
             require(marker in runtime, "GLES2 Runtime adapter template missing " + marker)
+        for marker in (
+            "pub struct Uniform {", "pub offset: [f32; 4],", "pub colors: [[f32; 4]; 4],",
+            "pub struct Mesh {", "pub struct Gles2Vertex {", "pub struct Gles2Mesh {",
+            "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+            "pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String>",
+            "compact_gles2_cloud_geometry_matches_upstream_fast_and_fancy_meshes",
+            "compact_gles2_cloud_mesh_rejects_camera_cells_that_overflow_neighbour_coordinates",
+        ):
+            require(marker in clouds_text, "Cloud CPU mesh API was not exposed: " + marker)
         require("frame.gamma" not in runtime and "frame.fullbright" not in runtime,
                 "Runtime adapter must use live Game settings, not nonexistent Frame fields")
 

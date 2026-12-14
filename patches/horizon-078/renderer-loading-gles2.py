@@ -312,9 +312,9 @@ for marker in (
     if marker not in source:
         raise SystemExit(f"Postcondition missing: {marker}")
 
-# Game owns a backend-neutral object, not a concrete WGPU renderer. The
-# WGPU implementation remains the fallback; the event-thread GLES2 Runtime
-# will implement this same surface once the complete native frame graph lands.
+# Game owns a backend-neutral object. WGPU remains the desktop/fallback
+# implementation; the GLES2 Runtime adapter is installed by the later backend
+# patcher, while the live Game handoff stays guarded until the Frame graph lands.
 game_backend = """/// A failed native LOD queue operation retains every operation not yet accepted.
 struct GameLodQueueFailure {
     error: horizon_render_api::RenderBackendError,
@@ -338,6 +338,12 @@ trait GameRendererBackend:
 {
     /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
+
+    /// Visible block entities retained by their owning section and fade timer.
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
 
     /// Physical framebuffer dimensions used to build HUD batches.
     fn screen_size(&self) -> [u32; 2];
@@ -418,17 +424,18 @@ trait GameRendererBackend:
         mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        let _ = eye_in_section;
-        horizon_render_api::TerrainStreamBackend::upload_section(self, key, mesh);
-        Ok(())
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
+            self, generation, key, mesh, eye_in_section,
+        )
     }
 
     fn evict_columns(
         &mut self,
         columns: &[(i32, i32)],
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        horizon_render_api::TerrainStreamBackend::evict_columns(self, columns);
-        Ok(())
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(self, generation, columns)
     }
 
     fn update_occlusion(
@@ -436,21 +443,23 @@ trait GameRendererBackend:
         camera: [f64; 3],
         distance: f32,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        horizon_render_api::TerrainStreamBackend::update_occlusion(self, camera, distance);
-        Ok(())
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
+            self, generation, camera, distance,
+        )
     }
 
     fn section_lod_revision(&self) -> u64 {
-        horizon_render_api::TerrainStreamBackend::section_lod_revision(self)
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self)
     }
 
     fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
-        horizon_render_api::LodStreamBackend::lod_detail_columns(self)
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_columns(self)
     }
 
     fn clear_lods(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        horizon_render_api::LodStreamBackend::clear_lods(self);
-        Ok(())
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)
     }
 
     fn queue_lods(
@@ -459,7 +468,46 @@ trait GameRendererBackend:
         removed: Vec<horizon_render_types::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
     ) -> std::result::Result<(), GameLodQueueFailure> {
-        horizon_render_api::LodStreamBackend::queue_lods(self, meshes, removed, cutout);
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        if let Err(error) = horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
+            self, generation, cutout.clone(),
+        ) {
+            return Err(GameLodQueueFailure { error, meshes, removed, cutout });
+        }
+        let expected_revision =
+            horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self);
+        let mut remaining_meshes = meshes.into_iter();
+        while let Some((key, mesh)) = remaining_meshes.next() {
+            let native_key = (key.x, key.z, i32::from(key.level));
+            if let Err((error, mesh)) = horizon_render_api::NativeLodStreamBackend::queue_native_lod(
+                self, generation, expected_revision, native_key, mesh,
+            ) {
+                let mut pending_meshes = vec![(key, mesh)];
+                pending_meshes.extend(remaining_meshes);
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: pending_meshes,
+                    removed,
+                    cutout: None,
+                });
+            }
+        }
+        let mut remaining_removed = removed.into_iter();
+        while let Some(key) = remaining_removed.next() {
+            let native_key = (key.x, key.z, i32::from(key.level));
+            if let Err(error) = horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
+                self, generation, native_key,
+            ) {
+                let mut pending_removed = vec![key];
+                pending_removed.extend(remaining_removed);
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: Vec::new(),
+                    removed: pending_removed,
+                    cutout: None,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -467,14 +515,21 @@ trait GameRendererBackend:
         &mut self,
         budget: std::time::Duration,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
-        horizon_render_api::LodStreamBackend::upload_lods(self, budget);
-        Ok(())
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(self, generation, budget)
     }
 }
 
 impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
         Renderer::configure_hud(self, atlas);
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
     }
 }
 
@@ -498,6 +553,12 @@ else:
         and "fn apply_ui_settings(" in contract
         and "fn set_hdr_calibration(" in contract
         and "fn render_game_frame(" in contract
+        and "fn visible_block_entities(" in contract
+        and "Renderer::visible_block_entities(self, fade_seconds)" in contract
+        and "NativeTerrainStreamBackend::window_generation(self)" in contract
+        and "NativeTerrainStreamBackend::upload_native_section(" in contract
+        and "NativeLodStreamBackend::queue_native_lod(" in contract
+        and "NativeLodStreamBackend::upload_queued_native_lods(" in contract
         and "impl GameRendererBackend for Renderer" in contract
     )
     if not complete_contract:
@@ -521,9 +582,9 @@ game_owner = source[game_owner_start:game_owner_end]
 if game_owner.count(game_field) == 1:
     pass
 elif game_owner.count(backend_field) == 1:
-    game_owner = game_owner.replace(backend_field, game_field, 1)
+    game_owner = game_owner.replace(backend_field, boxed_field, 1)
 elif game_owner.count(boxed_field) == 1:
-    game_owner = game_owner.replace(boxed_field, game_field, 1)
+    pass
 else:
     raise SystemExit("Game renderer field is not the concrete WGPU fallback or a known backend wrapper")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
@@ -546,24 +607,20 @@ if boxed_assignments + plain_assignments != 2:
         "Pinned Horizon Game renderer construction inventory changed: "
         f"boxed={boxed_assignments}, plain={plain_assignments}"
     )
-if boxed_assignments:
-    game_scope = game_scope.replace(boxed_assignment, plain_assignment)
-if game_scope.count(plain_assignment) != 2:
-    raise SystemExit("Loading fallback must retain both concrete Game renderer construction assignments")
+if game_scope.count(boxed_assignment) + game_scope.count(plain_assignment) != 2:
+    raise SystemExit("Game must retain both WGPU renderer construction sites in concrete or boxed form")
 source = source[:game_impl] + game_scope + source[next_app_impl:]
 
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
 plain_handoff = "game.renderer = Some(renderer);"
 if boxed_handoff in source:
-    source = once(source, boxed_handoff, plain_handoff, "Game renderer handoff")
+    pass
 elif source.count(plain_handoff) != 1:
     raise SystemExit("Loading::finish Game renderer assignment is missing")
 
 for marker in (
     "renderer: Option<Renderer>,",
     "impl GameRendererBackend for Renderer",
-    "self.renderer = Some(r);",
-    "game.renderer = Some(renderer);",
     "horizon_render_api::NativeGameRenderBackend<",
     "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
     "        hdr_marker: &std::path::Path,\n    );",
@@ -582,6 +639,16 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit("Concrete Game renderer boundary postcondition missing: " + marker)
+
+game_owner_start = source.find("struct Game<'a> {")
+game_owner_end = source.find("\n}", game_owner_start)
+game_owner = source[game_owner_start:game_owner_end] if game_owner_start >= 0 and game_owner_end > game_owner_start else ""
+if boxed_field not in game_owner and game_field not in game_owner:
+    raise SystemExit("Game must retain either the pristine WGPU field or the object-safe backend owner")
+if source.count(boxed_assignment) + source.count(plain_assignment) != 2:
+    raise SystemExit("Game must retain both WGPU renderer construction sites in concrete or boxed form")
+if source.count(boxed_handoff) + source.count(plain_handoff) != 1:
+    raise SystemExit("Loading-to-Game WGPU fallback handoff must exist exactly once")
 
 game.write_text(source, encoding="utf-8")
 print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")

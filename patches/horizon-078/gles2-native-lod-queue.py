@@ -387,8 +387,20 @@ elif "let next_bytes = queued_bytes.checked_sub(replaced_bytes)" not in egl_text
         raise SystemExit("Could not isolate an older Runtime LOD queue for replacement")
     egl_text = egl_text[:method_start] + methods + egl_text[method_end:]
 
-impl_anchor = "    fn remove_native_lod(\n"
-impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
+impl_anchor = "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime {"
+native_lod_impl = r'''impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh> for Runtime {
+    fn supports_cutout_columns(&self) -> bool { false }
+
+    fn upload_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        expected_detail_revision: u64,
+        key: (i32, i32, i32),
+        mesh: &horizon_client::mesher::SectionMesh,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.upload_lod_mesh(generation, expected_detail_revision, [key.0, key.1, key.2], mesh)
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
 
     fn queue_native_lod(
         &mut self,
@@ -420,11 +432,38 @@ impl_methods = r'''    fn supports_cutout_columns(&self) -> bool { false }
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
+    fn remove_native_lod(
+        &mut self,
+        generation: WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.remove_lod(generation, [key.0, key.1, key.2])
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn clear_native_lods(
+        &mut self,
+        generation: WindowGeneration,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.clear_lods(generation).map_err(horizon_render_api::RenderBackendError::new)
+    }
+}
 '''
-if "fn queue_native_lod(" not in egl_text:
-    if egl_text.count(impl_anchor) != 1:
-        raise SystemExit("Could not uniquely locate native LOD trait implementation")
-    egl_text = egl_text.replace(impl_anchor, impl_methods + impl_anchor, 1)
+if impl_anchor not in egl_text:
+    egl_text += "\n" + native_lod_impl + "\n"
+else:
+    impl_start = egl_text.find(impl_anchor)
+    impl_end = egl_text.find("\n}\n", impl_start)
+    if impl_end < 0:
+        raise SystemExit("Could not isolate existing Runtime NativeLodStreamBackend implementation")
+    existing_impl = egl_text[impl_start:impl_end + 3]
+    required_methods = ("fn queue_native_lod(", "fn queue_native_lod_removal(",
+                        "fn upload_queued_native_lods(", "fn clear_native_lods(")
+    if not all(marker in existing_impl for marker in required_methods):
+        legacy_methods = ("fn upload_native_lod(", "fn remove_native_lod(", "fn clear_native_lods(")
+        if not all(marker in existing_impl for marker in legacy_methods):
+            raise SystemExit("Existing Runtime NativeLodStreamBackend implementation has an unknown shape")
+        egl_text = egl_text[:impl_start] + native_lod_impl + egl_text[impl_end + 3:]
 
 coverage_anchor = """        if coverage_changed {
             let retained_section_bytes = self.cached_sections.values()
@@ -485,11 +524,6 @@ for marker in (
     "Err(error) => return Err((error, mesh)),",
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
-    "fn supports_cutout_columns(&self) -> bool { false }",
-    "fn queue_native_lod(",
-    "Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)>",
-    "fn queue_native_lod_removal(",
-    "fn upload_queued_native_lods(",
     "self.pending_lods.push_front(operation);",
     "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "VecDeque::with_capacity(next_count)",
@@ -498,6 +532,19 @@ for marker in (
 ):
     if marker not in egl_text:
         raise SystemExit("Bounded LOD queue is missing required behavior: " + marker)
+
+for marker in (
+    impl_anchor,
+    "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn upload_native_lod(",
+    "fn queue_native_lod(",
+    "fn queue_native_lod_removal(",
+    "fn upload_queued_native_lods(",
+    "fn remove_native_lod(",
+    "fn clear_native_lods(",
+):
+    if marker not in egl_text[egl_text.find(impl_anchor):]:
+        raise SystemExit("Runtime NativeLodStreamBackend adapter is missing: " + marker)
 
 api.write_text(api_text, encoding="utf-8")
 egl.write_text(egl_text, encoding="utf-8")

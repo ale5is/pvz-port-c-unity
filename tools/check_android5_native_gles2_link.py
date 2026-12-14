@@ -209,13 +209,15 @@ for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", 
 runtime_impl = egl_text.split("impl Runtime {", 1)[1]
 runtime_resume = runtime_impl.split("pub(crate) fn resume", 1)[1].split("pub(crate) fn is_initialized", 1)[0]
 resume_order = ("let generation = self.egl.resume(window)?;", "let context_changed = generation != self.context_generation;", "if context_changed {", "self.renderer = super::gles2_native::Backend::new()?;", "self.initialized = false;", "if self.initialized {", "return Ok(context_changed);", "let restore = (|| -> Result<(), String> {", "if let Err(error) = restore {", "return Err(error);", "self.initialized = true;", "self.context_generation = generation;")
-if "let replacement = CachedSection { solid, translucent, ranges };" not in egl_text or "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;" not in egl_text or "self.cached_sections.insert(key, replacement);" not in egl_text:
+if ("let replacement = CachedSection {\n            solid, translucent, ranges, sprite_layers, block_entities,\n            uploaded_at: std::time::Instant::now(),\n        };" not in egl_text
+        or "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;" not in egl_text
+        or "self.cached_sections.insert(key, replacement);" not in egl_text):
     raise SystemExit("FAIL: terrain staging allocations are not moved into the recovery cache after successful upload")
 if "cached_solid.extend_from_slice(solid)" in egl_text or "cached_translucent.extend_from_slice(translucent)" in egl_text:
     raise SystemExit("FAIL: terrain recovery cache duplicates staging buffers")
 print("PASS: terrain staging buffers move into recovery cache without duplicate allocations")
 
-for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)",  "self.cached_sections.retain", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
+for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)",  "for key in keys { self.cached_sections.remove(&key); }", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: GLES2 context recovery does not retain/replay CPU data: {marker}")
     print(f"PASS: context recovery cache {marker}")
@@ -327,13 +329,13 @@ print("PASS: Horizon LOD meshes convert and enter the separate GLES2 residency t
 for marker in ("pavo_gles2_upload_lod", "pavo_gles2_remove_lod", "pavo_gles2_clear_lods", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust native LOD owner is missing {marker}")
-for marker in ("struct CachedLod", "cached_lods: std::collections::HashMap<[i32; 3], CachedLod>", "let replacement = CachedLod { solid, translucent }", "self.renderer.upload_lod(key, &replacement.solid, &replacement.translucent)?;", "self.cached_lods.insert(key, replacement)", "for (key, tile) in &self.cached_lods", "self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
+for marker in ("struct CachedLod", "cached_lods: std::collections::HashMap<[i32; 3], CachedLod>", "let replacement = CachedLod { solid, translucent, sprite_layers }", "self.renderer.upload_lod(key, &replacement.solid, &replacement.translucent)?;", "self.cached_lods.insert(key, replacement)", "for (key, tile) in &self.cached_lods", "self.renderer.upload_lod(*key, &tile.solid, &tile.translucent)?;", "pub(crate) fn upload_lod(", "pub(crate) fn remove_lod(", "pub(crate) fn clear_lods("):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: EGL LOD staging/recovery is missing {marker}")
 print("PASS: Rust FFI exposes independent LOD upload, removal and clear operations")
 print("PASS: EGL owner retains LOD CPU staging and restores far meshes after context recreation")
 
-if "pub(crate) fn upload_lod_mesh(" not in egl_text or "copy_section_vertices(&mesh.solid)" not in egl_text or "copy_section_vertices(&mesh.translucent)" not in egl_text or "self.upload_lod(generation, key, solid, translucent)" not in egl_text:
+if "pub(crate) fn upload_lod_mesh(" not in egl_text or "copy_section_vertices(&mesh.solid)" not in egl_text or "copy_section_vertices(&mesh.translucent)" not in egl_text or "self.upload_lod(generation, key, solid, translucent, sprite_layers)" not in egl_text:
     raise SystemExit("FAIL: Horizon SectionMesh cannot yet be staged through the EGL far-LOD path")
 print("PASS: Horizon far-tile SectionMesh converts into independent native LOD staging")
 

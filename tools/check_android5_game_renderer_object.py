@@ -36,6 +36,8 @@ required = {
     "apply_ui_settings remains a required backend operation": "hdr_marker: &std::path::Path,\n    );" in backend_trait,
     "WGPU implements the section/layout operation": "Renderer::clear_sections(self, layout);" in game,
     "WGPU implements the LOD distance operation": "Renderer::lod_distance_capped(self, distance)" in game,
+    "Game backend exposes visible block entities with an object-safe iterator": "fn visible_block_entities(" in backend_trait and "Renderer::visible_block_entities(self, fade_seconds)" in wgpu_impl,
+    "Game backend stream defaults dispatch through native generation-aware traits": "NativeTerrainStreamBackend::upload_native_section(" in backend_trait and "NativeLodStreamBackend::queue_native_lod(" in backend_trait and "TerrainStreamBackend::upload_section(self" not in backend_trait and "LodStreamBackend::queue_lods(self" not in backend_trait,
     "WGPU implements the settings operation": "fn apply_ui_settings(" in wgpu_impl and "self.set_hdr(" in wgpu_impl,
     "WGPU applies live gamma/fullbright on every Game frame": "self.gamma = gamma;" in wgpu_impl and "self.fullbright = fullbright;" in wgpu_impl,
     "WGPU Game frame delegates through the neutral RenderBackend frame adapter": "horizon_render_api::RenderBackend::render_frame(self, frame)" in wgpu_impl,
@@ -59,6 +61,7 @@ for method in (
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
     "set_hdr_calibration", "render_game_frame", "clear_sections",
     "lod_distance_capped",
+    "visible_block_entities",
 ):
     if f"fn {method}(" not in wgpu_impl:
         failed.append("WGPU GameRendererBackend implementation is missing " + method)

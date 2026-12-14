@@ -14,6 +14,7 @@ using PavoGles2HudVertex = pavo::Gles2HudVertex;
 using PavoGles2HudRun = pavo::Gles2HudRun;
 using PavoGles2HudPatch = pavo::Gles2HudPatch;
 using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;
+using PavoGles2CloudVertex = pavo::Gles2CloudVertex;
 
 #if defined(__cplusplus)
 extern "C" {
@@ -86,7 +87,8 @@ int pavo_gles2_draw_sections(
     const double camera_position[3],
     const float fog_color[4],
     const float fog_range[4],
-    float max_section_distance, int draw_solid, int draw_translucent);
+    float max_section_distance, std::uint64_t chunk_fade_ms,
+    int draw_solid, int draw_translucent);
 int pavo_gles2_initialize_lines(PavoGles2Handle* handle);
 int pavo_gles2_reserve_lines(PavoGles2Handle* handle, std::size_t line_count);
 int pavo_gles2_draw_lines(
@@ -117,6 +119,10 @@ int pavo_gles2_prepare_weather(PavoGles2Handle* handle,
     const PavoGles2WeatherVertex* vertices, std::size_t vertex_count);
 int pavo_gles2_draw_weather(PavoGles2Handle* handle, const float mvp[16],
     const float fog_color[4], const float fog_range[4]);
+int pavo_gles2_prepare_clouds(PavoGles2Handle* handle,
+    const PavoGles2CloudVertex* vertices, std::size_t vertex_count);
+int pavo_gles2_draw_clouds(PavoGles2Handle* handle, const float mvp[16],
+    const float offset[3], const float colors[16], const float white_uv[2], float cloud_fog_end);
 int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
 int pavo_gles2_update_atlas_layer(
     PavoGles2Handle* handle,
