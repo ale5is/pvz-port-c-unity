@@ -3162,8 +3162,9 @@ impl Runtime {
 
     /// Draw the currently supported terrain/entity/HUD subset, End sky/flash and
     /// constrained first-person hand subset as one event-thread transaction.
-    /// This is deliberately NOT a complete Horizon Frame renderer: Overworld sky
-    /// dome/sun/moon, stars, water, clouds, remaining hand materials and post effects remain absent.
+    /// This is deliberately NOT a complete Horizon Frame renderer: daytime
+    /// Overworld sky/sun/moon are supported; night stars, dark disc, water,
+    /// clouds, remaining hand materials and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
     fn prepare_end_sky(&mut self, uv: [f32; 4]) -> Result<(), String> {
@@ -3237,8 +3238,8 @@ impl Runtime {
             Some("an End sky sprite without the End sky flag")
         } else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty() {
             Some("End flash geometry without the resident End sky sprite")
-        } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
-            Some("the vanilla sky dome, sky occlusion, or dark disc")
+        } else if frame.sky_blocked || frame.dark_disc {
+            Some("sky occlusion or the dark disc")
         } else if frame.cave_culling {
             Some("the chunk visibility graph and cave-occlusion traversal")
         } else if !frame.chunk_fade.is_finite() || frame.chunk_fade > 0.0 {
@@ -3268,14 +3269,12 @@ impl Runtime {
             Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() {
             Some("glowing entity outline/composite pass")
-        } else if !frame.end_sky && !frame.celestial.is_empty() {
-            Some("Overworld sun/moon require the complete sky-dome pass")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if frame.clouds.is_some()
             || !frame.lightning.bolts.is_empty() || frame.stars.is_some()
         {
-            Some("clouds, lightning, or stars")
+            Some("clouds, lightning, or night-sky stars")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
             Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
@@ -3544,10 +3543,11 @@ impl Runtime {
                 self.draw_end_sky(uv, &native_mvp)?;
             }
         }
-        // gfx.rs celestial_pipeline follows the resident End sky and precedes
-        // stars/dark-disc. Only End flash is admitted here; Overworld sun/moon
-        // remains fail-closed until the complete sky-dome pass exists.
-        if frame_end_sky && !frame_celestial.is_empty() {
+        // gfx.rs draws celestial bodies over the sky background and before
+        // stars/dark-disc. The same validated overlay-2 path handles the
+        // Overworld sun/moon and the End flash; night stars/dark-disc remain
+        // rejected by preflight until their ordered passes are available.
+        if !frame_celestial.is_empty() {
             super::gles2_native::copy_entity_vertices_into(
                 &frame_celestial, &[], &mut self.entity_scratch,
             )?;

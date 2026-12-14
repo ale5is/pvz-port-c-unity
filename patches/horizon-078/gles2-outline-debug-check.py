@@ -233,14 +233,14 @@ preflight_end = native_build.find("if let Some(pass) = unsupported", preflight_s
 if preflight_start < 0 or preflight_end < 0:
     raise SystemExit("Could not isolate the Frame preflight before the native field decoders")
 preflight = native_build[preflight_start:preflight_end]
-require(preflight, "!frame.end_sky && !frame.celestial.is_empty()", "preflight uses the borrowed Frame End-sky flag")
 if "frame_end_sky" in preflight:
     raise SystemExit("Frame preflight references a decoded local before its declaration")
 require(native_build, "self.renderer.draw_celestial_batch(", "End flash celestial pass")
 require(native_build, "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)", "End sky dome celestial pass")
 require(native_build, "counts: [usize; 6]", "End sky/celestial pre-clear capacity reservation")
-require(native_build, "frame.skybox || frame.sky_blocked || frame.dark_disc", "Overworld sky and dark-disc fail-closed gate")
+require(native_build, "frame.sky_blocked || frame.dark_disc", "sky occlusion and dark-disc fail-closed gate")
 require(native_build, "frame.stars.is_some()", "stars fail-closed gate")
+require(native_build, "if !frame_celestial.is_empty()", "Overworld sun/moon and End flash share the celestial draw path")
 ordered(native_build, [
     "self.prepare_end_sky(uv)?;",
     "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",

@@ -269,10 +269,10 @@ only installed implementation. Loading owns a separate WGPU fallback plus an
 Android GLES2 Runtime for the loading HUD. Launcher OpenGL pages use a native
 Runtime, and the exact same Runtime is suspended and transferred from Launcher
 into Loading on the event thread; failed game startup restores it to Launcher.
-The sky-background shader source is installed, but the full Overworld skybox,
-sky occlusion and dark-disc gate remains fail-closed. End sky and Frame v1
-field-52 End flash now use a dedicated celestial shader path; Overworld
-sun/moon and stars remain fail-closed. The API22 input patcher applies SDK-specific
+The sky-background shader supports daytime Overworld sky/sun/moon through the
+shared celestial path. Sky occlusion, dark disc and night stars remain
+fail-closed. End sky and Frame v1 End flash use the same celestial shader path.
+The API22 input patcher applies SDK-specific
 permission, insets and haptic guards plus gamepad disconnect cleanup. The
 OpenSL ES patcher restores the vanilla mixer output without CPAL/AAudio on
 Android, using a worker and SPSC PCM ring. The native C++/GLSL renderer passes

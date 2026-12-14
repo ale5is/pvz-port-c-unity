@@ -724,8 +724,7 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials\")",
-        "Some(\"clouds, lightning, or stars\")",
-        "Some(\"Overworld sun/moon require the complete sky-dome pass\")",
+        "Some(\"clouds, lightning, or night-sky stars\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -2130,8 +2129,8 @@ else:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
-        "!frame.end_sky && !frame.celestial.is_empty()",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
+        "if !frame_celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
@@ -2281,9 +2280,8 @@ else:
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 
-    # The background shader is present, but Overworld skybox/occlusion/dark-disc
-    # remain fail-closed until the full dome is implemented. End sky/flash use
-    # the separate celestial blend pipeline; stars remain fail-closed.
+    # Daytime Overworld sky/sun/moon use the background and celestial passes.
+    # Sky occlusion, dark disc and night stars remain fail-closed.
     sky_cpp = read("crates/horizon-android/gles2-native/gles2-sky-background.cpp")
     sky_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
     sky_native_rs = read("crates/horizon-android/gles2_native.rs")
@@ -2306,9 +2304,10 @@ else:
     sky_init_at = egl.find("self.renderer.ensure_sky_initialized()?")
     sky_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     sky_draw_at = egl.find("self.renderer.draw_sky_background(")
+    sky_celestial_at = egl.find("self.renderer.draw_celestial_batch(", sky_draw_at + len("self.renderer.draw_sky_background("))
     sky_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
-    if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_terrain_at):
-        blockers.append("Sky shader initialization must preflight before clear and draw after clear but before opaque terrain")
+    if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_celestial_at < sky_terrain_at):
+        blockers.append("Daytime sky background and celestial bodies must draw after clear and before opaque terrain")
     sky_cpp_contract = (
         "GL_FRAGMENT_PRECISION_HIGH",
         "GL_MAX_FRAGMENT_UNIFORM_VECTORS",
@@ -2332,10 +2331,10 @@ else:
         blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
     if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
-    if "frame.skybox || frame.sky_blocked || frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
-        blockers.append("Overworld skybox/occlusion/dark-disc and stars must remain fail-closed")
-    if "!frame.end_sky && !frame.celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
-        blockers.append("Frame v1 celestial field 52 must be consumed only for End flash, after the End sky")
+    if "frame.sky_blocked || frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
+        blockers.append("Sky occlusion, dark-disc and night stars must remain fail-closed")
+    if "if !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
+        blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)
