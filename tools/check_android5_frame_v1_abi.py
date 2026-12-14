@@ -466,7 +466,7 @@ def main() -> None:
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_sky_blocked && !frame_celestial.is_empty()",
+        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
@@ -515,7 +515,7 @@ def main() -> None:
     water_mask_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     if min(opaque_items_at, opaque_crumbling_at, entity_shadow_at, water_mask_at) < 0 or not opaque_items_at < opaque_crumbling_at < entity_shadow_at < water_mask_at:
         raise SystemExit("Opaque crumbling must draw after translucent items and before entity shadows/water mask")
-    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;")
+    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;")
     deferred_outline_at = native_build.find("if frame_outline_after_terrain && !outline_primary.is_empty()", translucent_terrain_at)
     translucent_crumbling_at = native_build.find("if has_translucent_crumbling {", deferred_outline_at)
     weather_at = native_build.find("if !self.weather_scratch.is_empty()", translucent_crumbling_at)

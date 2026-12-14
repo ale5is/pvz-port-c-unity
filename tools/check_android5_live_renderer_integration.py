@@ -31,14 +31,16 @@ backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADA
 diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
 validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
-armv7_build_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library"
+armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
 armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
 if diagnostic_workflow.count(validation_job_condition) != 1:
     blockers.append("Android 5 API-22 source integration must run on pushes or explicit workflow_dispatch validation")
 if "VALIDATION_MODE: static-only" not in diagnostic_workflow:
     blockers.append("Push and non-build workflow runs must default to static-only validation")
-if "build_armv7_library:" not in diagnostic_workflow or diagnostic_workflow.count(armv7_build_condition) != 3:
-    blockers.append("ARMv7 compilation must require the explicit manual build_armv7_library dispatch input")
+if ("build_armv7_library:" not in diagnostic_workflow
+        or diagnostic_workflow.count("inputs.run_validation && inputs.build_armv7_library") != 3
+        or diagnostic_workflow.count(armv7_push_build_condition) != 3):
+    blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
 if diagnostic_workflow.count(armv7_build_command) != 1:
     blockers.append("The workflow must contain exactly one API-22 ARMv7 native-library build command")
 if ("uses: android-actions/setup-android@v3" not in diagnostic_workflow

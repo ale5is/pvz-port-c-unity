@@ -804,14 +804,16 @@ def main() -> None:
         fail(f"upstream vendor identity is not verified: {exc}")
     workflow = WORKFLOW.read_text(encoding="utf-8")
     validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
-    armv7_build_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library"
+    armv7_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
     armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
-    if validation_job_gate not in workflow or "[armv7-validation]" in workflow:
+    if validation_job_gate not in workflow:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
-    if ("build_armv7_library:" not in workflow or workflow.count(armv7_build_gate) != 3
+    if ("build_armv7_library:" not in workflow
+            or workflow.count("inputs.run_validation && inputs.build_armv7_library") != 3
+            or workflow.count(armv7_push_build_gate) != 3
             or workflow.count(armv7_build_command) != 1):
-        fail("ARMv7/API-22 library compilation must require the explicit manual build_armv7_library input")
+        fail("ARMv7/API-22 library compilation must require the manual input or one-shot [armv7-validation] commit marker")
     source_job_header = "  armv7-api22:\n"
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")

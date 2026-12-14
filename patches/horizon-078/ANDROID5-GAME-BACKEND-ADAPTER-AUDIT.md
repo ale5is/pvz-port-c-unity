@@ -160,7 +160,8 @@ CPU data without stale-name reuse.
 ### Limited ARMv7 compile probe (2026-12-14)
 
 The diagnostic workflow now exposes a separately gated, user-authorized
-`build_armv7_library` dispatch input. When selected after the full static gate,
+`build_armv7_library` dispatch input and a one-shot `[armv7-validation]`
+commit-message trigger. When selected after the full static gate,
 it cross-compiles only the `horizon-android` ARMv7/API-22 `cdylib` with the
 OpenSL ES audio feature. This is an early compile probe for the generated Rust,
 C++ and linker integration; it is not the final application build, does not
