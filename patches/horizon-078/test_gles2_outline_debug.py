@@ -16,7 +16,7 @@ class Gles2OutlineDebugTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("outline/debug and first-person hand source", result.stdout)
+        self.assertIn("outline/debug, first-person hand, End sky/flash source", result.stdout)
 
 
 if __name__ == "__main__":

@@ -155,7 +155,45 @@ for expression, label in (
 require(bridge_h, "pavo_gles2_clear_depth_for_hand", "first-person depth-clear bridge declaration")
 require(bridge_cpp, 'extern "C" int pavo_gles2_clear_depth_for_hand', "first-person depth-clear bridge implementation")
 
+# End sky and End flash share Horizon's celestial shader/blend/depth contract.
+for expression, label in (
+    ("bool celestial = false", "celestial batch mode API"),
+    ("uniform float u_celestial;", "celestial shader selector"),
+    ("vec4 celestial_color = texel * v_color * vec4(light, 1.0);", "vanilla celestial texture/light equation"),
+    ("vec3 added = celestial_color.rgb * celestial_color.a;", "premultiplied celestial addition"),
+    ("float mark = 1.0 - 0.7 * (4.0 - effective_tier) / 4.0;", "celestial HDR tier mark"),
+    ("glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);", "celestial additive RGB and destination-alpha blend"),
+    ("glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);", "celestial always-pass depth test"),
+    ("!translucent_item && !celestial", "celestial depth-write disable"),
+    ("celestial);", "celestial uniform propagation"),
+):
+    require(terrain_h + terrain_cpp, expression, label)
+require(bridge_h, "pavo_gles2_draw_celestial_batch", "celestial C ABI declaration")
+require(bridge_cpp, 'extern "C" int pavo_gles2_draw_celestial_batch', "celestial C ABI implementation")
+require(terrain_cpp, "std::fabs(overlay - 2.0f) > 0.001f", "celestial batches require the vanilla unlit overlay")
+require(terrain_cpp, "vertices[i].light[0] != 0 || vertices[i].light[1] != 0", "celestial batches reject nonzero packed light")
+vertex_start = terrain_cpp.find('const char* kVertexShader = R"GLSL(')
+fragment_start = terrain_cpp.find('const char* kTranslucentFragmentShader = R"GLSL(', vertex_start)
+if vertex_start < 0 or fragment_start <= vertex_start:
+    raise SystemExit("Could not isolate the GLES2 entity vertex shader")
+celestial_vertex_shader = terrain_cpp[vertex_start:fragment_start]
+if "u_celestial" in celestial_vertex_shader or "gl_Position = vec4(clip.xy, 0.0, clip.w)" in celestial_vertex_shader:
+    raise SystemExit("Celestial vertices must use the same vs_entity transform as the pinned WGPU pipeline")
+celestial_start = gfx.find("let celestial_descriptor = wgpu::RenderPipelineDescriptor {")
+celestial_end = gfx.find("let celestial_pipeline = device.create_render_pipeline(&celestial_descriptor);", celestial_start)
+if celestial_start < 0 or celestial_end <= celestial_start:
+    raise SystemExit("Could not isolate the pinned WGPU celestial pipeline descriptor")
+require(gfx[celestial_start:celestial_end], 'entry_point: Some("vs_entity")', "upstream celestial vertex entry point")
+require(gfx[celestial_start:celestial_end], 'entry_point: Some("fs_sky_celestial")', "upstream celestial fragment entry point")
+
 native_build = read(PATCHES / "gles2-native-build.py")
+frame_abi_patcher = read(PATCHES / "renderer-frame-v1-abi.py")
+require(frame_abi_patcher, "layer: 2,", "End sky uses the vanilla unlit celestial overlay")
+require(frame_abi_patcher, "light: 0,", "End sky does not sample the lightmap")
+require(frame_abi_patcher, "assert_eq!(vertices[0].layer, 2);", "End sky overlay regression assertion")
+require(frame_abi_patcher, "assert_eq!(vertices[0].light, 0);", "End sky lightmap bypass regression assertion")
+require(frame_abi_patcher, "vertex.layer == 2 && vertex.light == 0", "all End sky vertices use the unlit overlay")
+require(frame_abi_patcher, "end_sky_mesh_matches_upstream_full_vertex_snapshots", "three pinned upstream full-mesh SHA-256 snapshots")
 for symbol in (
     "decode_frame_v1_f64x6_records", "decode_frame_v1_line_records",
     "pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_gles2_draw_lines",
@@ -179,6 +217,38 @@ require(native_build, "hand_materials_accept_only_supported_vanilla_entity_and_g
 require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)", "Frame v1 hand vertex decode")
 require(native_build, "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();", "vanilla hand projection with bob")
 require(native_build, "self.renderer.clear_depth_for_hand()?;", "reversed-Z hand depth clear")
+require(native_build, "pub(crate) fn celestial_layers_supported(", "End flash layer preflight")
+require(native_build, "&& vertex.light == 0", "End flash uses the vanilla zero-light vertex payload")
+require(native_build, "let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };", "End flash nonzero-light rejection fixture")
+require(native_build, "pub(crate) fn end_sky_uv_supported(", "End sky atlas UV preflight")
+require(native_build, "celestial_materials_accept_only_sky_body_overlay_and_known_tiers", "End flash tier/OIT/normal regression tests")
+require(native_build, "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle", "End sky UV regression tests")
+require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)", "End flash Frame v1 field 52 decode")
+require(native_build, "self.prepare_end_sky(uv)?;", "pre-clear End sky mesh preparation")
+require(native_build, "vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]", "End sky source mesh material preflight")
+require(native_build, "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()", "End flash requires a resident End sky sprite")
+require(native_build, "self.end_sky_cache = None;", "release stale End sky CPU mesh when its sprite is absent")
+preflight_start = native_build.find("let unsupported = if frame.title")
+preflight_end = native_build.find("if let Some(pass) = unsupported", preflight_start)
+if preflight_start < 0 or preflight_end < 0:
+    raise SystemExit("Could not isolate the Frame preflight before the native field decoders")
+preflight = native_build[preflight_start:preflight_end]
+require(preflight, "!frame.end_sky && !frame.celestial.is_empty()", "preflight uses the borrowed Frame End-sky flag")
+if "frame_end_sky" in preflight:
+    raise SystemExit("Frame preflight references a decoded local before its declaration")
+require(native_build, "self.renderer.draw_celestial_batch(", "End flash celestial pass")
+require(native_build, "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)", "End sky dome celestial pass")
+require(native_build, "counts: [usize; 6]", "End sky/celestial pre-clear capacity reservation")
+require(native_build, "frame.skybox || frame.sky_blocked || frame.dark_disc", "Overworld sky and dark-disc fail-closed gate")
+require(native_build, "frame.stars.is_some()", "stars fail-closed gate")
+ordered(native_build, [
+    "self.prepare_end_sky(uv)?;",
+    "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
+    "self.begin_frame(generation, frame_clear)?;",
+    "self.draw_end_sky(uv, &native_mvp)?;",
+    "self.renderer.draw_celestial_batch(",
+    "self.draw_sections(generation, &native_mvp",
+], "End sky/flash pass order")
 require(native_build, "pub(crate) fn clear_depth_for_hand(", "Rust first-person depth-clear FFI")
 require(native_build, "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()", "screen/post fail-closed guard")
 require(native_build, "horizon_client_render::gfx::outline_vertices(\n            &frame_outline[..outline_edges], glam::DVec3::from_array(frame_camera)", "camera-relative outline conversion")
@@ -226,4 +296,4 @@ build_list = native_build[native_build.find('for name in ('):native_build.find('
 require(build_list, '"gles2-line-renderer.cpp"', "native source copy list")
 require(native_build, '.file(native.join("gles2-line-renderer.cpp"))', "Android C++ build source")
 
-print("GLES2 Frame v1 outline/debug and first-person hand source, ABI, FFI, depth/fog formulas and Runtime pass-order checks passed.")
+print("GLES2 Frame v1 outline/debug, first-person hand, End sky/flash source, ABI, FFI, shader/blend/depth formulas and Runtime pass-order checks passed.")

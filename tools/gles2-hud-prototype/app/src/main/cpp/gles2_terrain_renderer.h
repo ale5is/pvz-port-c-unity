@@ -92,7 +92,7 @@ public:
                            bool additive = false, bool see_through = false,
                            bool polygon_offset = false, bool water_mask = false,
                            bool entity_shadow = false, bool translucent_item = false,
-                           bool nether_lighting = false);
+                           bool nether_lighting = false, bool celestial = false);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[4]);
@@ -149,6 +149,7 @@ private:
         GLint glint_offset_v = -1;
         GLint lod_fade_code = -1;
         GLint lod_level = -1;
+        GLint celestial = -1;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -168,7 +169,8 @@ private:
                      bool nether_lighting = false, GLuint item_glint_texture = 0,
                      GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
                       float glint_ticks = 0.0f, GLuint atlas_override = 0,
-                      int atlas_width_override = 0, int atlas_height_override = 0);
+                      int atlas_width_override = 0, int atlas_height_override = 0,
+                      bool celestial = false);
 
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;

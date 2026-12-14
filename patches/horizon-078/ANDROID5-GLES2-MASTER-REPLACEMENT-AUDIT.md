@@ -39,7 +39,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Game renderer owner and dispatch: `game.rs` | Concrete renderer field, `render`, replacement activation, direct renderer helpers | Object-safe/lifetime-aware Game backend handle implementing frame submission, lifecycle, streaming, asset upload, queries and capabilities. | Loading-to-Game transfer owns Runtime, not WGPU; every Game render path dispatches through backend. |
 | Frame contract: `gfx.rs::Frame` and extraction patchers | WGPU-owned frame types and implementation-module references | CPU-only frame contract with no WGPU/winit/EGL types. Preserve every input and borrow/lifetime semantics. | Independent ARMv7 compile; layout tests; no silent field dropping. |
 | Camera / projection | WGPU globals, reverse-depth assumptions, view/projection and hand projection | GLES2 forward-depth camera matrices, matching camera eye/yaw/pitch/FOV, first-person, bob/spin, hand FOV and depth conventions. | Camera and held-item alignment match source; depth comparisons and polygon bias translated correctly. |
-| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | GLES2 sky shaders and geometry for Overworld, Nether and End; title panorama; stars/celestial/End flash and horizon. | Correct per-dimension clear and sky; no unsupported title/End frames accepted. |
+| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | End sky dome and Frame v1 field-52 End flash use the GLES2 celestial shader; the sky-background source is staged, but Overworld skybox/sun/moon, sky occlusion/dark-disc, stars, Nether and title panorama remain fail-closed. | End dome/flash use the upstream blend/depth/tier equations; unsupported sky variants remain rejected before clear. |
 | Fog / visibility | WGPU fog uniforms, sky blocking, depth-far and cave/occlusion integration | GLES2 fog uniforms/equations for distance/environment/water/blindness/darkness/night vision; depth-far and sky visibility. | Correct water/Nether/Overworld fog and camera visibility. |
 | Terrain near chunks | WGPU solid/translucent terrain pipelines, indirect/indexed draws, texture arrays, material bind groups | GLES2 atlas sampling and vertex attributes, opaque/cutout/translucent programs, depth/cull/blend, UV conversion, lighting, section ranges and batching. | Real `SectionMesh` only; no synthetic geometry; correct opaque/cutout/translucent order and visible face ranges. |
 | Terrain streaming | Game's pending upload policy and WGPU `upload/remove_columns` | Extract policy-neutral scheduler; GLES2 upload/remove adapter with generation, eye-in-section, Result and ownership return on failure. | Preserve mobile/desktop policy, replacement/coalescing, loaded-chunk filtering, nearest-first order, frame budget, source-mesh release only after accepted upload. |
@@ -50,7 +50,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Block/sprite atlas and pack textures | WGPU texture arrays, mipmaps, sampler flags, PBR maps, forcefield and pack-specific texture bindings | GLES2 terrain atlas remains separate; the shared HudAtlas/entity/weather texture uses nearest/clamp sampling to match the WGPU `Atlas` sampler; entity direct-UV batches bind that exact shared atlas, while terrain uses its own atlas. | Correct sprite indices, filtering, animation frames and context recovery; memory caps before allocation; entity/weather must never sample the block terrain atlas. |
 | Sprite animations | WGPU atlas animation updates | Connect existing `SpriteAnimation.blend(tick)` / RGBA blend adapter to live Game ticks and upload changed atlas layers on EGL owner thread. | Animation updates are collected, uploaded, committed only after success; retry after failure/context loss. |
 | Entities / models | WGPU entity shader, material bind groups, GPU buffers and entity batch | GLES2 entity vertex ABI/programs and explicit render-type groups preserving overlay, normals, UV, glint, lighting, depth, cull and blend semantics. Entity batches now bind the shared HudAtlas with direct UVs instead of the terrain block atlas. | Every upstream overlay/render stage accounted for; no generic translucent approximation used for opaque/cutout. |
-| Entity HDR / emissive / colored light | WGPU alpha-only HDR mark + resolve, entity tier, colored lights and emissive layers | Implement compatible framebuffer alpha mark/resolve if supported, consume entity tier correctly, colored light and emissive passes; otherwise reject those frame features/settings explicitly. | No emission inferred from vertex alpha; tier and material data not silently dropped. |
+| Entity HDR / emissive / colored light | WGPU alpha-only HDR mark + resolve, entity tier, colored lights and emissive layers | The End sky/flash celestial shader consumes its own tier-derived destination-alpha mark; generic entity HDR mark/resolve, colored light and emissive passes remain missing or explicitly rejected. | No emission inferred from vertex alpha; generic entity tier/material data not silently dropped. |
 | Entity render grouping / OIT | WGPU entity batch groups, `EntitySpan`, OIT capability graph and composite | Reproduce the ten ordered overlay/render-type groups, pack-span extraction and OIT only if GLES2 render targets/blending support it. Otherwise reject improved-transparency and pack entity stages with actionable reason. | No duplicate/missing pack geometry; no pretending classic alpha blending is OIT. |
 | Block entities | WGPU model render path, animation, textures and lighting | GLES2 model batches for chests/signs/block entities and their animated states, using the same CPU model transforms and texture data. | Block entities render in the correct world order with animation/lighting; memory-safe retained buffers. |
 | Water / fluids | WGPU water plane/reflection and translucent terrain passes | GLES2 fluid geometry, tint, depth ordering, underwater fog and boat-water mask. Optional mirror only if a valid bounded FBO path is implemented. | Water and fluid surfaces are visible and correctly sorted; unsupported reflection path is explicit. |
@@ -2343,7 +2343,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 49 | additive | &'a [Vertex] | ENTITY_VERTEX_SLICE | Additive material stream; reject non-empty initially |
 | 50 | see_through | &'a [Vertex] | ENTITY_VERTEX_SLICE | Depth-disabled text stream; reject non-empty initially |
 | 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Shadow-only entity stream; reject non-empty initially |
-| 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Celestial/additive stream; reject non-empty initially |
+| 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Consumed only for End flash after the End-sky dome; overlay 2, tier 0–4, zero normals, no OIT/reserved bits and normalized UVs. Overworld sun/moon remain fail-closed until the complete sky dome exists. |
 | 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
 | 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | Validated first-person hand/item stream; supported vanilla entity/glint overlays are drawn after see-through text |
 | 55 | hand_fov_degrees | f32 | F32 | Dedicated hand projection FOV; validated and consumed with bob/view; unsupported hand material classes remain rejected |
@@ -4141,21 +4141,37 @@ This is a host compile against exact field-shaped fixtures, not an ARMv7
 cross-compile or a substitute for compiling the pinned Horizon crate.
 
 
-## 66. End sky now has a native GLES2 draw pass
+## 66. End sky and End flash use the native GLES2 celestial pass
 
-The partial Runtime no longer rejects a valid End sky. It clears the frame to
-black, builds the six camera-centered 16×16 tiled faces from the upstream
-atlas UV rectangle, caches the converted native entity vertices by UV, and
-draws them before terrain with depth writes disabled and fullbright lightmap
-channels. An End-sky sprite without the End-sky flag remains a fail-closed
-error. The pure geometry builder is in the generated Frame module and has
-host tests for all 6 faces, vertex count, positions, UVs, tint and fullbright
-channels.
+The End-sky dome is now prepared before framebuffer clear: the six
+camera-centered 16×16 tiled faces are built from the upstream atlas UV
+rectangle, converted to native entity vertices and cached by UV. Its source
+and converted counts are included in the pre-clear CPU/GPU capacity reserve.
+The dome is drawn through the dedicated celestial shader, not the ordinary
+entity material path. It uses the same `vs_entity` vertex transform as the
+upstream `celestial_pipeline`. Its vertices use the exact upstream celestial overlay
+2 and zero packed light; `entity.wgsl` makes overlay 2 unlit, so the dome does
+not sample the dynamic world lightmap. This is required for parity: a nominal
+`0x0F0F` light coordinate is not guaranteed to return white after gamma,
+darkness, night-vision and boss-fog lightmap updates. The shader uses
+`GL_ALWAYS`, disables depth writes and
+scissor, applies additive RGB with destination-alpha attenuation, and bypasses
+normal normalization, entity alpha cutout, glint and fog. The shared path also
+consumes Frame v1 field 52 only when `end_sky` is active, drawing the End flash
+after the dome with the upstream tier-derived alpha mark. The field-52 input is
+validated for complete quads, overlay 2, tiers 0–4, zero normals, normalized UVs
+and absence of OIT/reserved bits. The C++ path requires overlay 2 for both the
+generated End dome and field-52 End flash; it rejects overlay 0 rather than
+depending on a fullbright lightmap coordinate. The pure geometry builder has
+host assertions for all 6 faces, vertex count, positions, UVs, tint, overlay 2
+and zero packed light.
 
-This pass uses the existing native GLES2 entity draw path; it does not claim
-that the remaining sky variants, water, cloud, lightning, generic particle,
-post, border or first-person passes are implemented. Vanilla rain/snow and
-outline/debug are covered by the later Frame v1 passes in §39.
+This is deliberately not Overworld sky parity: the Overworld skybox/sun/moon,
+sky occlusion, dark disc, stars, Nether sky and title panorama remain
+fail-closed. The background-only shader source does not bypass that gate.
+Vanilla rain/snow and outline/debug are covered by the later Frame v1 passes in
+§39; water, clouds, lightning, generic particles, post, border and remaining
+first-person passes are still incomplete.
 
 ## 67. Re-audit against branch head 70220a1 (2026-12-13)
 
@@ -6136,9 +6152,11 @@ without compiling CPAL/AAudio for API22. The generated
 Runtime does not yet implement the complete `GameRendererBackend` Frame graph.
 
 The native stream/LOD adapters now have active Game queue/upload call sites and
-the WGPU backend remains the fallback. The vanilla sky gradient/sunrise and
-dark-disc pass is now implemented, but stars and celestial atlas geometry are
-still rejected. This does not prove complete GLES2 world rendering:
+the WGPU backend remains the fallback. End sky and field-52 End flash now use
+the dedicated celestial shader path. The Overworld skybox/sun/moon, sky
+occlusion/dark-disc, stars, Nether sky and title panorama remain fail-closed;
+the background-only shader source does not bypass the full sky gate. This does
+not prove complete GLES2 world rendering:
 unsupported Frame inputs are rejected before clear. Vanilla rain/snow fields
 42/43 now have a dedicated pass, but dynamic-light weather, clouds/lightning,
 generic particles, water, hand, post-effect, border and custom-pack passes
@@ -6404,3 +6422,52 @@ resource identity, atlas filtering, ordering, stencil state and context
 abandonment. These are static
 source checks and Python fixtures; no Rust/C++ compilation, NDK/ARMv7/APK
 build or device test was run.
+
+## 90. End sky celestial material parity correction (2026-12-14)
+
+The field-52 End-flash integration exposed a material mismatch in the generated
+End-sky dome. The pinned upstream `gfx/end_sky.rs` creates its vertices with
+`layer: 2` and `light: 0`; `entity.wgsl` treats overlay 2 as unlit and selects
+white light directly. The previous generated mesh used overlay 0 and packed
+`0x0F0F`, which sampled the mutable world lightmap. That coordinate is not
+equivalent to the upstream unlit overlay because gamma, darkness, night vision
+and boss-fog inputs can change the lightmap contents.
+
+The canonical `renderer-frame-v1-abi.py` mesh generator now emits overlay 2,
+zero packed light and zero normal, with Rust fixture assertions for every
+generated vertex. The field-52 validator and C++ draw boundary also reject
+nonzero packed light, matching `game/end.rs`'s flash vertices instead of merely
+relying on overlay 2 to bypass the lightmap. The native celestial draw rejects
+every overlay other than 2. `Runtime::prepare_end_sky` independently validates the generated material
+before conversion, so a future generator regression fails before the frame is
+cleared. If `end_sky` is active but its atlas sprite is absent, stale cached
+dome vertices are released; non-empty field-52 flash geometry without that
+resident sprite is rejected before clear.
+
+This is a correctness correction to the End dome/flash slice only. It does not
+enable Overworld sun/moon, stars, the full skybox, sky occlusion, dark disc,
+Nether sky or title panorama. The Loading-to-Game gate remains closed.
+
+The same pinned descriptor selects `vs_entity` (not `vs_entity_sky`) with
+`fs_sky_celestial`. The GLES2 celestial draw therefore retains the ordinary
+entity vertex transform and the existing GLES2 clip-space depth conversion;
+it changes only the fragment output and celestial depth/blend state. A
+`clip.z = 0` special case would not match this pipeline and is explicitly
+rejected by the source checker. `GL_ALWAYS` changes the depth comparison, not
+the clip-volume test.
+
+## 91. ARMv7/API-22 validation remains static-only (2026-12-14)
+
+The current branch workflow is an explicit `workflow_dispatch` source-
+integration job. It applies the configured patcher chain and runs source/host
+validators only; it does not install the Android NDK, add
+`armv7-linux-androideabi`, invoke Cargo for an Android target, run Gradle,
+package an APK or test a device. This supersedes the transient ARMv7-cdylib
+workflow experiment and preserves the manual-only policy in §72.
+
+ARMv7/API-22 Rust/C++ cross-compilation therefore remains authorization-
+required and unverified. The separate native GLES2 workflow and the source
+checks do not substitute for that target build. APK packaging and Philips
+QM152E/Mali-450 testing remain separately authorization-gated. The
+Loading-to-Game guard remains closed because the complete Frame graph and
+resource coverage are still incomplete.

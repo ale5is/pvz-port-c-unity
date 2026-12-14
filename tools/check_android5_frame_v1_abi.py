@@ -242,8 +242,8 @@ def main() -> None:
         raise SystemExit("Native Frame v1 field-view table must own non-Copy entries tied to FrameArena")
     native_renderer_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
     for marker in (
-        "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
-        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+        "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
+        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
         "glEnable(GL_BLEND);",
     ):
         if marker not in native_renderer_cpp:
@@ -419,6 +419,7 @@ def main() -> None:
         "total_patch_rgba_bytes as u64 > MAX_FIELD_BYTES",
         "hud_batch_decoder_rejects_overlapping_and_over_budget_nested_spans",
         "hud_batch_decoder_rejects_invalid_portal_atlas_rectangles",
+        "end_sky_mesh_matches_upstream_full_vertex_snapshots",
     ):
         if marker not in frame_abi_source:
             raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
@@ -426,14 +427,20 @@ def main() -> None:
         "pub(crate) fn entity_quad_metadata_is_valid(",
         "pub(crate) fn see_through_layers_supported(",
         "pub(crate) fn hand_layers_supported(",
+        "pub(crate) fn celestial_layers_supported(",
+        "pub(crate) fn end_sky_uv_supported(",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+        "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
+        "&& vertex.light == 0",
+        "let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };",
+        "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
         "layer & 0xfe00_0000 == 0",
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "entity_scratch_capacity_for_batches(",
-        "counts: [usize; 4]",
+        "counts: [usize; 6]",
         "entity_scratch_capacity_is_checked_before_frame_clear",
-        "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
+        "partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
 
@@ -448,11 +455,23 @@ def main() -> None:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
+        "!frame.end_sky && !frame.celestial.is_empty()",
+        "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
+        "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
         "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
+        "self.prepare_end_sky(uv)?;",
+        "vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]",
+        "self.end_sky_cache = None;",
+        "end_sky_source_vertices,",
         "frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),",
+        "frame_celestial.len(), end_sky_source_vertices,",
+        "self.renderer.draw_celestial_batch(",
+        "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)",
         "self.renderer.clear_depth_for_hand()?;",
     ):
         if marker not in native_build:
@@ -470,6 +489,12 @@ def main() -> None:
         raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
     if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
         raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
+    end_sky_prepare_at = native_build.find("self.prepare_end_sky(uv)?")
+    end_sky_draw_at = native_build.find("self.draw_end_sky(uv, &native_mvp)?")
+    celestial_draw_at = native_build.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
+    terrain_draw_at = native_build.find("self.draw_sections(generation, &native_mvp", celestial_draw_at)
+    if min(end_sky_prepare_at, end_sky_draw_at, celestial_draw_at, terrain_draw_at) < 0 or not end_sky_prepare_at < capacity_reserve_at < clear_at < end_sky_draw_at < celestial_draw_at < terrain_draw_at:
+        raise SystemExit("End sky cache must be prepared/reserved before clear and draw before End flash and terrain")
     see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
     see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
     hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)

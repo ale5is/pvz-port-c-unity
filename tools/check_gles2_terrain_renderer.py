@@ -308,8 +308,8 @@ required_source = [
     "glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_)",
     "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
     "glCullFace(static_cast<GLenum>(cull_mode_))",
-    "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+    "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
     "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
     "const GLuint entity_program = water_mask ? water_mask_program_ :",
     "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
@@ -346,7 +346,7 @@ required_source = [
     "range.first, range.second",
     "index <= 7",
     "glEnableVertexAttribArray(7)",
-    "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
+    "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
     "glDepthMask(GL_FALSE)",
     "glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)",
     "v_material.x * 119.0",
@@ -463,8 +463,8 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 18:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 18 solid/translucent shader uniforms")
+if source.count("glGetUniformLocation(") != 19:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 19 solid/translucent shader uniforms, including the celestial selector")
 for uniform in ("u_lod_fade_code", "u_lod_level"):
     if f'uniforms->{ "lod_fade_code" if uniform == "u_lod_fade_code" else "lod_level" } = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached LOD uniform lookup for {uniform}")
@@ -687,8 +687,8 @@ for item in [
     "if (polygon_offset || entity_shadow)",
     "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
     "glEnable(GL_CULL_FACE);",
-    "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+    "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
     "const GLsizeiptr required_bytes =",
     "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
     "glGenBuffers(1, &replacement_buffer);",

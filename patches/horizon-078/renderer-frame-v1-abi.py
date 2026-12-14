@@ -695,11 +695,11 @@ pub fn build_end_sky_vertices(uv: [f32; 4]) -> Vec<crate::mesher::Vertex> {{
                         normal: [0; 4],
                         pos: position,
                         uv: texcoord,
-                        layer: 0,
+                        // SkyRenderer's celestial pipeline uses overlay 2; entity.wgsl
+                        // treats it as unlit and therefore bypasses the lightmap.
+                        layer: 2,
                         color: 0xFF28_2828,
-                        // GLES2 entity conversion uses a lightmap; the celestial
-                        // pipeline is unlit, so pin both channels to full bright.
-                        light: 0x0F0F,
+                        light: 0,
                         glint_uv: [0.0, 0.0],
                     }});
                 }}
@@ -2287,14 +2287,39 @@ mod tests {{
         assert_eq!(vertices[0].uv, [0.1, 0.2]);
         assert_eq!(vertices[1].pos, [-100.0, -100.0, -87.5]);
         assert_eq!(vertices[2].pos, [-87.5, -100.0, -87.5]);
+        assert_eq!(vertices[0].layer, 2);
         assert_eq!(vertices[0].color, 0xFF28_2828);
-        assert_eq!(vertices[0].light, 0x0F0F);
+        assert_eq!(vertices[0].light, 0);
         let second_face = 16 * 16 * 4;
         assert_eq!(vertices[second_face].pos, [-100.0, 100.0, -100.0]);
         assert_eq!(vertices[second_face].uv, [0.1, 0.2]);
         assert!(vertices.iter().all(|vertex|
             vertex.pos.iter().chain(vertex.uv.iter()).all(|value| value.is_finite())
         ));
+        assert!(vertices.iter().all(|vertex| vertex.layer == 2 && vertex.light == 0));
+    }}
+
+    #[test]
+    fn end_sky_mesh_matches_upstream_full_vertex_snapshots() {{
+        use sha2::{{Digest, Sha256}};
+        // Captured from gfx/end_sky.rs at the pinned upstream revision. Quantize
+        // positions only; face order, UVs, tint, overlay and light stay byte-exact.
+        for (uv, expected) in [
+            ([0.0, 0.0, 1.0, 1.0], "82a9be3f3ed1f733017df2c81dc6dff163f67bf739c768e3fd0f90f00c7802f6"),
+            ([0.125, 0.25, 0.375, 0.5], "05a058bd8e70cff900c8e1c81061892ed27866d86498ebe1e8ae5af4c3b770ef"),
+            ([0.13, 0.27, 0.41, 0.59], "93064b9fd2e745da46b927b2625edc8a381bb8c6e20b0f0880e816c4c1745ec1"),
+        ] {{
+            let mut mesh = build_end_sky_vertices(uv);
+            assert_eq!(mesh.len(), 6 * 16 * 16 * 4);
+            for vertex in &mut mesh {{
+                vertex.pos = vertex.pos.map(|x| {{
+                    let n = (x * 1024.0).round() / 1024.0;
+                    if n == 0.0 {{ 0.0 }} else {{ n }}
+                }});
+            }}
+            let hash = format!("{{:x}}", Sha256::digest(bytemuck::cast_slice(&mesh)));
+            assert_eq!(hash, expected);
+        }}
     }}
 
     #[test]

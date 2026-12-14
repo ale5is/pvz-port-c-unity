@@ -31,7 +31,7 @@ if sections_at < 0 or entity_at < 0:
 sections = terrain[sections_at:entity_at]
 entities = terrain[entity_at:]
 require(sections, "glDepthFunc(GL_GEQUAL);", "solid/translucent terrain depth")
-require(entities, "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);", "entity/water/shadow depth")
+require(entities, "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);", "entity/water/shadow/celestial depth")
 require(terrain, "clip.z = 2.0 * clip.z - clip.w;", "WGPU [0,1] to GLES [-1,1] clip-depth remap")
 require(terrain, "glPolygonOffset(1.0f, 10.0f);", "reversed-Z text depth bias")
 require(terrain, "glPolygonOffset(0.015f, 128.0f);", "reversed-Z entity-shadow depth bias")

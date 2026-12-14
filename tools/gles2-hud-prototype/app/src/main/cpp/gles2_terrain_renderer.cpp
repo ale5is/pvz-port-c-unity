@@ -502,6 +502,7 @@ uniform float u_glint_offset_v;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
+uniform float u_celestial;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
@@ -547,6 +548,20 @@ void main() {
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
+    }
+    // Match entity.wgsl::fs_sky_celestial. Add premultiplied sprite colour
+    // and write the HDR tier mark into destination alpha for the later resolve.
+    // This branch bypasses entity tint flags, alpha cutout, glint and fog.
+    if (u_celestial > 0.5) {
+        vec4 celestial_color = texel * v_color * vec4(light, 1.0);
+        vec3 added = celestial_color.rgb * celestial_color.a;
+        float tier = floor(v_opaque.y + 0.5);
+        float effective_tier = tier > 0.0 ? min(tier, 4.0) : 4.0;
+        float mark = 1.0 - 0.7 * (4.0 - effective_tier) / 4.0;
+        float alpha = mark * smoothstep(0.1, 0.3,
+                                        max(added.r, max(added.g, added.b)));
+        gl_FragColor = vec4(added, alpha);
+        return;
     }
     // Vertex colour alpha carries packed flags, not entity emission. Horizon
     // transports the HDR tier separately in Vertex::layer bits 16..23.
@@ -822,6 +837,7 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->glint_offset_v = glGetUniformLocation(program, "u_glint_offset_v");
     uniforms->lod_fade_code = glGetUniformLocation(program, "u_lod_fade_code");
     uniforms->lod_level = glGetUniformLocation(program, "u_lod_level");
+    uniforms->celestial = glGetUniformLocation(program, "u_celestial");
     const GLenum query_error = glGetError();
     if (query_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_),
@@ -1656,7 +1672,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                               GLuint item_glint_texture, GLuint armor_glint_texture,
                                              float glint_alpha, float glint_ticks,
                                              GLuint atlas_override, int atlas_width_override,
-                                             int atlas_height_override) {
+                                             int atlas_height_override, bool celestial) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
@@ -1673,6 +1689,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.sprite_size >= 0) glUniform1f(uniforms.sprite_size, static_cast<float>(sprite_size_));
     if (uniforms.direct_uv >= 0) glUniform1f(uniforms.direct_uv, direct_uv ? 1.0f : 0.0f);
     if (uniforms.nether_lighting >= 0) glUniform1f(uniforms.nether_lighting, nether_lighting ? 1.0f : 0.0f);
+    if (uniforms.celestial >= 0) glUniform1f(uniforms.celestial, celestial ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_override ? atlas_override : atlas_texture_);
     if (uniforms.terrain_atlas >= 0) glUniform1i(uniforms.terrain_atlas, 0);
@@ -1743,10 +1760,10 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     GLuint item_glint_texture, GLuint armor_glint_texture,
     float glint_alpha, float glint_ticks,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
-    bool entity_shadow, bool translucent_item, bool nether_lighting) {
+    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
-    if ((count && !vertices) || count % 3 != 0 || !mvp || !camera_position ||
+    if ((count && !vertices) || count % 3 != 0 || (celestial && count % 6 != 0) || !mvp || !camera_position ||
         !fog_color || !fog_range || !solid_program_ || !translucent_program_ ||
         !item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks) ||
         (count && !water_mask && (!entity_atlas_texture || entity_atlas_width <= 0 || entity_atlas_height <= 0)) ||
@@ -1755,7 +1772,8 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         (additive && (see_through || polygon_offset || water_mask || entity_shadow || translucent_item)) ||
         (see_through && (polygon_offset || water_mask || entity_shadow || translucent_item)) ||
         (polygon_offset && (water_mask || entity_shadow || translucent_item)) ||
-        (water_mask && (entity_shadow || translucent_item)) || (entity_shadow && translucent_item)) {
+        (water_mask && (entity_shadow || translucent_item)) || (entity_shadow && translucent_item) ||
+        (celestial && (additive || see_through || polygon_offset || water_mask || entity_shadow || translucent_item))) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 entity batch or renderer state");
         return false;
     }
@@ -1780,6 +1798,20 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         std::snprintf(error_, sizeof(error_),
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
+    }
+    if (celestial) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const float overlay = vertices[i].opaque_layer;
+            const float tier = vertices[i].entity_tier;
+            if (std::fabs(overlay - 2.0f) > 0.001f ||
+                vertices[i].light[0] != 0 || vertices[i].light[1] != 0 ||
+                !std::isfinite(tier) || tier < 0.0f || tier > 4.0f ||
+                std::fabs(tier - std::floor(tier + 0.5f)) > 0.001f) {
+                std::snprintf(error_, sizeof(error_),
+                              "GLES2 celestial batch contains an unsupported overlay or HDR tier");
+                return false;
+            }
+        }
     }
     // Reuse one event-thread-owned VBO across the entity and additive batches.
     // Allocate a replacement only when this frame exceeds the retained capacity;
@@ -1850,16 +1882,21 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             glDisable(GL_POLYGON_OFFSET_FILL);
         }
         glEnable(GL_DEPTH_TEST);
-        glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);
-        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);
+        glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);
+        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
-        if (water_mask) {
+        if (celestial) {
+            glDisable(GL_SCISSOR_TEST);
+            glEnable(GL_BLEND);
+            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+        } else if (water_mask) {
             glDisable(GL_BLEND);
         } else {
             glEnable(GL_BLEND);
+            glBlendEquation(GL_FUNC_ADD);
+            glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         }
-        glBlendEquation(GL_FUNC_ADD);
-        glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         const GLuint entity_program = water_mask ? water_mask_program_ :
             (entity_shadow ? entity_shadow_program_ : translucent_program_);
         const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ :
@@ -1869,7 +1906,8 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                           fog_color, fog_range, 0u, 0u, true, nether_lighting,
                           item_glint_texture, armor_glint_texture,
                           std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
-                          entity_atlas_texture, entity_atlas_width, entity_atlas_height);
+                          entity_atlas_texture, entity_atlas_width, entity_atlas_height,
+                          celestial);
     }
     // The scoped draw-state guard restores depth, blend and program state.
     const GLenum draw_error = glGetError();

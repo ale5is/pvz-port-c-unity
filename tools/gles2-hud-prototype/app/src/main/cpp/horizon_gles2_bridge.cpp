@@ -321,6 +321,32 @@ extern "C" int pavo_gles2_draw_entity_batch(
     return 1;
 }
 
+extern "C" int pavo_gles2_draw_celestial_batch(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float mvp[16], const float camera_position[3], int nether_lighting) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices) || !mvp || !camera_position ||
+        (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() ||
+                          handle->hud_renderer.shared_entity_atlas_width() <= 0 ||
+                          handle->hud_renderer.shared_entity_atlas_height() <= 0))) {
+        set_error(handle, "Invalid or uninitialized GLES2 celestial batch");
+        return 0;
+    }
+    const float no_fog_color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const float no_fog_range[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (!handle->renderer.draw_entity_batch(
+            vertices, vertex_count, mvp, camera_position, no_fog_color, no_fog_range,
+            handle->hud_renderer.shared_entity_atlas_texture(),
+            handle->hud_renderer.shared_entity_atlas_width(), handle->hud_renderer.shared_entity_atlas_height(),
+            handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
+            0.0f, 0.0f, false, false, false, false, false, false,
+            nether_lighting != 0, true)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_clear_depth_for_hand(PavoGles2Handle* handle) {
     if (!handle || !handle->initialized) {
         set_error(handle, "First-person hand depth clear requires an initialized GLES2 renderer");

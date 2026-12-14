@@ -31,7 +31,11 @@ diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-dia
 validation_job_condition = "if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_validation }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 if diagnostic_workflow.count(validation_job_condition) != 1:
-    blockers.append("Android ARMv7 cross-compilation must wait for an explicit manual validation dispatch; source pushes must not start a non-playable build")
+    blockers.append("Android 5 API-22 source integration must remain behind an explicit workflow_dispatch validation")
+if "VALIDATION_MODE: static-only" not in diagnostic_workflow or "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib" in diagnostic_workflow:
+    blockers.append("Android 5 source validation must remain static-only until ARMv7 build authorization is given")
+if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
+    blockers.append("The source-validation workflow must not build or package an APK")
 diagnostic_steps = (
     "Prepare official game tables and resources",
     "Build API-22 ARMv7 diagnostic APK",
@@ -280,7 +284,7 @@ for marker in (
     "Required integration gate",
     "Current blockers",
     "Entity adapter gaps that must not be mistaken for parity",
-    "The framebuffer-alpha HDR mark and HDR resolve are still missing; `entity_tier` is preserved but not yet consumed by a rendered pass.",
+    "the generic entity framebuffer-alpha HDR mark and HDR resolve are still missing.",
     "overlay 36 transforms model UVs with the `globals.time.w` scroll clock",
     "scales model UVs by `0.16`",
     "rotates them by `0.17453292` radians (10 degrees)",
@@ -458,15 +462,15 @@ else:
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
-        "if let Some(uv) = frame_end_sky_sprite",
         "self.draw_end_sky(uv, &native_mvp)?;",
+        "self.renderer.draw_celestial_batch(",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
-        "super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights",
+        "&frame_additive, &frame_dynamic_lights",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
@@ -552,15 +556,16 @@ else:
     atlas_world_positions = [game_frame.find(marker) for marker in atlas_world_order]
     if any(position < 0 for position in atlas_world_positions) or atlas_world_positions != sorted(atlas_world_positions):
         blockers.append("Shared HudAtlas glyph/animation patches must upload before weather/entity sampling and before framebuffer clear")
-    end_sky_start = native_build.find("fn draw_end_sky(")
+    end_sky_start = native_build.find("fn prepare_end_sky(")
     end_sky_end = native_build.find("pub(crate) fn render_terrain_and_hud(", end_sky_start)
     end_sky_body = native_build[end_sky_start:end_sky_end] if end_sky_start >= 0 and end_sky_end > end_sky_start else ""
     for marker in (
         "horizon_client_render::gles2_frame_v1::build_end_sky_vertices(uv)",
         "self.end_sky_cache",
         "copy_entity_vertices_filtered_into(",
-        "self.renderer.draw_entity_batch(",
+        "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)",
         "self.end_sky_cache = Some((uv, native));",
+        "vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]",
     ):
         if marker not in end_sky_body:
             blockers.append(f"Native End sky pass is missing: {marker}")
@@ -593,7 +598,6 @@ else:
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
-        "if let Some(uv) = frame_end_sky_sprite",
         "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
         "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
         "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",
@@ -602,7 +606,6 @@ else:
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
-        "if let Some(uv) = frame_end_sky_sprite",
         "fn frame_v1_field_bytes<'a>(",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
@@ -645,8 +648,10 @@ else:
     for marker in (
         "pub fn build_end_sky_vertices(uv: [f32; 4])",
         "6 * 16 * 16 * 4",
-        "light: 0x0F0F",
+        "layer: 2,",
+        "light: 0,",
         "end_sky_mesh_matches_six_faces_of_sixteen_by_sixteen_quads",
+        "end_sky_mesh_matches_upstream_full_vertex_snapshots",
     ):
         if marker not in frame_encoder_source:
             blockers.append(f"Frame module End sky geometry is missing: {marker}")
@@ -668,6 +673,7 @@ else:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
     ):
         position = supported_frame.find(metadata_guard)
         if position < 0 or begin_frame_call < 0 or position > begin_frame_call:
@@ -702,7 +708,7 @@ else:
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
-        "partial entity quads, mixed per-quad material metadata, or reserved entity layer bits",
+        "partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
         "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
@@ -715,7 +721,8 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials\")",
-        "Some(\"clouds, lightning, or celestial geometry\")",
+        "Some(\"clouds, lightning, or stars\")",
+        "Some(\"Overworld sun/moon require the complete sky-dome pass\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -743,7 +750,7 @@ else:
     shadow_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,\n            false, frame_nether_lighting")
     water_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     water_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
-    additive_stage = supported_frame.find("super::gles2_native::copy_entity_vertices_into(\n            &frame_additive, &frame_dynamic_lights")
+    additive_stage = supported_frame.find("&frame_additive, &frame_dynamic_lights")
     translucent_terrain_stage = supported_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, false, true)?;")
     particle_stage = supported_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
     particle_draw = supported_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
@@ -1103,10 +1110,10 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
-            "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting",
+            "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial",
             "GLuint item_glint_texture, GLuint armor_glint_texture,\n    float glint_alpha, float glint_ticks",
             "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks)",
             "item_glint_texture, armor_glint_texture,\n                          std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks",
@@ -1125,8 +1132,8 @@ else:
             "if (see_through || polygon_offset || entity_shadow)",
             "if (polygon_offset || entity_shadow)",
             "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item);",
-            "glDepthFunc(see_through ? GL_ALWAYS : GL_GEQUAL);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial);",
+            "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
             "glEnable(GL_POLYGON_OFFSET_FILL);",
@@ -1487,7 +1494,7 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false);" not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false, bool celestial = false);" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
@@ -1990,6 +1997,7 @@ else:
         "let unsupported = if frame.title",
         "else if !frame.hud.inline_profiles.is_empty()",
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
+        "else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty()",
@@ -2078,7 +2086,12 @@ else:
         "pub(crate) fn hand_layers_supported(",
         "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
         "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
-        "counts: [usize; 4]",
+        "pub(crate) fn celestial_layers_supported(",
+        "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
+        "&& vertex.light == 0",
+        "pub(crate) fn end_sky_uv_supported(",
+        "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
+        "counts: [usize; 6]",
     )
     missing_hand_helpers = [marker for marker in hand_helpers if marker not in native_build]
     if missing_hand_helpers:
@@ -2086,9 +2099,16 @@ else:
     hand_contract = (
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
+        "!frame.end_sky && !frame.celestial.is_empty()",
+        "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
+        "!super::gles2_native::celestial_layers_supported(frame.celestial)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
+        "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
         "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
-        "frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),",
+        "self.prepare_end_sky(uv)?;",
+        "self.end_sky_cache = None;",
+        "frame_celestial.len(), end_sky_source_vertices,",
         "self.renderer.clear_depth_for_hand()?;",
         "&self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],",
     )
@@ -2107,6 +2127,16 @@ else:
     hand_positions = [partial_frame.find(marker) for marker in hand_order]
     if any(position < 0 for position in hand_positions) or hand_positions != sorted(hand_positions):
         blockers.append("First-person hand must draw after see-through text and before the crosshair")
+    end_sky_prepare_at = partial_frame.find("self.prepare_end_sky(uv)?")
+    end_sky_capacity_at = partial_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    end_sky_clear_at = partial_frame.find("self.begin_frame(generation, frame_clear)?")
+    end_sky_draw_at = partial_frame.find("self.draw_end_sky(uv, &native_mvp)?")
+    end_flash_draw_at = partial_frame.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
+    end_sky_terrain_at = partial_frame.find("self.draw_sections(generation, &native_mvp", end_flash_draw_at)
+    if min(end_sky_prepare_at, end_sky_capacity_at, end_sky_clear_at, end_sky_draw_at, end_flash_draw_at, end_sky_terrain_at) < 0 or not end_sky_prepare_at < end_sky_capacity_at < end_sky_clear_at < end_sky_draw_at < end_flash_draw_at < end_sky_terrain_at:
+        blockers.append("End sky cache must be prepared/reserved before clear, then End sky and flash must draw before terrain")
+    if "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)" not in native_build:
+        blockers.append("End sky dome must use the exact celestial blend/depth pipeline, not the ordinary entity shader")
     hand_native = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
     hand_header = read("crates/horizon-android/gles2-native/gles2_terrain_renderer.h")
     hand_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
@@ -2186,9 +2216,9 @@ else:
     if rejection_at < 0 or clear_at < 0 or rejection_at > clear_at:
         blockers.append("Unsupported GLES2 frame inputs must fail before clearing or drawing the surface")
 
-    # Vanilla sky background and dark-disc are now a real GLSL ES 1.00 pass.
-    # Stars/celestial remain rejected until their atlas-backed geometry pass is
-    # implemented; do not accidentally remove that independent guard.
+    # The background shader is present, but Overworld skybox/occlusion/dark-disc
+    # remain fail-closed until the full dome is implemented. End sky/flash use
+    # the separate celestial blend pipeline; stars remain fail-closed.
     sky_cpp = read("crates/horizon-android/gles2-native/gles2-sky-background.cpp")
     sky_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
     sky_native_rs = read("crates/horizon-android/gles2_native.rs")
@@ -2237,8 +2267,10 @@ else:
         blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
     if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
-    if "!frame.celestial.is_empty()" not in native_build or "frame.stars.is_some()" not in native_build:
-        blockers.append("Stars and celestial geometry must remain fail-closed until their separate pass is implemented")
+    if "frame.skybox || frame.sky_blocked || frame.dark_disc" not in native_build or "frame.stars.is_some()" not in native_build:
+        blockers.append("Overworld skybox/occlusion/dark-disc and stars must remain fail-closed")
+    if "!frame.end_sky && !frame.celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
+        blockers.append("Frame v1 celestial field 52 must be consumed only for End flash, after the End sky")
 for marker in ("pub(crate) fn draw_sections(", "pub(crate) fn draw_hud(", "pub(crate) fn present("):
     if marker not in egl:
         blockers.append("Native GLES2 runtime is missing " + marker)

@@ -269,12 +269,16 @@ only installed implementation. Loading owns a separate WGPU fallback plus an
 Android GLES2 Runtime for the loading HUD. Launcher OpenGL pages use a native
 Runtime, and the exact same Runtime is suspended and transferred from Launcher
 into Loading on the event thread; failed game startup restores it to Launcher.
-The sky patcher adds the vanilla sky gradient/sunrise and dark-disc pass;
-stars/celestial remain fail-closed. The API22 input patcher applies SDK-specific
+The sky-background shader source is installed, but the full Overworld skybox,
+sky occlusion and dark-disc gate remains fail-closed. End sky and Frame v1
+field-52 End flash now use a dedicated celestial shader path; Overworld
+sun/moon and stars remain fail-closed. The API22 input patcher applies SDK-specific
 permission, insets and haptic guards plus gamepad disconnect cleanup. The
 OpenSL ES patcher restores the vanilla mixer output without CPAL/AAudio on
-Android, using a worker and SPSC PCM ring. None has been compiled or validated
-on device. The Loading-to-Game
+Android, using a worker and SPSC PCM ring. The native C++/GLSL renderer passes
+have CI compile coverage, but the generated Android Rust Runtime has not yet
+passed an ARMv7/API22 cross-compile; no APK or physical-device test has been
+run. The Loading-to-Game
 transition remains fail-closed because Runtime does not yet implement the
 complete Frame backend.
 

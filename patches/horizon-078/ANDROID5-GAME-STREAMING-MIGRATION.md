@@ -181,9 +181,10 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
 - `android-opensl-audio.py` replaces Android CPAL/AAudio output with OpenSL ES;
   the mixer runs on a worker and the native callback drains a bounded SPSC PCM
   ring without locks or callback-time allocations.
-- `gles2-sky-background.py` installs the vanilla sky gradient/sunrise and
-  dark-disc pass with exact sky/cloud fog ends; stars and celestial atlas
-  geometry remain fail-closed.
+- `gles2-sky-background.py` installs the vanilla sky-background shader source,
+  but the full Overworld skybox/occlusion/dark-disc gate remains fail-closed.
+  End sky and Frame v1 field-52 End flash now use the shared celestial shader;
+  Overworld sun/moon and stars remain fail-closed until the complete sky dome.
 
 The generated `Loading -> Game` handoff is still deliberately rejected before
 consuming Loading state: `Runtime` does not yet implement the complete

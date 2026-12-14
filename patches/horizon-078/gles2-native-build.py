@@ -323,8 +323,8 @@ pub(crate) fn entity_quad_metadata_is_valid(
 }
 
 /// Maximum reusable triangle staging capacity for entity, additive,
-/// see-through and first-person hand batches. Every quad expands to six
-/// triangle vertices; the largest batch owns the reusable scratch allocation.
+/// see-through, first-person hand, celestial and End-sky batches. Every quad
+/// expands to six triangle vertices; the largest batch owns the reusable scratch.
 /// The TEXT_SEE_THROUGH pipeline emits the unlit name-tag overlay (layer 2)
 /// without HDR/OIT tier bits. Other see-through materials need their own pass.
 pub(crate) fn see_through_layers_supported(
@@ -350,8 +350,38 @@ pub(crate) fn hand_layers_supported(
     source.iter().all(|vertex| hand_layer_supported(vertex.layer))
 }
 
+/// The vanilla celestial pass accepts only the unlit sky-body overlay and
+/// tier values used by the Overworld sun/moon and End flash. Other overlays or
+/// reserved bits need their own pass and must not be silently reinterpreted.
+fn celestial_layer_supported(layer: u32) -> bool {
+    (layer & 0xffff) == 2
+        && ((layer >> 16) & 0xff) <= 4
+        && (layer & 0x0100_0000) == 0
+        && (layer & 0xfe00_0000) == 0
+}
+
+fn celestial_vertex_supported(vertex: &horizon_client_render::mesher::Vertex) -> bool {
+    celestial_layer_supported(vertex.layer)
+        && vertex.light == 0
+        && vertex.normal == [0; 4]
+        && vertex.uv.iter().all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+}
+
+pub(crate) fn celestial_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.iter().all(celestial_vertex_supported)
+}
+
+pub(crate) fn end_sky_uv_supported(uv: [f32; 4]) -> bool {
+    uv.iter().all(|value| value.is_finite())
+        && uv[0] >= 0.0 && uv[1] >= 0.0
+        && uv[2] <= 1.0 && uv[3] <= 1.0
+        && uv[0] < uv[2] && uv[1] < uv[3]
+}
+
 pub(crate) fn entity_scratch_capacity_for_batches(
-    counts: [usize; 4],
+    counts: [usize; 6],
 ) -> Result<usize, String> {
     if counts.iter().any(|count| count % 4 != 0) {
         return Err("Horizon entity staging requires complete four-vertex quads".to_owned());
@@ -1067,11 +1097,45 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn celestial_materials_accept_only_sky_body_overlay_and_known_tiers() {
+        for tier in [0u32, 1, 4] {
+            assert!(celestial_layer_supported(2 | (tier << 16)), "tier {tier}");
+        }
+        assert!(!celestial_layer_supported(0));
+        assert!(!celestial_layer_supported(7));
+        assert!(!celestial_layer_supported(2 | (5 << 16)));
+        assert!(!celestial_layer_supported(2 | 0x0100_0000)); // OIT tag
+        assert!(!celestial_layer_supported(2 | 0x0200_0000));
+        let valid = horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 2, color: 0xffff_ffff,
+            light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        };
+        assert!(celestial_vertex_supported(&valid));
+        let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };
+        assert!(!celestial_vertex_supported(&invalid_light));
+        let invalid_normal = horizon_client_render::mesher::Vertex { normal: [0, 0, 0, 1], ..valid };
+        assert!(!celestial_vertex_supported(&invalid_normal));
+        let invalid_uv = horizon_client_render::mesher::Vertex { uv: [1.1, 0.5], ..valid };
+        assert!(!celestial_vertex_supported(&invalid_uv));
+        assert!(celestial_layers_supported(&[]));
+    }
+
+    #[test]
+    fn end_sky_atlas_uv_must_be_a_finite_normalized_rectangle() {
+        assert!(end_sky_uv_supported([0.0, 0.0, 1.0, 1.0]));
+        assert!(!end_sky_uv_supported([-0.01, 0.0, 0.5, 1.0]));
+        assert!(!end_sky_uv_supported([0.0, 0.0, 1.01, 1.0]));
+        assert!(!end_sky_uv_supported([0.0, 0.0, 0.0, 1.0]));
+        assert!(!end_sky_uv_supported([0.5, 0.0, 0.4, 1.0]));
+        assert!(!end_sky_uv_supported([f32::NAN, 0.0, 1.0, 1.0]));
+    }
+
+    #[test]
     fn entity_scratch_capacity_is_checked_before_frame_clear() {
-        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8, 12]).unwrap(), 18);
-        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0, 0]).unwrap(), 0);
-        assert!(entity_scratch_capacity_for_batches([3, 0, 0, 0]).is_err());
-        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0, 0]).is_err());
+        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8, 12, 16, 20]).unwrap(), 30);
+        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0, 0, 0, 0]).unwrap(), 0);
+        assert!(entity_scratch_capacity_for_batches([3, 0, 0, 0, 0, 0]).is_err());
+        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0, 0, 0, 0]).is_err());
     }
 
     #[test]
@@ -1301,6 +1365,10 @@ unsafe extern "C" {
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
+    ) -> i32;
+    fn pavo_gles2_draw_celestial_batch(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        mvp: *const f32, camera: *const f32, nether_lighting: i32,
     ) -> i32;
     fn pavo_gles2_clear_depth_for_hand(handle: *mut c_void) -> i32;
     fn pavo_gles2_prepare_weather(
@@ -1628,6 +1696,20 @@ impl Backend {
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), glint_alpha, glint_ticks,
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_celestial_batch(
+        &mut self, vertices: &[Gles2EntityVertex], mvp: &[f32; 16],
+        camera: &[f32; 3], nether_lighting: bool,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_celestial_batch(
+                handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
+                camera.as_ptr(), i32::from(nether_lighting),
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -2936,28 +3018,51 @@ impl Runtime {
         self.egl.present()
     }
 
-    /// Draw the currently supported terrain, entity and HUD subset as one event-thread
-    /// transaction. This is deliberately NOT a complete Horizon Frame renderer:
-    /// sky, water, clouds, hand, outlines and post effects remain absent.
+    /// Draw the currently supported terrain/entity/HUD subset, End sky/flash and
+    /// constrained first-person hand subset as one event-thread transaction.
+    /// This is deliberately NOT a complete Horizon Frame renderer: Overworld sky
+    /// dome/sun/moon, stars, water, clouds, remaining hand materials and post effects remain absent.
     /// Game must not use this method as a substitute for its full pass graph.
     #[allow(clippy::too_many_arguments)]
-    fn draw_end_sky(&mut self, uv: [f32; 4], mvp: &[f32; 16]) -> Result<(), String> {
+    fn prepare_end_sky(&mut self, uv: [f32; 4]) -> Result<(), String> {
+        if !super::gles2_native::end_sky_uv_supported(uv) {
+            return Err("End sky atlas UV rectangle is outside the normalized atlas".to_owned());
+        }
         let rebuild = self.end_sky_cache.as_ref().map_or(true, |(old_uv, _)| *old_uv != uv);
         if rebuild {
             let source = horizon_client_render::gles2_frame_v1::build_end_sky_vertices(uv);
+            if source.len() % 4 != 0 {
+                return Err("End sky source mesh is not a complete quad stream".to_owned());
+            }
+            if source.iter().any(|vertex| {
+                vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]
+            }) {
+                return Err("End sky source mesh must use the vanilla unlit overlay 2 with zero light and normal".to_owned());
+            }
+            let expected = (source.len() / 4).checked_mul(6)
+                .ok_or_else(|| "End sky triangle vertex count overflowed".to_owned())?;
             let mut native = Vec::new();
+            native.try_reserve_exact(expected)
+                .map_err(|_| "End sky native vertex cache allocation failed".to_owned())?;
             super::gles2_native::copy_entity_vertices_filtered_into(
                 &source, &[], &mut native, &[],
             )?;
+            if native.len() != expected {
+                return Err("End sky conversion did not preserve the complete triangle stream".to_owned());
+            }
             self.end_sky_cache = Some((uv, native));
         }
+        Ok(())
+    }
+
+    fn draw_end_sky(&mut self, uv: [f32; 4], mvp: &[f32; 16]) -> Result<(), String> {
         let Some((_, vertices)) = self.end_sky_cache.as_ref() else {
             return Err("End sky vertex cache was not initialized".to_owned());
         };
-        self.renderer.draw_entity_batch(
-            vertices, mvp, &[0.0; 3], &[0.0; 4], &[1.0e20, 2.0e20, 1.0e20, 2.0e20],
-            0.0, 0.0, false, false, false, false, false, true, false,
-        )
+        if self.end_sky_cache.as_ref().map(|(cached_uv, _)| *cached_uv) != Some(uv) {
+            return Err("End sky vertex cache does not match the current atlas UV".to_owned());
+        }
+        self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)
     }
 
     pub(crate) fn render_terrain_and_hud(
@@ -2988,6 +3093,8 @@ impl Runtime {
             Some("active shader-pack uniforms and custom render stages")
         } else if frame.end_sky_sprite.is_some() && !frame.end_sky {
             Some("an End sky sprite without the End sky flag")
+        } else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty() {
+            Some("End flash geometry without the resident End sky sprite")
         } else if frame.skybox || frame.sky_blocked || frame.dark_disc {
             Some("the vanilla sky dome, sky occlusion, or dark disc")
         } else if frame.cave_culling {
@@ -3000,8 +3107,9 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.additive)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.hand)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)
         {
-            Some("partial entity quads, mixed per-quad material metadata, or reserved entity layer bits")
+            Some("partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits")
         } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9..=12)) {
             // End portal overlays 9/10 and breaking overlays 11/12 consume Frame fields 61/62.
             // Keep them fail-closed until the world portal and crumbling passes are implemented.
@@ -3017,11 +3125,14 @@ impl Runtime {
             Some("entity overlays other than item-glint and armor-glint overlays, water mask, entity shadows, translucent-layer particles, translucent items, and polygon-offset text, HDR tiers, or OIT materials")
         } else if !frame.glowing.is_empty() {
             Some("glowing entity outline/composite pass")
+        } else if !frame.end_sky && !frame.celestial.is_empty() {
+            Some("Overworld sun/moon require the complete sky-dome pass")
+        } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
+            Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if frame.clouds.is_some()
-            || !frame.lightning.bolts.is_empty() || !frame.celestial.is_empty()
-            || frame.stars.is_some()
+            || !frame.lightning.bolts.is_empty() || frame.stars.is_some()
         {
-            Some("clouds, lightning, or celestial geometry")
+            Some("clouds, lightning, or stars")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
             Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
@@ -3107,6 +3218,7 @@ impl Runtime {
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
         let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
+        let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
         if native_frame_fields.field(45)?.element_count != 0 {
@@ -3130,6 +3242,13 @@ impl Runtime {
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
+        if frame_end_sky {
+            if let Some(uv) = frame_end_sky_sprite {
+                self.prepare_end_sky(uv)?;
+            } else {
+                self.end_sky_cache = None;
+            }
+        }
         let frame_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(13)?, 13)?;
         let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         let frame_environment_fog = super::gles2_native::decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)?;
@@ -3223,8 +3342,12 @@ impl Runtime {
         // Reserve enough CPU staging for the largest entity material batch before
         // touching HUD/world GL resources. This prevents a later try_reserve failure
         // from leaving a freshly-cleared but only partially-rendered back buffer.
+        let end_sky_source_vertices = if frame_end_sky && frame_end_sky_sprite.is_some() {
+            self.end_sky_cache.as_ref().map_or(0, |(_, vertices)| (vertices.len() / 6) * 4)
+        } else { 0 };
         let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([
             frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),
+            frame_celestial.len(), end_sky_source_vertices,
         ])?;
         if self.entity_scratch.capacity() < required_entity_capacity {
             let additional = required_entity_capacity - self.entity_scratch.len();
@@ -3255,15 +3378,26 @@ impl Runtime {
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         let frame_clear = if frame_end_sky { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
+        let relative_origin = [0.0f32; 3];
         if frame_end_sky {
             if let Some(uv) = frame_end_sky_sprite {
                 self.draw_end_sky(uv, &native_mvp)?;
             }
         }
+        // gfx.rs celestial_pipeline follows the resident End sky and precedes
+        // stars/dark-disc. Only End flash is admitted here; Overworld sun/moon
+        // remains fail-closed until the complete sky-dome pass exists.
+        if frame_end_sky && !frame_celestial.is_empty() {
+            super::gles2_native::copy_entity_vertices_into(
+                &frame_celestial, &[], &mut self.entity_scratch,
+            )?;
+            self.renderer.draw_celestial_batch(
+                &self.entity_scratch, &native_mvp, &relative_origin, frame_nether_lighting,
+            )?;
+        }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
-        let relative_origin = [0.0f32; 3];
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(

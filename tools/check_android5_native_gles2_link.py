@@ -102,12 +102,14 @@ for marker in (
     "fn pavo_gles2_draw_lines(",
     "fn pavo_gles2_upload_hud_patches(",
     "fn pavo_gles2_clear_depth_for_hand(",
+    "fn pavo_gles2_draw_celestial_batch(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
     "pub(crate) fn validate_frame_v1",
     "pub(crate) fn upload_hud_patches(",
     "pub(crate) fn clear_depth_for_hand(",
+    "pub(crate) fn draw_celestial_batch(",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",
@@ -120,9 +122,13 @@ for marker in (
 native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 for marker in (
     "pub(crate) fn hand_layers_supported(",
+    "pub(crate) fn celestial_layers_supported(",
+    "pub(crate) fn end_sky_uv_supported(",
     "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
     "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
-    "counts: [usize; 4]",
+    "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
+    "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
+    "counts: [usize; 6]",
 ):
     if marker not in native_patcher:
         raise SystemExit(f"FAIL: generated GLES2 hand pass is missing {marker}")
@@ -205,7 +211,7 @@ print("PASS: terrain draw status crosses C++ and Rust FFI")
 
 generated_bridge_header = (native / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
 generated_bridge_cpp = (native / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
-for symbol in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background"):
+for symbol in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background", "pavo_gles2_draw_celestial_batch"):
     if symbol not in generated_bridge_header or symbol not in generated_bridge_cpp:
         raise SystemExit(f"FAIL: generated sky background bridge is missing {symbol}")
 for lifecycle in ("sky_background.release()", "sky_background.abandon_context()"):

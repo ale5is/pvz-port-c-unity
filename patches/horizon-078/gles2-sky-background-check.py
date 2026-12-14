@@ -54,9 +54,11 @@ def check_sources(upstream):
     require("fn sky_visible(frame: &Frame) -> bool {\n    !frame.title && frame.skybox && sky_open(frame)" in gfx,
             "upstream sky visibility gate changed")
     sky_draw = gfx.index("if !late_sky && (frame.title || (sky_visible && (frame.skybox || frame.end_sky)))")
+    celestial_draw = gfx.index("if celestial_vertices > 0 && !pack_draws_celestial")
     dark_draw = gfx.index("if !frame.title && frame.dark_disc && !pack_draws_sky")
     terrain_draw = gfx.index("match self\n                .flat", dark_draw)
-    require(sky_draw < dark_draw < terrain_draw, "upstream vanilla sky/dark-disc order changed")
+    require(sky_draw < celestial_draw < dark_draw < terrain_draw,
+            "upstream vanilla sky/celestial/dark-disc order changed")
     for marker in ("disc_distance(vec3 d, float y)", "sky_fog(vec3 color, vec2 dist)",
                    "float sunrise_weight(vec3 d)", "u_sunrise_fan[32]", "GL_MAX_FRAGMENT_UNIFORM_VECTORS",
                    "#error GLES2 sky background requires fragment highp precision", "gl_FragColor"):
@@ -91,8 +93,8 @@ def check_sources(upstream):
             "sky patcher must extend context loss after the weather renderer without replacing earlier owners")
     require("ensure_sky_initialized()?" in patcher and "begin_frame(generation, frame_clear)?" in patcher,
             "shader preparation must precede frame clear")
-    require("draw_sky_background(" in patcher and "sky preflight gate" in patcher,
-            "sky pass must be installed into runtime and preflight gate")
+    require("draw_sky_background(" in patcher and "Keep the original fail-closed gate" in patcher,
+            "sky background must be installed without bypassing the full sky-dome gate")
 
 def make_fixture(root):
     native = root / "crates/horizon-android/gles2-native"
@@ -146,7 +148,9 @@ def check_fixture():
         draw = runtime.index("self.renderer.draw_sky_background(")
         terrain = runtime.index("self.draw_sections(")
         prepare = runtime.index("self.renderer.ensure_sky_initialized()?")
-        require(prepare < clear < draw < terrain, "sky must initialize pre-clear and draw post-clear before terrain")
+        gate = runtime.index("frame.skybox || frame.sky_blocked || frame.dark_disc")
+        require(gate < prepare < clear < draw < terrain,
+                "sky background must keep the skybox gate and initialize/draw in pass order")
         invalid = runtime.index("Vanilla GLES2 sky inputs are invalid")
         require(invalid < clear, "invalid sky inputs must fail before the back buffer is cleared")
         for marker in ("decode_frame_v1_bool32(native_frame_fields.field(21)",
