@@ -77,7 +77,8 @@ pub mod hud {
     }
 }
 pub mod mesher {
-    #[derive(Clone, Copy, Default)]
+    #[repr(C)]
+    #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
     pub struct Vertex {
         pub pos: [f32; 3], pub uv: [f32; 2], pub layer: u32, pub color: u32,
         pub light: u32, pub normal: [i8; 4], pub glint_uv: [f32; 2],
@@ -185,7 +186,7 @@ pub mod gfx {
         (root / "Cargo.toml").write_text(
             "[package]\nname = \"frame-v1-abi-fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n"
             "[lib]\npath = \"crates/horizon-client-render/src/lib.rs\"\n\n"
-            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nsha2 = \"0.10.9\"\n",
+            "[dev-dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nsha2 = \"0.10.9\"\n",
             encoding="utf-8",
         )
 
