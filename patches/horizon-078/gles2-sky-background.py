@@ -114,19 +114,20 @@ helper = Path(__file__).with_name("gles2-sky-fan-helper.rs").read_text(encoding=
 rt = runtime.read_text(encoding="utf-8")
 rt = once(rt, 'impl Runtime {\n', helper + 'impl Runtime {\n', "sunrise fan helper")
 # The background and sunrise pass supports daytime Overworld frames. The
-# generated Runtime skips sky/celestial passes when sky_blocked and still rejects
-# the dark disc and night stars.
+# generated Runtime skips sky/celestial passes when sky_blocked and submits the
+# dark-disc pass after the stars pass, matching the upstream order.
 rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
           '        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;\n        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n        let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;\n', "sky flags")
 rt = once(rt, '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n',
           '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n        let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end);\n        let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end);\n', "sky fog ends")
 pre_draw = """        let native_fog_color = resolved_frame_fog.color;
         let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;
+        let draw_dark_disc = frame_dark_disc;
         let sky_inverse_view = frame_view.view.inverse().to_cols_array();
         let sky_sun_angle = frame_sky.sun_angle.to_radians();
         let sky_sun = glam::Vec3::new(0.0, sky_sun_angle.cos(), -sky_sun_angle.sin());
         let sky_sunrise_fan = gles2_sunrise_fan_normals(frame_sky.sunrise_color[3], sky_sun);
-        if draw_vanilla_sky {
+        if draw_vanilla_sky || draw_dark_disc {
             if !sky_inverse_view.iter().all(|v| v.is_finite())
                 || !sky_sunrise_fan.iter().flatten().all(|v| v.is_finite())
                 || !native_fog_color.iter().all(|v| v.is_finite())
@@ -143,10 +144,26 @@ draw = """        let framebuffer_size = self.begin_frame(generation, frame_clea
         if draw_vanilla_sky {
             self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov,
                 &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color,
-                &sky_sunrise_fan, sky_fog_end, cloud_fog_end, frame_dark_disc)?;
+                &sky_sunrise_fan, sky_fog_end, cloud_fog_end, false)?;
         }
 """
 rt = once(rt, '        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n', draw, "sky post-clear draw")
+dark_disc_gate = '        } else if frame.dark_disc {\n            Some("the dark disc")\n'
+if dark_disc_gate in rt:
+    if rt.count(dark_disc_gate) != 1:
+        raise SystemExit("dark-disc preflight gate is duplicated")
+    rt = rt.replace(dark_disc_gate, "", 1)
+elif 'Some("the dark disc")' in rt:
+    raise SystemExit("dark-disc preflight gate changed; refusing to remove an unknown branch")
+dark_disc_draw = """        // Horizon draws the dark disc after celestial bodies and night stars.
+        if draw_dark_disc {
+            self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov,
+                &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color,
+                &sky_sunrise_fan, sky_fog_end, cloud_fog_end, true)?;
+        }
+"""
+dark_disc_anchor = '        // Match Horizon\'s entity ordering around the opaque and translucent terrain passes.\n'
+rt = once(rt, dark_disc_anchor, dark_disc_anchor + dark_disc_draw, "ordered dark-disc draw")
 runtime.write_text(rt, encoding="utf-8")
 
-print("Installed GLES2 daytime sky-background source; unsupported sky variants remain fail-closed.")
+print("Installed GLES2 sky background and ordered dark-disc pass; unsupported sky variants remain fail-closed.")

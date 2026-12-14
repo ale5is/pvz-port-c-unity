@@ -2295,6 +2295,7 @@ else:
         "frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",
         "let native_fog_color = resolved_frame_fog.color;",
         "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky;",
+        "let draw_dark_disc = frame_dark_disc;",
         "let frame_clear = if frame_end_sky && !frame_sky_blocked",
         "self.renderer.ensure_sky_initialized()?",
         "self.renderer.draw_sky_background(",
@@ -2320,6 +2321,7 @@ else:
         "linear_fog(dist.y, u_sky_fog_end, u_cloud_fog_end)",
         "GL_DEPTH_WRITEMASK",
         "GL_COLOR_WRITEMASK",
+        "glUniform1f(dark_disc_, dark_disc ? 1.0f : 0.0f)",
         "for (int i = 0; i < 16; ++i)",
     )
     missing_sky_cpp = [marker for marker in sky_cpp_contract if marker not in sky_cpp]
@@ -2333,8 +2335,8 @@ else:
         blockers.append("Sky patcher must transport the exact upstream cloud_end value, not reuse sky_end")
     if "gles2-sky-background.py" not in diagnostic_workflow or "gles2-sky-background-check.py" not in diagnostic_workflow or "test_gles2_sky_background.py" not in diagnostic_workflow:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
-    if "frame.dark_disc" not in native_build:
-        blockers.append("Dark-disc must remain fail-closed until its ordered pass is installed")
+    if "frame.dark_disc" not in native_build or "dark_disc_gate" not in sky_patcher or 'Some("the dark disc")' in egl:
+        blockers.append("Frame dark-disc must be enabled only through the ordered sky patcher pass")
     if "if !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
         blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
     if "if frame_end_sky && !frame_sky_blocked" not in native_build:
@@ -2357,9 +2359,10 @@ else:
     stars_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     stars_draw_at = egl.find("self.renderer.draw_stars(&matrix, brightness)?")
     stars_celestial_at = egl.find("self.renderer.draw_celestial_batch(", stars_clear_at + len("self.begin_frame(generation, frame_clear)?"))
+    dark_disc_draw_at = egl.find("if draw_dark_disc {", stars_draw_at + len("self.renderer.draw_stars(&matrix, brightness)?"))
     stars_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
-    if not (0 <= stars_prepare_at < stars_clear_at < stars_celestial_at < stars_draw_at < stars_terrain_at):
-        blockers.append("Night stars must be prepared before clear and drawn after celestial bodies before opaque terrain")
+    if not (0 <= stars_prepare_at < stars_clear_at < stars_celestial_at < stars_draw_at < dark_disc_draw_at < stars_terrain_at):
+        blockers.append("Night stars and dark disc must draw after celestial bodies in upstream order before opaque terrain")
     for marker in (
         "frame_v1_field_bytes(field, 53, 68)", "decode_frame_v1_stars",
         "gles2_star_triangles()", "self.renderer.draw_stars(&matrix, brightness)?",

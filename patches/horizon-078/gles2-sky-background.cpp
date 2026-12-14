@@ -298,12 +298,11 @@ bool Gles2SkyBackground::draw(const float inverse_view[16], float aspect, float 
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-    glUniform1f(dark_disc_, 0.0f);
+    // One invocation is exactly one WGPU pass: false draws the sky background,
+    // true draws only the dark disc. Runtime submits the disc after celestial
+    // bodies and stars, preserving Horizon's pass order.
+    glUniform1f(dark_disc_, dark_disc ? 1.0f : 0.0f);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    if (dark_disc) {
-        glUniform1f(dark_disc_, 1.0f);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    }
     if (attribute_enabled) {
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(attribute_buffer));
         glVertexAttribPointer(0, attribute_size, static_cast<GLenum>(attribute_type),

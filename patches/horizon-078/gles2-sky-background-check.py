@@ -95,8 +95,9 @@ def check_sources(upstream):
             "shader preparation must precede frame clear")
     require("draw_sky_background(" in patcher
             and "skips sky/celestial passes when sky_blocked" in patcher
-            and "dark disc and night stars" in patcher,
-            "daytime sky background must retain fail-closed handling for unsupported sky variants")
+            and "dark-disc pass after the stars pass" in patcher
+            and "dark_disc_gate" in patcher and "if draw_dark_disc" in patcher,
+            "sky patcher must submit the dark disc after the stars pass")
 
 def make_fixture(root):
     native = root / "crates/horizon-android/gles2-native"
@@ -134,6 +135,7 @@ def make_fixture(root):
         if !frame_sky_blocked && !frame_celestial.is_empty() {
             self.renderer.draw_celestial_batch(&frame_celestial, &native_mvp, &[0.0; 3], false)?;
         }
+        // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
     }
 }
@@ -157,23 +159,28 @@ def check_fixture():
         draw = runtime.index("self.renderer.draw_sky_background(")
         celestial = runtime.index("self.renderer.draw_celestial_batch(")
         end_sky = runtime.index("self.draw_end_sky(")
+        dark_disc = runtime.index("self.renderer.draw_sky_background(", draw + 1)
         terrain = runtime.index("self.draw_sections(")
         prepare = runtime.index("self.renderer.ensure_sky_initialized()?")
-        gate = runtime.index("frame.dark_disc")
-        require(gate < prepare < clear < draw < end_sky < celestial < terrain,
-                "daytime sky background, End sky and celestial bodies must precede terrain")
+        dark_disc_input = runtime.index("let frame_dark_disc =")
+        require("Some(\"the dark disc\")" not in runtime
+                and dark_disc_input < prepare < clear < draw < end_sky < celestial < dark_disc < terrain,
+                "sky background, End sky, celestial bodies and the ordered dark disc must precede terrain")
         invalid = runtime.index("Vanilla GLES2 sky inputs are invalid")
         require(invalid < clear, "invalid sky inputs must fail before the back buffer is cleared")
         for marker in ("decode_frame_v1_bool32(native_frame_fields.field(21)",
                        "decode_frame_v1_bool32(native_frame_fields.field(22)",
                        "decode_frame_v1_bool32(native_frame_fields.field(28)",
                        "let draw_vanilla_sky = frame_skybox && !frame_sky_blocked && !frame_end_sky",
+                       "let draw_dark_disc = frame_dark_disc",
                        "if frame_end_sky && !frame_sky_blocked",
                        "if !frame_sky_blocked && !frame_celestial.is_empty()",
                        "gles2_sunrise_fan_normals", "frame_view.view.inverse()",
                        "let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
                        "let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end)",
-                       "&sky_sunrise_fan, sky_fog_end, cloud_fog_end, frame_dark_disc"):
+                       "&sky_sunrise_fan, sky_fog_end, cloud_fog_end, false",
+                       "&sky_sunrise_fan, sky_fog_end, cloud_fog_end, true",
+                       "if draw_dark_disc"):
             require(marker in runtime, "runtime missing validated sky input " + marker)
         for marker in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background"):
             require(marker in native and marker in bridge, "FFI bridge missing " + marker)
@@ -195,8 +202,12 @@ def check_fixture():
         for marker in ("float sky_fog_end,", "float cloud_fog_end, int dark_disc"):
             require(marker in header, "C++ bridge header missing cloud fog end")
         for marker in ("u_cloud_fog_end", "linear_fog(dist.y, u_sky_fog_end, u_cloud_fog_end)",
-                       "glUniform1f(cloud_fog_end_, cloud_fog_end)"):
+                       "glUniform1f(cloud_fog_end_, cloud_fog_end)",
+                       "glUniform1f(dark_disc_, dark_disc ? 1.0f : 0.0f)"):
             require(marker in sky_cpp, "GLSL renderer missing cloud fog end: " + marker)
+        draw_body = sky_cpp[sky_cpp.index("bool Gles2SkyBackground::draw("):]
+        require(draw_body.count("glDrawArrays(") == 1,
+                "each sky renderer invocation must draw exactly one pass")
 
 def main():
     parser = argparse.ArgumentParser()

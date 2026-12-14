@@ -217,8 +217,8 @@ deferred native stream, LOD, Game backend, Loading and Launcher integrations:
   ring without locks or callback-time allocations.
 - `gles2-sky-background.py` installs the vanilla sky-background shader and
   enables daytime Overworld sky/sun/moon through the shared celestial shader.
-  Sky-blocked frames suppress the sky/celestial passes; dark disc, clouds and
-  lightning remain fail-closed.
+  Sky-blocked frames suppress the sky/celestial passes; the dark disc is a
+  separate post-stars pass, while clouds and lightning remain fail-closed.
 - `gles2-stars.py` adds the vanilla Frame v1 field-53 star matrix/brightness and
   deterministic LegacyRandom mesh, then draws it after celestial bodies and
   before terrain with the upstream blend/depth state.
