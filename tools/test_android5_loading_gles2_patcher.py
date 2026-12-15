@@ -15,6 +15,10 @@ root = Path(sys.argv[1]).resolve()
 game = root / "crates/horizon-client/src/game.rs"
 options = root / "crates/horizon-client/src/game/options.rs"
 remote = root / "crates/horizon-client/src/game/remote.rs"
+chat = root / "crates/horizon-client/src/game/chat.rs"
+control = root / "crates/horizon-client/src/game/control.rs"
+native_hooks = root / "crates/horizon-client/src/game/native_hooks.rs"
+saving = root / "crates/horizon-client/src/game/saving.rs"
 patchers = (
     workspace / "patches/horizon-078/renderer-loading-gles2.py",
     workspace / "patches/horizon-078/renderer-game-object.py",
@@ -27,7 +31,9 @@ metrics_api_patcher = workspace / "patches/horizon-078/renderer-metrics-api.py"
 capabilities_api_patcher = workspace / "patches/horizon-078/renderer-capabilities-api.py"
 game_dispatch_patcher = workspace / "patches/horizon-078/renderer-game-dispatch.py"
 game_lifecycle_patcher = workspace / "patches/horizon-078/renderer-game-lifecycle.py"
-if (not game.is_file() or not options.is_file() or not remote.is_file() or not hud_boundary_patcher.is_file()
+if (not game.is_file() or not options.is_file() or not remote.is_file()
+        or not all(path.is_file() for path in (chat, control, native_hooks, saving))
+        or not hud_boundary_patcher.is_file()
         or not backend_api_patcher.is_file()
         or not terrain_api_patcher.is_file() or not lod_api_patcher.is_file()
         or not metrics_api_patcher.is_file() or not capabilities_api_patcher.is_file()
@@ -36,7 +42,7 @@ if (not game.is_file() or not options.is_file() or not remote.is_file() or not h
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
-before = {path: path.read_bytes() for path in (game, options, remote)}
+before = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -98,6 +104,10 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-client/src/game.rs",
         "crates/horizon-client/src/game/remote.rs",
         "crates/horizon-client/src/game/options.rs",
+        "crates/horizon-client/src/game/chat.rs",
+        "crates/horizon-client/src/game/control.rs",
+        "crates/horizon-client/src/game/native_hooks.rs",
+        "crates/horizon-client/src/game/saving.rs",
         "crates/horizon-client/src/android_main.rs",
         "crates/horizon-client/src/android/launcher.rs",
         "crates/horizon-client/Cargo.toml",
@@ -178,6 +188,10 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
     fixture_remote = (fixture / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
     fixture_options = (fixture / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
+    fixture_chat = (fixture / "crates/horizon-client/src/game/chat.rs").read_text(encoding="utf-8")
+    fixture_control = (fixture / "crates/horizon-client/src/game/control.rs").read_text(encoding="utf-8")
+    fixture_native_hooks = (fixture / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
+    fixture_saving = (fixture / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
     for marker in (
         "horizon_render_api::NativeGameRenderBackend<",
         "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
@@ -211,7 +225,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     if ("horizon_render_api::RenderBackend::metrics(r)" not in fixture_game
             or "horizon_render_api::RenderBackend::take_gpu_times(r)" not in fixture_game
             or "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)" not in fixture_game
-            or any(marker in fixture_game for marker in ("r.last_wait", "r.last_encode", "r.gpu_times", "renderer.take_latest_gpu_time()"))):
+            or "horizon_render_api::RenderBackend::request_screenshot(" not in fixture_game
+            or any(marker in fixture_game for marker in ("r.last_wait", "r.last_encode", "r.gpu_times", "renderer.take_latest_gpu_time()", "renderer.set_screenshot_request("))):
         raise SystemExit("Pristine fixture retained concrete WGPU frame-timing or GPU-sample fields")
     for marker in (
         "GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)",
@@ -243,6 +258,18 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "horizon_client::gfx::HdrCalibration",
     )):
         raise SystemExit("Pristine fixture retained a concrete WGPU options renderer access")
+    if ("horizon_render_api::RenderBackend::request_screenshot(renderer, path.clone(), None, true)" not in fixture_chat
+            or "renderer.screenshot = Some(" in fixture_chat
+            or "horizon_render_api::RenderBackend::request_screenshot(" not in fixture_control
+            or "renderer.screenshot = Some(" in fixture_control):
+        raise SystemExit("Pristine fixture retained direct WGPU screenshot request storage")
+    if ("GameRendererBackend::screen_size(renderer)" not in fixture_native_hooks
+            or "renderer.config.width" in fixture_native_hooks
+            or "renderer.config.height" in fixture_native_hooks
+            or "GameRendererBackend::screen_size(renderer)" not in fixture_saving
+            or "renderer.config.width" in fixture_saving
+            or "renderer.config.height" in fixture_saving):
+        raise SystemExit("Pristine fixture retained direct WGPU framebuffer dimensions in child Game modules")
 
     first_pass = {
         path: path.read_bytes()
@@ -250,6 +277,10 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
             fixture / "crates/horizon-client/src/game.rs",
             fixture / "crates/horizon-client/src/game/options.rs",
             fixture / "crates/horizon-client/src/game/remote.rs",
+            fixture / "crates/horizon-client/src/game/chat.rs",
+            fixture / "crates/horizon-client/src/game/control.rs",
+            fixture / "crates/horizon-client/src/game/native_hooks.rs",
+            fixture / "crates/horizon-client/src/game/saving.rs",
         )
     }
     run_patchers()
@@ -257,4 +288,4 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         if path.read_bytes() != original:
             raise SystemExit("Pristine Game renderer patchers are not idempotent: " + str(path))
 
-print("PASS: pristine pinned Game/options/remote fixture installs the WGPU adapter and replays idempotently.")
+print("PASS: pristine pinned Game/options/remote/child-module fixture installs the WGPU adapter and replays idempotently.")

@@ -10,6 +10,10 @@ root = Path(sys.argv[1]).resolve()
 game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 options = (root / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
 remote = (root / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
+chat = (root / "crates/horizon-client/src/game/chat.rs").read_text(encoding="utf-8")
+control = (root / "crates/horizon-client/src/game/control.rs").read_text(encoding="utf-8")
+native_hooks = (root / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
+saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
 game_start = game.find("struct Game<'a> {")
@@ -67,11 +71,16 @@ required = {
     "Far-terrain range queries use the inherited backend capability": game.count("GameRendererBackend::lod_distance_capped(renderer,") == 2 and "renderer.info" not in game and "renderer.lod_distance_capped(" not in game,
     "Cave occlusion uses the generation-aware backend operation": game.count("GameRendererBackend::update_occlusion(") == 1 and "renderer.start_occlusion(" not in game and "renderer.update_occlusion(" not in game,
     "Frame timing and GPU samples use backend-neutral metrics": "horizon_render_api::RenderBackend::metrics(r)" in game and "horizon_render_api::RenderBackend::take_gpu_times(r)" in game and "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)" in game and all(marker not in game for marker in ("r.last_wait", "r.last_encode", "r.gpu_times", "renderer.take_latest_gpu_time()")),
+    "World-icon screenshots use the backend request capability": "horizon_render_api::RenderBackend::request_screenshot(" in game and "renderer.set_screenshot_request(" not in game,
     "RenderBackend exposes the metrics snapshot and GPU sample drains": "fn metrics(&self) -> RendererMetrics;" in render_api and "fn take_gpu_times(&mut self) -> Vec<f32>" in render_api and "fn take_latest_gpu_time(&mut self) -> Option<f32>" in render_api,
     "Remote join/disconnect/dimension clears use the fallible Game backend": remote.count("super::GameRendererBackend::clear_sections(") == 3 and "renderer.clear_sections(self.world.layout())" not in remote and "r.clear_sections(self.world.layout())" not in remote,
     "Remote dimension changes propagate clear failures through packet handling": "fn enter_remote_dimension(\n        &mut self,\n        spawn: &play::SpawnInfo,\n        keep_world: bool,\n        reason: horizon_client::level_loading::Reason,\n    ) -> Result<()>" in remote and "self.enter_remote_dimension(&p.spawn, true, reason)?;" in remote and "horizon_client::level_loading::Reason::Other,\n                )?;" in remote,
     "Remote chunk removals queue and retry deferred evictions": remote.count("self.pending_column_evictions.extend(gone.iter().copied());") == 1 and remote.count("self.pending_column_evictions.insert((x, z));") == 1 and remote.count("self.flush_pending_column_evictions();") == 2,
     "Remote world resets clear deferred evictions only after fallible backend clears": remote.count("self.pending_column_evictions.clear();") == 3 and remote.count("super::GameRendererBackend::clear_sections(") == 3,
+    "Chat screenshots use the backend request capability": "horizon_render_api::RenderBackend::request_screenshot(renderer, path.clone(), None, true)" in chat and "renderer.screenshot = Some(" not in chat,
+    "Control socket screenshots use the backend request capability": "horizon_render_api::RenderBackend::request_screenshot(" in control and "renderer.screenshot = Some(" not in control,
+    "Native screen hooks query backend framebuffer dimensions": "GameRendererBackend::screen_size(renderer)" in native_hooks and "renderer.config.width" not in native_hooks and "renderer.config.height" not in native_hooks,
+    "Saving HUD queries backend framebuffer dimensions": "GameRendererBackend::screen_size(renderer)" in saving and "renderer.config.width" not in saving and "renderer.config.height" not in saving,
 }
 for label, passed in required.items():
     print(("PASS: " if passed else "FAIL: ") + label)

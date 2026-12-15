@@ -32,6 +32,7 @@ required = (
     (render_api, "fn metrics(&self) -> RendererMetrics;", "backend-neutral metrics snapshot"),
     (render_api, "fn take_gpu_times(&mut self) -> Vec<f32>", "backend-neutral GPU sample drain"),
     (render_api, "fn take_latest_gpu_time(&mut self) -> Option<f32>", "backend-neutral latest GPU sample"),
+    (render_api, "fn request_screenshot(", "backend-neutral screenshot request capability"),
     (game, "fn apply_ui_settings(", "backend UI settings hook"),
     (game, "fn visible_block_entities(", "GameRendererBackend block-entity iterator"),
     (game, "Renderer::visible_block_entities(self, fade_seconds)", "WGPU block-entity iterator adapter"),

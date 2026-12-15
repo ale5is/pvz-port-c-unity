@@ -9,14 +9,26 @@ root = parser.parse_args().source.resolve()
 game = root / "crates/horizon-client/src/game.rs"
 options = root / "crates/horizon-client/src/game/options.rs"
 remote = root / "crates/horizon-client/src/game/remote.rs"
-if not game.is_file() or not options.is_file() or not remote.is_file():
-    raise SystemExit("Missing Game, Game options, or Game remote source")
+chat = root / "crates/horizon-client/src/game/chat.rs"
+control = root / "crates/horizon-client/src/game/control.rs"
+native_hooks = root / "crates/horizon-client/src/game/native_hooks.rs"
+saving = root / "crates/horizon-client/src/game/saving.rs"
+if any(not path.is_file() for path in (game, options, remote, chat, control, native_hooks, saving)):
+    raise SystemExit("Missing Game, options, remote, chat, control, native-hooks or saving source")
 source = game.read_text(encoding="utf-8")
 source_original = source
 options_source = options.read_text(encoding="utf-8")
 options_original = options_source
 remote_source = remote.read_text(encoding="utf-8")
 remote_source_original = remote_source
+chat_source = chat.read_text(encoding="utf-8")
+chat_source_original = chat_source
+control_source = control.read_text(encoding="utf-8")
+control_source_original = control_source
+native_hooks_source = native_hooks.read_text(encoding="utf-8")
+native_hooks_source_original = native_hooks_source
+saving_source = saving.read_text(encoding="utf-8")
+saving_source_original = saving_source
 
 def once(text, old, new, label):
     count = text.count(old)
@@ -844,8 +856,10 @@ if source.count("GameRendererBackend::lod_distance_capped(renderer,") != 2:
 if source.count("GameRendererBackend::update_occlusion(") != 1:
     raise SystemExit("Game cave occlusion must use the generation-aware backend operation")
 if ("r.last_wait" in source or "r.last_encode" in source or "r.gpu_times" in source
-        or source.count("horizon_render_api::RenderBackend::take_gpu_times(r)") != 1):
-    raise SystemExit("Game frame timing and GPU samples must be consumed through RenderBackend metrics")
+        or source.count("horizon_render_api::RenderBackend::take_gpu_times(r)") != 1
+        or "renderer.set_screenshot_request(" in source
+        or "horizon_render_api::RenderBackend::request_screenshot(" not in source):
+    raise SystemExit("Game frame timing, GPU samples and screenshot requests must use RenderBackend capabilities")
 if ("renderer.config.width" in source or "renderer.config.height" in source
         or "renderer.metrics().width" in source or "renderer.metrics().height" in source
         or "renderer.info" in source or "renderer.lod_distance_capped(" in source
@@ -864,10 +878,76 @@ if "horizon_client::level_loading::Reason::Other,\n                )?;" not in r
 if remote_source.count("self.pending_column_evictions.clear();") != 3:
     raise SystemExit("Remote join/disconnect/dimension transitions must clear deferred evictions only after successful section clears")
 
+# Child Game modules must consume the same backend capabilities as game.rs;
+# screenshots are explicitly rejected by native backends until their capture
+# path exists, rather than writing into a WGPU-only request slot.
+chat_source = migrate_options(
+    chat_source,
+    """        renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {
+            path: path.clone(),
+            size: None,
+            scaled: true,
+        });""",
+    """        if !horizon_render_api::RenderBackend::request_screenshot(renderer, path.clone(), None, true) {
+            return;
+        }""",
+    "chat screenshot backend request",
+)
+control_source = migrate_options(
+    control_source,
+    """                renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {
+                    path: path.trim().into(),
+                    size: None,
+                    scaled: false,
+                });""",
+    """                if !horizon_render_api::RenderBackend::request_screenshot(
+                    renderer,
+                    path.trim().into(),
+                    None,
+                    false,
+                ) {
+                    return Err("renderer does not support screenshots".into());
+                }""",
+    "control socket screenshot backend request",
+)
+native_hooks_source = migrate_options(
+    native_hooks_source,
+    "HudBatch::new([renderer.config.width, renderer.config.height])",
+    "HudBatch::new(super::GameRendererBackend::screen_size(renderer))",
+    "native screen-hook framebuffer dimensions",
+)
+saving_source = migrate_options(
+    saving_source,
+    "HudBatch::new([renderer.config.width, renderer.config.height])",
+    "HudBatch::new(super::GameRendererBackend::screen_size(renderer))",
+    "saving screen framebuffer dimensions",
+)
+
+if "renderer.screenshot = Some(" in chat_source or "renderer.screenshot = Some(" in control_source:
+    raise SystemExit("Game child modules still write the concrete WGPU screenshot slot")
+if "horizon_render_api::RenderBackend::request_screenshot(renderer, path.clone(), None, true)" not in chat_source:
+    raise SystemExit("Chat screenshot must use the backend request capability")
+if "horizon_render_api::RenderBackend::request_screenshot(" not in control_source:
+    raise SystemExit("Control socket screenshot must use the backend request capability")
+if "renderer.config.width" in native_hooks_source or "renderer.config.height" in native_hooks_source:
+    raise SystemExit("Native screen hooks still read WGPU surface dimensions")
+if "renderer.config.width" in saving_source or "renderer.config.height" in saving_source:
+    raise SystemExit("Saving HUD still reads WGPU surface dimensions")
+if "GameRendererBackend::screen_size(renderer)" not in native_hooks_source or "GameRendererBackend::screen_size(renderer)" not in saving_source:
+    raise SystemExit("Game child modules must query framebuffer dimensions through the backend")
+
 if source != source_original:
     game.write_text(source, encoding="utf-8")
 if options_source != options_original:
     options.write_text(options_source, encoding="utf-8")
 if remote_source != remote_source_original:
     remote.write_text(remote_source, encoding="utf-8")
+if chat_source != chat_source_original:
+    chat.write_text(chat_source, encoding="utf-8")
+if control_source != control_source_original:
+    control.write_text(control_source, encoding="utf-8")
+if native_hooks_source != native_hooks_source_original:
+    native_hooks.write_text(native_hooks_source, encoding="utf-8")
+if saving_source != saving_source_original:
+    saving.write_text(saving_source, encoding="utf-8")
 print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")

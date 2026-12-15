@@ -44,6 +44,7 @@
     "renderer-frame-family-neutral.py",
     "renderer-native-game-backend.py",
     "renderer-metrics-api.py",
+    "renderer-capabilities-api.py",
     "renderer-game-dispatch.py",
     "renderer-game-lifecycle.py",
     "renderer-loading-gles2.py",
@@ -337,7 +338,7 @@
         "renderer-native-game-backend.py",
         "renderer-loading-gles2.py"
       ],
-      "reason": "Installs the object-safe backend contract and WGPU adapter, migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
+      "reason": "Installs the object-safe backend contract and WGPU adapter, migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
     },
     {
       "file": "gles2-sky-background.py",

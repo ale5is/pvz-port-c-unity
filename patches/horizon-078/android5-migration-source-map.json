@@ -477,7 +477,7 @@
       "id": "egl-single-owner-game-handoff",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Game owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface. Options/HDR/framebuffer, menu-blur/timing, overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame timing/GPU samples, sprite-layout compatibility, CPU world-asset installation, local and remote section clears, and remote dimension-error propagation now dispatch through backend capabilities. Gles2GameBackend has a preparatory PackResources block-atlas initializer and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and Game uploads only active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. The native initializer is not yet reached from Loading::finish: its explicit GLES2 guard still rejects the handoff before consuming the loaded pack or GUI. Native forcefield/world-border assets and full HUD/GUI asset lifecycle parity are also missing. Loading::finish must remain fail-closed until the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
+      "blocker": "Game owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface. Options/HDR/framebuffer, menu-blur/timing, overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, sprite-layout compatibility, screenshot requests, CPU world-asset installation, local and remote section clears, and remote dimension-error propagation now dispatch through backend capabilities. Native screenshot capture still returns unsupported; chat/control paths now report or suppress that request instead of touching WGPU state. Gles2GameBackend has a preparatory PackResources block-atlas initializer and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and Game uploads only active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. The native initializer is not yet reached from Loading::finish: its explicit GLES2 guard still rejects the handoff before consuming the loaded pack or GUI. Native forcefield/world-border assets and full HUD/GUI asset lifecycle parity are also missing. Loading::finish must remain fail-closed until the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
       "evidence": [
         "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
         "patches/horizon-078/renderer-loading-gles2.py",
@@ -676,6 +676,30 @@
             "fn enter_remote_dimension(",
             "fn handle_packet(&mut self, packet: C) -> Result<()>"
           ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/chat.rs",
+          "symbols": [
+            "pub(super) fn take_screenshot(&mut self)"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/control.rs",
+          "symbols": [
+            "\"screenshot\" => {"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/native_hooks.rs",
+          "symbols": [
+            "pub(super) fn screen_view_now(&self) -> Option<NativeScreenView<'_>>"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/saving.rs",
+          "symbols": [
+            "pub(super) fn render_closing_save(&mut self) -> Result<()>"
+          ]
         }
       ],
       "callers": [
@@ -686,6 +710,30 @@
             "renderer.upload(key, &mesh)",
             "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)))",
             "fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent)"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/chat.rs",
+          "symbols": [
+            "renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/control.rs",
+          "symbols": [
+            "renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/native_hooks.rs",
+          "symbols": [
+            "HudBatch::new([renderer.config.width, renderer.config.height])"
+          ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/saving.rs",
+          "symbols": [
+            "HudBatch::new([renderer.config.width, renderer.config.height])"
           ]
         }
       ],

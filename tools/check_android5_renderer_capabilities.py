@@ -27,7 +27,7 @@ for marker in ("pub fn metrics(&self)","fn backend_info(&self) -> horizon_render
 for marker in ("renderer.lod_distance_capped(distance)","renderer.lod_distance_capped(far_distance)",
                "r.adapter_name()","r.backend_name()","previous.is_gl_backend()",
                "previous.is_vulkan_backend()","r.is_gl_backend()","horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
-               "horizon_render_api::RenderBackend::take_gpu_times(r)","RenderBackend::metrics(r).last_wait_ns","RenderBackend::metrics(r).last_encode_ns"):
+               "horizon_render_api::RenderBackend::take_gpu_times(r)","horizon_render_api::RenderBackend::request_screenshot(","RenderBackend::metrics(r).last_wait_ns","RenderBackend::metrics(r).last_encode_ns"):
     if marker not in game:
         raise SystemExit(f"FAIL: Game boundary missing {marker}")
 for marker in ("RenderBackend::metrics(renderer).drawn_sections",

@@ -139,6 +139,22 @@ for owner, method in (("renderer", "take_latest_gpu_time"), ("r", "take_gpu_time
     if old in m:
         m = m.replace(old, new)
 
+screenshot_old = """        renderer.set_screenshot_request(horizon_client::gfx::ScreenshotRequest {
+            path,
+            size: Some([64, 64]),
+            scaled: false,
+        });"""
+screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_screenshot(
+            renderer,
+            path,
+            Some([64, 64]),
+            false,
+        );"""
+if screenshot_old in m:
+    m = m.replace(screenshot_old, screenshot_new, 1)
+elif screenshot_new not in m:
+    raise SystemExit("Could not migrate world-icon screenshot request to RenderBackend")
+
 required_game_calls=(
     "renderer.lod_distance_capped(distance)",
     "renderer.lod_distance_capped(far_distance)",
@@ -152,6 +168,7 @@ required_game_calls=(
     "RenderBackend::metrics(r).last_encode_ns",
     "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
     "horizon_render_api::RenderBackend::take_gpu_times(r)",
+    "horizon_render_api::RenderBackend::request_screenshot(\n            renderer,\n            path,\n            Some([64, 64]),\n            false,\n        )",
     "r.take_screenshot_result()",
     "r.wait_idle()",
     "r.is_suspended()",
@@ -161,7 +178,7 @@ for marker in required_game_calls:
     if marker not in m:
         raise SystemExit(f"Game did not inherit the established renderer boundary: {marker}")
 
-if any(marker in m for marker in ("renderer.take_latest_gpu_time()", "r.take_latest_gpu_time()", "renderer.take_gpu_times()", "r.take_gpu_times()")):
+if any(marker in m for marker in ("renderer.take_latest_gpu_time()", "r.take_latest_gpu_time()", "renderer.take_gpu_times()", "r.take_gpu_times()", "renderer.set_screenshot_request(")):
     raise SystemExit("Game still calls concrete Renderer GPU sample drain methods")
 
 for pattern in (
