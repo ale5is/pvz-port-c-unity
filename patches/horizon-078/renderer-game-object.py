@@ -571,44 +571,14 @@ elif source.count(handoff) != 1:
 # Game's permission to reach into Renderer::hud or Renderer::device. The native
 # GLES2 adapter consumes the borrowed atlas with each frame and intentionally
 # implements configure_hud as a no-op.
-build_hud_old = """    renderer.hud.sprite_animations = atlas
-        .sprite_animations
-        .iter()
-        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-        .collect();
-    renderer
-        .hud
-        .set_text_shader(&renderer.device, atlas.text_shader.as_deref());"""
+build_hud_old = "    renderer.configure_hud(atlas);"
 build_hud_new = "    GameRendererBackend::configure_hud(&mut renderer, atlas);"
 source = migrate_options(
     source, build_hud_old, build_hud_new,
-    "build_renderer HUD backend configuration",
+    "build_renderer/loading_renderer HUD backend configuration", expected=2,
 )
 
-loading_hud_old = """    if let Some(atlas) = atlas {
-        renderer.hud.sprite_animations = atlas
-            .sprite_animations
-            .iter()
-            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-            .collect();
-    }"""
-loading_hud_new = """    if let Some(atlas) = atlas {
-        GameRendererBackend::configure_hud(&mut renderer, atlas);
-    }"""
-source = migrate_options(
-    source, loading_hud_old, loading_hud_new,
-    "loading_renderer HUD backend configuration",
-)
-
-finish_hud_old = """            renderer.hud.sprite_animations = gui
-                .atlas
-                .sprite_animations
-                .iter()
-                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-                .collect();
-            renderer
-                .hud
-                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());"""
+finish_hud_old = "            renderer.configure_hud(&gui.atlas);"
 finish_hud_new = "            GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);"
 source = migrate_options(
     source, finish_hud_old, finish_hud_new,
