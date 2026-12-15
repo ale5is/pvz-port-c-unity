@@ -477,7 +477,7 @@
       "id": "egl-single-owner-game-handoff",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Game owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface, options/HDR/framebuffer calls are backend-dispatched, and the GLES2 Frame/HUD adapter plus Runtime LOD operations are generated. Gles2GameBackend initializes the PackResources block atlas and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and Game uploads only active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. Loading::finish still keeps the world handoff fail-closed until this initializer is wired to the loaded pack and GUI, the remaining HUD/world assets are staged, and the complete Game pass graph is implemented.",
+      "blocker": "Game owns an object-safe GameRendererBackend extending NativeGameRenderBackend; WGPU and GLES2 adapters expose the same event-thread surface. Options/HDR/framebuffer, menu-blur/timing, sprite-layout compatibility, CPU world-asset installation, local and remote section clears, and remote dimension-error propagation now dispatch through backend capabilities. Gles2GameBackend initializes the PackResources block atlas and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and Game uploads only active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. Remaining resource gaps include world-border texture/assets and full HUD/GUI asset lifecycle parity; Loading::finish still keeps world entry fail-closed until the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
       "evidence": [
         "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
         "patches/horizon-078/renderer-loading-gles2.py",
@@ -667,6 +667,15 @@
           "symbols": [
             "impl Game<'_>"
           ]
+        },
+        {
+          "path": "crates/horizon-client/src/game/remote.rs",
+          "symbols": [
+            "fn join_server(",
+            "fn leave_server(&mut self, reason: Option<String>) -> Result<()> ",
+            "fn enter_remote_dimension(",
+            "fn handle_packet(&mut self, packet: C) -> Result<()>"
+          ]
         }
       ],
       "callers": [
@@ -687,6 +696,10 @@
         "patches/horizon-078/renderer-game-object.py",
         "patches/horizon-078/renderer-native-game-backend.py",
         "patches/horizon-078/renderer-loading-gles2.py",
+        "patches/horizon-078/game/gles2_game_backend.rs",
+        "tools/check_android5_game_renderer_object.py",
+        "tools/check_android5_gles2_game_backend.py",
+        "tools/test_android5_loading_gles2_patcher.py",
         "tools/test_android5_remote_column_eviction_patcher.py",
         "tools/check_android5_remote_column_eviction.py",
         "tools/test_android5_remote_column_eviction_patcher.py",

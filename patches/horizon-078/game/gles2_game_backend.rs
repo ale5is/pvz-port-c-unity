@@ -397,6 +397,20 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
 
 #[cfg(target_os = "android")]
 impl GameRendererBackend for Gles2GameBackend {
+    fn matches_sprite_layout(&self, _layers: u32) -> bool {
+        // GLES2 atlas storage is rebuilt in place by initialize_world_assets;
+        // unlike WGPU it has no precompiled pipeline specialization to replace.
+        true
+    }
+
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        _prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.initialize_world_assets(pack)
+    }
+
     fn configure_hud(&mut self, _atlas: &HudAtlas) {
         // The current atlas is supplied with each Game frame and converted into
         // a borrowed GLES2 HUD template on the EGL owner thread.

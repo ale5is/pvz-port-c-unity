@@ -14,16 +14,20 @@ workspace = Path(__file__).resolve().parents[1]
 root = Path(sys.argv[1]).resolve()
 game = root / "crates/horizon-client/src/game.rs"
 options = root / "crates/horizon-client/src/game/options.rs"
+remote = root / "crates/horizon-client/src/game/remote.rs"
 patchers = (
     workspace / "patches/horizon-078/renderer-loading-gles2.py",
     workspace / "patches/horizon-078/renderer-game-object.py",
 )
 hud_boundary_patcher = workspace / "patches/horizon-078/renderer-hud-boundary.py"
-if (not game.is_file() or not options.is_file() or not hud_boundary_patcher.is_file()
+terrain_api_patcher = workspace / "patches/horizon-078/renderer-terrain-api.py"
+lod_api_patcher = workspace / "patches/horizon-078/renderer-lod-api.py"
+if (not game.is_file() or not options.is_file() or not remote.is_file() or not hud_boundary_patcher.is_file()
+        or not terrain_api_patcher.is_file() or not lod_api_patcher.is_file()
         or any(not path.is_file() for path in patchers)):
-    raise SystemExit("Missing Loading/Game/options source or migration patcher")
+    raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
-before = {path: path.read_bytes() for path in (game, options)}
+before = {path: path.read_bytes() for path in (game, options, remote)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -65,7 +69,7 @@ if any(marker in options_text for marker in (
 )):
     raise SystemExit("Game options still accesses concrete WGPU renderer state")
 
-print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs and game/options.rs.")
+print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs, game/options.rs and game/remote.rs.")
 
 # Also exercise the first-pass transformation from the pinned, pristine Horizon
 # source. This focused fixture copies the Game/options files, the Renderer
@@ -75,10 +79,15 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     fixture = Path(temp)
     for relative in (
         "crates/horizon-client/src/game.rs",
+        "crates/horizon-client/src/game/remote.rs",
         "crates/horizon-client/src/game/options.rs",
         "crates/horizon-client/src/android_main.rs",
-        "crates/horizon-client-render/src/graphics.rs",
+        "crates/horizon-client/Cargo.toml",
         "crates/horizon-client-render/src/gfx.rs",
+        "crates/horizon-client-render/src/graphics.rs",
+        "crates/horizon-render-api/Cargo.toml",
+        "crates/horizon-render-api/src/lib.rs",
+        "crates/horizon-render-types/src/lib.rs",
     ):
         source_path = upstream / relative
         target_path = fixture / relative
@@ -109,6 +118,19 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
             )
 
+    def run_fixture_prerequisite(patcher: Path) -> None:
+        result = subprocess.run(
+            [sys.executable, str(patcher), str(fixture)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode:
+            raise SystemExit(
+                f"{patcher.name} failed on pristine pinned fixture:\n"
+                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+            )
+
     def run_patchers() -> None:
         for patcher in patchers:
             result = subprocess.run(
@@ -124,8 +146,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
                 )
 
     run_hud_boundary_patcher()
+    run_fixture_prerequisite(terrain_api_patcher)
+    run_fixture_prerequisite(lod_api_patcher)
     run_patchers()
     fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+    fixture_remote = (fixture / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
     fixture_options = (fixture / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
     for marker in (
         "horizon_render_api::NativeGameRenderBackend<",
@@ -146,6 +171,21 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     if "renderer.hud" in fixture_game or "renderer.device" in fixture_game:
         raise SystemExit("Pristine fixture retained direct WGPU HUD/device access in Game")
     for marker in (
+        "GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)",
+        "GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;",
+        "GameRendererBackend::invalidate_menu_blur(renderer);",
+        "GameRendererBackend::has_cached_menu_blur(renderer, r)",
+        "GameRendererBackend::set_pass_timing(renderer, self.debug);",
+    ):
+        if marker not in fixture_game:
+            raise SystemExit("Pristine fixture did not route Game operation through backend: " + marker)
+    if (fixture_remote.count("super::GameRendererBackend::clear_sections(") != 3
+            or "renderer.clear_sections(self.world.layout())" in fixture_remote
+            or "r.clear_sections(self.world.layout())" in fixture_remote
+            or "self.enter_remote_dimension(&p.spawn, true, reason)?;" not in fixture_remote
+            or "horizon_client::level_loading::Reason::Other,\n                )?;" not in fixture_remote):
+        raise SystemExit("Pristine fixture retained direct WGPU section clears in remote Game handlers")
+    for marker in (
         "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
         "renderer.screen_size()",
         "super::GameRendererBackend::set_hdr_calibration(",
@@ -165,6 +205,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         for path in (
             fixture / "crates/horizon-client/src/game.rs",
             fixture / "crates/horizon-client/src/game/options.rs",
+            fixture / "crates/horizon-client/src/game/remote.rs",
         )
     }
     run_patchers()
@@ -172,4 +213,4 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         if path.read_bytes() != original:
             raise SystemExit("Pristine Game renderer patchers are not idempotent: " + str(path))
 
-print("PASS: pristine pinned Game/options fixture installs the WGPU adapter and replays idempotently.")
+print("PASS: pristine pinned Game/options/remote fixture installs the WGPU adapter and replays idempotently.")

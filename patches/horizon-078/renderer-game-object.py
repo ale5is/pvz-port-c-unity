@@ -8,12 +8,15 @@ parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 game = root / "crates/horizon-client/src/game.rs"
 options = root / "crates/horizon-client/src/game/options.rs"
-if not game.is_file() or not options.is_file():
-    raise SystemExit("Missing Game or Game options source")
+remote = root / "crates/horizon-client/src/game/remote.rs"
+if not game.is_file() or not options.is_file() or not remote.is_file():
+    raise SystemExit("Missing Game, Game options, or Game remote source")
 source = game.read_text(encoding="utf-8")
 source_original = source
 options_source = options.read_text(encoding="utf-8")
 options_original = options_source
+remote_source = remote.read_text(encoding="utf-8")
+remote_source_original = remote_source
 
 def once(text, old, new, label):
     count = text.count(old)
@@ -86,6 +89,33 @@ impl_replacement = """impl GameRendererBackend for Renderer {
         fade_seconds: f32,
     ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
         Box::new(Renderer::visible_block_entities(self, fade_seconds))
+    }
+
+    fn matches_sprite_layout(&self, layers: u32) -> bool {
+        Renderer::matches_sprite_layout(self, layers)
+    }
+
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let assets = &pack.render;
+        Renderer::set_world_assets(
+            self,
+            &assets.pixels,
+            assets.sprite_size,
+            assets.sprite_minimum_size,
+            assets.texture_layers,
+            &assets.sprite_mips,
+            &assets.animations,
+            (&pack.forcefield.2, pack.forcefield.0),
+            prepared,
+        )
+        .map_err(|error| horizon_render_api::RenderBackendError::new(
+            format!("WGPU world asset setup failed: {error}"),
+        ))?;
+        Ok(())
     }
 
     fn screen_size(&self) -> [u32; 2] {
@@ -567,6 +597,49 @@ if boxed_handoff in source:
 elif source.count(handoff) != 1:
     raise SystemExit("Loading-to-Game WGPU fallback handoff is neither pristine nor the known boxed form")
 
+matches_layout_old = ".filter(|r| r.matches_sprite_layout(loaded.pack.render.texture_layers))"
+matches_layout_new = ".filter(|r| GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers))"
+source = migrate_options(
+    source, matches_layout_old, matches_layout_new,
+    "Loading::finish backend sprite-layout capability",
+)
+
+world_assets_old = """            let assets = &loaded.pack.render;
+            renderer.set_world_assets(
+                &assets.pixels,
+                assets.sprite_size,
+                assets.sprite_minimum_size,
+                assets.texture_layers,
+                &assets.sprite_mips,
+                &assets.animations,
+                (&loaded.pack.forcefield.2, loaded.pack.forcefield.0),
+                loaded.renderer_cpu,
+            )?;"""
+world_assets_new = "            GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;"
+source = migrate_options(
+    source, world_assets_old, world_assets_new,
+    "Loading::finish backend world-assets capability",
+)
+
+source = migrate_options(
+    source,
+    "renderer.invalidate_menu_blur();",
+    "GameRendererBackend::invalidate_menu_blur(renderer);",
+    "Game menu-blur invalidation backend dispatch",
+)
+source = migrate_options(
+    source,
+    "renderer.has_cached_menu_blur(r)",
+    "GameRendererBackend::has_cached_menu_blur(renderer, r)",
+    "Game menu-blur cache backend dispatch",
+)
+source = migrate_options(
+    source,
+    "renderer.set_pass_timing(self.debug);",
+    "GameRendererBackend::set_pass_timing(renderer, self.debug);",
+    "Game pass-timing backend dispatch",
+)
+
 # HUD atlas upload and text-shader installation are renderer capabilities, not
 # Game's permission to reach into Renderer::hud or Renderer::device. The native
 # GLES2 adapter consumes the borrowed atlas with each frame and intentionally
@@ -585,6 +658,70 @@ source = migrate_options(
     "Loading::finish HUD backend configuration", expected=2,
 )
 
+remote_join_leave_old = """        if let Some(r) = self.renderer.as_mut() {
+            r.clear_sections(self.world.layout());
+        }"""
+remote_join_leave_new = """        if let Some(r) = self.renderer.as_mut() {
+            super::GameRendererBackend::clear_sections(r, self.world.layout())?;
+            self.pending_column_evictions.clear();
+        }"""
+remote_source = migrate_options(
+    remote_source, remote_join_leave_old, remote_join_leave_new,
+    "remote join/disconnect section-clear backend dispatch", expected=2,
+)
+
+remote_dimension_start = remote_source.find("    fn enter_remote_dimension(")
+remote_dimension_end = remote_source.find("\n    /// `ClientChunkCache.Storage.inRange`", remote_dimension_start)
+if remote_dimension_start < 0 or remote_dimension_end < 0:
+    raise SystemExit("Could not isolate remote dimension transition for backend section-clear dispatch")
+remote_dimension = remote_source[remote_dimension_start:remote_dimension_end]
+remote_dimension = migrate_options(
+    remote_dimension,
+    "        reason: horizon_client::level_loading::Reason,\n    ) {",
+    "        reason: horizon_client::level_loading::Reason,\n    ) -> Result<()> {",
+    "remote dimension transition error propagation",
+)
+remote_dimension = migrate_options(
+    remote_dimension,
+    "        let Some(r) = self.remote.as_mut() else {\n            return;\n        };",
+    "        let Some(r) = self.remote.as_mut() else {\n            return Ok(());\n        };",
+    "remote dimension missing-session success return",
+)
+remote_dimension = migrate_options(
+    remote_dimension,
+    "            if let Some(renderer) = self.renderer.as_mut() {\n                renderer.clear_sections(self.world.layout());\n            }",
+    "            if let Some(renderer) = self.renderer.as_mut() {\n                super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;\n                self.pending_column_evictions.clear();\n            }",
+    "remote dimension section-clear backend dispatch",
+)
+remote_dimension = migrate_options(
+    remote_dimension,
+    "        self.apply_settings();\n    }",
+    "        self.apply_settings();\n        Ok(())\n    }",
+    "remote dimension fallible completion",
+)
+remote_source = remote_source[:remote_dimension_start] + remote_dimension + remote_source[remote_dimension_end:]
+
+remote_source = migrate_options(
+    remote_source,
+    """                self.enter_remote_dimension(
+                    &p.spawn,
+                    false,
+                    horizon_client::level_loading::Reason::Other,
+                );""",
+    """                self.enter_remote_dimension(
+                    &p.spawn,
+                    false,
+                    horizon_client::level_loading::Reason::Other,
+                )?;""",
+    "remote login dimension transition error propagation",
+)
+remote_source = migrate_options(
+    remote_source,
+    "                self.enter_remote_dimension(&p.spawn, true, reason);",
+    "                self.enter_remote_dimension(&p.spawn, true, reason)?;",
+    "remote respawn dimension transition error propagation",
+)
+
 for marker in (
     concrete,
     "impl GameRendererBackend for Renderer",
@@ -601,6 +738,8 @@ for marker in (
     "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
     "fn set_hdr_calibration(\n        &mut self,\n        calibration: Option<(u32, f32, f32)>,",
     "fn render_game_frame(\n        &mut self,\n        frame: &horizon_client_render::frame::Frame<'_>,",
+    "fn matches_sprite_layout(&self, layers: u32) -> bool",
+    "fn set_world_assets(\n        &mut self,\n        pack: &PackResources,",
     "self.gamma = settings.gamma;",
     "self.fullbright = settings.extras.fullbright;",
     "self.gamma = gamma;",
@@ -632,9 +771,39 @@ if "renderer.hud" in source or "renderer.device" in source:
     raise SystemExit("Game still reaches into WGPU HUD/device state instead of GameRendererBackend::configure_hud")
 if source.count("GameRendererBackend::configure_hud(&mut renderer,") != 4:
     raise SystemExit("All four build/loading/world-handoff HUD configurations must use GameRendererBackend")
+if source.count("GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)") != 1:
+    raise SystemExit("Loading::finish must query sprite-layout compatibility through GameRendererBackend")
+if source.count("GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;") != 1:
+    raise SystemExit("Loading::finish must install CPU world assets through GameRendererBackend")
+if "renderer.set_world_assets(" in source or "r.matches_sprite_layout(" in source:
+    raise SystemExit("Game retains a direct WGPU world-assets or sprite-layout method call")
+if source.count("GameRendererBackend::invalidate_menu_blur(renderer);") != 1:
+    raise SystemExit("Game menu-blur invalidation must use the backend contract")
+if source.count("GameRendererBackend::has_cached_menu_blur(renderer, r)") != 1:
+    raise SystemExit("Game menu-blur cache queries must use the backend contract")
+if source.count("GameRendererBackend::set_pass_timing(renderer, self.debug);") != 1:
+    raise SystemExit("Game pass-timing configuration must use the backend contract")
+if ("renderer.invalidate_menu_blur()" in source
+        or "renderer.has_cached_menu_blur(" in source
+        or "renderer.set_pass_timing(" in source):
+    raise SystemExit("Game retains a direct WGPU menu-blur or pass-timing method call")
+if remote_source.count("super::GameRendererBackend::clear_sections(") != 3:
+    raise SystemExit("Remote join/disconnect/dimension clears must use GameRendererBackend")
+if "r.clear_sections(self.world.layout())" in remote_source or "renderer.clear_sections(self.world.layout())" in remote_source:
+    raise SystemExit("Remote Game handlers retain a direct WGPU section-clear call")
+if "fn enter_remote_dimension(\n        &mut self,\n        spawn: &play::SpawnInfo,\n        keep_world: bool,\n        reason: horizon_client::level_loading::Reason,\n    ) -> Result<()>" not in remote_source:
+    raise SystemExit("Remote dimension transitions must propagate backend section-clear failures")
+if "self.enter_remote_dimension(&p.spawn, true, reason)?;" not in remote_source:
+    raise SystemExit("Remote respawn must propagate dimension transition failures")
+if "horizon_client::level_loading::Reason::Other,\n                )?;" not in remote_source:
+    raise SystemExit("Remote login must propagate dimension transition failures")
+if remote_source.count("self.pending_column_evictions.clear();") != 3:
+    raise SystemExit("Remote join/disconnect/dimension transitions must clear deferred evictions only after successful section clears")
 
 if source != source_original:
     game.write_text(source, encoding="utf-8")
 if options_source != options_original:
     options.write_text(options_source, encoding="utf-8")
+if remote_source != remote_source_original:
+    remote.write_text(remote_source, encoding="utf-8")
 print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")

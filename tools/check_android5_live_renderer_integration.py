@@ -24,6 +24,7 @@ def read_repo(relative: str) -> str:
 
 blockers = []
 game = read("crates/horizon-client/src/game.rs")
+remote_game = read("crates/horizon-client/src/game/remote.rs")
 render_api = read("crates/horizon-render-api/src/lib.rs")
 native_game_backend_source = read("crates/horizon-client/src/android/gles2_game_backend.rs")
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
@@ -215,38 +216,55 @@ for marker in (
 terrain_stream_patcher = read_repo("patches/horizon-078/renderer-terrain-api.py")
 lod_stream_patcher = read_repo("patches/horizon-078/renderer-lod-api.py")
 metrics_patcher = read_repo("patches/horizon-078/renderer-metrics-api.py")
+remote_clear_patcher = read_repo("patches/horizon-078/renderer-game-object.py")
 for source, markers, label in (
     (terrain_stream_patcher, ("renderer.upload(*key, mesh);", "renderer.upload(key, &mesh);", "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));", "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))", "self.pending_column_evictions.clear()"), "terrain streaming"),
     (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)", "pending_lod_queue: Option<GameLodQueueFailure>", "pending_lod_queue: None,", "pending_lod_clear: bool", "pending_lod_clear: false,", "if self.pending_lod_clear", "if !self.pending_lod_clear", "self.pending_lod_clear = true;", "pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>", "pending_column_evictions: Default::default(),", "if let Some(pending) = self.pending_lod_queue.take()", "pending.meshes", "pending.removed", "self.pending_lod_queue = Some(failure)", "self.pending_lod_queue = None;\n        self.pending_lod_clear = true;\n        if let Some(renderer) = &mut self.renderer"), "LOD streaming"),
     (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
+    (remote_clear_patcher, ("super::GameRendererBackend::clear_sections(r, self.world.layout())?;", "super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;", "self.pending_column_evictions.clear();", "fn enter_remote_dimension(", ") -> Result<()> {", "self.enter_remote_dimension(&p.spawn, true, reason)?;"), "remote world clears"),
 ):
     for marker in markers:
         if marker not in source:
             blockers.append("Game streaming migration no longer anchors to the pinned Horizon policy (" + label + "): " + marker)
+if (remote_game.count("super::GameRendererBackend::clear_sections(") != 3
+        or "renderer.clear_sections(self.world.layout())" in remote_game
+        or "r.clear_sections(self.world.layout())" in remote_game
+        or remote_game.count("self.pending_column_evictions.clear();") != 3
+        or "self.enter_remote_dimension(&p.spawn, true, reason)?;" not in remote_game):
+    blockers.append("Remote login/disconnect/dimension transitions still bypass the fallible Game backend section-clear contract")
 # Deferred terrain-column evictions must be retried before any new section
-# uploads. Otherwise a stale removal can delete a column that was reloaded
-# while EGL was unavailable. Verify both the early retry and the unload path.
+# uploads. The retry is deliberately factored into a Game helper so remote
+# chunk handlers and the streaming loop share one fallible implementation.
+eviction_helper_start = terrain_stream_patcher.find('eviction_helper = """')
+eviction_helper_end = terrain_stream_patcher.find('"""', eviction_helper_start + len('eviction_helper = """'))
+if eviction_helper_start < 0 or eviction_helper_end < 0:
+    blockers.append("Cannot isolate the shared Game terrain-eviction retry helper")
+else:
+    eviction_helper = terrain_stream_patcher[eviction_helper_start:eviction_helper_end]
+    retry_steps = (
+        "fn flush_pending_column_evictions(&mut self) -> bool",
+        "if self.pending_column_evictions.is_empty()",
+        "self.pending_column_evictions.iter().copied().collect()",
+        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
+        "return false;",
+        "self.pending_column_evictions.clear()",
+        "true",
+    )
+    retry_offsets = [eviction_helper.find(step) for step in retry_steps]
+    if any(offset < 0 for offset in retry_offsets) or retry_offsets != sorted(retry_offsets):
+        blockers.append("Terrain eviction helper must retain failures and clear queued columns only after backend success")
 camera_decl_start = terrain_stream_patcher.find('camera_with_declaration = """')
 camera_decl_end = terrain_stream_patcher.find("if camera_with_declaration not in game_text", camera_decl_start)
 if camera_decl_start < 0 or camera_decl_end < 0:
     blockers.append("Cannot isolate the Game renderer streaming entry block")
 else:
-    # The patcher composes camera_with_declaration from two adjacent triple-
-    # quoted strings plus camera_declaration; inspect the complete expression.
     retry_block = terrain_stream_patcher[camera_decl_start:camera_decl_end]
-    terrain_retry = retry_block.find("if !self.pending_column_evictions.is_empty()")
-    if terrain_retry < 0:
-        blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
-    retry_steps = (
-        "self.pending_column_evictions.iter().copied().collect()",
-        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
-        "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
-        "return;",
-        "self.pending_column_evictions.clear()",
-    )
-    retry_offsets = [retry_block.find(step) for step in retry_steps]
-    if any(offset < 0 for offset in retry_offsets) or retry_offsets != sorted(retry_offsets):
-        blockers.append("Terrain eviction retry must retain failures, stop new uploads, and clear only after success")
+    retry_call = retry_block.find("if !self.flush_pending_column_evictions()")
+    far_choice = retry_block.find("let (far_distance, far_reduced) = self.far_terrain_choice();")
+    renderer_borrow = retry_block.find("if let Some(renderer) = self.renderer.as_mut()")
+    if min(retry_call, far_choice, renderer_borrow) < 0 or not retry_call < far_choice < renderer_borrow:
+        blockers.append("Game must retry pending column evictions before selecting or borrowing the renderer for new terrain uploads")
 unload_start = terrain_stream_patcher.find('spent_new = """')
 unload_end = terrain_stream_patcher.find('"""', unload_start + len('spent_new = """'))
 if unload_start < 0 or unload_end < 0:
@@ -815,7 +833,11 @@ else:
         water_stage < water_draw < additive_stage < translucent_terrain_stage <
         particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
-    if "let relative_origin = [0.0f32; 3]" not in runtime_frame or len(re.findall(r"&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha", runtime_frame)) != 8:
+    entity_fog_draws = re.findall(
+        r"self\.renderer\.draw_entity_batch\(\s*&self\.entity_scratch,\s*&native_mvp,\s*&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha",
+        runtime_frame,
+    )
+    if "let relative_origin = [0.0f32; 3]" not in runtime_frame or len(entity_fog_draws) != 8:
         blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",

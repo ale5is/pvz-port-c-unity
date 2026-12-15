@@ -9,6 +9,7 @@ if len(sys.argv) != 2:
 root = Path(sys.argv[1]).resolve()
 game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 options = (root / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
+remote = (root / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
 game_start = game.find("struct Game<'a> {")
@@ -35,6 +36,8 @@ required = {
     "Loading keeps its separate concrete WGPU fallback": "renderer: Option<Renderer>" in loading_owner,
     "Loading retains the native GLES2 Runtime until world handoff": "gles2: Option<super::gles2_egl::Runtime>" in loading_owner,
     "The Game backend interface includes section clearing": "fn clear_sections(" in game,
+    "The Game backend interface exposes sprite-layout compatibility": "fn matches_sprite_layout(&self, layers: u32) -> bool;" in backend_trait,
+    "The Game backend interface accepts CPU-owned world assets": "fn set_world_assets(" in backend_trait and "prepared: Option<horizon_client_render::gfx::PreparedTextures>" in backend_trait,
     "The Game backend composes the event-thread NativeGameRenderBackend contract": "horizon_render_api::NativeGameRenderBackend<" in game,
     "apply_ui_settings remains a required backend operation": "hdr_marker: &std::path::Path,\n    );" in backend_trait,
     "WGPU implements the section/layout operation": "Renderer::clear_sections(self, layout);" in game,
@@ -54,6 +57,15 @@ required = {
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
     "All build/loading/world-handoff HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 4,
     "Game no longer accesses WGPU HUD/device fields directly": "renderer.hud" not in game and "renderer.device" not in game,
+    "Sprite-layout reuse is queried through the backend capability": game.count("GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)") == 1,
+    "World assets are installed through the backend capability": game.count("GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;") == 1,
+    "Menu blur invalidation is backend-dispatched": game.count("GameRendererBackend::invalidate_menu_blur(renderer);") == 1,
+    "Menu blur cache queries are backend-dispatched": game.count("GameRendererBackend::has_cached_menu_blur(renderer, r)") == 1,
+    "Pass timing is backend-dispatched": game.count("GameRendererBackend::set_pass_timing(renderer, self.debug);") == 1,
+    "Remote join/disconnect/dimension clears use the fallible Game backend": remote.count("super::GameRendererBackend::clear_sections(") == 3 and "renderer.clear_sections(self.world.layout())" not in remote and "r.clear_sections(self.world.layout())" not in remote,
+    "Remote dimension changes propagate clear failures through packet handling": "fn enter_remote_dimension(\n        &mut self,\n        spawn: &play::SpawnInfo,\n        keep_world: bool,\n        reason: horizon_client::level_loading::Reason,\n    ) -> Result<()>" in remote and "self.enter_remote_dimension(&p.spawn, true, reason)?;" in remote and "horizon_client::level_loading::Reason::Other,\n                )?;" in remote,
+    "Remote chunk removals queue and retry deferred evictions": remote.count("self.pending_column_evictions.extend(gone.iter().copied());") == 1 and remote.count("self.pending_column_evictions.insert((x, z));") == 1 and remote.count("self.flush_pending_column_evictions();") == 2,
+    "Remote world resets clear deferred evictions only after fallible backend clears": remote.count("self.pending_column_evictions.clear();") == 3 and remote.count("super::GameRendererBackend::clear_sections(") == 3,
 }
 for label, passed in required.items():
     print(("PASS: " if passed else "FAIL: ") + label)
@@ -64,7 +76,7 @@ for method in (
     "set_pass_timing", "native_shadow", "invalidate_menu_blur",
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
     "set_hdr_calibration", "render_game_frame", "clear_sections",
-    "visible_block_entities",
+    "visible_block_entities", "matches_sprite_layout", "set_world_assets",
 ):
     if f"fn {method}(" not in wgpu_impl:
         failed.append("WGPU GameRendererBackend implementation is missing " + method)

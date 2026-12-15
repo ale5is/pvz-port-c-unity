@@ -340,6 +340,16 @@ trait GameRendererBackend:
     /// Upload or refresh CPU HUD state on the event-thread renderer.
     fn configure_hud(&mut self, atlas: &HudAtlas);
 
+    /// Whether the backend can reuse its current atlas/pipeline layout for this pack.
+    fn matches_sprite_layout(&self, layers: u32) -> bool;
+
+    /// Install CPU-owned world assets without exposing WGPU device or texture handles.
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+
     /// Visible block entities retained by their owning section and fade timer.
     fn visible_block_entities(
         &self,
@@ -551,6 +561,8 @@ else:
     contract = source[trait_start:game_anchor_at] if game_anchor_at > trait_start else ""
     complete_contract = (
         "horizon_render_api::NativeGameRenderBackend<" in contract
+        and "fn matches_sprite_layout(&self, layers: u32) -> bool;" in contract
+        and "fn set_world_assets(" in contract
         and "fn apply_ui_settings(" in contract
         and "fn set_hdr_calibration(" in contract
         and "fn render_game_frame(" in contract
@@ -623,6 +635,8 @@ for marker in (
     "renderer: Option<Renderer>,",
     "impl GameRendererBackend for Renderer",
     "horizon_render_api::NativeGameRenderBackend<",
+    "fn matches_sprite_layout(&self, layers: u32) -> bool;",
+    "fn set_world_assets(\n        &mut self,\n        pack: &PackResources,",
     "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
     "        hdr_marker: &std::path::Path,\n    );",
     "fn set_hdr_calibration(\n        &mut self,\n        _calibration: Option<(u32, f32, f32)>,",
