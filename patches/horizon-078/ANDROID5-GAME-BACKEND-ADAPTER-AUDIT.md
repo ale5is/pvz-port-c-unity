@@ -66,6 +66,8 @@ Current neutral contract in `renderer-terrain-api.py`:
 - `upload_section(key, mesh)` has no eye position and returns no `Result`.
 - `evict_columns(columns)` returns no `Result`.
 
+The Game-side `GameRendererBackend` composes the native `NativeTerrainStreamBackend` contract instead: its `evict_columns(columns)` returns `Result`. Remote view-range eviction and `ForgetLevelChunk` now enqueue removals and call the Game backend method; failures remain in `pending_column_evictions` and are retried before the next streamed upload. The convenience `TerrainStreamBackend` methods above remain lossy and are not used by those remote handlers.
+
 Actual GLES2 staging method in `gles2-native-build.py`:
 
 - `Runtime::upload_horizon_section(generation, key, mesh, eye_in_section)` needs the current window generation and eye position to calculate visible solid face ranges.

@@ -93,6 +93,10 @@ The shader-pack guard is particularly important: `EntitySpan` records runs for p
 
 Do not repurpose the normal storage or overlay/material bytes to hide the remaining omissions. Remaining HDR and material-stage support needs deliberate CPU/GLES2 contract and shader changes, GLES2 attribute-budget accounting, layout assertions, and regression coverage before claiming entity parity.
 
+### Remote chunk eviction boundary
+
+`drop_remote_chunks_out_of_range` and `ClientboundForgetLevelChunk` no longer call `Renderer::remove_columns` directly. They enqueue coordinates in `pending_column_evictions` and invoke the fallible Game backend `evict_columns` operation; the queue is cleared only after success. `Game::update_world` retries pending removals before accepting new streamed uploads. World/dimension resets discard obsolete coordinates only after an active backend successfully clears all section residency; if no backend is present or that clear fails, the eviction queue remains intact. This uses the native `GameRendererBackend` contract; the older infallible `TerrainStreamBackend::evict_columns` convenience adapter is not used by these remote handlers.
+
 ## Frame ordering and state isolation
 
 The backend must establish all GL state it relies on for each pass. In

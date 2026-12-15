@@ -475,7 +475,7 @@
         "renderer-backend-api.py",
         "renderer-types-crate.py"
       ],
-      "reason": "Adds section streaming operations to the backend contract."
+      "reason": "Adds backend-neutral section streaming operations, a shared retry-preserving column eviction queue, and migrates remote view-range and ForgetLevelChunk removals away from Renderer::remove_columns."
     },
     {
       "file": "renderer-types-crate.py",
@@ -577,6 +577,16 @@
       "file": "check_android5_gles2_game_backend.py",
       "runs_after": "renderer-gles2-game-backend.py",
       "purpose": "Checks borrowed Frame lifetime, native terrain/LOD forwarding, Game surface methods, live settings and the retained Loading guard."
+    },
+    {
+      "file": "test_android5_remote_column_eviction_patcher.py",
+      "runs_after": "renderer-lod-api.py",
+      "purpose": "Re-runs the terrain/backend and remote-eviction patcher against the generated source tree and requires byte-for-byte idempotence."
+    },
+    {
+      "file": "check_android5_remote_column_eviction.py",
+      "runs_after": "renderer-lod-api.py",
+      "purpose": "Checks that remote view-range and ForgetLevelChunk removals queue through GameRendererBackend, preserve pending columns on native backend failure, and retry before accepting new streamed uploads."
     }
   ]
 }

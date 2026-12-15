@@ -301,6 +301,8 @@ jobs:
         run: |
           python3 patches/horizon-078/renderer-lod-api.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_renderer_lod_api_patcher.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_remote_column_eviction_patcher.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_remote_column_eviction.py "$RUNNER_TEMP/horizon-078"
 
       - name: Install native GLES2 terrain and bounded LOD streaming
         run: |

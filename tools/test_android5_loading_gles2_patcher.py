@@ -18,7 +18,9 @@ patchers = (
     workspace / "patches/horizon-078/renderer-loading-gles2.py",
     workspace / "patches/horizon-078/renderer-game-object.py",
 )
-if not game.is_file() or not options.is_file() or any(not path.is_file() for path in patchers):
+hud_boundary_patcher = workspace / "patches/horizon-078/renderer-hud-boundary.py"
+if (not game.is_file() or not options.is_file() or not hud_boundary_patcher.is_file()
+        or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options source or migration patcher")
 
 before = {path: path.read_bytes() for path in (game, options)}
@@ -66,8 +68,8 @@ if any(marker in options_text for marker in (
 print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs and game/options.rs.")
 
 # Also exercise the first-pass transformation from the pinned, pristine Horizon
-# source. The normal diagnostic chain supplies many earlier renderer APIs, but
-# this focused fixture needs only the two Game files and Android module anchor.
+# source. This focused fixture copies the Game/options files, the Renderer
+# gfx/graphics sources needed by the HUD boundary, and the Android module anchor.
 upstream = workspace / "upstream/horizon-078"
 with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as temp:
     fixture = Path(temp)
@@ -75,6 +77,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-client/src/game.rs",
         "crates/horizon-client/src/game/options.rs",
         "crates/horizon-client/src/android_main.rs",
+        "crates/horizon-client-render/src/graphics.rs",
+        "crates/horizon-client-render/src/gfx.rs",
     ):
         source_path = upstream / relative
         target_path = fixture / relative
@@ -92,6 +96,19 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     if module_anchor not in android_text:
         android_main.write_text(android_text.rstrip() + "\n\n" + module_anchor + "\n", encoding="utf-8")
 
+    def run_hud_boundary_patcher() -> None:
+        result = subprocess.run(
+            [sys.executable, str(hud_boundary_patcher), str(fixture)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode:
+            raise SystemExit(
+                f"{hud_boundary_patcher.name} failed on pristine pinned fixture:\n"
+                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+            )
+
     def run_patchers() -> None:
         for patcher in patchers:
             result = subprocess.run(
@@ -106,6 +123,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
                     f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
                 )
 
+    run_hud_boundary_patcher()
     run_patchers()
     fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
     fixture_options = (fixture / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
@@ -123,6 +141,10 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     ):
         if marker not in fixture_game:
             raise SystemExit("Pristine fixture is missing Game backend contract output: " + marker)
+    if fixture_game.count("GameRendererBackend::configure_hud(&mut renderer,") != 4:
+        raise SystemExit("Pristine fixture did not route all four HUD setups through GameRendererBackend")
+    if "renderer.hud" in fixture_game or "renderer.device" in fixture_game:
+        raise SystemExit("Pristine fixture retained direct WGPU HUD/device access in Game")
     for marker in (
         "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
         "renderer.screen_size()",

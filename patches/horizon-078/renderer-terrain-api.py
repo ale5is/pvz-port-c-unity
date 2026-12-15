@@ -10,14 +10,16 @@ api = root / "crates/horizon-render-api/src/lib.rs"
 api_manifest = root / "crates/horizon-render-api/Cargo.toml"
 gfx = root / "crates/horizon-client-render/src/gfx.rs"
 game = root / "crates/horizon-client/src/game.rs"
+remote = root / "crates/horizon-client/src/game/remote.rs"
 manifest = root / "crates/horizon-client/Cargo.toml"
-for path in (api, api_manifest, gfx, game, manifest):
+for path in (api, api_manifest, gfx, game, remote, manifest):
     if not path.is_file():
         raise SystemExit(f"Missing expected source: {path}")
 api_text = api.read_text(encoding="utf-8")
 api_manifest_text = api_manifest.read_text(encoding="utf-8")
 gfx_text = gfx.read_text(encoding="utf-8")
 game_text = game.read_text(encoding="utf-8")
+remote_text = remote.read_text(encoding="utf-8")
 manifest_text = manifest.read_text(encoding="utf-8")
 
 trait = """/// Stable section identity shared by the game streaming queue and render backends.
@@ -97,22 +99,43 @@ import_anchor = "use android_bundled::{\n"
 # native stream wrapper methods after the Loading handoff patcher runs.
 
 camera_anchor = "        let (far_distance, far_reduced) = self.far_terrain_choice();\n        if let Some(renderer) = self.renderer.as_mut() {"
+eviction_helper = """    /// Retry every queued column removal before accepting new streamed uploads.
+    /// The queue is cleared only after the active backend confirms the eviction.
+    fn flush_pending_column_evictions(&mut self) -> bool {
+        if self.pending_column_evictions.is_empty() {
+            return true;
+        }
+        let pending_columns: Vec<_> = self.pending_column_evictions.iter().copied().collect();
+        let result = match self.renderer.as_mut() {
+            Some(renderer) => GameRendererBackend::evict_columns(renderer, &pending_columns),
+            None => return false,
+        };
+        if let Err(error) = result {
+            log::warn!("Horizon: terrain column eviction retry deferred: {error}");
+            return false;
+        }
+        self.pending_column_evictions.clear();
+        true
+    }
+
+"""
+update_world_anchor = "    fn update_world(&mut self) {"
+if eviction_helper not in game_text:
+    if game_text.count(update_world_anchor) != 1:
+        raise SystemExit("Could not locate Game::update_world for the shared column eviction retry helper")
+    game_text = game_text.replace(update_world_anchor, eviction_helper + update_world_anchor, 1)
+elif game_text.count(eviction_helper) != 1:
+    raise SystemExit("Game column eviction retry helper is duplicated")
 camera_declaration = """        // Terrain side selection only needs the latest resolved world-space camera.
         // Reuse Game's view state instead of recalculating collision-aware camera motion
         // in the streaming update path.
         let camera = glam::DVec3::from_array(self.view.position);
 """
 camera_with_declaration = """        let (far_distance, far_reduced) = self.far_terrain_choice();
-"""+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {
-            if !self.pending_column_evictions.is_empty() {
-                let pending_columns: Vec<_> =
-                    self.pending_column_evictions.iter().copied().collect();
-                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
-                    log::warn!("Horizon: terrain column eviction retry deferred: {error}");
-                    return;
-                }
-                self.pending_column_evictions.clear();
-            }"""
+"""+camera_declaration+"""        if !self.flush_pending_column_evictions() {
+            return;
+        }
+        if let Some(renderer) = self.renderer.as_mut() {"""
 if camera_with_declaration not in game_text:
     if game_text.count(camera_anchor) != 1:
         raise SystemExit("Could not locate Game streaming renderer boundary for camera-relative section uploads")
@@ -121,14 +144,24 @@ elif game_text.count(camera_with_declaration) != 1:
     raise SystemExit("Game camera declaration is duplicated or outside its streaming scope")
 # Dimension/world transitions clear the native terrain residency wholesale.
 # Any queued per-column evictions from the previous world are then obsolete.
-pending_clear_old = "        self.pending_uploads.clear();"
-pending_clear_new = pending_clear_old + "\n        self.pending_column_evictions.clear();"
-if pending_clear_old in game_text:
-    if game_text.count(pending_clear_old) != 3:
-        raise SystemExit("Expected three world/dimension terrain queue resets")
+pending_clear_old = """        self.pending_uploads.clear();
+        if let Some(r) = self.renderer.as_mut() {
+            r.clear_sections(self.world.layout());
+        }"""
+pending_clear_new = """        self.pending_uploads.clear();
+        if let Some(r) = self.renderer.as_mut() {
+            r.clear_sections(self.world.layout());
+            self.pending_column_evictions.clear();
+        }"""
+pending_clear_old_count = game_text.count(pending_clear_old)
+pending_clear_new_count = game_text.count(pending_clear_new)
+if pending_clear_new_count == 0 and pending_clear_old_count == 3:
     game_text = game_text.replace(pending_clear_old, pending_clear_new)
-elif game_text.count("self.pending_column_evictions.clear();") != 3:
-    raise SystemExit("Could not reset deferred column evictions on every world transition")
+elif pending_clear_new_count != 3:
+    raise SystemExit(
+        "Expected three world/dimension clears to retire deferred column evictions only after renderer clear succeeds: "
+        f"old={pending_clear_old_count}, new={pending_clear_new_count}"
+    )
 
 burst_old = """horizon_client::spans::time("upload", || {
                     for (key, mesh) in &uploads {
@@ -247,13 +280,40 @@ if revision_old in game_text:
 elif revision_new not in game_text:
     raise SystemExit("Could not adapt Game detail revision query")
 
+remote_drop_old = """        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.remove_columns(gone.iter().copied());
+        }
+"""
+remote_drop_new = """        self.pending_column_evictions.extend(gone.iter().copied());
+        let _ = self.flush_pending_column_evictions();
+"""
+if remote_drop_old in remote_text:
+    remote_text = remote_text.replace(remote_drop_old, remote_drop_new, 1)
+elif remote_drop_new not in remote_text:
+    raise SystemExit("Could not route out-of-range remote chunk eviction through the retryable backend contract")
+
+remote_forget_old = """                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.remove_columns([(x, z)]);
+                }
+"""
+remote_forget_new = """                self.pending_column_evictions.insert((x, z));
+                let _ = self.flush_pending_column_evictions();
+"""
+if remote_forget_old in remote_text:
+    remote_text = remote_text.replace(remote_forget_old, remote_forget_new, 1)
+elif remote_forget_new not in remote_text:
+    raise SystemExit("Could not route ForgetLevelChunk eviction through the retryable backend contract")
+
 for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.lod_detail_revision()"):
     if stale in game_text:
         raise SystemExit(f"Game still calls concrete terrain API: {stale}")
+if "renderer.remove_columns(" in remote_text:
+    raise SystemExit("Remote chunk handlers still call the concrete WGPU remove_columns API")
 
 api.write_text(api_text, encoding="utf-8")
 api_manifest.write_text(api_manifest_text, encoding="utf-8")
 gfx.write_text(gfx_text, encoding="utf-8")
 game.write_text(game_text, encoding="utf-8")
+remote.write_text(remote_text, encoding="utf-8")
 manifest.write_text(manifest_text, encoding="utf-8")
 print("Installed the neutral terrain contract, wgpu adapter and Game-side trait call sites.")

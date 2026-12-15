@@ -681,11 +681,15 @@
         }
       ],
       "local_targets": [
+        "patches/horizon-078/renderer-terrain-api.py",
         "patches/horizon-078/renderer-game-dispatch.py",
         "patches/horizon-078/renderer-game-lifecycle.py",
         "patches/horizon-078/renderer-game-object.py",
         "patches/horizon-078/renderer-native-game-backend.py",
         "patches/horizon-078/renderer-loading-gles2.py",
+        "tools/test_android5_remote_column_eviction_patcher.py",
+        "tools/check_android5_remote_column_eviction.py",
+        "tools/test_android5_remote_column_eviction_patcher.py",
         "patches/horizon-078/gles2-native-lod-cutout.py",
         "tools/check_android5_gles2_lod_cutout.py",
         "tools/test_android5_gles2_lod_cutout.py"
@@ -978,6 +982,9 @@
       "local_targets": [
         "patches/horizon-078/gles2-terrain-adapter.py",
         "patches/horizon-078/renderer-terrain-api.py",
+        "tools/test_android5_remote_column_eviction_patcher.py",
+        "tools/check_android5_remote_column_eviction.py",
+        "upstream/horizon-078/crates/horizon-client/src/game/remote.rs",
         "patches/horizon-078/gles2-native-stream-adapter.py",
         "patches/horizon-078/gles2-native-lod-queue.py",
         "patches/horizon-078/renderer-lod-api.py",
