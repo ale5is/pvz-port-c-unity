@@ -17,17 +17,38 @@ t, a, g, m = [p.read_text(encoding="utf-8") for p in (types, api, gfx, game)]
 
 # Retain rejected native LOD work and retry it before asking Lod for another batch.
 field_anchor = "    lod_covered_at: Option<(u64, (i32, i32), i32)>,\n"
-field_new = field_anchor + "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n    /// Retry a failed far-terrain clear before accepting new tiles.\n    pending_lod_clear: bool,\n    /// Column removals deferred until the GLES2 surface is available.\n    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,\n"
-if field_anchor in m:
-    m = m.replace(field_anchor, field_new, 1)
-elif "pending_lod_queue: Option<GameLodQueueFailure>" not in m:
-    raise SystemExit("Could not add pending native LOD work to Game")
+field_block = "    /// Native LOD operations awaiting queue capacity or backend recovery.\n    pending_lod_queue: Option<GameLodQueueFailure>,\n    /// Retry a failed far-terrain clear before accepting new tiles.\n    pending_lod_clear: bool,\n    /// Column removals deferred until the GLES2 surface is available.\n    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,\n"
+game_struct_start = m.find("struct Game<'a> {")
+game_struct_end = m.find("\n}", game_struct_start)
+if game_struct_start < 0 or game_struct_end < 0:
+    raise SystemExit("Could not isolate Game state for native LOD fields")
+game_struct = m[game_struct_start:game_struct_end]
+field_count = game_struct.count(field_block)
+if field_count == 0:
+    if game_struct.count(field_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Game LOD state insertion point")
+    game_struct = game_struct.replace(field_anchor, field_anchor + field_block, 1)
+elif field_count > 1:
+    first = game_struct.find(field_block)
+    tail = game_struct[first + len(field_block):].replace(field_block, "")
+    game_struct = game_struct[:first + len(field_block)] + tail
+if game_struct.count(field_block) != 1:
+    raise SystemExit("Game native LOD fields are partial or could not be normalized to one block")
+m = m[:game_struct_start] + game_struct + m[game_struct_end:]
+
 init_anchor = "            lod_covered_at: None,\n"
-init_new = init_anchor + "            pending_lod_queue: None,\n            pending_lod_clear: false,\n            pending_column_evictions: Default::default(),\n"
-if init_anchor in m:
-    m = m.replace(init_anchor, init_new, 1)
-elif "pending_lod_queue: None," not in m:
-    raise SystemExit("Could not initialize pending native LOD work")
+init_block = "            pending_lod_queue: None,\n            pending_lod_clear: false,\n            pending_column_evictions: Default::default(),\n"
+init_count = m.count(init_block)
+if init_count == 0:
+    if m.count(init_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Game native LOD initializer")
+    m = m.replace(init_anchor, init_anchor + init_block, 1)
+elif init_count > 1:
+    first = m.find(init_block)
+    tail = m[first + len(init_block):].replace(init_block, "")
+    m = m[:first + len(init_block)] + tail
+if m.count(init_block) != 1:
+    raise SystemExit("Game native LOD initializer is partial or could not be normalized to one block")
 
 key_type = """/// Stable identity for a far-terrain tile, independent of the renderer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

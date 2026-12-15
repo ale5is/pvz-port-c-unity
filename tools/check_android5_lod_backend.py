@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import re
 import sys
 from pathlib import Path
 if len(sys.argv) != 2:
@@ -32,6 +33,19 @@ for marker in ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutou
     if marker not in m: raise SystemExit("FAIL: Game missing generation-safe native LOD wrapper " + marker)
 if "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());" in m:
     raise SystemExit("FAIL: Game still calls concrete LOD queue")
+game_struct_start = m.find("struct Game<'a> {")
+game_struct_end = m.find("\n}", game_struct_start)
+if game_struct_start < 0 or game_struct_end < 0:
+    raise SystemExit("FAIL: cannot isolate Game state for native LOD field cardinality")
+game_struct = m[game_struct_start:game_struct_end]
+for field in ("pending_lod_queue", "pending_lod_clear", "pending_column_evictions"):
+    count = len(re.findall(rf"(?m)^\s*{field}:\s*", game_struct))
+    if count != 1:
+        raise SystemExit(f"FAIL: Game must declare {field} exactly once; found {count}")
+for initializer in ("pending_lod_queue: None,", "pending_lod_clear: false,", "pending_column_evictions: Default::default(),"):
+    if m.count(initializer) != 1:
+        raise SystemExit(f"FAIL: Game must initialize {initializer} exactly once; found {m.count(initializer)}")
+print("PASS: Game declares and initializes each pending native LOD field exactly once.")
 print("PASS: neutral LOD tile identity and API.")
 print("PASS: wgpu adapter preserves original renderer operations.")
 print("PASS: Game dispatches LOD operations through generation-safe native wrappers.")

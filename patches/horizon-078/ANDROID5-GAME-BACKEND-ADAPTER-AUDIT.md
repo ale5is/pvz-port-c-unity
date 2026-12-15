@@ -362,3 +362,16 @@ material parity, generic particles, world border, post effects and shader-pack
 stages remain unsupported, and the world-asset transfer still needs its final
 single-owner handoff. The concrete WGPU owner must remain isolated from the
 future Android Game path until those capability migrations are complete.
+
+## 2026-12-15 LOD patcher replay correction
+
+`renderer-lod-api.py` previously used the still-present `lod_covered_at` anchor
+as its only insertion test. Replaying the patcher therefore appended the three
+pending native-LOD fields and their constructor initializers again; the local
+generated Game source had four copies of each block. The patcher now normalizes
+those exact blocks to one occurrence and rejects partial/unrecognized state.
+`test_android5_renderer_lod_api_patcher.py` deliberately duplicates both blocks,
+verifies repair, then checks byte-identical replay. The LOD backend checker also
+requires each field and initializer exactly once. This closes a source-generation
+and compile-blocking defect; it does not change the separate fail-closed Game
+handoff or certify an Android build.
