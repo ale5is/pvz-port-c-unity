@@ -33,7 +33,7 @@ def main() -> None:
     schema = json.loads((ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8"))
 
     for marker in (
-        "pub struct Bolt", "pub at: [f64; 3]", "pub seed: i64", "pub uv: [f32; 2]",
+        "struct Bolt", "pub at: [f64; 3]", "pub seed: i64", "pub uv: [f32; 2]",
         "pub(super) const QUADS: u32 = 4 * 14 * 4", "LegacyRandom::new(seed)",
         "for i in (0..8).rev()", "for layer in 0..4", "for branch in 0..3",
         "let spread = if trunk { 11 } else { 31 }", "0.1 + layer as f32 * 0.2",
