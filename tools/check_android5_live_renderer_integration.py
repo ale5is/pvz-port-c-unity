@@ -33,7 +33,7 @@ diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-dia
 validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
-armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
+armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio'
 game_host_compile_step = "Compile the Game WGPU consumer boundary and run section-upload tests"
 game_host_compile_command = "cargo test -p horizon-client --bin horizon-client game::stream_upload::tests"
 if diagnostic_workflow.count(validation_job_condition) != 1:
@@ -46,6 +46,15 @@ if ("build_armv7_library:" not in diagnostic_workflow
     blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
 if diagnostic_workflow.count(armv7_build_command) != 1:
     blockers.append("The workflow must contain exactly one API-22 ARMv7 native-library build command")
+for target_setup in (
+    'RUST_TOOLCHAIN="$(awk -F \'"\' \'/^channel[[:space:]]*=/ { print $2; exit }\' "$RUNNER_TEMP/horizon-078/rust-toolchain.toml")"',
+    'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi',
+    'rustup target add --toolchain "$RUST_TOOLCHAIN" armv7-linux-androideabi',
+    'rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx armv7-linux-androideabi',
+    'echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"',
+):
+    if target_setup not in diagnostic_workflow:
+        blockers.append("The ARMv7 build must install and verify the target for Horizon's pinned Rust toolchain: " + target_setup)
 if ("uses: android-actions/setup-android@v3" not in diagnostic_workflow
         or "armv7a-linux-androideabi22-clang" not in diagnostic_workflow
         or "VALIDATION_MODE=armv7-api22-library" not in diagnostic_workflow):
