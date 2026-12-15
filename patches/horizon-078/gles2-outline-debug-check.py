@@ -165,7 +165,7 @@ for expression, label in (
     ("glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);", "celestial additive RGB and destination-alpha blend"),
     ("glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);", "celestial always-pass depth test"),
     ("!translucent_item && !celestial", "celestial depth-write disable"),
-    ("celestial, false, nullptr);", "celestial uniform propagation"),
+    ("celestial_mode, false, nullptr);", "celestial uniform propagation"),
 ):
     require(terrain_h + terrain_cpp, expression, label)
 require(bridge_h, "pavo_gles2_draw_celestial_batch", "celestial C ABI declaration")
