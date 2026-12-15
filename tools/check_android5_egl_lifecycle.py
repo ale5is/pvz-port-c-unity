@@ -530,7 +530,7 @@ require_order(
 )
 
 present_start = runtime_source.index("pub(crate) fn present(")
-present_end = runtime_source.index("/// Draw the currently supported terrain", present_start)
+present_end = runtime_source.index("    fn prepare_end_sky(", present_start)
 present_source = runtime_source[present_start:present_end]
 require(
     runtime_source,
