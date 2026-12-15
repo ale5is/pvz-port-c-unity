@@ -76,6 +76,8 @@ required_game_contract = (
     "fn set_detailed_gpu_timing(&mut self, enabled: bool);",
     "fn matches_sprite_layout(&self, layers: u32) -> bool;",
     "fn set_world_assets(\n        &mut self,\n        pack: &PackResources,",
+    "fn update_occlusion(\n        &mut self,\n        camera: [f64; 3],",
+    "NativeTerrainStreamBackend::update_native_occlusion(",
     "fn visible_block_entities(",
     "fn apply_ui_settings(",
     "_gamma: f32,",

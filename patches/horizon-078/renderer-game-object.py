@@ -662,11 +662,10 @@ source = migrate_options(
 # expose the concrete WGPU SurfaceConfiguration through the Game owner.
 source = migrate_options(
     source,
-    "HudBatch::new([renderer.metrics().width, renderer.metrics().height])",
+    "HudBatch::new(renderer.screen_size())",
     "HudBatch::new(GameRendererBackend::screen_size(renderer))",
     "Game loading-overlay framebuffer dimensions",
     expected=4,
-    legacy_new="HudBatch::new([renderer.config.width, renderer.config.height])",
 )
 
 # Far-terrain policy is already a backend-neutral RenderBackend capability;

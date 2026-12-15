@@ -40,6 +40,16 @@ def main() -> None:
         pack: &PackResources,
         prepared: Option<horizon_client_render::gfx::PreparedTextures>,
     ) -> Result<(), horizon_render_api::RenderBackendError>;
+    fn update_occlusion(
+        &mut self,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
+            self, generation, camera, distance,
+        )
+    }
     fn camera_frustum(&self);
     fn display_changed(&mut self) -> bool;
     fn wants_water_plane(&self) -> bool;
