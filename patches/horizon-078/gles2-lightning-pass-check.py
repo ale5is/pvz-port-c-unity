@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,7 +30,7 @@ def main() -> None:
     native_entity = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
     native_contract = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_lightning_batch_contract.h").read_text(encoding="utf-8")
     native_test = (ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp").read_text(encoding="utf-8")
-    schema = (ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8")
+    schema = json.loads((ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8"))
 
     for marker in (
         "pub struct Bolt", "pub at: [f64; 3]", "pub seed: i64", "pub uv: [f32; 2]",
@@ -49,7 +50,10 @@ def main() -> None:
         "if !frame.lightning.bolts.is_empty() && !oit_on", "self.lightning.draw(&mut pass, &frame.lightning)",
     ):
         require(marker in gfx, "upstream lightning pipeline/order contract changed: " + marker)
-    require('"LIGHTNING_INPUT_V1": 16' in schema and '"LightningBoltV1": 32' in schema,
+    records = {record["name"]: record for record in schema.get("record_layouts", [])}
+    composite_records = schema.get("composite_record_layouts", {})
+    require(composite_records.get("LightningInputV1", {}).get("bytes") == 16
+            and records.get("LightningBoltV1", {}).get("size") == 32,
             "Frame v1 lightning wire records differ from the schema")
     for marker in (
         "pub fn decode_lightning(", "const MAX_LIGHTNING_BOLTS: usize = 32",
