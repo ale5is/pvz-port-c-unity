@@ -421,7 +421,16 @@ jobs:
         run: |
           set -euo pipefail
           sdkmanager --install "ndk;27.2.12479018"
-          rustup target add armv7-linux-androideabi
+          # Build inside the pinned Horizon checkout, whose rust-toolchain.toml
+          # may select a different toolchain from the repository-level action.
+          # Install and verify the target for that exact toolchain, not rustup's
+          # ambient default (which can leave Cargo without the target's core crate).
+          RUST_TOOLCHAIN="$(awk -F '"' '/^channel[[:space:]]*=/ { print $2; exit }' "$RUNNER_TEMP/horizon-078/rust-toolchain.toml")"
+          test -n "$RUST_TOOLCHAIN"
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi
+          rustup target add --toolchain "$RUST_TOOLCHAIN" armv7-linux-androideabi
+          rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx armv7-linux-androideabi
+          echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           test -x "$TOOLCHAIN/armv7a-linux-androideabi22-clang"
@@ -438,7 +447,7 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
-        run: cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio
+        run: cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio
 
       - name: Publish the exact validation scope and source revision
         id: report
