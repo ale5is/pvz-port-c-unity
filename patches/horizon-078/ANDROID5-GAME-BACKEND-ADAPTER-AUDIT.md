@@ -427,3 +427,6 @@ compile, embedded GLSL ES 1.00 shader compiles, and ABI/texture/LOD checks.
 This confirms that the committed patcher chain reproduces the validated source
 integration from a clean pinned checkout; it does not claim an ARMv7 Rust
 library build, APK, Loading-to-Game GLES2 handoff, or device gameplay test.
+
+The next push requests the explicit ARMv7/API-22 native-library cross-compile;
+the workflow still runs every source gate first and builds no APK.
