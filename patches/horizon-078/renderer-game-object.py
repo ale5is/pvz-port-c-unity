@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install backend-neutral Game renderer operations and its object-safe owner slot."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -417,14 +418,14 @@ if "r.set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCa
     raise SystemExit("Game options HDR calibration or framebuffer queries are not backend-dispatched")
 
 old_clear = "            r.clear_sections(self.world.layout());"
-new_clear = """            GameRendererBackend::clear_sections(r, self.world.layout())
+new_clear = """            GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())
                 .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;"""
 if old_clear in source:
     count = source.count(old_clear)
     if count != 3:
         raise SystemExit(f"Expected three world/dimension section-clear call sites, found {count}")
     source = source.replace(old_clear, new_clear)
-if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
+if source.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
 # Game owns one event-thread backend object. Loading keeps its separate concrete
@@ -514,6 +515,49 @@ elif (loading_boxed, loading_plain) != (0, 1):
     raise SystemExit(f"Loading renderer construction must remain concrete: boxed={loading_boxed}, plain={loading_plain}")
 source = source[:loading_impl_start] + loading_impl + source[loading_impl_end:]
 
+# UFCS does not auto-deref Box<dyn GameRendererBackend>. Pass the trait object
+# behind the Box explicitly; method-syntax calls continue to use normal autoderef.
+game_section_start = source.find("struct Game<'a> {")
+game_section_end = source.find("\nstruct Loading {", game_section_start)
+if game_section_start < 0 or game_section_end < 0:
+    raise SystemExit("Could not isolate Game code for boxed backend UFCS dispatch")
+game_section = source[game_section_start:game_section_end]
+boxed_ufcs = (
+    ("GameRendererBackend", "clear_sections", "r", "as_mut"),
+    ("GameRendererBackend", "clear_lods", "renderer", "as_mut"),
+    ("GameRendererBackend", "evict_columns", "renderer", "as_mut"),
+    ("GameRendererBackend", "queue_lods", "renderer", "as_mut"),
+    ("GameRendererBackend", "lod_detail_columns", "renderer", "as_ref"),
+    ("GameRendererBackend", "upload_lods", "renderer", "as_mut"),
+    ("RenderBackend", "metrics", "renderer", "as_ref"),
+    ("RenderBackend", "request_screenshot", "renderer", "as_mut"),
+    ("RenderBackend", "suspend_surface", "renderer", "as_mut"),
+    ("RenderBackend", "resize", "renderer", "as_mut"),
+    ("RenderBackend", "recreate_surface", "renderer", "as_mut"),
+    ("RenderBackend", "resize", "r", "as_mut"),
+    ("RenderBackend", "metrics", "r", "as_ref"),
+)
+for trait_name, method, receiver, access in boxed_ufcs:
+    pattern = re.compile(
+        rf"({re.escape(trait_name)}::{re.escape(method)}\(\s*){re.escape(receiver)}(?=\s*[,\)])"
+    )
+    game_section = pattern.subn(rf"\1{receiver}.{access}()", game_section)[0]
+source = source[:game_section_start] + game_section + source[game_section_end:]
+
+if source.count("\nimpl ApplicationHandler for Game<'_> {") != 1 or "ApplicationHaimpl ApplicationHandler" in source:
+    raise SystemExit("Game ApplicationHandler declaration was corrupted or duplicated during backend ownership patching")
+
+# Verify the Game call sites now pass the trait object behind Box to UFCS.
+game_section_start = source.find("struct Game<'a> {")
+game_section_end = source.find("\nstruct Loading {", game_section_start)
+game_section = source[game_section_start:game_section_end] if game_section_start >= 0 and game_section_end > game_section_start else ""
+for trait_name, method, receiver, _access in boxed_ufcs:
+    pattern = re.compile(
+        rf"{re.escape(trait_name)}::{re.escape(method)}\(\s*{re.escape(receiver)}(?=\s*[,\)])"
+    )
+    if pattern.search(game_section):
+        raise SystemExit(f"Game boxed backend UFCS receiver is not dereferenced: {trait_name}::{method}({receiver},")
+
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
 if source.count(handoff) == 1 and boxed_handoff not in source:
@@ -550,7 +594,7 @@ for marker in (
     "Renderer::invalidate_menu_blur(self)",
     "Renderer::has_cached_menu_blur(self, radius)",
     "Renderer::set_detailed_gpu_timing(self, enabled)",
-    "GameRendererBackend::clear_sections(r, self.world.layout())",
+    "GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())",
     boxed_statement,
     boxed_handoff,
     "renderer: Option<Renderer>,",
@@ -558,7 +602,7 @@ for marker in (
     if marker not in source:
         raise SystemExit("Game renderer object postcondition missing: " + marker)
 
-if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
+if source.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") != 3:
     raise SystemExit("Expected all three world/dimension clears to use GameRendererBackend")
 if "r.clear_sections(self.world.layout())" in source:
     raise SystemExit("A concrete WGPU section-clear call remains in Game")

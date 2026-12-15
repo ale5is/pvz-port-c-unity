@@ -43,7 +43,7 @@ handoff = finish.find("game.renderer = Some(Box::new(renderer));")
 if guard < 0 or consume < 0 or handoff < 0 or guard > consume or guard > handoff:
     raise SystemExit("Loading::finish must fail closed before consuming state or handing off the incomplete GLES2 backend")
 
-if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
+if source.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") != 3:
     raise SystemExit("All three world/dimension transitions must clear sections through GameRendererBackend")
 if "r.clear_sections(self.world.layout())" in source:
     raise SystemExit("A concrete WGPU section-clear call remains")

@@ -51,6 +51,16 @@ def main() -> None:
                 "Loading must retain its separate concrete WGPU fallback")
         require("game.renderer = Some(Box::new(renderer));" in text,
                 "Loading-to-Game fallback must be boxed at the Game backend boundary")
+        require("impl ApplicationHandler for Game<'_> {" in text and "ApplicationHaimpl ApplicationHandler" not in text,
+                "Game ApplicationHandler declaration must remain intact")
+        for marker in (
+            "GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())",
+            "GameRendererBackend::queue_lods(renderer.as_mut(),",
+            "GameRendererBackend::lod_detail_columns(renderer.as_ref())",
+            "RenderBackend::metrics(r.as_ref())",
+            "RenderBackend::resize(r.as_mut(),",
+        ):
+            require(marker in text, "Game boxed backend UFCS dispatch is missing " + marker)
 
         command = [sys.executable, str(PATCHER), str(fixture)]
         first = subprocess.run(command, capture_output=True, text=True)

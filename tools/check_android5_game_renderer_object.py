@@ -50,7 +50,7 @@ required = {
     "The Game ApplicationHandler installs its WGPU fallback through one boxed backend owner": game_impl.count("self.renderer = Some(Box::new(r));") == 1 and "self.renderer = Some(r);" not in game_impl,
     "The native handoff guard remains before any state consumption": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
     "Loading handoff boxes the WGPU fallback at the backend boundary": "game.renderer = Some(Box::new(renderer));" in game and "game.renderer = Some(renderer);" not in game,
-    "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
+    "All three world/dimension clears use the dereferenced backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
 }
 for label, passed in required.items():

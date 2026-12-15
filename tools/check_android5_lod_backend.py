@@ -29,7 +29,7 @@ impl_marker = "impl horizon_render_api::LodStreamBackend<SectionMesh> for Render
 if g.count(impl_marker) != 1: raise SystemExit("FAIL: expected exactly one wgpu LOD adapter")
 for marker in ("Renderer::clear_lods(self)", "Renderer::queue_lods(self, meshes, removed, cutout.map(|columns| columns.into_iter().collect()))", "Renderer::upload_lods(self, budget)", "Renderer::lod_detail_columns(self).collect()"):
     if marker not in g: raise SystemExit("FAIL: wgpu LOD adapter missing " + marker)
-for marker in ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)"):
+for marker in ("GameRendererBackend::queue_lods(renderer.as_mut(), meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer.as_mut())", "GameRendererBackend::upload_lods(renderer.as_mut(), std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer.as_ref())"):
     if marker not in m: raise SystemExit("FAIL: Game missing generation-safe native LOD wrapper " + marker)
 if "renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());" in m:
     raise SystemExit("FAIL: Game still calls concrete LOD queue")

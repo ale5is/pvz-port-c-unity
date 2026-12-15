@@ -388,3 +388,7 @@ and native Runtime handoff are not finished. Game's renderer recreation no
 longer reaches through the trait object for a concrete previous WGPU renderer.
 The object patcher is replay-tested for byte-idempotence, and the Game adapter,
 dispatch, event-thread ownership and static live-renderer gates now pass.
+UFCS calls through the boxed owner explicitly dereference with `as_mut()` or
+`as_ref()`; the object patcher and source checks enforce that distinction so
+Rust does not attempt to treat `Box<dyn GameRendererBackend>` itself as the
+backend trait implementation.

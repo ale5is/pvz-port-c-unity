@@ -230,7 +230,7 @@ else:
         blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
     retry_steps = (
         "self.pending_column_evictions.iter().copied().collect()",
-        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
         "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
         "return;",
         "self.pending_column_evictions.clear()",
@@ -246,7 +246,7 @@ else:
     unload_block = terrain_stream_patcher[unload_start:unload_end]
     unload_steps = (
         "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
-        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
         "log::warn!(\"Horizon: terrain column eviction deferred after backend error: {error}\")",
         "} else {",
         "self.pending_column_evictions.clear()",
