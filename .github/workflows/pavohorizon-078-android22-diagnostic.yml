@@ -367,7 +367,7 @@ jobs:
           python3 patches/horizon-078/test_gles2_stars.py
 
       - name: Validate the vanilla Frame v1 lightning GLES2 pass
-        run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
+        run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root upstream/horizon-078
 
       - name: Host-test the CPU-only GLES2 lightning geometry
         working-directory: ${{ runner.temp }}/horizon-078

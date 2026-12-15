@@ -567,6 +567,54 @@ if boxed_handoff in source:
 elif source.count(handoff) != 1:
     raise SystemExit("Loading-to-Game WGPU fallback handoff is neither pristine nor the known boxed form")
 
+# HUD atlas upload and text-shader installation are renderer capabilities, not
+# Game's permission to reach into Renderer::hud or Renderer::device. The native
+# GLES2 adapter consumes the borrowed atlas with each frame and intentionally
+# implements configure_hud as a no-op.
+build_hud_old = """    renderer.hud.sprite_animations = atlas
+        .sprite_animations
+        .iter()
+        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+        .collect();
+    renderer
+        .hud
+        .set_text_shader(&renderer.device, atlas.text_shader.as_deref());"""
+build_hud_new = "    GameRendererBackend::configure_hud(&mut renderer, atlas);"
+source = migrate_options(
+    source, build_hud_old, build_hud_new,
+    "build_renderer HUD backend configuration",
+)
+
+loading_hud_old = """    if let Some(atlas) = atlas {
+        renderer.hud.sprite_animations = atlas
+            .sprite_animations
+            .iter()
+            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+            .collect();
+    }"""
+loading_hud_new = """    if let Some(atlas) = atlas {
+        GameRendererBackend::configure_hud(&mut renderer, atlas);
+    }"""
+source = migrate_options(
+    source, loading_hud_old, loading_hud_new,
+    "loading_renderer HUD backend configuration",
+)
+
+finish_hud_old = """            renderer.hud.sprite_animations = gui
+                .atlas
+                .sprite_animations
+                .iter()
+                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+                .collect();
+            renderer
+                .hud
+                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());"""
+finish_hud_new = "            GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);"
+source = migrate_options(
+    source, finish_hud_old, finish_hud_new,
+    "Loading::finish HUD backend configuration", expected=2,
+)
+
 for marker in (
     concrete,
     "impl GameRendererBackend for Renderer",
@@ -610,6 +658,10 @@ if "r.clear_sections(self.world.layout())" in source:
     raise SystemExit("A concrete WGPU section-clear call remains in Game")
 if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") != 3:
     raise SystemExit("World/dimension section-clear failures must propagate; stale previous-dimension meshes must never be rendered")
+if "renderer.hud" in source or "renderer.device" in source:
+    raise SystemExit("Game still reaches into WGPU HUD/device state instead of GameRendererBackend::configure_hud")
+if source.count("GameRendererBackend::configure_hud(&mut renderer,") != 4:
+    raise SystemExit("All four build/loading/world-handoff HUD configurations must use GameRendererBackend")
 
 if source != source_original:
     game.write_text(source, encoding="utf-8")

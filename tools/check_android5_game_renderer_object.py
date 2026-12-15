@@ -52,6 +52,8 @@ required = {
     "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
+    "All build/loading/world-handoff HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 4,
+    "Game no longer accesses WGPU HUD/device fields directly": "renderer.hud" not in game and "renderer.device" not in game,
 }
 for label, passed in required.items():
     print(("PASS: " if passed else "FAIL: ") + label)
