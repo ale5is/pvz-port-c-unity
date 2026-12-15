@@ -1889,7 +1889,7 @@ for marker in (
 if "hud_ready: bool" not in native_build or "if !self.hud_ready" not in native_build:
     blockers.append("Native GLES2 runtime must require a successfully drawn HUD for every presentation")
 present_start = native_build.find("    pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {")
-present_end = native_build.find("/// Draw the currently supported terrain", present_start)
+present_end = native_build.find("    fn prepare_end_sky(", present_start)
 if present_start < 0 or present_end < 0:
     blockers.append("Cannot isolate native GLES2 presentation state machine")
 else:
