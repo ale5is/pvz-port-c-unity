@@ -101,6 +101,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-render-types/src/lib.rs",
     }
     for relative in (
+        "Cargo.toml",
         "crates/horizon-client/src/game.rs",
         "crates/horizon-client/src/game/remote.rs",
         "crates/horizon-client/src/game/options.rs",
