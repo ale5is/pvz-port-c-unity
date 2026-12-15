@@ -232,7 +232,7 @@ def main() -> None:
     native_build = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
     for marker in (
         "pub fn decode_lightning(",
-        "const MAX_LIGHTNING_BOLTS: usize = 128",
+        "const MAX_LIGHTNING_BOLTS: usize = 32",
         "nested_bytes(bytes, offset, count, 32)",
         "lightning_decoder_reads_seeded_bolts_and_white_uv_from_nested_frame_field",
         "lightning_decoder_rejects_bad_counts_uvs_and_unbounded_bolt_lists",
@@ -249,7 +249,9 @@ def main() -> None:
             raise SystemExit(f"Native Frame v1 lightning consumer is missing {marker}")
     lightning_installer = (ROOT / "patches/horizon-078/gles2-lightning-module.py").read_text(encoding="utf-8")
     lightning_module = (ROOT / "patches/horizon-078/gles2_lightning.rs").read_text(encoding="utf-8")
-    if "pub mod gles2_lightning;" not in lightning_installer or "build_triangle_positions" not in lightning_module:
+    if ("pub mod gles2_lightning;" not in lightning_installer
+            or "pub const MAX_LIGHTNING_BOLTS: usize = 32" not in lightning_module
+            or "build_triangle_positions" not in lightning_module):
         raise SystemExit("CPU-only host-testable GLES2 lightning geometry module is missing")
     view_start = native_build.find("pub(crate) struct NativeFrameFieldViewV1 {")
     view_end = native_build.find("\n}", view_start)

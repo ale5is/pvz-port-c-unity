@@ -27,6 +27,8 @@ def main() -> None:
     lightning_module = (HERE / "gles2_lightning.rs").read_text(encoding="utf-8")
     lightning_installer = (HERE / "gles2-lightning-module.py").read_text(encoding="utf-8")
     native_entity = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+    native_contract = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_lightning_batch_contract.h").read_text(encoding="utf-8")
+    native_test = (ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp").read_text(encoding="utf-8")
     schema = (ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8")
 
     for marker in (
@@ -71,6 +73,7 @@ def main() -> None:
         "camera-relative offset exceeds GLES2 float range",
         "camera_origin_is_subtracted_in_f64_and_seeded_output_is_deterministic",
         "empty_and_oversized_frames_are_bounded",
+        "[-4.16, 112.0, -7.16]",
     ):
         require(marker in lightning_module, "shared CPU lightning module missing: " + marker)
     require("pub mod gles2_lightning;" in lightning_installer and "gles2_lightning.rs" in lightning_installer,
@@ -90,11 +93,12 @@ def main() -> None:
         "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);",
         "const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);",
-        "vertex.color[3] == 0x4c", "vertex.light[0] == 240 && vertex.light[1] == 240",
         "if (!valid_lightning || celestial)", "if (u_celestial > 1.5)",
         "gl_FragColor = texel * v_color * vec4(light, 1.0);",
         "float celestial_mode", "glUniform1f(uniforms.celestial, celestial_mode)",
         "int atlas_height_override, float celestial_mode",
+        "gles2_has_vanilla_lightning_tag(vertices, count)",
+        "gles2_is_vanilla_lightning_batch(vertices, count)",
     ):
         require(marker in native_entity, "native lightning shader/draw no longer matches fs_celestial alpha and additive depth/blend semantics: " + marker)
     oit_gate = game_backend.find("if self.improved_transparency")
@@ -115,6 +119,24 @@ def main() -> None:
     require(min(lightning_shader, celestial_shader, fog_shader) >= 0
             and lightning_shader < celestial_shader < fog_shader,
             "lightning shader mode must return alpha-preserving colour before celestial HDR marking and fog")
+    for marker in (
+        "gles2_has_vanilla_lightning_tag", "gles2_is_vanilla_lightning_batch",
+        "vertex.opaque_layer == 2.0f", "vertex.entity_tier == 4.0f",
+        "vertex.color[0] == 0x72", "vertex.color[1] == 0x72",
+        "vertex.color[2] == 0x7f", "vertex.color[3] == 0x4c",
+        "vertex.material_flags == 2", "vertex.emission == 0",
+        "vertex.light[0] == 240", "vertex.light[1] == 240",
+        "vertex.atlas_origin[0] == 0.0f", "vertex.atlas_origin[1] == 0.0f",
+        "vertex.atlas_scale[0] == 0.0f", "vertex.atlas_scale[1] == 0.0f",
+        "vertex.glint_uv[0] == 0.0f", "vertex.glint_uv[1] == 0.0f",
+    ):
+        require(marker in native_contract, "host-testable native lightning vertex contract missing: " + marker)
+    for marker in (
+        "rejects_single_vertex_mutation", "v.color[0] ^= 1", "v.color[3] ^= 1",
+        "v.light[0] = 239", "v.atlas_origin[1] = 1.0f", "v.glint_uv[1] = 1.0f",
+        "gles2_is_vanilla_lightning_batch(valid.data(), valid.size() - 1)",
+    ):
+        require(marker in native_test, "native lightning classifier regression test missing: " + marker)
 
     print("PASS: bounded Frame v1 vanilla lightning geometry, decoder, additive blend/depth and Game pass order.")
 

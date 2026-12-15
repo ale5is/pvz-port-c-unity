@@ -22,6 +22,7 @@ jobs:
       ANDROID_NDK_VERSION: 28.2.13676358
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Install shader compiler and Android NDK
         run: |
@@ -38,8 +39,27 @@ jobs:
       - name: Verify Frame v1 ABI metadata against wire schema
         run: python3 tools/check_android5_frame_v1_abi.py
 
+      - name: Install and host-test the seeded lightning geometry module
+        working-directory: upstream/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-contract.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-v1-abi.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/gles2-lightning-module.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          cargo test -p horizon-client-render gles2_lightning::tests
+
       - name: Check the vanilla Frame v1 lightning GLES2 pass
         run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root upstream/horizon-078
+
+      - name: Test the native lightning batch classifier and vertex contract
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp \
+            -o "$RUNNER_TEMP/gles2_lightning_batch_test"
+          "$RUNNER_TEMP/gles2_lightning_batch_test"
 
       - name: Check and test Frame v1 outline/debug, first-person hand and End sky/flash passes
         run: |

@@ -465,6 +465,8 @@
         "patches/horizon-078/gles2-lightning-module.py",
         "patches/horizon-078/gles2_lightning.rs",
         "patches/horizon-078/gles2-lightning-pass-check.py",
+        "tools/gles2-hud-prototype/app/src/main/cpp/gles2_lightning_batch_contract.h",
+        "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp",
         "patches/horizon-078/renderer-gles2-game-backend.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
         "tools/test_android5_gles2_cloud_mesh.py"

@@ -135,6 +135,19 @@ mod tests {
         let positions = build_triangle_positions(&bolts, bolts[0].at).unwrap();
         assert_eq!(positions.len(), TRIANGLE_VERTICES_PER_BOLT);
         assert!(positions.iter().flatten().all(|value| value.is_finite()));
+        // Golden first quad for seed 123456789 from the pinned LegacyRandom
+        // reference: checks both the random stream and [0,1,2,2,3,0] winding.
+        assert_eq!(
+            &positions[..6],
+            &[
+                [-4.16, 112.0, -7.16],
+                [-4.17, 128.0, -8.17],
+                [-3.83, 128.0, -8.17],
+                [-3.83, 128.0, -8.17],
+                [-3.84, 112.0, -7.16],
+                [-4.16, 112.0, -7.16],
+            ]
+        );
         assert!(positions.iter().any(|position| position[1] > 100.0));
     }
 

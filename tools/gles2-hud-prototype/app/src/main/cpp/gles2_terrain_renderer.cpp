@@ -1,5 +1,6 @@
 #include "gles2_terrain_renderer.h"
 #include "gles2_glint_phase.h"
+#include "gles2_lightning_batch_contract.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2074,25 +2075,9 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     }
     bool lightning = false;
     if (additive) {
-        const bool has_lightning_tag = std::any_of(vertices, vertices + count,
-            [](const Gles2TerrainVertex& vertex) {
-                return std::fabs(vertex.opaque_layer - 2.0f) <= 0.001f &&
-                       std::fabs(vertex.entity_tier - 4.0f) <= 0.001f &&
-                       vertex.color[3] == 0x4c;
-            });
+        const bool has_lightning_tag = gles2_has_vanilla_lightning_tag(vertices, count);
         if (has_lightning_tag) {
-            const bool valid_lightning = count % 6 == 0 &&
-                std::all_of(vertices, vertices + count, [](const Gles2TerrainVertex& vertex) {
-                    return std::fabs(vertex.opaque_layer - 2.0f) <= 0.001f &&
-                           std::fabs(vertex.entity_tier - 4.0f) <= 0.001f &&
-                           vertex.material_flags == 2 && vertex.emission == 0 &&
-                           vertex.color[0] == 0x72 && vertex.color[1] == 0x72 &&
-                           vertex.color[2] == 0x7f && vertex.color[3] == 0x4c &&
-                           vertex.light[0] == 240 && vertex.light[1] == 240 &&
-                           vertex.atlas_origin[0] == 0.0f && vertex.atlas_origin[1] == 0.0f &&
-                           vertex.atlas_scale[0] == 0.0f && vertex.atlas_scale[1] == 0.0f &&
-                           vertex.glint_uv[0] == 0.0f && vertex.glint_uv[1] == 0.0f;
-                });
+            const bool valid_lightning = gles2_is_vanilla_lightning_batch(vertices, count);
             if (!valid_lightning || celestial) {
                 std::snprintf(error_, sizeof(error_),
                               "GLES2 additive lightning batch has an invalid vanilla vertex contract");
