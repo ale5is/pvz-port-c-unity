@@ -77,6 +77,12 @@ print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs, g
 upstream = workspace / "upstream/horizon-078"
 with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as temp:
     fixture = Path(temp)
+    generated_sources = {
+        "crates/horizon-client/Cargo.toml",
+        "crates/horizon-render-api/Cargo.toml",
+        "crates/horizon-render-api/src/lib.rs",
+        "crates/horizon-render-types/src/lib.rs",
+    }
     for relative in (
         "crates/horizon-client/src/game.rs",
         "crates/horizon-client/src/game/remote.rs",
@@ -89,7 +95,10 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-render-api/src/lib.rs",
         "crates/horizon-render-types/src/lib.rs",
     ):
-        source_path = upstream / relative
+        # The backend API crates are installed by earlier diagnostic patchers,
+        # not present in the pinned upstream checkout. Reuse those exact
+        # generated sources from the already-prepared workflow tree.
+        source_path = (root if relative in generated_sources else upstream) / relative
         target_path = fixture / relative
         if not source_path.is_file():
             raise SystemExit("Missing pinned fixture source: " + str(source_path))
