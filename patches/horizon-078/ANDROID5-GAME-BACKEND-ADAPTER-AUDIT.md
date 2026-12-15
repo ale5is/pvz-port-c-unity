@@ -411,3 +411,19 @@ The host compile also found an independent mutable-borrow defect in the
 upload-budget helper (`budget.as_mut()`); the patcher now binds that optional
 budget as `mut` and its fixture asserts the generated code. No native Game
 handoff, ARMv7/API-22 build, APK, or device gameplay validation is claimed.
+
+## GitHub verification on 2026-12-15 (`e865e2e8`)
+
+The pushed branch was rebuilt from the pinned upstream source by GitHub Actions.
+The Android 5 diagnostic run `49581903008` (run 1692) passed both jobs: the
+source-integration job, including the full generated native GLES2 link check,
+the fail-closed live-renderer gate, and the Game WGPU consumer compile with
+section-upload tests; and the separate host contract/audit job. Its ARMv7
+Android API-22 NDK setup and Rust cross-compile steps were **skipped** because
+the explicit `build_armv7_library` opt-in was not requested. The separate native
+renderer run `49581903152` (run 1031) passed its Android NDK C++ EGL/GLES2
+compile, embedded GLSL ES 1.00 shader compiles, and ABI/texture/LOD checks.
+
+This confirms that the committed patcher chain reproduces the validated source
+integration from a clean pinned checkout; it does not claim an ARMv7 Rust
+library build, APK, Loading-to-Game GLES2 handoff, or device gameplay test.
