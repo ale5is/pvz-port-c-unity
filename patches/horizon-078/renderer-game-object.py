@@ -658,6 +658,57 @@ source = migrate_options(
     "Loading::finish HUD backend configuration", expected=2,
 )
 
+# Game's loading overlays need only physical framebuffer dimensions. Do not
+# expose the concrete WGPU SurfaceConfiguration through the Game owner.
+source = migrate_options(
+    source,
+    "HudBatch::new([renderer.metrics().width, renderer.metrics().height])",
+    "HudBatch::new(GameRendererBackend::screen_size(renderer))",
+    "Game loading-overlay framebuffer dimensions",
+    expected=4,
+    legacy_new="HudBatch::new([renderer.config.width, renderer.config.height])",
+)
+
+# Far-terrain policy is already a backend-neutral RenderBackend capability;
+# WGPU applies its adapter limit and GLES2 returns its explicit native limit.
+source = migrate_options(
+    source,
+    "renderer.lod_distance_capped(distance)",
+    "GameRendererBackend::lod_distance_capped(renderer, distance)",
+    "Game far-terrain distance capability",
+    legacy_new="horizon_client::graphics::lod_distance_capped(distance, &renderer.info)",
+)
+source = migrate_options(
+    source,
+    "renderer.lod_distance_capped(far_distance)",
+    "GameRendererBackend::lod_distance_capped(renderer, far_distance)",
+    "Game streaming far-terrain distance capability",
+    legacy_new="horizon_client::graphics::lod_distance_capped(far_distance, &renderer.info)",
+)
+
+# Cave-occlusion work is already represented by the generation-aware native
+# terrain contract. Surface loss is a recoverable backend result, not a reason
+# to reach into WGPU's private occlusion worker or abort the Game tick.
+source = migrate_options(
+    source,
+    """horizon_client::spans::time("occlusion", || {
+                renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)
+            })?;""",
+    """horizon_client::spans::time("occlusion", || {
+                if let Err(error) = GameRendererBackend::update_occlusion(
+                    renderer,
+                    camera.to_array(),
+                    (self.streaming.radius * 16) as f32,
+                ) {
+                    log::warn!("Horizon: cave occlusion update deferred: {error}");
+                }
+            });""",
+    "Game cave-occlusion backend dispatch",
+    legacy_new="""horizon_client::spans::time("occlusion", || {
+                renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)
+            });""",
+)
+
 remote_join_leave_old = """        if let Some(r) = self.renderer.as_mut() {
             r.clear_sections(self.world.layout());
         }"""
@@ -787,6 +838,17 @@ if ("renderer.invalidate_menu_blur()" in source
         or "renderer.has_cached_menu_blur(" in source
         or "renderer.set_pass_timing(" in source):
     raise SystemExit("Game retains a direct WGPU menu-blur or pass-timing method call")
+if source.count("GameRendererBackend::screen_size(renderer)") != 4:
+    raise SystemExit("All four Game loading overlays must query backend framebuffer dimensions")
+if source.count("GameRendererBackend::lod_distance_capped(renderer,") != 2:
+    raise SystemExit("Both Game far-terrain distance queries must use the inherited backend capability")
+if source.count("GameRendererBackend::update_occlusion(") != 1:
+    raise SystemExit("Game cave occlusion must use the generation-aware backend operation")
+if ("renderer.config.width" in source or "renderer.config.height" in source
+        or "renderer.metrics().width" in source or "renderer.metrics().height" in source
+        or "renderer.info" in source or "renderer.lod_distance_capped(" in source
+        or "renderer.start_occlusion(" in source or "renderer.update_occlusion(" in source):
+    raise SystemExit("Game retains direct WGPU framebuffer, adapter-info or occlusion access")
 if remote_source.count("super::GameRendererBackend::clear_sections(") != 3:
     raise SystemExit("Remote join/disconnect/dimension clears must use GameRendererBackend")
 if "r.clear_sections(self.world.layout())" in remote_source or "renderer.clear_sections(self.world.layout())" in remote_source:

@@ -34,6 +34,12 @@ def main() -> None:
         backend.parent.mkdir(parents=True, exist_ok=True)
         game.write_text("""trait GameRendererBackend {
     fn screen_size(&self) -> [u32; 2];
+    fn matches_sprite_layout(&self, layers: u32) -> bool;
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> Result<(), horizon_render_api::RenderBackendError>;
     fn camera_frustum(&self);
     fn display_changed(&mut self) -> bool;
     fn wants_water_plane(&self) -> bool;
@@ -48,6 +54,8 @@ def main() -> None:
 }
 impl GameRendererBackend for Renderer {
     fn screen_size(&self) -> [u32; 2] { Renderer::screen_size(self) }
+    fn matches_sprite_layout(&self, layers: u32) -> bool { Renderer::matches_sprite_layout(self, layers) }
+    fn set_world_assets(&mut self, pack: &PackResources, prepared: Option<horizon_client_render::gfx::PreparedTextures>) -> Result<(), horizon_render_api::RenderBackendError> { Renderer::set_world_assets(self, pack, prepared) }
     fn display_changed(&mut self) -> bool { Renderer::display_changed(self) }
     fn wants_water_plane(&self) -> bool { Renderer::wants_water_plane(self) }
     fn set_pass_timing(&mut self, on: bool) { Renderer::set_pass_timing(self, on) }

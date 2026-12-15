@@ -179,6 +179,18 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         raise SystemExit("Pristine fixture did not route all four HUD setups through GameRendererBackend")
     if "renderer.hud" in fixture_game or "renderer.device" in fixture_game:
         raise SystemExit("Pristine fixture retained direct WGPU HUD/device access in Game")
+    if (fixture_game.count("GameRendererBackend::screen_size(renderer)") != 4
+            or fixture_game.count("GameRendererBackend::lod_distance_capped(renderer,") != 2
+            or fixture_game.count("GameRendererBackend::update_occlusion(") != 1
+            or "renderer.config.width" in fixture_game
+            or "renderer.config.height" in fixture_game
+            or "renderer.metrics().width" in fixture_game
+            or "renderer.metrics().height" in fixture_game
+            or "renderer.info" in fixture_game
+            or "renderer.lod_distance_capped(" in fixture_game
+            or "renderer.start_occlusion(" in fixture_game
+            or "renderer.update_occlusion(" in fixture_game):
+        raise SystemExit("Pristine fixture retained concrete WGPU framebuffer, adapter-info or occlusion access")
     for marker in (
         "GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)",
         "GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;",
@@ -191,6 +203,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     if (fixture_remote.count("super::GameRendererBackend::clear_sections(") != 3
             or "renderer.clear_sections(self.world.layout())" in fixture_remote
             or "r.clear_sections(self.world.layout())" in fixture_remote
+            or fixture_remote.count("self.pending_column_evictions.clear();") != 3
             or "self.enter_remote_dimension(&p.spawn, true, reason)?;" not in fixture_remote
             or "horizon_client::level_loading::Reason::Other,\n                )?;" not in fixture_remote):
         raise SystemExit("Pristine fixture retained direct WGPU section clears in remote Game handlers")
