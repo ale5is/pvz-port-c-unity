@@ -805,7 +805,7 @@ def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
     armv7_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
-    armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
+    armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio'
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if validation_job_gate not in workflow:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
@@ -820,6 +820,14 @@ def main() -> None:
     source_job = workflow.split(source_job_header, 1)[1]
     if "name: Android 5 API-22 source integration and optional ARMv7 library build" not in source_job:
         fail("the API-22 job must identify the native-library build as optional, not an APK or gameplay release")
+    for target_setup in (
+        'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi',
+        'rustup target add --toolchain "$RUST_TOOLCHAIN" armv7-linux-androideabi',
+        'rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx armv7-linux-androideabi',
+        'echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"',
+    ):
+        if target_setup not in source_job:
+            fail(f"ARMv7 build must install and verify the target for Horizon's pinned Rust toolchain: {target_setup}")
     live_gate_at = source_job.find("tools/check_android5_live_renderer_integration.py")
     build_at = source_job.find("Build the ARMv7 API-22 Android native library (no APK)")
     if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at:
