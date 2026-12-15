@@ -22,8 +22,13 @@ patchers = (
 hud_boundary_patcher = workspace / "patches/horizon-078/renderer-hud-boundary.py"
 terrain_api_patcher = workspace / "patches/horizon-078/renderer-terrain-api.py"
 lod_api_patcher = workspace / "patches/horizon-078/renderer-lod-api.py"
+metrics_api_patcher = workspace / "patches/horizon-078/renderer-metrics-api.py"
+game_dispatch_patcher = workspace / "patches/horizon-078/renderer-game-dispatch.py"
+game_lifecycle_patcher = workspace / "patches/horizon-078/renderer-game-lifecycle.py"
 if (not game.is_file() or not options.is_file() or not remote.is_file() or not hud_boundary_patcher.is_file()
         or not terrain_api_patcher.is_file() or not lod_api_patcher.is_file()
+        or not metrics_api_patcher.is_file() or not game_dispatch_patcher.is_file()
+        or not game_lifecycle_patcher.is_file()
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
@@ -88,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-client/src/game/remote.rs",
         "crates/horizon-client/src/game/options.rs",
         "crates/horizon-client/src/android_main.rs",
+        "crates/horizon-client/src/android/launcher.rs",
         "crates/horizon-client/Cargo.toml",
         "crates/horizon-client-render/src/gfx.rs",
         "crates/horizon-client-render/src/graphics.rs",
@@ -157,6 +163,9 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     run_hud_boundary_patcher()
     run_fixture_prerequisite(terrain_api_patcher)
     run_fixture_prerequisite(lod_api_patcher)
+    run_fixture_prerequisite(metrics_api_patcher)
+    run_fixture_prerequisite(game_dispatch_patcher)
+    run_fixture_prerequisite(game_lifecycle_patcher)
     run_patchers()
     fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
     fixture_remote = (fixture / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
