@@ -44,9 +44,9 @@ required = {
     "WGPU applies live gamma/fullbright on every Game frame": "self.gamma = gamma;" in wgpu_impl and "self.fullbright = fullbright;" in wgpu_impl,
     "WGPU Game frame delegates through the neutral RenderBackend frame adapter": "horizon_render_api::RenderBackend::render_frame(self, frame)" in wgpu_impl,
     "HDR calibration uses a backend-neutral value tuple": "fn set_hdr_calibration(" in backend_trait and "_calibration: Option<(u32, f32, f32)>" in backend_trait,
-    "Options applies renderer settings through GameRendererBackend": "renderer.apply_ui_settings(s, &hdr_marker);" in options,
+    "Options applies renderer settings through GameRendererBackend": "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);" in options,
     "Options uses backend framebuffer size instead of WGPU config": "r.config.width" not in options and "r.config.height" not in options and options.count("renderer.screen_size()") == 5,
-    "Options routes HDR calibration through the backend-neutral contract": "r.set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
+    "Options routes HDR calibration through the backend-neutral contract": "super::GameRendererBackend::set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
     "The pinned Game renderer success branches retain the concrete WGPU fallback exactly twice": game_impl.count("self.renderer = Some(r);") == 2 and "self.renderer = Some(Box::new(r));" not in game_impl,
     "The native handoff guard remains before any state consumption": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
     "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
@@ -97,7 +97,7 @@ for stale in (
         print("FAIL: Game::apply_ui_settings still accesses concrete WGPU state: " + stale)
         break
 else:
-    if "renderer.apply_ui_settings(s, &hdr_marker);" not in options_settings:
+    if "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);" not in options_settings:
         failed.append("Game::apply_ui_settings does not delegate to GameRendererBackend")
         print("FAIL: Game::apply_ui_settings does not delegate to GameRendererBackend")
     else:

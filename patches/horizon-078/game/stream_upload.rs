@@ -61,7 +61,7 @@ pub(super) fn drain<Mesh, Error>(
         pending.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(distance(key)));
     }
 
-    let mut budget = budget.expect("budgeted drain requires the existing UploadBudget");
+    let budget = budget.expect("budgeted drain requires the existing UploadBudget");
     let started = Instant::now();
     let mut uploaded = false;
     while let Some((_, mesh)) = pending.last() {

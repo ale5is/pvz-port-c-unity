@@ -111,10 +111,20 @@ elif "stream_upload::drain(" not in game_text:
 
 if game_text.count("stream_upload::drain(") != 1:
     raise SystemExit("Game section upload helper call is missing or duplicated")
+if "let budget = (!fast_path).then(|| {" in game_text:
+    game_text = game_text.replace("let budget = (!fast_path).then(|| {", "let mut budget = (!fast_path).then(|| {", 1)
+elif "let mut budget = (!fast_path).then(|| {" not in game_text:
+    raise SystemExit("Game upload drain has no recognized optional UploadBudget binding")
 if module.exists():
     current = module.read_text(encoding="utf-8")
     if current != module_text:
-        raise SystemExit(f"Generated helper already exists with different contents: {module}")
+        normalized = current.replace(
+            "let mut budget = budget.expect(",
+            "let budget = budget.expect(",
+            1,
+        )
+        if normalized != module_text:
+            raise SystemExit(f"Generated helper already exists with different contents: {module}")
 
 game.write_text(game_text, encoding="utf-8")
 module.parent.mkdir(parents=True, exist_ok=True)

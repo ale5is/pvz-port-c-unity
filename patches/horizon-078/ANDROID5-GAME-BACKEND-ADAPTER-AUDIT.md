@@ -379,13 +379,25 @@ handoff or certify an Android build.
 ## 2026-12-15 premature Game object-slot attempt rejected
 
 The first full host compile after temporarily changing `Game.renderer` to
-`Option<Box<dyn GameRendererBackend + 'a>>` exposed 185 concrete WGPU service
-consumers outside the core `game.rs` frame/streaming paths. They include
+`Option<Box<dyn GameRendererBackend + 'a>>` reported 144 Rust compiler errors
+across 33 source files, exposing concrete WGPU service consumers outside the
+core `game.rs` frame/streaming paths. They include
 `game/packs.rs`, `game/split.rs`, `game/split/players.rs`,
 `game/split/windows.rs`, plus Game configuration, device, compositor, screenshot,
 agent, shader-pack and renderer-diagnostics access. The `GameRendererBackend`
 trait does not represent those WGPU-only services; forcing the object slot would
 either fail compilation or require unsafe casts/false GLES2 implementations.
+The largest affected source areas also include `game/control.rs`,
+`game/shader_packs.rs`, `game/chat.rs`, `game/screens.rs`, `game/debug_keys.rs`,
+`game/agent.rs`, `game/block_editor.rs`, `game/debug_options.rs`,
+`game/native_hooks.rs`, `game/remote.rs`, and `game/stations.rs`.
+
+The next owner migration must be staged by capability, not by replacing the
+field type globally: first separate backend-neutral metrics/framebuffer/surface
+operations; then gate or replace shader-pack and compositor/split-screen paths;
+then migrate the remaining control, chat, screens, debug, agent, editor, remote
+and station consumers. Only after a host compile proves those modules no longer
+depend on concrete WGPU-only members should Game's active renderer owner change.
 
 The object-slot attempt and its Box-specific UFCS rewrites were therefore rolled
 back. `Game.renderer` remains `Option<Renderer>`, the WGPU recreation path keeps

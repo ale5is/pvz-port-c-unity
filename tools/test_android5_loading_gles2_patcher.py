@@ -49,9 +49,9 @@ for path, original in before.items():
 
 options_text = options.read_text(encoding="utf-8")
 for marker in (
-    "renderer.apply_ui_settings(s, &hdr_marker);",
+    "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
     "renderer.screen_size()",
-    "r.set_hdr_calibration(",
+    "super::GameRendererBackend::set_hdr_calibration(",
     "(step.number(), nits, band)",
 ):
     if marker not in options_text:
@@ -124,9 +124,9 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         if marker not in fixture_game:
             raise SystemExit("Pristine fixture is missing Game backend contract output: " + marker)
     for marker in (
-        "renderer.apply_ui_settings(s, &hdr_marker);",
+        "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
         "renderer.screen_size()",
-        "r.set_hdr_calibration(",
+        "super::GameRendererBackend::set_hdr_calibration(",
         "(step.number(), nits, band)",
     ):
         if marker not in fixture_options:

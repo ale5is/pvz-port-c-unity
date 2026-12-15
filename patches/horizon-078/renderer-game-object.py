@@ -313,16 +313,26 @@ elif impl_replacement not in source and impl_replacement_with_upload_wait not in
 
 # The options module is part of Game's backend-contract consumer surface too.
 # Keep framebuffer queries and HDR calibration behind the neutral API.
-def migrate_options(text: str, old: str, new: str, label: str, expected: int = 1) -> str:
+def migrate_options(
+    text: str,
+    old: str,
+    new: str,
+    label: str,
+    expected: int = 1,
+    legacy_new: str | None = None,
+) -> str:
     old_count = text.count(old)
     new_count = text.count(new)
-    if old_count == expected and new_count == 0:
+    legacy_count = text.count(legacy_new) if legacy_new else 0
+    if old_count == expected and new_count == 0 and legacy_count == 0:
         return text.replace(old, new)
-    if old_count == 0 and new_count == expected:
+    if old_count == 0 and new_count == expected and legacy_count == 0:
         return text
+    if old_count == 0 and new_count == 0 and legacy_count == expected and legacy_new:
+        return text.replace(legacy_new, new)
     raise SystemExit(
         f"{label}: expected {expected} pristine or migrated anchors, "
-        f"found old={old_count}, new={new_count}"
+        f"found old={old_count}, new={new_count}, legacy_new={legacy_count}"
     )
 
 settings_old = """        if let Some(r) = self.renderer.as_mut() {
@@ -353,14 +363,20 @@ settings_old = """        if let Some(r) = self.renderer.as_mut() {
                 &Self::options_path().with_file_name(horizon_client::graphics::HDR_MARKER),
             );
         }"""
-settings_new = """        let hdr_marker = Self::options_path()
+settings_legacy_new = """        let hdr_marker = Self::options_path()
             .with_file_name(horizon_client::graphics::HDR_MARKER);
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.apply_ui_settings(s, &hdr_marker);
         }"""
+settings_new = """        let hdr_marker = Self::options_path()
+            .with_file_name(horizon_client::graphics::HDR_MARKER);
+        if let Some(renderer) = self.renderer.as_mut() {
+            super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);
+        }"""
 options_source = migrate_options(
     options_source, settings_old, settings_new,
     "Game::apply_ui_settings renderer delegation",
+    legacy_new=settings_legacy_new,
 )
 
 gui_size_old = """        let size = self
@@ -395,12 +411,17 @@ calibration_old = """            r.set_hdr_calibration(picture.map(|(step, nits,
                     band,
                 }
             }));"""
-calibration_new = """            r.set_hdr_calibration(
+calibration_legacy_new = """            r.set_hdr_calibration(
+                picture.map(|(step, nits, band)| (step.number(), nits, band)),
+            );"""
+calibration_new = """            super::GameRendererBackend::set_hdr_calibration(
+                r,
                 picture.map(|(step, nits, band)| (step.number(), nits, band)),
             );"""
 options_source = migrate_options(
     options_source, calibration_old, calibration_new,
     "Game options backend-neutral HDR calibration",
+    legacy_new=calibration_legacy_new,
 )
 
 for marker in (
@@ -411,9 +432,9 @@ for marker in (
 ):
     if marker in options_source:
         raise SystemExit("Game options still accesses a concrete WGPU renderer member: " + marker)
-if "renderer.apply_ui_settings(s, &hdr_marker);" not in options_source:
+if "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);" not in options_source:
     raise SystemExit("Game::apply_ui_settings is not dispatched through GameRendererBackend")
-if "r.set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCalibration" in options_source or "r.screen_size()" not in options_source:
+if "super::GameRendererBackend::set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCalibration" in options_source or options_source.count("renderer.screen_size()") != 5:
     raise SystemExit("Game options HDR calibration or framebuffer queries are not backend-dispatched")
 
 old_clear = "            r.clear_sections(self.world.layout());"
