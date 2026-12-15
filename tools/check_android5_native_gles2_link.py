@@ -88,6 +88,7 @@ for marker in (
     'target != "android"',
     '.cpp(true)',
     '.file(native.join("horizon_gles2_bridge.cpp"))',
+    '"horizon_gles2_frame_v1.h",',
     'cargo:rustc-link-lib=EGL',
     'cargo:rustc-link-lib=GLESv2',
     '.file(native.join("horizon_egl_owner.cpp"))',
@@ -100,6 +101,9 @@ for marker in (
     if marker not in text:
         raise SystemExit(f"FAIL: Android native build is missing {marker}")
     print(f"PASS: {marker}")
+if 'for file in [' not in text or 'native.join(file)' not in text or '"horizon_gles2_frame_v1.h",' not in text:
+    raise SystemExit("FAIL: Frame v1 ABI header must trigger an incremental native C++ rebuild")
+print("PASS: Frame v1 ABI header participates in Cargo native rebuild tracking")
 
 cargo = (root / "crates/horizon-android/Cargo.toml").read_text(encoding="utf-8")
 if '[build-dependencies]' not in cargo or 'cc = "1.2"' not in cargo:

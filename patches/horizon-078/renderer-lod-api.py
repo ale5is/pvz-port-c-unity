@@ -64,6 +64,12 @@ if "pub trait LodStreamBackend<Mesh>" not in a:
     if a.count(anchor) != 1:
         raise SystemExit("Could not locate neutral backend API tests")
     a = a.replace(anchor, trait + anchor, 1)
+api_key_export = "pub use horizon_render_types::LodTileKey;\n"
+if api_key_export not in a:
+    api_anchor = "pub trait LodStreamBackend<Mesh> {\n"
+    if a.count(api_anchor) != 1:
+        raise SystemExit("Could not uniquely export the neutral LOD key from horizon-render-api")
+    a = a.replace(api_anchor, api_key_export + "\n" + api_anchor, 1)
 impl_marker = "impl horizon_render_api::LodStreamBackend<SectionMesh> for Renderer {"
 if impl_marker not in g:
     implementation = """
@@ -163,13 +169,13 @@ lod_block_new = """                if self.pending_lod_clear {
                     let meshes = meshes
                         .into_iter()
                         .map(|(key, mesh)| (
-                            horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level },
+                            horizon_render_api::LodTileKey { x: key.x, z: key.z, level: key.level },
                             mesh,
                         ))
                         .collect();
                     let removed = lod.removed()
                         .into_iter()
-                        .map(|key| horizon_render_types::LodTileKey { x: key.x, z: key.z, level: key.level })
+                        .map(|key| horizon_render_api::LodTileKey { x: key.x, z: key.z, level: key.level })
                         .collect();
                     let cutout = lod.take_cutout().map(|columns| columns.into_iter().collect());
                     if let Err(failure) = GameRendererBackend::queue_lods(renderer, meshes, removed, cutout) {
@@ -195,7 +201,10 @@ clear_new = """        self.pending_lod_queue = None;
         }"""
 if clear_old in m:
     m = m.replace(clear_old, clear_new, 1)
-elif "self.pending_lod_queue = None;\n        if let Some(renderer) = &mut self.renderer" not in m:
+elif not any(marker in m for marker in (
+    "self.pending_lod_queue = None;\n        if let Some(renderer) = &mut self.renderer",
+    "self.pending_lod_queue = None;\n        self.pending_lod_clear = true;\n        if let Some(renderer) = &mut self.renderer",
+)):
     raise SystemExit("Could not move pending LOD reset outside renderer-present guard")
 lod_upload_old = """horizon_client::spans::time("lod_upload", || {\n                    renderer.upload_lods(std::time::Duration::from_millis(2))\n                });"""
 lod_upload_new = """if !self.pending_lod_clear {

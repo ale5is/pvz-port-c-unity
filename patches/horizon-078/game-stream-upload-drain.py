@@ -13,7 +13,7 @@ if not game.is_file() or not game.parent.joinpath("game").is_dir():
 
 game_text = game.read_text(encoding="utf-8")
 wait_trait = "    /// Previous renderer wait used by the existing mobile upload budget.\n    /// Native backends default to zero because they have no WGPU queue wait.\n    fn upload_wait(&self) -> Duration { Duration::ZERO }\n"
-wait_trait_anchor = "    fn lod_distance_capped(&self, distance: u32) -> u32;\n"
+wait_trait_anchor = "    fn configure_hud(&mut self, atlas: &HudAtlas);\n"
 if wait_trait not in game_text:
     if game_text.count(wait_trait_anchor) != 1:
         raise SystemExit("Expected GameRendererBackend from renderer-game-object.py before upload drain")
@@ -22,7 +22,14 @@ elif game_text.count(wait_trait) != 1:
     raise SystemExit("Duplicate GameRendererBackend upload-wait contract")
 
 wait_impl = "    fn upload_wait(&self) -> Duration {\n        self.last_wait\n    }\n"
-wait_impl_anchor = "    fn lod_distance_capped(&self, distance: u32) -> u32 {\n        Renderer::lod_distance_capped(self, distance)\n    }\n}"
+wait_impl_anchor = """    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::clear_sections(self, layout);
+        Ok(())
+    }
+}"""
 if wait_impl not in game_text:
     if game_text.count(wait_impl_anchor) != 1:
         raise SystemExit("Expected the WGPU GameRendererBackend adapter from renderer-game-object.py")

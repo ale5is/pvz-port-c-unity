@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make Game's renderer swappable and preserve the complete WGPU adapter."""
+"""Install backend-neutral Game renderer operations without prematurely replacing its WGPU owner."""
 import argparse
 from pathlib import Path
 
@@ -11,7 +11,9 @@ options = root / "crates/horizon-client/src/game/options.rs"
 if not game.is_file() or not options.is_file():
     raise SystemExit("Missing Game or Game options source")
 source = game.read_text(encoding="utf-8")
+source_original = source
 options_source = options.read_text(encoding="utf-8")
+options_original = options_source
 
 def once(text, old, new, label):
     count = text.count(old)
@@ -25,17 +27,32 @@ trait_methods = """    /// Clear the previous dimension's section residency and 
         &mut self,
         layout: horizon_client_render::chunk::ColumnLayout,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
-
-    /// Apply the active backend's safe far-terrain distance limit.
-    fn lod_distance_capped(&self, distance: u32) -> u32;
-
 """
 if "fn clear_sections(\n        &mut self,\n        layout: horizon_client_render::chunk::ColumnLayout," not in source:
     source = once(source, trait_anchor, trait_anchor + "\n" + trait_methods, "GameRendererBackend section/layout contract")
 else:
-    for marker in ("fn lod_distance_capped(&self, distance: u32) -> u32;",):
-        if marker not in source:
-            raise SystemExit("GameRendererBackend section/layout contract is only partially installed")
+    duplicate_lod_method = """    /// Apply the active backend's safe far-terrain distance limit.
+    fn lod_distance_capped(&self, distance: u32) -> u32;
+"""
+    if duplicate_lod_method in source:
+        source = source.replace(duplicate_lod_method, "", 1)
+
+# lod_distance_capped already belongs to RenderBackend, inherited through
+# NativeGameRenderBackend. Redeclaring it here makes method syntax ambiguous
+# for the concrete WGPU Renderer, which also has an inherent method.
+renderer_impl_start = source.find("impl GameRendererBackend for Renderer {")
+renderer_impl_end = source.find("\n}", renderer_impl_start)
+if renderer_impl_start < 0 or renderer_impl_end < 0:
+    raise SystemExit("Could not isolate WGPU GameRendererBackend adapter")
+renderer_impl = source[renderer_impl_start:renderer_impl_end]
+duplicate_impl_lod = """    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        Renderer::lod_distance_capped(self, distance)
+    }
+"""
+if duplicate_impl_lod in renderer_impl:
+    renderer_impl = renderer_impl.replace(duplicate_impl_lod, "", 1)
+    renderer_impl = renderer_impl.replace("\n\n\n    fn upload_wait(", "\n\n    fn upload_wait(", 1)
+    source = source[:renderer_impl_start] + renderer_impl + source[renderer_impl_end:]
 
 visible_trait = """    /// Block entities whose section has crossed the vanilla fade-in visibility threshold.
     fn visible_block_entities(
@@ -173,10 +190,6 @@ impl_replacement = """impl GameRendererBackend for Renderer {
         Renderer::clear_sections(self, layout);
         Ok(())
     }
-
-    fn lod_distance_capped(&self, distance: u32) -> u32 {
-        Renderer::lod_distance_capped(self, distance)
-    }
 }"""
 impl_replacement_with_upload_wait = impl_replacement[:-1] + """
 
@@ -292,18 +305,14 @@ elif impl_replacement not in source and impl_replacement_with_upload_wait not in
         Renderer::clear_sections(self, layout);
         Ok(())
     }
-
-    fn lod_distance_capped(&self, distance: u32) -> u32 {
-        Renderer::lod_distance_capped(self, distance)
-    }
 }"""
     if previous_impl in source:
         source = once(source, previous_impl, impl_replacement, "WGPU GameRendererBackend visible block-entity adapter")
     else:
         raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
 
-# The options module is part of Game's trait-object consumer surface too. Keep
-# every framebuffer query and HDR calibration update behind GameRendererBackend.
+# The options module is part of Game's backend-contract consumer surface too.
+# Keep framebuffer queries and HDR calibration behind the neutral API.
 def migrate_options(text: str, old: str, new: str, label: str, expected: int = 1) -> str:
     old_count = text.count(old)
     new_count = text.count(new)
@@ -418,8 +427,11 @@ if old_clear in source:
 if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
-# Game is now an object-safe backend owner. Loading deliberately keeps its
-# concrete WGPU fallback because its asynchronous replacement path is separate.
+# Keep Game's WGPU renderer concrete while legacy Game services still consume
+# WGPU-owned state (device, compositor, shader packs, screenshot buffers, etc.).
+# The object-safe GameRendererBackend contract and its WGPU adapter are ready,
+# but replacing this field before those consumers are migrated creates an
+# uncompilable partial abstraction. Loading keeps its separate concrete owner.
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
 if game_start < 0 or game_end < 0:
@@ -427,10 +439,10 @@ if game_start < 0 or game_end < 0:
 owner = source[game_start:game_end]
 concrete = "    renderer: Option<Renderer>,"
 boxed = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
-if concrete in owner:
-    owner = owner.replace(concrete, boxed, 1)
-elif boxed not in owner:
-    raise SystemExit("Game renderer field is neither concrete nor the expected backend trait object")
+if boxed in owner:
+    owner = once(owner, boxed, concrete, "restore concrete Game WGPU owner until service migration")
+elif owner.count(concrete) != 1:
+    raise SystemExit("Game renderer field is neither concrete WGPU nor the known premature trait object")
 source = source[:game_start] + owner + source[game_end:]
 
 loading_start = source.find("struct Loading {")
@@ -454,47 +466,49 @@ previous_none = """                &gui,
 previous_renderer_count = scope.count(previous_renderer)
 previous_none_count = scope.count(previous_none)
 if (previous_renderer_count, previous_none_count) == (1, 0):
-    scope = once(scope, previous_renderer, previous_none, "WGPU renderer recreation without concrete Game field access")
-elif (previous_renderer_count, previous_none_count) != (0, 1):
+    pass
+elif (previous_renderer_count, previous_none_count) == (0, 1):
+    scope = once(scope, previous_none, previous_renderer, "restore concrete WGPU renderer reuse during Game recreation")
+else:
     raise SystemExit(
-        "Game renderer recreation is neither pristine nor fully backend-neutral: "
+        "Game renderer recreation is neither pristine nor the known temporary no-reuse form: "
         f"previous_renderer={previous_renderer_count}, previous_none={previous_none_count}"
     )
 old_statement = "self.renderer = Some(r);"
 old_match = "Ok(r) => self.renderer = Some(r),"
 boxed_statement = "self.renderer = Some(Box::new(r));"
 boxed_match = "Ok(r) => self.renderer = Some(Box::new(r)),"
-old_statements = scope.count(old_statement)
-old_matches = scope.count(old_match)
+plain_statements = scope.count(old_statement)
+plain_matches = scope.count(old_match)
 boxed_statements = scope.count(boxed_statement)
 boxed_matches = scope.count(boxed_match)
-if old_statements or old_matches:
-    if (old_statements, old_matches, boxed_statements, boxed_matches) != (2, 0, 0, 0):
-        raise SystemExit(
-            "Pinned Horizon Game renderer construction inventory changed: "
-            f"statements={old_statements}, match_arms={old_matches}, "
-            f"boxed_statements={boxed_statements}, boxed_match_arms={boxed_matches}"
-        )
-    scope = scope.replace(old_statement, boxed_statement)
-    scope = scope.replace(old_match, boxed_match)
-elif (boxed_statements, boxed_matches) != (2, 0):
-    raise SystemExit("Game renderer construction is neither pristine nor fully boxed")
+if (plain_statements, plain_matches, boxed_statements, boxed_matches) == (2, 0, 0, 0):
+    pass
+elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 0, 2, 0):
+    scope = scope.replace(boxed_statement, old_statement)
+elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 2, 0, 0):
+    scope = scope.replace(boxed_match, old_match)
+else:
+    raise SystemExit(
+        "Pinned Horizon Game renderer construction inventory changed: "
+        f"plain_statements={plain_statements}, plain_match_arms={plain_matches}, "
+        f"boxed_statements={boxed_statements}, boxed_match_arms={boxed_matches}"
+    )
 source = source[:game_impl] + scope + source[next_impl:]
-if scope.count("self.renderer = Some(Box::new(r));") != 2 or "self.renderer = Some(r);" in scope:
-    raise SystemExit("The pinned Game WGPU renderer construction must be boxed exactly twice")
+if scope.count("self.renderer = Some(r);") + scope.count("Ok(r) => self.renderer = Some(r),") != 2:
+    raise SystemExit("The pinned Game WGPU renderer construction must remain concrete at both sites")
 
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
-if handoff in source:
-    source = once(source, handoff, boxed_handoff, "Loading-to-Game WGPU fallback handoff")
-elif source.count(boxed_handoff) != 1:
-    raise SystemExit("Loading-to-Game WGPU fallback handoff is neither pristine nor boxed")
+if boxed_handoff in source:
+    source = once(source, boxed_handoff, handoff, "restore concrete WGPU Loading-to-Game fallback handoff")
+elif source.count(handoff) != 1:
+    raise SystemExit("Loading-to-Game WGPU fallback handoff is neither pristine nor the known boxed form")
 
 for marker in (
-    boxed,
+    concrete,
     "impl GameRendererBackend for Renderer",
     "fn clear_sections(",
-    "fn lod_distance_capped(&self, distance: u32) -> u32",
     "fn screen_size(&self) -> [u32; 2]",
     "fn camera_frustum(",
     "fn display_changed(&mut self) -> bool",
@@ -521,8 +535,8 @@ for marker in (
     "Renderer::has_cached_menu_blur(self, radius)",
     "Renderer::set_detailed_gpu_timing(self, enabled)",
     "GameRendererBackend::clear_sections(r, self.world.layout())",
-    "self.renderer = Some(Box::new(r));",
-    boxed_handoff,
+    "self.renderer = Some(r);",
+    handoff,
     "renderer: Option<Renderer>,",
 ):
     if marker not in source:
@@ -535,6 +549,8 @@ if "r.clear_sections(self.world.layout())" in source:
 if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") != 3:
     raise SystemExit("World/dimension section-clear failures must propagate; stale previous-dimension meshes must never be rendered")
 
-game.write_text(source, encoding="utf-8")
-options.write_text(options_source, encoding="utf-8")
-print("Game now owns an object-safe renderer slot; the WGPU adapter is retained and the GLES2 Runtime adapter is installed by the later backend patcher.")
+if source != source_original:
+    game.write_text(source, encoding="utf-8")
+if options_source != options_original:
+    options.write_text(options_source, encoding="utf-8")
+print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")

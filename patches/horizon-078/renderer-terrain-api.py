@@ -164,7 +164,7 @@ burst_new = """let upload_result = horizon_client::spans::time("upload", || {
                 }"""
 if burst_old in game_text:
     game_text = game_text.replace(burst_old, burst_new, 1)
-elif burst_new not in game_text:
+elif burst_new not in game_text and "stream_upload::drain(" not in game_text:
     raise SystemExit("Could not adapt immediate Game terrain upload burst")
 
 pending_old = """                let upload_started = Instant::now();
@@ -179,7 +179,8 @@ pending_new = """                let upload_started = Instant::now();
 if pending_old in game_text:
     game_text = game_text.replace(pending_old, pending_new, 1)
 elif pending_new not in game_text:
-    raise SystemExit("Could not locate Game pending terrain upload loop")
+    if "stream_upload::drain(" not in game_text:
+        raise SystemExit("Could not locate Game pending terrain upload loop")
 
 pending_upload_old = """                        let (key, mesh) = pending.pop().expect("checked above");
                         renderer.upload(key, &mesh);
@@ -199,7 +200,8 @@ pending_upload_new = """                        let (key, mesh) = pending.pop().
 if pending_upload_old in game_text:
     game_text = game_text.replace(pending_upload_old, pending_upload_new, 1)
 elif pending_upload_new not in game_text:
-    raise SystemExit("Could not adapt budgeted Game terrain upload")
+    if "stream_upload::drain(" not in game_text:
+        raise SystemExit("Could not adapt budgeted Game terrain upload")
 
 spent_old = """                });
                 self.streaming.free(spent);
@@ -224,7 +226,8 @@ spent_new = """                });
 if spent_old in game_text:
     game_text = game_text.replace(spent_old, spent_new, 1)
 elif spent_new not in game_text:
-    raise SystemExit("Could not adapt Game terrain eviction/error handling")
+    if "stream_upload::drain(" not in game_text:
+        raise SystemExit("Could not adapt Game terrain eviction/error handling")
 
 occlusion_old = """horizon_client::spans::time("occlusion", || {
                 renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)

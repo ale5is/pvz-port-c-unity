@@ -27,7 +27,6 @@
     "gles2-native-build.py",
     "gles2-outline-debug-check.py",
     "test_gles2_outline_debug.py",
-    "gles2-frame-v1-hud-check.py",
     "gles2-probe-bootstrap.py",
     "gles2-terrain-adapter.py",
     "renderer-hud-boundary.py",
@@ -47,6 +46,7 @@
     "renderer-game-dispatch.py",
     "renderer-game-lifecycle.py",
     "renderer-loading-gles2.py",
+    "gles2-frame-v1-hud-check.py",
     "renderer-game-object.py",
     "game-stream-upload-drain.py",
     "gles2-sky-background.py",
@@ -74,9 +74,11 @@
       "status": "active-diagnostic-workflow",
       "depends_on": [
         "gles2-native-build.py",
-        "renderer-frame-v1-abi.py"
+        "renderer-frame-v1-abi.py",
+        "gles2-hud-adapter.py",
+        "renderer-loading-gles2.py"
       ],
-      "reason": "Checks the live HUD field-35 source boundary."
+      "reason": "Binds Frame v1 field 35 after Loading installs the final Runtime frame transaction, uploads shared atlas patches before world/weather/entity sampling and framebuffer clear, and submits the rebound HUD batch only after the world passes."
     },
     {
       "file": "gles2-hud-adapter.py",
@@ -315,7 +317,7 @@
         "renderer-native-game-backend.py",
         "renderer-loading-gles2.py"
       ],
-      "reason": "Makes Game's backend slot object-safe while preserving the WGPU adapter's full settings, HDR calibration and borrowed-Frame behavior; migrates Game options framebuffer/settings access and routes dimension clears through the trait. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
+      "reason": "Installs the object-safe backend contract and WGPU adapter, migrates Game options framebuffer/settings access and routes dimension clears through the trait, but deliberately retains Game's concrete WGPU owner while legacy device/compositor/shader-pack/screenshot/split-screen consumers remain. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
     },
     {
       "file": "gles2-sky-background.py",

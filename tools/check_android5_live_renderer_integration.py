@@ -24,6 +24,7 @@ def read_repo(relative: str) -> str:
 
 blockers = []
 game = read("crates/horizon-client/src/game.rs")
+render_api = read("crates/horizon-render-api/src/lib.rs")
 native_game_backend_source = read("crates/horizon-client/src/android/gles2_game_backend.rs")
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
@@ -33,6 +34,8 @@ validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event
 diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
 armv7_build_command = "cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio"
+game_host_compile_step = "Compile the Game WGPU consumer boundary and run section-upload tests"
+game_host_compile_command = "cargo test -p horizon-client --bin horizon-client game::stream_upload::tests"
 if diagnostic_workflow.count(validation_job_condition) != 1:
     blockers.append("Android 5 API-22 source integration must run on pushes or explicit workflow_dispatch validation")
 if "VALIDATION_MODE: static-only" not in diagnostic_workflow:
@@ -51,6 +54,11 @@ live_gate_at = diagnostic_workflow.find("tools/check_android5_live_renderer_inte
 armv7_build_at = diagnostic_workflow.find("Build the ARMv7 API-22 Android native library (no APK)")
 if live_gate_at < 0 or armv7_build_at < 0 or armv7_build_at < live_gate_at:
     blockers.append("ARMv7 compilation must occur only after the complete static live-renderer gate")
+game_host_compile_at = diagnostic_workflow.find(game_host_compile_step)
+game_host_compile_command_at = diagnostic_workflow.find(game_host_compile_command)
+if (game_host_compile_at < live_gate_at or game_host_compile_command_at < game_host_compile_at
+        or game_host_compile_at > armv7_build_at or game_host_compile_command_at > armv7_build_at):
+    blockers.append("The complete Game WGPU consumer boundary must compile after all Game adapter patchers and the live gate, before ARMv7 cross-compilation")
 if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
     blockers.append("The source-validation workflow must not build or package an APK")
 diagnostic_steps = (
@@ -1869,7 +1877,7 @@ for marker in (
 
 if "hud_ready: bool" not in native_build or "if !self.hud_ready" not in native_build:
     blockers.append("Native GLES2 runtime must require a successfully drawn HUD for every presentation")
-present_start = native_build.find("pub(crate) fn present(")
+present_start = native_build.find("    pub(crate) fn present(&mut self, generation: WindowGeneration) -> Result<(), String> {")
 present_end = native_build.find("/// Draw the currently supported terrain", present_start)
 if present_start < 0 or present_end < 0:
     blockers.append("Cannot isolate native GLES2 presentation state machine")
@@ -1962,14 +1970,26 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_struct:
-        blockers.append("Game must own the object-safe backend slot while the GLES2 Frame graph is still incomplete")
-    if "renderer: Option<Renderer>" in game_struct or "GameBackendHandle<" in game_struct:
-        blockers.append("Game renderer still uses an obsolete concrete or generic backend handle")
+    if "renderer: Option<Renderer>" not in game_struct:
+        blockers.append("Game must retain its concrete WGPU owner until all WGPU-only Game service consumers are migrated")
+    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_struct or "GameBackendHandle<" in game_struct:
+        blockers.append("Game renderer was prematurely replaced by an object handle while direct WGPU service consumers remain")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
-if "self.renderer = Some(Box::new(r));" not in game or "game.renderer = Some(Box::new(renderer));" not in game:
-    blockers.append("Game renderer construction/handoff does not preserve the concrete WGPU fallback")
+game_backend_trait_start = game.find("trait GameRendererBackend:")
+game_backend_trait_end = game.find("\n}\n", game_backend_trait_start)
+game_backend_trait = game[game_backend_trait_start:game_backend_trait_end] if game_backend_trait_start >= 0 and game_backend_trait_end > game_backend_trait_start else ""
+if "fn lod_distance_capped(&self, distance: u32) -> u32;" in game_backend_trait:
+    blockers.append("GameRendererBackend must inherit LOD distance policy from RenderBackend instead of redeclaring it")
+if "fn lod_distance_capped(&self, distance: u32) -> u32" not in render_api:
+    blockers.append("Base RenderBackend contract is missing its LOD distance policy")
+if "fn lod_distance_capped(&self, distance: u32)" in native_game_backend_source:
+    blockers.append("Native GLES2 Game backend must inherit the base LOD policy rather than implement a duplicate subtrait method")
+game_app_impl = game.find("impl ApplicationHandler for Game<'_>")
+game_next_impl = game.find("\nimpl ApplicationHandler for ", game_app_impl + 1)
+game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
+if game_app_source.count("self.renderer = Some(r);") != 2 or "game.renderer = Some(renderer);" not in game:
+    blockers.append("Game WGPU renderer construction/handoff must remain concrete until all direct consumers are migrated")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -2146,10 +2166,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2):
-    blockers.append("Game does not retain the object-safe GameRendererBackend owner slot")
-if "game.renderer = Some(Box::new(renderer));" not in game:
-    blockers.append("The WGPU fallback is not transferred through the Game backend object slot")
+elif "renderer: Option<Renderer>" not in game_owner.group(2):
+    blockers.append("Game must retain its concrete WGPU renderer while direct service consumers remain")
+if "game.renderer = Some(renderer);" not in game:
+    blockers.append("The concrete WGPU fallback handoff is missing")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
@@ -2655,7 +2675,7 @@ else:
     finish_code = game_code[finish_start:finish_end]
     handoff_guard = finish_code.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
     consume_options = finish_code.find("self.options.take()")
-    renderer_handoff = finish_code.find("game.renderer = Some(Box::new(renderer));")
+    renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
     if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
         blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
 

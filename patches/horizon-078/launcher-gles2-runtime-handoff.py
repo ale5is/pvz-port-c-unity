@@ -12,6 +12,9 @@ game_path = root / "crates/horizon-client/src/game.rs"
 launcher = launcher_path.read_text(encoding="utf-8")
 launch = launch_path.read_text(encoding="utf-8")
 game = game_path.read_text(encoding="utf-8")
+launcher_original = launcher
+launch_original = launch
+game_original = game
 
 
 def once(source: str, old: str, new: str, label: str) -> str:
@@ -147,7 +150,10 @@ for marker, source, label in (
     if marker not in source:
         raise SystemExit(f"Runtime handoff postcondition missing ({label}): {marker}")
 
-launcher_path.write_text(launcher, encoding="utf-8")
-launch_path.write_text(launch, encoding="utf-8")
-game_path.write_text(game, encoding="utf-8")
+if launcher != launcher_original:
+    launcher_path.write_text(launcher, encoding="utf-8")
+if launch != launch_original:
+    launch_path.write_text(launch, encoding="utf-8")
+if game != game_original:
+    game_path.write_text(game, encoding="utf-8")
 print("Installed single-owner Launcher -> Loading EGL Runtime transfer; Loading -> Game remains fail-closed.")

@@ -39,10 +39,10 @@ entry = read("crates/horizon-client/src/android_main.rs")
 
 require(
     entry,
-    "Android entry point owns one winit launcher event loop",
+    "Android diagnostic entry point owns one winit GLES2 probe event loop",
     (
-        "launcher::Launcher::new(home.clone())",
-        "events.run_app(&mut launcher)",
+        "let mut probe = gles2_probe::Probe::default();",
+        ".and_then(|events| events.run_app(&mut probe).map_err(Into::into))",
     ),
 )
 require_order(
@@ -56,17 +56,40 @@ require_order(
 )
 require(
     launcher,
-    "Launcher resume recreates the existing surface before resizing",
+    "Launcher resume reattaches the existing GLES2 Runtime before using the WGPU fallback",
     (
-        "renderer.recreate_surface()?",
+        "if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)",
+        "renderer.resume(generation, window).map_err(std::io::Error::other)?;",
+        "if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window)",
+        "horizon_render_api::RenderBackend::recreate_surface(renderer)?;",
         "let size = window.inner_size();",
-        "renderer.resize(size.width, size.height);",
+        "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
     ),
 )
 require(
     launcher,
-    "Launcher suspension stops its renderer surface",
-    ("renderer.suspend_surface();",),
+    "Launcher suspension detaches the GLES2 Runtime and suspends the WGPU fallback",
+    (
+        "if let Some(renderer) = &mut self.gles2",
+        "renderer.suspend(generation)",
+        "horizon_render_api::RenderBackend::suspend_surface(renderer);",
+    ),
+)
+require(
+    game,
+    "Loading resume reattaches its existing GLES2 Runtime",
+    (
+        "if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)",
+        "let result = renderer.resume(generation, window);",
+    ),
+)
+require(
+    game,
+    "Loading suspension detaches its existing GLES2 Runtime",
+    (
+        "if let Some(renderer) = &mut loading.gles2",
+        "renderer.suspend(generation)",
+    ),
 )
 require(
     game,
@@ -75,7 +98,7 @@ require(
         "self.surface_lost = true;",
         "self.android_release_touch_keys(true);",
         "self.sync_server_pause();",
-        "renderer.suspend_surface();",
+        "horizon_render_api::RenderBackend::suspend_surface(renderer);",
     ),
 )
 require(
@@ -84,8 +107,8 @@ require(
     (
         "self.surface_lost = false;",
         "crate::display::prepare(window)",
-        "renderer.recreate_surface()",
-        "renderer.resize(size.width, size.height);",
+        "horizon_render_api::RenderBackend::recreate_surface(renderer)",
+        "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
         "self.previous = Instant::now();",
     ),
 )

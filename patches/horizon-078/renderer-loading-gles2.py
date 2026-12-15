@@ -9,6 +9,7 @@ root = parser.parse_args().source.resolve()
 game = root / "crates/horizon-client/src/game.rs"
 main = root / "crates/horizon-client/src/android_main.rs"
 source = game.read_text(encoding="utf-8")
+source_original = source
 main_source = main.read_text(encoding="utf-8")
 
 def once(text, old, new, label):
@@ -312,14 +313,14 @@ for marker in (
     if marker not in source:
         raise SystemExit(f"Postcondition missing: {marker}")
 
-# Game owns a backend-neutral object. WGPU remains the desktop/fallback
-# implementation; the GLES2 Runtime adapter is installed by the later backend
-# patcher, while the live Game handoff stays guarded until the Frame graph lands.
+# Game frame/terrain operations use a backend-neutral contract. The concrete
+# WGPU owner remains in Game while legacy services are migrated; the GLES2
+# Runtime adapter is installed separately, and live world handoff stays guarded.
 game_backend = """/// A failed native LOD queue operation retains every operation not yet accepted.
 struct GameLodQueueFailure {
     error: horizon_render_api::RenderBackendError,
-    meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
-    removed: Vec<horizon_render_types::LodTileKey>,
+    meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+    removed: Vec<horizon_render_api::LodTileKey>,
     cutout: Option<Vec<(i32, i32)>>,
 }
 
@@ -464,8 +465,8 @@ trait GameRendererBackend:
 
     fn queue_lods(
         &mut self,
-        meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
-        removed: Vec<horizon_render_types::LodTileKey>,
+        meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_api::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
     ) -> std::result::Result<(), GameLodQueueFailure> {
         let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
@@ -582,11 +583,11 @@ game_owner = source[game_owner_start:game_owner_end]
 if game_owner.count(game_field) == 1:
     pass
 elif game_owner.count(backend_field) == 1:
-    game_owner = game_owner.replace(backend_field, boxed_field, 1)
+    game_owner = game_owner.replace(backend_field, game_field, 1)
 elif game_owner.count(boxed_field) == 1:
-    pass
+    game_owner = game_owner.replace(boxed_field, game_field, 1)
 else:
-    raise SystemExit("Game renderer field is not the concrete WGPU fallback or a known backend wrapper")
+    raise SystemExit("Game renderer field is not the concrete WGPU fallback or a recognized legacy backend wrapper")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
 loading_end = source.find("\n}", loading_start)
@@ -602,19 +603,19 @@ boxed_assignment = "self.renderer = Some(Box::new(r));"
 plain_assignment = "self.renderer = Some(r);"
 boxed_assignments = game_scope.count(boxed_assignment)
 plain_assignments = game_scope.count(plain_assignment)
-if boxed_assignments + plain_assignments != 2:
+if (boxed_assignments, plain_assignments) == (2, 0):
+    game_scope = game_scope.replace(boxed_assignment, plain_assignment)
+elif (boxed_assignments, plain_assignments) != (0, 2):
     raise SystemExit(
         "Pinned Horizon Game renderer construction inventory changed: "
         f"boxed={boxed_assignments}, plain={plain_assignments}"
     )
-if game_scope.count(boxed_assignment) + game_scope.count(plain_assignment) != 2:
-    raise SystemExit("Game must retain both WGPU renderer construction sites in concrete or boxed form")
 source = source[:game_impl] + game_scope + source[next_app_impl:]
 
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
 plain_handoff = "game.renderer = Some(renderer);"
 if boxed_handoff in source:
-    pass
+    source = source.replace(boxed_handoff, plain_handoff, 1)
 elif source.count(plain_handoff) != 1:
     raise SystemExit("Loading::finish Game renderer assignment is missing")
 
@@ -650,5 +651,6 @@ if source.count(boxed_assignment) + source.count(plain_assignment) != 2:
 if source.count(boxed_handoff) + source.count(plain_handoff) != 1:
     raise SystemExit("Loading-to-Game WGPU fallback handoff must exist exactly once")
 
-game.write_text(source, encoding="utf-8")
+if source != source_original:
+    game.write_text(source, encoding="utf-8")
 print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")

@@ -201,6 +201,7 @@ fn main() {
         "horizon_terrain_adapter.h",
         "horizon_terrain_adapter.cpp",
         "horizon_gles2_bridge.h",
+        "horizon_gles2_frame_v1.h",
         "horizon_gles2_bridge.cpp",
         "horizon_egl_owner.h",
         "horizon_egl_owner.cpp",
@@ -240,7 +241,28 @@ if build_rs.exists():
     if existing_build == upstream_build or existing_build == build_source:
         build_rs.write_text(build_source, encoding="utf-8")
     else:
-        raise SystemExit("Existing horizon-android/build.rs differs from pinned upstream; refusing to overwrite")
+        # Later native-pass patchers append their C++ translation units to this
+        # generated build script. Preserve those reviewed additions on reruns,
+        # but still repair the complete rerun-if-changed header inventory.
+        recognized = (
+            "for file in [",
+            "native.join(file)",
+            '.file(native.join("horizon_gles2_bridge.cpp"))',
+            '.file(native.join("horizon_egl_owner.cpp"))',
+            'cargo:rustc-link-lib=EGL',
+            'cargo:rustc-link-lib=GLESv2',
+        )
+        if not all(marker in existing_build for marker in recognized):
+            raise SystemExit("Existing horizon-android/build.rs differs from the recognized GLES2 build chain; refusing to overwrite")
+        header_marker = '        "horizon_gles2_frame_v1.h",\n'
+        if header_marker not in existing_build:
+            anchor = '        "horizon_gles2_bridge.h",\n'
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add Frame v1 header to the existing Cargo rerun list")
+            existing_build = existing_build.replace(anchor, anchor + header_marker, 1)
+        if existing_build.count(header_marker) != 1:
+            raise SystemExit("Frame v1 header appears more than once in Cargo rerun tracking")
+        build_rs.write_text(existing_build, encoding="utf-8")
 else:
     build_rs.write_text(build_source, encoding="utf-8")
 
@@ -2194,9 +2216,20 @@ impl Drop for Backend {
     }
 }
 '''
-if rust_module.exists() and rust_module.read_text(encoding="utf-8") != rust_source:
-    raise SystemExit("Existing gles2_native.rs differs; refusing to overwrite")
-if not rust_module.exists():
+if rust_module.exists():
+    existing_rust = rust_module.read_text(encoding="utf-8")
+    if existing_rust != rust_source:
+        recognized = (
+            "pub(crate) fn initialize(",
+            "pub(crate) fn validate_frame_v1(",
+            "fn pavo_gles2_frame_v1_read_fields(",
+            "pub(crate) fn upload_section(",
+            "pub(crate) fn present(",
+            "pub(crate) fn check_owner(",
+        )
+        if not all(marker in existing_rust for marker in recognized):
+            raise SystemExit("Existing gles2_native.rs is not the recognized generated Runtime; refusing to overwrite")
+else:
     rust_module.write_text(rust_source, encoding="utf-8")
 
 android_main = root / "crates/horizon-client/src/android_main.rs"

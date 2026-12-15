@@ -7,7 +7,7 @@ Status: **partial; Game's section-upload policy is extracted, but the native Run
 - The complete Frame v1 camera/projection decoder and canonical shared view construction are not connected to the live Game frame. The current Runtime still receives some camera/projection inputs from its caller.
 - The full vanilla pass graph is not implemented: lightning, water/underwater, complete entity and hand material parity, world border, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear.
 - The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
-- No Rust/C++ compilation, ARMv7/API-22 library build, APK packaging, or Android 5.1 Mali-450 device validation has been performed.
+- The native C++ GLES2 renderer and embedded GLSL ES 1.00 compile have passed in CI. The first full Game consumer Rust compile exposed that replacing `Game.renderer` with a trait object was premature; the patcher now retains the concrete WGPU owner until its direct service consumers are migrated. The corrected Game consumer compile and ARMv7/API-22 library build are still pending. No APK packaging or Android 5.1 Mali-450 device validation has been performed.
 - The current static checks validate generated source contracts and patcher fixtures only; they do not prove a working renderer or runtime compatibility on hardware.
 
 ## Existing abstraction is not yet an adapter for Runtime
@@ -46,15 +46,16 @@ queue-removal coalescing, byte/count preflight, stale-revision disposal, failed
 upload restoration and bounded drain progress. These are source-contract guards;
 they have not been executed as tests in this implementation pass.
 
-These are API-boundary improvements only. Game now stores a boxed,
-lifetime-generic `GameBackendHandle`; the existing WGPU renderer is coerced
-into that slot at the event-thread Loading-to-Game handoff, while Loading
-retains its concrete WGPU fallback owner. This removes the concrete WGPU type
-from Game's renderer field, but it does **not** mean that
-`gles2_egl::Runtime` implements `GameRenderBackend`, that the native frame
-pass graph exists, or that Game can yet receive a GLES2 runtime. The
-Loading-to-Game guard must remain in place until those implementations are
-real.
+These are API-boundary improvements only. Game deliberately retains its
+concrete `Option<Renderer>` owner while existing gameplay, diagnostics,
+shader-pack, screenshot, compositor, agent and split-screen consumers still
+read WGPU-owned state. The WGPU renderer implements `GameRendererBackend`, so
+the frame, HUD, settings, section and LOD operations can use the neutral
+contract without prematurely erasing those remaining concrete services. The
+GLES2 adapter is generated separately; it is not stored in Game and no
+`gles2_egl::Runtime` is handed off. The Loading-to-Game guard must remain in
+place until the service consumers, complete Frame pass graph and event-thread
+ownership transfer are real.
 
 ## Exact incompatibilities
 
@@ -251,7 +252,7 @@ The pinned `game.rs` contains a concrete dependency inventory that must be migra
 
 The exact pinned call sites include the world icon and progress-frame logic around `game.rs:14669–14864`, occlusion at `14913`, live Frame submission at `15476–15480`, LOD distance/streaming at `15939–16189`, GPU timing at `18304`, HUD setup at `20011–20018` and `20834–20868`, and Loading's WGPU renderer construction/replacement at `20660` and `20800–20868`. These locations are in the pinned upstream revision and should be used as patcher anchors, not replaced by broad text substitutions.
 
-The current `renderer-game-dispatch.py` changes the Frame submission syntax, but deliberately verifies that `Game` still owns `Option<Renderer>` because the concrete consumers above remain. The separate `renderer-game-object.py` and `renderer-loading-gles2.py` experiments are not part of the current Android diagnostic workflow's patcher sequence. Therefore the existence of `GameRendererBackend` helper methods or the boxed-owner patcher in isolation does not establish a live Runtime handoff. The current workflow ends its Game-side patching after `renderer-game-lifecycle.py`; it does not install a Runtime implementation of `GameRendererBackend`.
+The active workflow runs `renderer-game-dispatch.py`, `renderer-game-object.py`, `renderer-loading-gles2.py` and `renderer-gles2-game-backend.py`. The Game-object patcher deliberately keeps `Game.renderer` as `Option<Renderer>`: the first host compile of the boxed owner produced 185 errors because gameplay, diagnostics, shader-pack, screenshot, compositor, agent and split-screen consumers still access WGPU-owned state. The WGPU `Renderer` implements the backend contract, so the normal frame/settings/terrain calls can use the neutral methods without erasing those legacy services. `Gles2GameBackend` is generated as a separate Runtime adapter, but it is not stored in Game and no Runtime is handed off. The Loading-to-Game guard remains mandatory.
 
 The next safe change is to split the concrete consumers into narrow capability traits and keep WGPU-only implementations unchanged. In particular:
 - Loading progress frames must submit through Runtime while Loading owns EGL; the WGPU replacement worker must remain disabled whenever Runtime exists.
@@ -321,15 +322,22 @@ acceptance.
 
 ## Current workflow reconciliation (2026-12-14)
 
-The active workflow now applies `renderer-game-object.py` and
-`renderer-gles2-game-backend.py`. `Game.renderer` is an object-safe
-`Option<Box<dyn GameRendererBackend>>`; `Gles2GameBackend` implements the Game
-contract over the native Runtime, `NativeTerrainStreamBackend` and
-`NativeLodStreamBackend`. The Runtime owns the bounded generation-aware LOD
-queue, including failed-mesh return, deferred column removal and cutout-column
-retirement. `game-stream-upload-drain.py` routes Game uploads through the
-fallible backend-neutral drain and preserves the failed mesh plus untouched
-tail.
+The active workflow applies `renderer-game-object.py`,
+`renderer-loading-gles2.py` and `renderer-gles2-game-backend.py`. `Game.renderer`
+deliberately remains `Option<Renderer>` while the direct WGPU service consumers
+listed above are still present. The object-safe `GameRendererBackend` contract
+and WGPU adapter are installed, and ordinary/loading frame submission,
+settings, section clearing and LOD scheduling use the neutral contract. The
+GLES2 `Gles2GameBackend` adapter is generated over the event-thread Runtime,
+but it is not yet stored in Game or reached by the live world frame. Loading
+still retains both its concrete WGPU fallback and the separate EGL Runtime;
+the world handoff guard remains in place.
+
+The Runtime owns the bounded generation-aware LOD queue, including failed-mesh
+return, deferred column removal and cutout-column retirement. The
+`game-stream-upload-drain.py` helper preserves the failed mesh plus untouched
+tail. The current live upload dispatch still targets the WGPU adapter until
+the Game owner and its remaining services are migrated.
 
 The Runtime's Frame v1 transaction now connects sky/background, stars,
 celestial, weather, compact clouds, outline/debug, terrain, the supported
@@ -341,14 +349,16 @@ workflow includes a range/batch arithmetic test and Rust geometry-equivalence
 tests in the generated renderer source.
 
 The live static integration gate and the Game/stream/LOD checkers pass on the
-generated API-22 source tree. These are source-contract results; the Rust
-ARMv7/API22 cross-compile and native C++/GLSL build have not been run in this
-continuation. No APK or device gameplay validation has run.
+generated API-22 source tree. The native C++/GLSL compile has passed. The first
+host Game consumer compile found 185 errors from the premature boxed Game
+owner; the patcher has since been corrected to preserve the concrete WGPU
+owner, and the workflow now runs a dedicated Game consumer compile before the
+ARMv7 cross-build. That corrected compile and the ARMv7/API-22 library build
+remain pending. No APK or device gameplay validation has run.
 
 `Loading::finish` remains fail-closed. The adapter is implemented but is not
 yet installed into a live Game because lightning, water/underwater, full entity
 material parity, generic particles, world border, post effects and shader-pack
 stages remain unsupported, and the world-asset transfer still needs its final
-single-owner handoff. The lifecycle checker also continues to report concrete
-WGPU fallback construction in Loading/Launcher; that fallback must remain
-isolated from the Android Game path.
+single-owner handoff. The concrete WGPU owner must remain isolated from the
+future Android Game path until those capability migrations are complete.

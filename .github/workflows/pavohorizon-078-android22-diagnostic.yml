@@ -241,9 +241,6 @@ jobs:
           python3 tools/check_android5_crumbling_pass.py
           python3 tools/test_android5_crumbling_pass.py
 
-      - name: Bind the live HUD draw stream to Frame v1 field 35
-        run: python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
-
       - name: Boot API-22 diagnostic through native EGL/GLES2
         run: |
           python3 patches/horizon-078/gles2-probe-bootstrap.py "$RUNNER_TEMP/horizon-078"
@@ -339,6 +336,7 @@ jobs:
       - name: Connect Android Loading HUD and EGL ownership
         run: |
           python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_loading_gles2_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
@@ -351,8 +349,6 @@ jobs:
           python3 tools/test_android5_game_stream_upload_patcher.py
           python3 tools/check_android5_game_stream_upload.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
-          cd "$RUNNER_TEMP/horizon-078"
-          cargo test -p horizon-client --bin horizon-client game::stream_upload::tests
 
       - name: Install and validate the vanilla GLES2 sky background pass
         run: |
@@ -403,6 +399,12 @@ jobs:
 
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Compile the Game WGPU consumer boundary and run section-upload tests
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client --bin horizon-client game::stream_upload::tests
 
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)

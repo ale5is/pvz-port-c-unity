@@ -14,11 +14,20 @@ mod game_tests;
 
 struct Renderer;
 trait GameRendererBackend {
-    fn lod_distance_capped(&self, distance: u32) -> u32;
+    fn configure_hud(&mut self, atlas: &HudAtlas);
+    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
 }
 impl GameRendererBackend for Renderer {
-    fn lod_distance_capped(&self, distance: u32) -> u32 {
-        Renderer::lod_distance_capped(self, distance)
+    fn configure_hud(&mut self, _atlas: &HudAtlas) {}
+    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::clear_sections(self, layout);
+        Ok(())
     }
 }
 
@@ -65,4 +74,4 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
     if "renderer.upload_section(key, mesh, eye_in_section)" not in game:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
 
-print("PASS: Game stream upload patcher applies after the object-safe backend contract and is idempotent.")
+print("PASS: Game stream upload patcher applies after the backend contract and is idempotent.")

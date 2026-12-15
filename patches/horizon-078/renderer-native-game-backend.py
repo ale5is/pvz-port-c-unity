@@ -121,7 +121,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         };
         horizon_render_api::LodStreamBackend::queue_lods(
             self,
-            vec![(horizon_render_types::LodTileKey { x: key.0, z: key.1, level }, mesh)],
+            vec![(horizon_render_api::LodTileKey { x: key.0, z: key.1, level }, mesh)],
             Vec::new(),
             None,
         );
@@ -138,7 +138,7 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         horizon_render_api::LodStreamBackend::queue_lods(
             self,
             Vec::new(),
-            vec![horizon_render_types::LodTileKey { x: key.0, z: key.1, level }],
+            vec![horizon_render_api::LodTileKey { x: key.0, z: key.1, level }],
             None,
         );
         Ok(())

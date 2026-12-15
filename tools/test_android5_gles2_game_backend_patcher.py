@@ -83,8 +83,12 @@ struct Runtime {
 }
 impl Runtime {
     fn window_generation(&self) -> WindowGeneration { todo!() }
-    fn upload_frame_hud(&mut self, frame_hud: &HudFrame) -> Result<(), String> {
-        self.renderer.upload_hud_patches(&frame_hud)?;
+    fn upload_frame_hud(&mut self, frame: &HudFrame, framebuffer_size: [u32; 2]) -> Result<(), String> {
+        self.renderer.draw_hud(frame, framebuffer_size)?;
+        Ok(())
+    }
+    fn render_game_frame(&mut self, generation: WindowGeneration, frame_hud: HudFrame, framebuffer_size: [u32; 2]) -> Result<(), String> {
+        self.draw_hud(generation, &frame_hud, framebuffer_size)?;
         Ok(())
     }
     pub(crate) fn active_animated_layers(&self) -> Vec<u32> {

@@ -88,6 +88,8 @@ if "frame.gamma" in runtime_adapter or "frame.fullbright" in runtime_adapter:
     raise SystemExit("Runtime frame adapter reads gamma/fullbright from nonexistent Frame fields")
 if "Send" in backend or "Sync" in backend:
     raise SystemExit("GLES2 Game backend must remain event-thread-owned without Send/Sync bounds")
+if "fn lod_distance_capped(&self, distance: u32)" in backend:
+    raise SystemExit("GLES2 Game backend must inherit LOD policy from RenderBackend, not implement a duplicate GameRendererBackend method")
 if "Android GLES2 world startup is blocked" not in game:
     raise SystemExit("Loading::finish guard was removed before the complete Frame graph is ready")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
@@ -97,7 +99,8 @@ if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::Sect
 for marker in (
     "pub(crate) fn active_animated_layers(&self) -> Vec<u32>",
     "fn window_generation(&self) -> WindowGeneration",
-    "self.renderer.upload_hud_patches(&frame_hud)?;",
+    "self.renderer.draw_hud(frame, framebuffer_size)?;",
+    "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     "chunk_fade_ms: u64,",
     "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
     "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;",
@@ -126,7 +129,7 @@ for marker in (
     "block_entities: Vec<([i32; 3], u32)>",
 ):
     if marker not in egl:
-        raise SystemExit("GLES2 Runtime does not retain active sprite animation layers: " + marker)
+        raise SystemExit("GLES2 Runtime HUD/frame path is missing: " + marker)
 native_rs = (root / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 for marker in (
     "type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;",

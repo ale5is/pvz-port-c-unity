@@ -457,10 +457,6 @@ impl GameRendererBackend for Gles2GameBackend {
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 
-    fn lod_distance_capped(&self, distance: u32) -> u32 {
-        distance
-    }
-
     fn render_game_frame(
         &mut self,
         frame: &horizon_client_render::frame::Frame<'_>,
@@ -615,8 +611,8 @@ impl horizon_render_api::LodStreamBackend<horizon_client::mesher::SectionMesh>
 
     fn queue_lods(
         &mut self,
-        meshes: Vec<(horizon_render_types::LodTileKey, horizon_client::mesher::SectionMesh)>,
-        removed: Vec<horizon_render_types::LodTileKey>,
+        meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_api::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
     ) {
         if let Err(failure) = self.queue_native_lods(meshes, removed, cutout) {
