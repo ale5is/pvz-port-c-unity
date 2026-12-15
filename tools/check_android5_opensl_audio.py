@@ -82,8 +82,12 @@ def validate_installed_source(root: Path) -> None:
         "Enqueue", "SL_PLAYSTATE_PLAYING", "SL_PLAYSTATE_STOPPED", "Clear",
         "RegisterCallback(s->queue, nullptr, nullptr)", "pavo_opensl_destroy",
         "failed.store(true, std::memory_order_release)",
+        "const SLInterfaceID ids[] = { SL_IID_ENGINE };",
+        "const SLInterfaceID player_ids[] = { SL_IID_ANDROIDSIMPLEBUFFERQUEUE };",
     ):
         require(marker in cpp, f"patched source root OpenSL implementation omits {marker}")
+    require("const SLuint32 ids[]" not in cpp and "const SLuint32 player_ids[]" not in cpp,
+            "OpenSL interface identifier arrays must use SLInterfaceID pointer types, not SLuint32")
     require("std::atomic<bool> failed{false}" in cpp and "pavo_opensl_is_healthy" in cpp
             and "failed.load(std::memory_order_acquire)" in cpp,
             "patched source root OpenSL queue failure is not observable")

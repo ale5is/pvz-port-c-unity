@@ -258,7 +258,7 @@ extern "C" void *pavo_opensl_create(void *user, Render render) {
     auto *s = new (std::nothrow) PavoOpenSl{};
     if (!s) return nullptr;
     s->user = user; s->render = render;
-    const SLuint32 ids[] = { SL_IID_ENGINE };
+    const SLInterfaceID ids[] = { SL_IID_ENGINE };
     const SLboolean required[] = { SL_BOOLEAN_TRUE };
     if (slCreateEngine(&s->engine_object, 0, nullptr, 1, ids, required) != SL_RESULT_SUCCESS) { destroy(s); return nullptr; }
     if ((*s->engine_object)->Realize(s->engine_object, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS ||
@@ -272,7 +272,7 @@ extern "C" void *pavo_opensl_create(void *user, Render render) {
     SLDataSource source = { &locator, &format };
     SLDataLocator_OutputMix sink_locator = { SL_DATALOCATOR_OUTPUTMIX, s->mix_object };
     SLDataSink sink = { &sink_locator, nullptr };
-    const SLuint32 player_ids[] = { SL_IID_ANDROIDSIMPLEBUFFERQUEUE };
+    const SLInterfaceID player_ids[] = { SL_IID_ANDROIDSIMPLEBUFFERQUEUE };
     const SLboolean player_required[] = { SL_BOOLEAN_TRUE };
     if ((*s->engine)->CreateAudioPlayer(s->engine, &s->player_object, &source, &sink, 1, player_ids, player_required) != SL_RESULT_SUCCESS ||
         (*s->player_object)->Realize(s->player_object, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS ||
