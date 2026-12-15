@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Install backend-neutral Game renderer operations and its object-safe owner slot."""
+"""Install backend-neutral Game renderer operations without prematurely replacing its WGPU owner."""
 import argparse
-import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -418,18 +417,21 @@ if "r.set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCa
     raise SystemExit("Game options HDR calibration or framebuffer queries are not backend-dispatched")
 
 old_clear = "            r.clear_sections(self.world.layout());"
-new_clear = """            GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())
+new_clear = """            GameRendererBackend::clear_sections(r, self.world.layout())
                 .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;"""
 if old_clear in source:
     count = source.count(old_clear)
     if count != 3:
         raise SystemExit(f"Expected three world/dimension section-clear call sites, found {count}")
     source = source.replace(old_clear, new_clear)
-if source.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") != 3:
+if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
-# Game owns one event-thread backend object. Loading keeps its separate concrete
-# WGPU fallback until the complete native Frame pass graph is ready to hand off.
+# Keep Game's WGPU renderer concrete while legacy Game services still consume
+# WGPU-owned state (device, compositor, shader packs, screenshot buffers, etc.).
+# The object-safe GameRendererBackend contract and its WGPU adapter are ready,
+# but replacing this field before those consumers are migrated creates an
+# uncompilable partial abstraction. Loading keeps its separate concrete owner.
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
 if game_start < 0 or game_end < 0:
@@ -437,10 +439,10 @@ if game_start < 0 or game_end < 0:
 owner = source[game_start:game_end]
 concrete = "    renderer: Option<Renderer>,"
 boxed = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
-if owner.count(concrete) == 1 and boxed not in owner:
-    owner = once(owner, concrete, boxed, "Game event-thread backend owner")
-elif owner.count(boxed) != 1 or concrete in owner:
-    raise SystemExit("Game renderer field is neither the concrete input nor one object-safe backend slot")
+if boxed in owner:
+    owner = once(owner, boxed, concrete, "restore concrete Game WGPU owner until service migration")
+elif owner.count(concrete) != 1:
+    raise SystemExit("Game renderer field is neither concrete WGPU nor the known premature trait object")
 source = source[:game_start] + owner + source[game_end:]
 
 loading_start = source.find("struct Loading {")
@@ -451,7 +453,7 @@ if loading_start < 0 or loading_end < 0 or concrete not in source[loading_start:
 renderer_for_start = source.find("fn renderer_for(")
 renderer_for_end = source.find("\n    fn apply_settings(", renderer_for_start)
 if renderer_for_start < 0 or renderer_for_end < 0:
-    raise SystemExit("Could not isolate Game::renderer_for WGPU reuse boundary")
+    raise SystemExit("Could not isolate Game::renderer_for concrete WGPU reuse")
 renderer_for = source[renderer_for_start:renderer_for_end]
 renderer_previous = """            gui,
             self.renderer.as_ref(),
@@ -463,14 +465,41 @@ renderer_none = """            gui,
             rendering_api(&self.settings),"""
 renderer_previous_count = renderer_for.count(renderer_previous)
 renderer_none_count = renderer_for.count(renderer_none)
-if (renderer_previous_count, renderer_none_count) == (1, 0):
-    renderer_for = once(renderer_for, renderer_previous, renderer_none, "keep Game renderer recreation behind the backend object boundary")
-elif (renderer_previous_count, renderer_none_count) != (0, 1):
+if (renderer_previous_count, renderer_none_count) == (0, 1):
+    renderer_for = once(renderer_for, renderer_none, renderer_previous, "restore concrete WGPU renderer reuse")
+elif (renderer_previous_count, renderer_none_count) != (1, 0):
     raise SystemExit(
-        "Game::renderer_for must stop reaching through the backend object for a concrete WGPU renderer: "
-        f"previous_renderer={renderer_previous_count}, previous_none={renderer_none_count}"
+        "Game::renderer_for must preserve the concrete previous WGPU renderer: "
+        f"previous={renderer_previous_count}, none={renderer_none_count}"
     )
 source = source[:renderer_for_start] + renderer_for + source[renderer_for_end:]
+
+finish_start = source.find("fn finish(&mut self, loaded: Loaded)")
+finish_end = source.find("\n/// The application:", finish_start)
+if finish_start < 0 or finish_end < 0:
+    raise SystemExit("Could not isolate Loading::finish concrete WGPU renderer reuse")
+finish_scope = source[finish_start:finish_end]
+previous_renderer = """                &gui,
+                self.renderer.as_ref(),
+                loaded.renderer_cpu,
+                rendering_api(&self.settings),"""
+previous_none = """                &gui,
+                None,
+                loaded.renderer_cpu,
+                rendering_api(&self.settings),"""
+previous_renderer_count = finish_scope.count(previous_renderer)
+previous_none_count = finish_scope.count(previous_none)
+if (previous_renderer_count, previous_none_count) == (1, 0):
+    pass
+elif (previous_renderer_count, previous_none_count) == (0, 1):
+    finish_scope = once(finish_scope, previous_none, previous_renderer, "restore concrete WGPU renderer reuse in Loading::finish")
+else:
+    raise SystemExit(
+        "Loading::finish renderer recreation is neither pristine nor the known temporary no-reuse form: "
+        f"previous_renderer={previous_renderer_count}, previous_none={previous_none_count}"
+    )
+source = source[:finish_start] + finish_scope + source[finish_end:]
+
 game_impl = source.find("impl ApplicationHandler for Game<'_>")
 next_impl = source.find("\nstruct Loading {", game_impl + 1)
 if game_impl < 0 or next_impl < 0:
@@ -484,89 +513,41 @@ plain_statements = scope.count(old_statement)
 plain_matches = scope.count(old_match)
 boxed_statements = scope.count(boxed_statement)
 boxed_matches = scope.count(boxed_match)
-if (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 0, 1, 0):
+if (plain_statements, plain_matches, boxed_statements, boxed_matches) == (1, 0, 0, 0):
     pass
-elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (1, 0, 0, 0):
-    scope = once(scope, old_statement, boxed_statement, "Game WGPU fallback object construction")
+elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 0, 1, 0):
+    scope = once(scope, boxed_statement, old_statement, "restore concrete Game renderer construction")
 elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 1, 0, 0):
-    scope = once(scope, old_match, boxed_match, "Game WGPU fallback match construction")
+    pass
+elif (plain_statements, plain_matches, boxed_statements, boxed_matches) == (0, 0, 0, 1):
+    scope = once(scope, boxed_match, old_match, "restore concrete Game renderer match construction")
 else:
     raise SystemExit(
-        "Pinned Horizon Game renderer construction inventory is not the expected one boxed owner: "
+        "Pinned Horizon Game renderer construction inventory changed; expected one concrete Game owner: "
         f"plain_statements={plain_statements}, plain_match_arms={plain_matches}, "
         f"boxed_statements={boxed_statements}, boxed_match_arms={boxed_matches}"
     )
 source = source[:game_impl] + scope + source[next_impl:]
-if scope.count(boxed_statement) + scope.count(boxed_match) != 1:
-    raise SystemExit("The pinned Game ApplicationHandler must install exactly one object-safe fallback owner")
+if scope.count(old_statement) + scope.count(old_match) != 1:
+    raise SystemExit("The pinned Game ApplicationHandler must retain exactly one concrete WGPU owner assignment")
 
-# Loading remains a concrete WGPU fallback owner; it must never be boxed by the
-# Game-only assignment rewrite above.
 loading_impl_start = source.find("impl Loading {")
 loading_impl_end = source.find("\nimpl ApplicationHandler for App", loading_impl_start)
 if loading_impl_start < 0 or loading_impl_end < 0:
-    raise SystemExit("Could not isolate Loading renderer construction")
+    raise SystemExit("Could not isolate Loading's concrete renderer construction")
 loading_impl = source[loading_impl_start:loading_impl_end]
-loading_boxed = loading_impl.count(boxed_statement)
-loading_plain = loading_impl.count(old_statement)
-if (loading_boxed, loading_plain) == (1, 0):
-    loading_impl = once(loading_impl, boxed_statement, old_statement, "restore concrete Loading renderer")
-elif (loading_boxed, loading_plain) != (0, 1):
-    raise SystemExit(f"Loading renderer construction must remain concrete: boxed={loading_boxed}, plain={loading_plain}")
-source = source[:loading_impl_start] + loading_impl + source[loading_impl_end:]
-
-# UFCS does not auto-deref Box<dyn GameRendererBackend>. Pass the trait object
-# behind the Box explicitly; method-syntax calls continue to use normal autoderef.
-game_section_start = source.find("struct Game<'a> {")
-game_section_end = source.find("\nstruct Loading {", game_section_start)
-if game_section_start < 0 or game_section_end < 0:
-    raise SystemExit("Could not isolate Game code for boxed backend UFCS dispatch")
-game_section = source[game_section_start:game_section_end]
-boxed_ufcs = (
-    ("GameRendererBackend", "clear_sections", "r", "as_mut"),
-    ("GameRendererBackend", "clear_lods", "renderer", "as_mut"),
-    ("GameRendererBackend", "evict_columns", "renderer", "as_mut"),
-    ("GameRendererBackend", "queue_lods", "renderer", "as_mut"),
-    ("GameRendererBackend", "lod_detail_columns", "renderer", "as_ref"),
-    ("GameRendererBackend", "upload_lods", "renderer", "as_mut"),
-    ("RenderBackend", "metrics", "renderer", "as_ref"),
-    ("RenderBackend", "request_screenshot", "renderer", "as_mut"),
-    ("RenderBackend", "suspend_surface", "renderer", "as_mut"),
-    ("RenderBackend", "resize", "renderer", "as_mut"),
-    ("RenderBackend", "recreate_surface", "renderer", "as_mut"),
-    ("RenderBackend", "resize", "r", "as_mut"),
-    ("RenderBackend", "metrics", "r", "as_ref"),
-)
-for trait_name, method, receiver, access in boxed_ufcs:
-    pattern = re.compile(
-        rf"({re.escape(trait_name)}::{re.escape(method)}\(\s*){re.escape(receiver)}(?=\s*[,\)])"
-    )
-    game_section = pattern.subn(rf"\1{receiver}.{access}()", game_section)[0]
-source = source[:game_section_start] + game_section + source[game_section_end:]
-
-if source.count("\nimpl ApplicationHandler for Game<'_> {") != 1 or "ApplicationHaimpl ApplicationHandler" in source:
-    raise SystemExit("Game ApplicationHandler declaration was corrupted or duplicated during backend ownership patching")
-
-# Verify the Game call sites now pass the trait object behind Box to UFCS.
-game_section_start = source.find("struct Game<'a> {")
-game_section_end = source.find("\nstruct Loading {", game_section_start)
-game_section = source[game_section_start:game_section_end] if game_section_start >= 0 and game_section_end > game_section_start else ""
-for trait_name, method, receiver, _access in boxed_ufcs:
-    pattern = re.compile(
-        rf"{re.escape(trait_name)}::{re.escape(method)}\(\s*{re.escape(receiver)}(?=\s*[,\)])"
-    )
-    if pattern.search(game_section):
-        raise SystemExit(f"Game boxed backend UFCS receiver is not dereferenced: {trait_name}::{method}({receiver},")
+if loading_impl.count(old_statement) != 1 or boxed_statement in loading_impl:
+    raise SystemExit("Loading must retain exactly one concrete WGPU renderer construction")
 
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
-if source.count(handoff) == 1 and boxed_handoff not in source:
-    source = once(source, handoff, boxed_handoff, "box WGPU fallback at the Loading-to-Game backend boundary")
-elif source.count(boxed_handoff) != 1 or handoff in source:
-    raise SystemExit("Loading-to-Game WGPU fallback handoff is neither concrete input nor one boxed backend transfer")
+if boxed_handoff in source:
+    source = once(source, boxed_handoff, handoff, "restore concrete WGPU Loading-to-Game fallback handoff")
+elif source.count(handoff) != 1:
+    raise SystemExit("Loading-to-Game WGPU fallback handoff is neither pristine nor the known boxed form")
 
 for marker in (
-    boxed,
+    concrete,
     "impl GameRendererBackend for Renderer",
     "fn clear_sections(",
     "fn screen_size(&self) -> [u32; 2]",
@@ -594,15 +575,15 @@ for marker in (
     "Renderer::invalidate_menu_blur(self)",
     "Renderer::has_cached_menu_blur(self, radius)",
     "Renderer::set_detailed_gpu_timing(self, enabled)",
-    "GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())",
-    boxed_statement,
-    boxed_handoff,
+    "GameRendererBackend::clear_sections(r, self.world.layout())",
+    "self.renderer = Some(r);",
+    handoff,
     "renderer: Option<Renderer>,",
 ):
     if marker not in source:
         raise SystemExit("Game renderer object postcondition missing: " + marker)
 
-if source.count("GameRendererBackend::clear_sections(r.as_mut(), self.world.layout())") != 3:
+if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("Expected all three world/dimension clears to use GameRendererBackend")
 if "r.clear_sections(self.world.layout())" in source:
     raise SystemExit("A concrete WGPU section-clear call remains in Game")
@@ -613,4 +594,4 @@ if source != source_original:
     game.write_text(source, encoding="utf-8")
 if options_source != options_original:
     options.write_text(options_source, encoding="utf-8")
-print("Game owns the object-safe event-thread backend; WGPU remains the boxed fallback and Loading stays fail-closed until the native Frame graph is complete.")
+print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")

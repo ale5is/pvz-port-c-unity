@@ -337,7 +337,6 @@ jobs:
           python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/test_android5_game_renderer_object_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_loading_gles2_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"

@@ -376,19 +376,26 @@ requires each field and initializer exactly once. This closes a source-generatio
 and compile-blocking defect; it does not change the separate fail-closed Game
 handoff or certify an Android build.
 
-## 2026-12-15 Game renderer ownership boundary
+## 2026-12-15 premature Game object-slot attempt rejected
 
-`Game.renderer` now owns `Option<Box<dyn GameRendererBackend + 'a>>`, without a
-`Send` bound, so the future GLES2 backend can retain its `!Send`/`!Sync` EGL
-thread affinity. Both Game-side WGPU construction and the WGPU fallback handoff
-are boxed at that boundary. `Loading` deliberately keeps its separate concrete
-WGPU fallback and Android GLES2 `Runtime`; `Loading::finish` still rejects the
-native path before consuming state because the complete Horizon Frame pass graph
-and native Runtime handoff are not finished. Game's renderer recreation no
-longer reaches through the trait object for a concrete previous WGPU renderer.
-The object patcher is replay-tested for byte-idempotence, and the Game adapter,
-dispatch, event-thread ownership and static live-renderer gates now pass.
-UFCS calls through the boxed owner explicitly dereference with `as_mut()` or
-`as_ref()`; the object patcher and source checks enforce that distinction so
-Rust does not attempt to treat `Box<dyn GameRendererBackend>` itself as the
-backend trait implementation.
+The first full host compile after temporarily changing `Game.renderer` to
+`Option<Box<dyn GameRendererBackend + 'a>>` exposed 185 concrete WGPU service
+consumers outside the core `game.rs` frame/streaming paths. They include
+`game/packs.rs`, `game/split.rs`, `game/split/players.rs`,
+`game/split/windows.rs`, plus Game configuration, device, compositor, screenshot,
+agent, shader-pack and renderer-diagnostics access. The `GameRendererBackend`
+trait does not represent those WGPU-only services; forcing the object slot would
+either fail compilation or require unsafe casts/false GLES2 implementations.
+
+The object-slot attempt and its Box-specific UFCS rewrites were therefore rolled
+back. `Game.renderer` remains `Option<Renderer>`, the WGPU recreation path keeps
+its previous-renderer reuse, and the WGPU Loading fallback handoff remains
+concrete. The `Gles2GameBackend` adapter and native Runtime stay separate; the
+`Loading::finish` guard still runs before Loading state is consumed and before
+any native Runtime transfer. The event-thread audit now checks this fail-closed
+ownership state rather than requiring a premature Game trait object.
+
+The host compile also found an independent mutable-borrow defect in the
+upload-budget helper (`budget.as_mut()`); the patcher now binds that optional
+budget as `mut` and its fixture asserts the generated code. No native Game
+handoff, ARMv7/API-22 build, APK, or device gameplay validation is claimed.

@@ -73,5 +73,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         raise SystemExit("Patcher-generated Rust ownership regression test is missing")
     if "renderer.upload_section(key, mesh, eye_in_section)" not in game:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
+    if "let mut budget = (!fast_path).then(|| {" not in game:
+        raise SystemExit("UploadBudget must be mutable before the optional budget is borrowed for drain")
 
 print("PASS: Game stream upload patcher applies after the backend contract and is idempotent.")

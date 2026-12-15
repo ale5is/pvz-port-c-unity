@@ -58,7 +58,7 @@ for marker in (
     "self.streaming.free(outcome.free);",
     "if let Some(error) = outcome.error",
     "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
-    "GameRendererBackend::evict_columns(renderer.as_mut(), &pending_columns)",
+    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
     "self.pending_column_evictions.clear()", "self.pending_column_evictions.clear();\n",
     "renderer.update_occlusion([camera.x, camera.y, camera.z],",
     "renderer.section_lod_revision()",
@@ -74,7 +74,7 @@ if "self.pending_uploads.extend(uploads)" in m:
 retry_guard = """            if !self.pending_column_evictions.is_empty() {
                 let pending_columns: Vec<_> =
                     self.pending_column_evictions.iter().copied().collect();
-                if let Err(error) = GameRendererBackend::evict_columns(renderer.as_mut(), &pending_columns) {
+                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
                     log::warn!("Horizon: terrain column eviction retry deferred: {error}");
                     return;
                 }

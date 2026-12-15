@@ -580,14 +580,14 @@ game_owner_end = source.find("\n}", game_owner_start)
 if game_owner_start < 0 or game_owner_end < 0:
     raise SystemExit("Could not isolate Game renderer field before GLES2 handoff")
 game_owner = source[game_owner_start:game_owner_end]
-if game_owner.count(boxed_field) == 1:
+if game_owner.count(game_field) == 1:
     pass
-elif game_owner.count(game_field) == 1:
-    game_owner = game_owner.replace(game_field, boxed_field, 1)
 elif game_owner.count(backend_field) == 1:
-    game_owner = game_owner.replace(backend_field, boxed_field, 1)
+    game_owner = game_owner.replace(backend_field, game_field, 1)
+elif game_owner.count(boxed_field) == 1:
+    game_owner = game_owner.replace(boxed_field, game_field, 1)
 else:
-    raise SystemExit("Game renderer field is not the object-safe backend owner or a recognized migration input")
+    raise SystemExit("Game renderer field is not the concrete WGPU fallback or a recognized legacy backend wrapper")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
 loading_end = source.find("\n}", loading_start)
@@ -604,22 +604,20 @@ plain_assignment = "self.renderer = Some(r);"
 boxed_assignments = game_scope.count(boxed_assignment)
 plain_assignments = game_scope.count(plain_assignment)
 if (boxed_assignments, plain_assignments) == (1, 0):
-    pass
-elif (boxed_assignments, plain_assignments) == (0, 1):
-    game_scope = game_scope.replace(plain_assignment, boxed_assignment, 1)
-elif (boxed_assignments, plain_assignments) != (0, 0):
+    game_scope = game_scope.replace(boxed_assignment, plain_assignment, 1)
+elif (boxed_assignments, plain_assignments) != (0, 1):
     raise SystemExit(
-        "Pinned Horizon Game renderer construction inventory changed; expected one Game owner assignment: "
+        "Pinned Horizon Game renderer construction inventory changed; expected one concrete Game assignment: "
         f"boxed={boxed_assignments}, plain={plain_assignments}"
     )
 source = source[:game_impl] + game_scope + source[next_app_impl:]
 
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
 plain_handoff = "game.renderer = Some(renderer);"
-if source.count(plain_handoff) == 1 and boxed_handoff not in source:
-    source = source.replace(plain_handoff, boxed_handoff, 1)
-elif source.count(boxed_handoff) != 1 or plain_handoff in source:
-    raise SystemExit("Loading::finish must box its WGPU fallback at the Game backend boundary")
+if source.count(boxed_handoff) == 1 and plain_handoff not in source:
+    source = source.replace(boxed_handoff, plain_handoff, 1)
+elif source.count(plain_handoff) != 1 or boxed_handoff in source:
+    raise SystemExit("Loading::finish Game renderer assignment is missing")
 
 for marker in (
     "renderer: Option<Renderer>,",
@@ -646,10 +644,10 @@ for marker in (
 game_owner_start = source.find("struct Game<'a> {")
 game_owner_end = source.find("\n}", game_owner_start)
 game_owner = source[game_owner_start:game_owner_end] if game_owner_start >= 0 and game_owner_end > game_owner_start else ""
-if boxed_field not in game_owner or game_field in game_owner:
-    raise SystemExit("Game must own exactly one object-safe GameRendererBackend field")
-if game_scope.count(boxed_assignment) != 1 or plain_assignment in game_scope:
-    raise SystemExit("Game must retain exactly one boxed WGPU renderer construction site")
+if game_field not in game_owner or boxed_field in game_owner:
+    raise SystemExit("Game must retain its concrete WGPU renderer owner until all service consumers are migrated")
+if game_scope.count(plain_assignment) != 1 or boxed_assignment in game_scope:
+    raise SystemExit("Game must retain exactly one concrete WGPU renderer construction site")
 loading_impl_start = source.find("impl Loading {")
 loading_impl_end = source.find("\nimpl ApplicationHandler for App", loading_impl_start)
 if loading_impl_start < 0 or loading_impl_end < 0:
@@ -657,8 +655,8 @@ if loading_impl_start < 0 or loading_impl_end < 0:
 loading_impl = source[loading_impl_start:loading_impl_end]
 if loading_impl.count(plain_assignment) != 1 or boxed_assignment in loading_impl:
     raise SystemExit("Loading must retain exactly one concrete WGPU renderer construction")
-if source.count(boxed_handoff) != 1 or plain_handoff in source:
-    raise SystemExit("Loading-to-Game WGPU fallback handoff must be boxed exactly once")
+if source.count(plain_handoff) != 1 or boxed_handoff in source:
+    raise SystemExit("Loading-to-Game WGPU fallback handoff must remain concrete")
 
 if source != source_original:
     game.write_text(source, encoding="utf-8")

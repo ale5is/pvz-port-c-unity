@@ -67,7 +67,7 @@ if start >= 0 and end >= 0:
             let fast_path = !budgeted
                 && self.pending_uploads.is_empty()
                 && uploads.len() <= AUTO_UPLOADS_AT_ONCE;
-            let budget = (!fast_path).then(|| {
+            let mut budget = (!fast_path).then(|| {
                 let frame_dt = Duration::from_secs_f32((self.frame_ticks / 20.0).max(0.0));
                 let interactive = self.screen != Screen::Playing
                     || self.last_input.elapsed() < Duration::from_millis(120);

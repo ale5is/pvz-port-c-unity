@@ -230,7 +230,7 @@ else:
         blockers.append("Terrain eviction retry is missing from the start of the renderer streaming block")
     retry_steps = (
         "self.pending_column_evictions.iter().copied().collect()",
-    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
         "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
         "return;",
         "self.pending_column_evictions.clear()",
@@ -246,7 +246,7 @@ else:
     unload_block = terrain_stream_patcher[unload_start:unload_end]
     unload_steps = (
         "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
-    "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
         "log::warn!(\"Horizon: terrain column eviction deferred after backend error: {error}\")",
         "} else {",
         "self.pending_column_evictions.clear()",
@@ -1970,10 +1970,10 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if ("renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_struct
-            or "renderer: Option<Renderer>" in game_struct
-            or "GameBackendHandle<" in game_struct):
-        blockers.append("Game must own the object-safe GameRendererBackend slot after migrating its WGPU-only service consumers")
+    if "renderer: Option<Renderer>" not in game_struct:
+        blockers.append("Game must retain its concrete WGPU owner until all WGPU-only Game service consumers are migrated")
+    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_struct or "GameBackendHandle<" in game_struct:
+        blockers.append("Game renderer was prematurely replaced by an object handle while direct WGPU service consumers remain")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
 game_backend_trait_start = game.find("trait GameRendererBackend:")
@@ -1986,13 +1986,10 @@ if "fn lod_distance_capped(&self, distance: u32) -> u32" not in render_api:
 if "fn lod_distance_capped(&self, distance: u32)" in native_game_backend_source:
     blockers.append("Native GLES2 Game backend must inherit the base LOD policy rather than implement a duplicate subtrait method")
 game_app_impl = game.find("impl ApplicationHandler for Game<'_>")
-game_next_impl = game.find("\nstruct Loading {", game_app_impl + 1)
+game_next_impl = game.find("\nimpl ApplicationHandler for ", game_app_impl + 1)
 game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
-if (game_app_source.count("self.renderer = Some(Box::new(r));") != 1
-        or "self.renderer = Some(r);" in game_app_source
-        or "game.renderer = Some(Box::new(renderer));" not in game
-        or "game.renderer = Some(renderer);" in game):
-    blockers.append("Game renderer construction and Loading fallback handoff must install the object-safe backend slot")
+if game_app_source.count("self.renderer = Some(r);") != 2 or "game.renderer = Some(renderer);" not in game:
+    blockers.append("Game WGPU renderer construction/handoff must remain concrete until all direct consumers are migrated")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -2169,11 +2166,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif ("renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner.group(2)
-        or "renderer: Option<Renderer>" in game_owner.group(2)):
-    blockers.append("Game renderer owner is not the object-safe event-thread backend slot")
-if "game.renderer = Some(Box::new(renderer));" not in game or "game.renderer = Some(renderer);" in game:
-    blockers.append("The boxed WGPU fallback handoff into Game is missing")
+elif "renderer: Option<Renderer>" not in game_owner.group(2):
+    blockers.append("Game must retain its concrete WGPU renderer while direct service consumers remain")
+if "game.renderer = Some(renderer);" not in game:
+    blockers.append("The concrete WGPU fallback handoff is missing")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
@@ -2679,7 +2675,7 @@ else:
     finish_code = game_code[finish_start:finish_end]
     handoff_guard = finish_code.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
     consume_options = finish_code.find("self.options.take()")
-    renderer_handoff = finish_code.find("game.renderer = Some(Box::new(renderer));")
+    renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
     if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
         blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
 

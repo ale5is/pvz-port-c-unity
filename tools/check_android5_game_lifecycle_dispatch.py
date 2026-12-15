@@ -31,4 +31,4 @@ for label, (path, markers) in checks.items():
         if stale in source:
             raise SystemExit(f"FAIL: {label} still calls concrete lifecycle method {stale}")
     print(f"PASS: {label} surface lifecycle dispatches through RenderBackend.")
-print("LIMITATION: Launcher/Loading keep their concrete WGPU fallback; Game owns the object-safe GameRendererBackend slot.")
+print("LIMITATION: renderer storage and construction remain concrete wgpu types.")
