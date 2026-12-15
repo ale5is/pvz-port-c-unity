@@ -131,6 +131,14 @@ if old_layout_call in m:
 elif new_layout_call not in m:
     raise SystemExit("Could not locate the loading renderer sprite-layout compatibility query")
 
+# Drain timing samples through the shared RenderBackend API rather than the
+# concrete Renderer convenience methods installed by the HUD boundary patch.
+for owner, method in (("renderer", "take_latest_gpu_time"), ("r", "take_gpu_times")):
+    old = f"{owner}.{method}()"
+    new = f"horizon_render_api::RenderBackend::{method}({owner})"
+    if old in m:
+        m = m.replace(old, new)
+
 required_game_calls=(
     "renderer.lod_distance_capped(distance)",
     "renderer.lod_distance_capped(far_distance)",
@@ -142,8 +150,8 @@ required_game_calls=(
     "r.is_gl_backend()",
     "RenderBackend::metrics(r).last_wait_ns",
     "RenderBackend::metrics(r).last_encode_ns",
-    "r.take_latest_gpu_time()",
-    "r.take_gpu_times()",
+    "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
+    "horizon_render_api::RenderBackend::take_gpu_times(r)",
     "r.take_screenshot_result()",
     "r.wait_idle()",
     "r.is_suspended()",
@@ -152,6 +160,9 @@ required_game_calls=(
 for marker in required_game_calls:
     if marker not in m:
         raise SystemExit(f"Game did not inherit the established renderer boundary: {marker}")
+
+if any(marker in m for marker in ("renderer.take_latest_gpu_time()", "r.take_latest_gpu_time()", "renderer.take_gpu_times()", "r.take_gpu_times()")):
+    raise SystemExit("Game still calls concrete Renderer GPU sample drain methods")
 
 for pattern in (
     r"\b(?:renderer|previous|r)\.(?:device|queue|surface|spare_surface|instance|adapter|config|"

@@ -843,6 +843,9 @@ if source.count("GameRendererBackend::lod_distance_capped(renderer,") != 2:
     raise SystemExit("Both Game far-terrain distance queries must use the inherited backend capability")
 if source.count("GameRendererBackend::update_occlusion(") != 1:
     raise SystemExit("Game cave occlusion must use the generation-aware backend operation")
+if ("r.last_wait" in source or "r.last_encode" in source or "r.gpu_times" in source
+        or source.count("horizon_render_api::RenderBackend::take_gpu_times(r)") != 1):
+    raise SystemExit("Game frame timing and GPU samples must be consumed through RenderBackend metrics")
 if ("renderer.config.width" in source or "renderer.config.height" in source
         or "renderer.metrics().width" in source or "renderer.metrics().height" in source
         or "renderer.info" in source or "renderer.lod_distance_capped(" in source

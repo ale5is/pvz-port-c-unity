@@ -20,14 +20,18 @@ patchers = (
     workspace / "patches/horizon-078/renderer-game-object.py",
 )
 hud_boundary_patcher = workspace / "patches/horizon-078/renderer-hud-boundary.py"
+backend_api_patcher = workspace / "patches/horizon-078/renderer-backend-api.py"
 terrain_api_patcher = workspace / "patches/horizon-078/renderer-terrain-api.py"
 lod_api_patcher = workspace / "patches/horizon-078/renderer-lod-api.py"
 metrics_api_patcher = workspace / "patches/horizon-078/renderer-metrics-api.py"
+capabilities_api_patcher = workspace / "patches/horizon-078/renderer-capabilities-api.py"
 game_dispatch_patcher = workspace / "patches/horizon-078/renderer-game-dispatch.py"
 game_lifecycle_patcher = workspace / "patches/horizon-078/renderer-game-lifecycle.py"
 if (not game.is_file() or not options.is_file() or not remote.is_file() or not hud_boundary_patcher.is_file()
+        or not backend_api_patcher.is_file()
         or not terrain_api_patcher.is_file() or not lod_api_patcher.is_file()
-        or not metrics_api_patcher.is_file() or not game_dispatch_patcher.is_file()
+        or not metrics_api_patcher.is_file() or not capabilities_api_patcher.is_file()
+        or not game_dispatch_patcher.is_file()
         or not game_lifecycle_patcher.is_file()
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
@@ -83,7 +87,9 @@ upstream = workspace / "upstream/horizon-078"
 with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as temp:
     fixture = Path(temp)
     generated_sources = {
+        "Cargo.toml",
         "crates/horizon-client/Cargo.toml",
+        "crates/horizon-client-render/Cargo.toml",
         "crates/horizon-render-api/Cargo.toml",
         "crates/horizon-render-api/src/lib.rs",
         "crates/horizon-render-types/src/lib.rs",
@@ -161,9 +167,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
                 )
 
     run_hud_boundary_patcher()
+    run_fixture_prerequisite(backend_api_patcher)
     run_fixture_prerequisite(terrain_api_patcher)
     run_fixture_prerequisite(lod_api_patcher)
     run_fixture_prerequisite(metrics_api_patcher)
+    run_fixture_prerequisite(capabilities_api_patcher)
     run_fixture_prerequisite(game_dispatch_patcher)
     run_fixture_prerequisite(game_lifecycle_patcher)
     run_patchers()
@@ -200,6 +208,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
             or "renderer.start_occlusion(" in fixture_game
             or "renderer.update_occlusion(" in fixture_game):
         raise SystemExit("Pristine fixture retained concrete WGPU framebuffer, adapter-info or occlusion access")
+    if ("horizon_render_api::RenderBackend::metrics(r)" not in fixture_game
+            or "horizon_render_api::RenderBackend::take_gpu_times(r)" not in fixture_game
+            or "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)" not in fixture_game
+            or any(marker in fixture_game for marker in ("r.last_wait", "r.last_encode", "r.gpu_times", "renderer.take_latest_gpu_time()"))):
+        raise SystemExit("Pristine fixture retained concrete WGPU frame-timing or GPU-sample fields")
     for marker in (
         "GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)",
         "GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;",
