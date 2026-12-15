@@ -20,7 +20,7 @@ if min(game_start, game_end, loading_start, loading_end) < 0:
 game_owner = game[game_start:game_end]
 loading_owner = game[loading_start:loading_end]
 game_impl_start = game.find("impl ApplicationHandler for Game<'_>")
-game_impl_end = game.find("\nimpl ApplicationHandler for ", game_impl_start + 1)
+game_impl_end = game.find("\nstruct Loading {", game_impl_start + 1)
 game_impl = game[game_impl_start:game_impl_end] if game_impl_start >= 0 and game_impl_end > game_impl_start else ""
 
 wgpu_impl_start = game.find("impl GameRendererBackend for Renderer {")
@@ -31,7 +31,7 @@ backend_trait_end = game.find("\n}\n", backend_trait_start)
 backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_start >= 0 and backend_trait_end > backend_trait_start else ""
 
 required = {
-    "Game retains the concrete WGPU owner until its direct service consumers are migrated": "renderer: Option<Renderer>" in game_owner,
+    "Game owns the object-safe event-thread backend slot": "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_owner and "renderer: Option<Renderer>" not in game_owner,
     "Loading keeps its separate concrete WGPU fallback": "renderer: Option<Renderer>" in loading_owner,
     "Loading retains the native GLES2 Runtime until world handoff": "gles2: Option<super::gles2_egl::Runtime>" in loading_owner,
     "The Game backend interface includes section clearing": "fn clear_sections(" in game,
@@ -47,9 +47,9 @@ required = {
     "Options applies renderer settings through GameRendererBackend": "renderer.apply_ui_settings(s, &hdr_marker);" in options,
     "Options uses backend framebuffer size instead of WGPU config": "r.config.width" not in options and "r.config.height" not in options and options.count("renderer.screen_size()") == 5,
     "Options routes HDR calibration through the backend-neutral contract": "r.set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
-    "The pinned Game renderer success branches retain the concrete WGPU fallback exactly twice": game_impl.count("self.renderer = Some(r);") == 2 and "self.renderer = Some(Box::new(r));" not in game_impl,
+    "The Game ApplicationHandler installs its WGPU fallback through one boxed backend owner": game_impl.count("self.renderer = Some(Box::new(r));") == 1 and "self.renderer = Some(r);" not in game_impl,
     "The native handoff guard remains before any state consumption": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
-    "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
+    "Loading handoff boxes the WGPU fallback at the backend boundary": "game.renderer = Some(Box::new(renderer));" in game and "game.renderer = Some(renderer);" not in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
 }
@@ -75,14 +75,22 @@ if "fn lod_distance_capped(&self, distance: u32) -> u32;" in backend_trait:
     failed.append("GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
     print("FAIL: GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
 
-# Direct WGPU service consumers remain intentionally attached to the concrete
-# WGPU owner. The native Game owner must not be enabled until those consumers
-# have been migrated to explicit backend capabilities.
-if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_owner:
-    failed.append("Game prematurely replaced its concrete WGPU owner with a trait object")
-    print("FAIL: Game prematurely replaced its concrete WGPU owner with a trait object")
+# Loading remains concrete, but Game itself owns only the object-safe backend;
+# this is what allows a future !Send GLES2 Runtime to remain on the EGL thread.
+if "renderer: Option<Renderer>" in game_owner or "renderer: Option<Box<dyn GameRendererBackend + 'a>>" not in game_owner:
+    failed.append("Game renderer owner is not the object-safe event-thread backend slot")
+    print("FAIL: Game renderer owner is not the object-safe event-thread backend slot")
 else:
-    print("PASS: Game preserves concrete WGPU-only services until their capability migration is complete")
+    print("PASS: Game renderer owner is object-safe and has no concrete WGPU renderer field")
+
+renderer_for_start = game.find("fn renderer_for(")
+renderer_for_end = game.find("\n    fn apply_settings(", renderer_for_start)
+renderer_for = game[renderer_for_start:renderer_for_end] if renderer_for_start >= 0 and renderer_for_end > renderer_for_start else ""
+if "self.renderer.as_ref()" in renderer_for or "            None,\n            None,\n            rendering_api(&self.settings)," not in renderer_for:
+    failed.append("Game::renderer_for still reaches through the object slot for a concrete WGPU previous renderer")
+    print("FAIL: Game::renderer_for still reaches through the object slot for a concrete WGPU previous renderer")
+else:
+    print("PASS: Game::renderer_for creates a backend only when no current owner exists; it does not downcast to WGPU")
 
 options_settings_start = options.find("pub(super) fn apply_ui_settings(&mut self)")
 options_settings_end = options.find("\n    }", options_settings_start)
@@ -108,7 +116,7 @@ finish_end = game.find("\nenum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end >= 0 else ""
 guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
-handoff = finish.find("game.renderer = Some(renderer);")
+handoff = finish.find("game.renderer = Some(Box::new(renderer));")
 if guard < 0 or consume < 0 or handoff < 0 or guard > consume or guard > handoff:
     failed.append("Loading::finish no longer blocks before consuming state or handing off the incomplete GLES2 backend")
     print("FAIL: Loading::finish must remain fail-closed before consuming state and handoff")

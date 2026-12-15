@@ -375,3 +375,16 @@ verifies repair, then checks byte-identical replay. The LOD backend checker also
 requires each field and initializer exactly once. This closes a source-generation
 and compile-blocking defect; it does not change the separate fail-closed Game
 handoff or certify an Android build.
+
+## 2026-12-15 Game renderer ownership boundary
+
+`Game.renderer` now owns `Option<Box<dyn GameRendererBackend + 'a>>`, without a
+`Send` bound, so the future GLES2 backend can retain its `!Send`/`!Sync` EGL
+thread affinity. Both Game-side WGPU construction and the WGPU fallback handoff
+are boxed at that boundary. `Loading` deliberately keeps its separate concrete
+WGPU fallback and Android GLES2 `Runtime`; `Loading::finish` still rejects the
+native path before consuming state because the complete Horizon Frame pass graph
+and native Runtime handoff are not finished. Game's renderer recreation no
+longer reaches through the trait object for a concrete previous WGPU renderer.
+The object patcher is replay-tested for byte-idempotence, and the Game adapter,
+dispatch, event-thread ownership and static live-renderer gates now pass.
