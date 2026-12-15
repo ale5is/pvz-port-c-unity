@@ -7,6 +7,7 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_egl_lifecycle.py <horizon-source-root>")
 
 root = Path(sys.argv[1]).resolve()
+workspace = Path(__file__).resolve().parents[1]
 
 
 def read(relative: str) -> str:
@@ -36,6 +37,13 @@ def require_order(source: str, label: str, markers: tuple[str, ...]) -> None:
 game = read("crates/horizon-client/src/game.rs")
 launcher = read("crates/horizon-client/src/android/launcher.rs")
 entry = read("crates/horizon-client/src/android_main.rs")
+workflow = (workspace / ".github/workflows/pavohorizon-078-android22-diagnostic.yml").read_text(encoding="utf-8")
+
+handoff_step = workflow.find("python3 patches/horizon-078/launcher-gles2-runtime-handoff.py")
+lifecycle_check = workflow.find("python3 tools/check_android5_egl_lifecycle.py")
+if handoff_step < 0 or lifecycle_check < 0 or handoff_step >= lifecycle_check or workflow.count("python3 tools/check_android5_egl_lifecycle.py") != 1:
+    raise SystemExit("FAIL: EGL lifecycle check must run once, after Launcher-to-Loading Runtime handoff patches")
+print("PASS: workflow runs the EGL lifecycle check after native Runtime ownership patches")
 
 require(
     entry,

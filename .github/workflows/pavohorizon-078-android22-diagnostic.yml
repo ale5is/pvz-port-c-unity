@@ -209,9 +209,6 @@ jobs:
       - name: Verify Android renderer construction and call-site inventory
         run: python3 tools/check_android5_renderer_callsite_inventory.py "$RUNNER_TEMP/horizon-078"
 
-      - name: Verify Android EGL lifecycle ownership assumptions
-        run: python3 tools/check_android5_egl_lifecycle.py "$RUNNER_TEMP/horizon-078"
-
       - name: Apply limited Android 5 diagnostic patch
         run: python3 tools/android5_patch.py "$RUNNER_TEMP/horizon-078"
 
@@ -383,6 +380,9 @@ jobs:
           python3 patches/horizon-078/launcher-gles2-runtime-handoff.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_launcher_gles2_handoff.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Verify Android EGL lifecycle ownership after native Runtime integration
+        run: python3 tools/check_android5_egl_lifecycle.py "$RUNNER_TEMP/horizon-078"
 
       - name: Verify the fully generated native GLES2 library and Runtime adapters
         run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
