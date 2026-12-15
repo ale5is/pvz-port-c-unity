@@ -144,6 +144,11 @@ screenshot_old = """        renderer.set_screenshot_request(horizon_client::gfx:
             size: Some([64, 64]),
             scaled: false,
         });"""
+screenshot_hud_boundary_old = """        renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {
+            path,
+            size: Some([64, 64]),
+            scaled: false,
+        });"""
 screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_screenshot(
             renderer,
             path,
@@ -152,6 +157,8 @@ screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_s
         );"""
 if screenshot_old in m:
     m = m.replace(screenshot_old, screenshot_new, 1)
+elif screenshot_hud_boundary_old in m:
+    m = m.replace(screenshot_hud_boundary_old, screenshot_new, 1)
 elif screenshot_new not in m:
     raise SystemExit("Could not migrate world-icon screenshot request to RenderBackend")
 
@@ -178,7 +185,11 @@ for marker in required_game_calls:
     if marker not in m:
         raise SystemExit(f"Game did not inherit the established renderer boundary: {marker}")
 
-if any(marker in m for marker in ("renderer.take_latest_gpu_time()", "r.take_latest_gpu_time()", "renderer.take_gpu_times()", "r.take_gpu_times()", "renderer.set_screenshot_request(")):
+if any(marker in m for marker in (
+    "renderer.take_latest_gpu_time()", "r.take_latest_gpu_time()",
+    "renderer.take_gpu_times()", "r.take_gpu_times()",
+    "renderer.set_screenshot_request(", "renderer.request_screenshot(",
+)):
     raise SystemExit("Game still calls concrete Renderer GPU sample drain methods")
 
 for pattern in (

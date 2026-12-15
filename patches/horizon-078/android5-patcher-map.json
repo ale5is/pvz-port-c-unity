@@ -242,11 +242,13 @@
     },
     {
       "file": "renderer-capabilities-api.py",
-      "status": "deferred-required",
+      "status": "active-diagnostic-workflow",
       "depends_on": [
-        "renderer-backend-api.py"
+        "renderer-backend-api.py",
+        "renderer-metrics-api.py",
+        "renderer-hud-boundary.py"
       ],
-      "reason": "Required to expose explicit GLES2 capabilities and fail-closed feature selection; not in the current workflow."
+      "reason": "Exposes explicit backend capabilities/identity and routes the world-icon screenshot request through RenderBackend after the HUD boundary has normalized the WGPU request slot."
     },
     {
       "file": "renderer-debug-timing.py",

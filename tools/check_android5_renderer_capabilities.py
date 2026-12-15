@@ -30,6 +30,12 @@ for marker in ("renderer.lod_distance_capped(distance)","renderer.lod_distance_c
                "horizon_render_api::RenderBackend::take_gpu_times(r)","horizon_render_api::RenderBackend::request_screenshot(","RenderBackend::metrics(r).last_wait_ns","RenderBackend::metrics(r).last_encode_ns"):
     if marker not in game:
         raise SystemExit(f"FAIL: Game boundary missing {marker}")
+if any(marker in game for marker in (
+    "renderer.set_screenshot_request(",
+    "renderer.request_screenshot(",
+    "renderer.screenshot = Some(",
+)):
+    raise SystemExit("FAIL: Game still uses the concrete WGPU screenshot request slot")
 for marker in ("RenderBackend::metrics(renderer).drawn_sections",
                "RenderBackend::metrics(renderer).screenshot_pending",
                "RenderBackend::metrics(r).last_wait_ns",

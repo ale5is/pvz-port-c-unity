@@ -332,7 +332,9 @@ jobs:
           cargo test -p horizon-render-api
 
       - name: Route Game GPU sample and adapter capabilities through RenderBackend
-        run: python3 patches/horizon-078/renderer-capabilities-api.py "$RUNNER_TEMP/horizon-078"
+        run: |
+          python3 patches/horizon-078/renderer-capabilities-api.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_capabilities.py "$RUNNER_TEMP/horizon-078"
 
       - name: Route Game frame submission through RenderBackend
         run: |

@@ -68,7 +68,10 @@ screenshot_old = """renderer.request_screenshot(horizon_client::gfx::ScreenshotR
             scaled: false,
         });"""
 screenshot_new = """horizon_render_api::RenderBackend::request_screenshot(
-            renderer, path, Some([64, 64]), false,
+            renderer,
+            path,
+            Some([64, 64]),
+            false,
         );"""
 if screenshot_old in game_text:
     if game_text.count(screenshot_old) != 1:
