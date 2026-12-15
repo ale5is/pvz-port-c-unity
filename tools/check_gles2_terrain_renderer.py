@@ -46,6 +46,10 @@ for label, candidate, markers in [
     )),
     ("HUD item-glint texture ownership", hud_header, ("GLuint glint_texture() const { return glint_texture_; }",)),
     ("HUD armor-glint texture ownership", hud_header, ("GLuint glint_armor_texture() const { return glint_armor_texture_; }",)),
+    ("HUD run coverage header is copied and tracked by the Android build patcher", android_build_patch, (
+        '"gles2_hud_runs.h"',
+        'Could not uniquely add the HUD run header to the Cargo rerun list',
+    )),
     ("HUD armor-glint and crosshair program lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "glint_armor_width, glint_armor_height, GL_REPEAT", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "if (crosshair_program_) glDeleteProgram(crosshair_program_);", "void Gles2HudRenderer::abandon_context() noexcept", "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;")),
     ("HUD armor-glint initialization rollback and draw preflight", hud_source, (
         "if (program_ || crosshair_program_ || portal_program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_)",

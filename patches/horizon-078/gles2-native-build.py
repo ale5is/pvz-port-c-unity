@@ -20,6 +20,7 @@ for name in (
     "gles2_terrain_renderer.cpp",
     "gles2_hud_renderer.h",
     "gles2_hud_renderer.cpp",
+    "gles2_hud_runs.h",
     "gles2_weather_renderer.h",
     "gles2_weather_renderer.cpp",
     "gles2-line-renderer.h",
@@ -194,6 +195,7 @@ fn main() {
         "gles2_terrain_renderer.cpp",
         "gles2_hud_renderer.h",
         "gles2_hud_renderer.cpp",
+        "gles2_hud_runs.h",
         "gles2_weather_renderer.h",
         "gles2_weather_renderer.cpp",
         "gles2-line-renderer.h",
@@ -262,6 +264,14 @@ if build_rs.exists():
             existing_build = existing_build.replace(anchor, anchor + header_marker, 1)
         if existing_build.count(header_marker) != 1:
             raise SystemExit("Frame v1 header appears more than once in Cargo rerun tracking")
+        hud_runs_marker = '        "gles2_hud_runs.h",\n'
+        if hud_runs_marker not in existing_build:
+            anchor = '        "gles2_hud_renderer.cpp",\n'
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add the HUD run header to the Cargo rerun list")
+            existing_build = existing_build.replace(anchor, anchor + hud_runs_marker, 1)
+        if existing_build.count(hud_runs_marker) != 1:
+            raise SystemExit("HUD run header appears more than once in Cargo rerun tracking")
         build_rs.write_text(existing_build, encoding="utf-8")
 else:
     build_rs.write_text(build_source, encoding="utf-8")
@@ -3482,12 +3492,9 @@ impl Runtime {
         self.egl.present()
     }
 
-    /// Draw the currently supported terrain/entity/HUD subset, End sky/flash and
-    /// constrained first-person hand subset as one event-thread transaction.
-    /// This is deliberately NOT a complete Horizon Frame renderer: daytime
-    /// Overworld sky/sun/moon, night stars and the dark disc are supported;
-    /// water, clouds, remaining hand materials and post effects remain absent.
-    /// Game must not use this method as a substitute for its full pass graph.
+    /// Prepare and cache the native End sky dome/flash triangle stream for the
+    /// current normalized atlas UV rectangle. Drawing is separate so the frame
+    /// preflight can finish before the surface is cleared.
     #[allow(clippy::too_many_arguments)]
     fn prepare_end_sky(&mut self, uv: [f32; 4]) -> Result<(), String> {
         if !super::gles2_native::end_sky_uv_supported(uv) {

@@ -417,7 +417,7 @@
       "id": "frame-v1-full-consumer",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
+      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Field 47 now decodes the cloud bitmap and signed time/range, builds compact geometry equivalent to upstream fast/fancy meshes, and draws with bounded 16,384-quad ushort batches. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
       "evidence": [
         "patches/horizon-078/gles2-native-build.py",
         "patches/horizon-078/gles2-sky-background.py",
@@ -434,7 +434,9 @@
         "patches/horizon-078/gles2-stars.py",
         "patches/horizon-078/gles2-stars-check.py",
         "patches/horizon-078/test_gles2_stars.py",
+        "patches/horizon-078/renderer-gles2-game-backend.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
+        "tools/test_android5_gles2_cloud_mesh.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
       ],
       "acceptance": "Every Frame field is consumed by its owning pass or rejected before framebuffer clear; all nested ranges, alignment, strides, counts, finite values and borrowed lifetimes are validated; presentation occurs exactly once after all mandatory passes and the same Runtime is transferred into Game."
@@ -443,7 +445,7 @@
       "id": "gles2-world-pass-graph",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon and the End sky dome/flash celestial path exist. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, particles, clouds/lightning, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) now follow the upstream sky/celestial order.",
+      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon and the End sky dome/flash celestial path exist. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, lightning, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) now follow the upstream sky/celestial order.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
         "patches/horizon-078/gles2-native-build.py",
@@ -460,7 +462,9 @@
         "patches/horizon-078/test_gles2_sky_background.py",
         "patches/horizon-078/gles2-stars.py",
         "patches/horizon-078/gles2-stars-check.py",
-        "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp"
+        "patches/horizon-078/renderer-gles2-game-backend.py",
+        "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
+        "tools/test_android5_gles2_cloud_mesh.py"
       ],
       "acceptance": "Implemented vanilla passes are connected through Frame v1, ordered against upstream WGPU, restore GL state, use GLSL ES 1.00 and have positive/negative fixtures; unsupported optional stages fail closed."
     },

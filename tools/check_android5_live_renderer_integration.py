@@ -699,6 +699,8 @@ else:
             blockers.append(f"Frame module End sky geometry is missing: {marker}")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    if '"gles2_hud_runs.h"' not in native_build or "Could not uniquely add the HUD run header to the Cargo rerun list" not in native_build:
+        blockers.append("Android native build must copy and rerun-track the HUD draw-run coverage header")
     if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
         blockers.append("Default entity batch must retain armour-glint overlay 36")
     if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])" not in native_build:
