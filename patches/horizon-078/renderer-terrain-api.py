@@ -131,11 +131,11 @@ camera_declaration = """        // Terrain side selection only needs the latest 
         // in the streaming update path.
         let camera = glam::DVec3::from_array(self.view.position);
 """
-camera_with_declaration = """        let (far_distance, far_reduced) = self.far_terrain_choice();
-"""+camera_declaration+"""        if !self.flush_pending_column_evictions() {
+camera_with_declaration = """        if !self.flush_pending_column_evictions() {
             return;
         }
-        if let Some(renderer) = self.renderer.as_mut() {"""
+        let (far_distance, far_reduced) = self.far_terrain_choice();
+"""+camera_declaration+"""        if let Some(renderer) = self.renderer.as_mut() {"""
 if camera_with_declaration not in game_text:
     if game_text.count(camera_anchor) != 1:
         raise SystemExit("Could not locate Game streaming renderer boundary for camera-relative section uploads")

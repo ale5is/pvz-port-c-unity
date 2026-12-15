@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify terrain streaming has a GPU-independent backend contract."""
+import re
 import sys
 from pathlib import Path
 if len(sys.argv) != 2:
@@ -71,24 +72,26 @@ for marker in (
         raise SystemExit("FAIL: Game retains the pre-drain concrete terrain upload path")
 if "self.pending_uploads.extend(uploads)" in m:
     raise SystemExit("FAIL: immediate terrain upload still requeues already-uploaded meshes")
-retry_guard = """            if !self.pending_column_evictions.is_empty() {
-                let pending_columns: Vec<_> =
-                    self.pending_column_evictions.iter().copied().collect();
-                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
-                    log::warn!("Horizon: terrain column eviction retry deferred: {error}");
-                    return;
-                }
-                self.pending_column_evictions.clear();
-            }"""
+retry_guard = """        if !self.flush_pending_column_evictions() {
+            return;
+        }
+        let (far_distance, far_reduced) = self.far_terrain_choice();"""
 if m.count(retry_guard) != 1:
     raise SystemExit("FAIL: deferred column evictions must retry before any new terrain upload")
 eviction_start = m.find("self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))")
 eviction_success = m.find("self.pending_column_evictions.clear()", eviction_start)
 if eviction_start < 0 or eviction_success < eviction_start:
     raise SystemExit("FAIL: unloaded columns must remain queued until backend eviction succeeds")
-world_reset = "self.pending_uploads.clear();\n        self.pending_column_evictions.clear();"
-if m.count(world_reset) != 3:
-    raise SystemExit("FAIL: deferred terrain evictions must reset on all three world/dimension transitions")
+world_resets = re.findall(
+    r"self\.pending_uploads\.clear\(\);\s*"
+    r"if let Some\(r\) = self\.renderer\.as_mut\(\) \{\s*"
+    r"GameRendererBackend::clear_sections\(r, self\.world\.layout\(\)\)\s*"
+    r"\.map_err\(\|error\| Box::new\(error\) as Box<dyn std::error::Error>\)\?;\s*"
+    r"self\.pending_column_evictions\.clear\(\);\s*\}",
+    m,
+)
+if len(world_resets) != 3:
+    raise SystemExit("FAIL: deferred evictions must reset only after each fallible world/dimension section clear succeeds")
 if 'horizon-render-api = { path = "../horizon-render-api" }' not in d:
     raise SystemExit("FAIL: horizon-client does not depend on the neutral renderer API")
 for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.lod_detail_revision()"):
