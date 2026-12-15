@@ -870,6 +870,15 @@ pub(crate) fn decode_frame_v1_clouds(
     Ok(Some(FrameV1Clouds {{ uv, camera, time, partial_tick, range, fast: fast_value != 0, color }}))
 }}
 
+pub(crate) fn decode_frame_v1_lightning(
+    field: &NativeFrameFieldViewV1,
+    expected_id: u32,
+) -> Result<(Vec<horizon_client_render::gles2_frame_v1::LightningBoltV1>, [f32; 2]), String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 16)?;
+    horizon_client_render::gles2_frame_v1::decode_lightning(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 lightning field {{expected_id}} decode failed: {{error:?}}"))
+}}
+
 pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
     let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
     horizon_client_render::gles2_frame_v1::decode_f32x2(bytes, field.element_count)
@@ -987,6 +996,37 @@ pub(crate) fn copy_entity_vertices_filtered_into(
     Ok(())
 }
 
+pub(crate) fn build_lightning_triangles(
+    bolts: &[horizon_client_render::gles2_frame_v1::LightningBoltV1],
+    uv: [f32; 2],
+    camera: [f64; 3],
+    output: &mut Vec<Gles2EntityVertex>,
+) -> Result<(), String> {
+    output.clear();
+    if uv.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {
+        return Err("Frame v1 lightning white UV contains an invalid value".to_owned());
+    }
+    let positions = horizon_client_render::gles2_lightning::build_triangle_positions(bolts, camera)?;
+    output.try_reserve_exact(positions.len())
+        .map_err(|_| "Not enough memory for the Frame v1 native lightning vertex stream".to_owned())?;
+    for position in positions {
+        output.push(Gles2EntityVertex {
+            position,
+            uv,
+            atlas_origin: [0.0; 2],
+            atlas_scale: [0.0; 2],
+            // 0x4c7f7272 in the upstream packed RGBA vertex format.
+            color: [0x72, 0x72, 0x7f, 0x4c],
+            emission: 0,
+            material_flags: 2,
+            light: [240, 240],
+            opaque_layer: 2.0,
+            entity_tier: 4.0,
+            glint_uv: [0.0; 2],
+        });
+    }
+    Ok(())
+}
 #[cfg(test)]
 fn copy_entity_vertices(
     source: &[horizon_client_render::mesher::Vertex],
@@ -2594,6 +2634,8 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
+    /// Seeded vanilla lightning expanded into a camera-relative additive triangle batch.
+    lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Frame v1 weather quads, CPU-animated before the EGL back buffer is cleared.
     weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
     /// Compact cached cloud geometry; no duplicate generic Vertex staging allocation.
@@ -2625,7 +2667,7 @@ impl Runtime {
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_texture: (0, 0, Vec::new()),
             end_sky_cache: None,
@@ -3598,8 +3640,6 @@ impl Runtime {
             Some("glowing entity outline/composite pass")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
-        } else if !frame.lightning.bolts.is_empty() {
-            Some("lightning bolt pass")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
             Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
@@ -3697,6 +3737,14 @@ impl Runtime {
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
+            native_frame_fields.field(48)?, 48,
+        )?;
+        // GLES2 is SDR-only: render the vanilla additive bolt pass. The WGPU
+        // alpha-only HDR mark is intentionally absent because no HDR target exists.
+        super::gles2_native::build_lightning_triangles(
+            &frame_lightning_bolts, frame_lightning_uv, frame_camera, &mut self.lightning_scratch,
+        )?;
         if native_frame_fields.field(45)?.element_count != 0 {
             return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
         }
@@ -3977,6 +4025,15 @@ impl Runtime {
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
             false, frame_nether_lighting,
         )?;
+        // Match gfx.rs additive ordering: lightning follows additive entities,
+        // uses SRC_ALPHA/ONE with GEQUAL and does not write depth.
+        if !self.lightning_scratch.is_empty() {
+            self.renderer.draw_entity_batch(
+                &self.lightning_scratch, &native_mvp, &relative_origin,
+                &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks,
+                true, false, false, false, false, false, false,
+            )?;
+        }
         // gfx.rs's ordinary outline and debug passes follow opaque world draws
         // and precede translucent terrain. High contrast draws black secondary
         // first (no depth write), then the bright primary stroke (depth write).

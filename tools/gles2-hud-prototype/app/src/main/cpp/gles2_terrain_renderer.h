@@ -184,7 +184,7 @@ private:
                      GLuint armor_glint_texture = 0, float glint_alpha = 0.0f,
                       float glint_ticks = 0.0f, GLuint atlas_override = 0,
                       int atlas_width_override = 0, int atlas_height_override = 0,
-                      bool celestial = false, bool crumbling = false,
+                      float celestial_mode = 0.0f, bool crumbling = false,
                       const float crumbling_sprite_size[2] = nullptr,
                       float section_visibility = 1.0f);
     void draw_section_range(GLuint program, const UniformLocations& uniforms,

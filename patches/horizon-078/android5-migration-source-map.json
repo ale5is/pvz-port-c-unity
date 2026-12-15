@@ -445,7 +445,7 @@
       "id": "gles2-world-pass-graph",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon and the End sky dome/flash celestial path exist. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, lightning, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) now follow the upstream sky/celestial order.",
+      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
         "patches/horizon-078/gles2-native-build.py",
@@ -462,6 +462,9 @@
         "patches/horizon-078/test_gles2_sky_background.py",
         "patches/horizon-078/gles2-stars.py",
         "patches/horizon-078/gles2-stars-check.py",
+        "patches/horizon-078/gles2-lightning-module.py",
+        "patches/horizon-078/gles2_lightning.rs",
+        "patches/horizon-078/gles2-lightning-pass-check.py",
         "patches/horizon-078/renderer-gles2-game-backend.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
         "tools/test_android5_gles2_cloud_mesh.py"
@@ -1216,11 +1219,11 @@
         },
         {
           "path": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_effect_renderer.h",
-          "reason": "Water, particles, lightning, hand and screen effects have no shared GLES2 pass owner; vanilla rain/snow weather is owned separately by gles2_weather_renderer and block outline/debug lines by gles2-line-renderer."
+          "reason": "Water, generic particles, remaining hand materials and screen effects have no shared GLES2 pass owner; vanilla rain/snow weather and the bounded SDR lightning pass are owned separately, while block outline/debug lines use gles2-line-renderer."
         },
         {
           "path": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_effect_renderer.cpp",
-          "reason": "Water, particles, lightning, hand and screen effects have no shared GLES2 pass owner; vanilla rain/snow weather is owned separately by gles2_weather_renderer and block outline/debug lines by gles2-line-renderer."
+          "reason": "Water, generic particles, remaining hand materials and screen effects have no shared GLES2 pass owner; vanilla rain/snow weather and the bounded SDR lightning pass are owned separately, while block outline/debug lines use gles2-line-renderer."
         },
         {
           "path": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_resource_cache.h",

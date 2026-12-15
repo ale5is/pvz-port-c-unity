@@ -111,6 +111,32 @@
       "reason": "Runs source-contract regression fixtures for weather wiring, resource identity, shader semantics, bounds, pass order and release/abandon behavior; it is not an NDK build or device test."
     },
     {
+      "file": "gles2-lightning-pass-check.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-v1-abi.py",
+        "gles2-lightning-module.py",
+        "gles2-native-build.py"
+      ],
+      "reason": "Verifies the bounded Frame v1 field-48 lightning decoder, seeded vanilla bolt geometry, f64 camera-relative transform, native alpha-preserving fs_celestial-equivalent shader mode, additive blend/depth contract and Game pass order. OIT/HDR settings fail closed; the optional WGPU HDR alpha mark is not claimed."
+    },
+    {
+      "file": "gles2-lightning-module.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-v1-abi.py"
+      ],
+      "reason": "Installs the CPU-only seeded lightning geometry module into horizon-client-render so geometry and f64 camera-relative behavior can be unit-tested on the host independently of Android EGL/GL linking."
+    },
+    {
+      "file": "gles2_lightning.rs",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-lightning-module.py"
+      ],
+      "reason": "Contains the bounded 224-quad-per-bolt LegacyRandom mesh expansion and host-runnable tests for determinism, camera-origin precision, empty frames and allocation limits."
+    },
+    {
       "file": "gles2-outline-debug-check.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -327,7 +353,7 @@
         "gles2-weather-pass-check.py",
         "renderer-loading-gles2.py"
       ],
-      "reason": "Installs the vanilla sky-background gradient/sunrise GLES2 source with exact sky/cloud fog ends and restored GL state. Daytime Overworld sky and Frame v1 field-52 sun/moon use the native background and shared celestial path; sky_blocked suppresses sky/celestial draws; the dark disc is a separate pass after stars. Clouds use the compact Frame v1 mesh and full 128-chunk setting range; lightning remains fail-closed."
+      "reason": "Installs the vanilla sky-background gradient/sunrise GLES2 source with exact sky/cloud fog ends and restored GL state. Daytime Overworld sky and Frame v1 field-52 sun/moon use the native background and shared celestial path; sky_blocked suppresses sky/celestial draws; the dark disc is a separate pass after stars. Clouds use the compact Frame v1 mesh and full 128-chunk setting range; vanilla lightning is consumed by the bounded SDR additive pass, with OIT/HDR settings explicitly rejected."
     },
     {
       "file": "gles2-sky-background-check.py",

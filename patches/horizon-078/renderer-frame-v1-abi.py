@@ -178,7 +178,7 @@ pub struct CloudsInputV1 {{
     pub range: i32, pub fast: u32, pub color: [f32; 4],
 }}
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LightningBoltV1 {{ pub at: [f64; 3], pub seed: i64 }}
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -998,6 +998,40 @@ pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f3
         output.push([read_f32(0), read_f32(4), read_f32(8), read_f32(12)]);
     }}
     Ok(output)
+}}
+
+/// Decode the nested Frame v1 lightning arena (field 48) without retaining
+/// borrowed pointers. The native GLES2 pass caps active bolts before allocating
+/// their expanded triangle stream.
+pub fn decode_lightning(bytes: &[u8], element_count: u32) -> Result<(Vec<LightningBoltV1>, [f32; 2]), FrameError> {{
+    const MAX_LIGHTNING_BOLTS: usize = 32;
+    if element_count != 1 || bytes.len() < 16 {{ return Err(FrameError::InvalidCount); }}
+    let (offset, count) = nested_ref(bytes, 0)?;
+    let bolt_bytes = nested_bytes(bytes, offset, count, 32)?;
+    let count = usize::try_from(count).map_err(|_| FrameError::FieldTooLarge)?;
+    if count > MAX_LIGHTNING_BOLTS {{ return Err(FrameError::FieldTooLarge); }}
+    let mut bolts = Vec::new();
+    bolts.try_reserve_exact(count).map_err(|_| FrameError::FieldTooLarge)?;
+    for record in bolt_bytes.chunks_exact(32) {{
+        let mut at = [0.0f64; 3];
+        for axis in 0..3 {{
+            let start = axis * 8;
+            at[axis] = f64::from_bits(u64::from_le_bytes(
+                record[start..start + 8].try_into().map_err(|_| FrameError::InvalidStride)?
+            ));
+            if !at[axis].is_finite() {{ return Err(FrameError::NonFinite); }}
+        }}
+        let seed = i64::from_le_bytes(record[24..32].try_into().map_err(|_| FrameError::InvalidStride)?);
+        bolts.push(LightningBoltV1 {{ at, seed }});
+    }}
+    let uv = [
+        f32::from_bits(read_u32_le(bytes, 8)?),
+        f32::from_bits(read_u32_le(bytes, 12)?),
+    ];
+    if uv.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {{
+        return Err(FrameError::NonFinite);
+    }}
+    Ok((bolts, uv))
 }}
 
 pub fn decode_f32_scalar(bytes: &[u8], element_count: u32) -> Result<f32, FrameError> {{
@@ -1923,6 +1957,41 @@ mod tests {{
         assert_eq!(decode_f32x2(&[0u8; 8], 0).unwrap_err(), FrameError::InvalidCount);
         let invalid = [f32::NAN, 1.0].into_iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
         assert_eq!(decode_f32x2(&invalid, 1).unwrap_err(), FrameError::NonFinite);
+    }}
+
+    #[test]
+    fn lightning_decoder_reads_seeded_bolts_and_white_uv_from_nested_frame_field() {{
+        let mut bytes = vec![0u8; 48];
+        bytes[0..4].copy_from_slice(&16u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0.375f32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&0.625f32.to_le_bytes());
+        for (axis, value) in [1_600_000_000.125f64, 72.5, -1_600_000_000.875].into_iter().enumerate() {{
+            bytes[16 + axis * 8..24 + axis * 8].copy_from_slice(&value.to_le_bytes());
+        }}
+        bytes[40..48].copy_from_slice(&(-918273645i64).to_le_bytes());
+        let (bolts, uv) = decode_lightning(&bytes, 1).unwrap();
+        assert_eq!(bolts.len(), 1);
+        assert_eq!(bolts[0].at, [1_600_000_000.125, 72.5, -1_600_000_000.875]);
+        assert_eq!(bolts[0].seed, -918273645);
+        assert_eq!(uv, [0.375, 0.625]);
+        assert_eq!(decode_lightning(&[0u8; 16], 1).unwrap(), (Vec::new(), [0.0, 0.0]));
+    }}
+
+    #[test]
+    fn lightning_decoder_rejects_bad_counts_uvs_and_unbounded_bolt_lists() {{
+        assert_eq!(decode_lightning(&[0u8; 15], 1).unwrap_err(), FrameError::InvalidCount);
+        assert_eq!(decode_lightning(&[0u8; 16], 0).unwrap_err(), FrameError::InvalidCount);
+        let mut invalid_uv = vec![0u8; 16];
+        invalid_uv[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(decode_lightning(&invalid_uv, 1).unwrap_err(), FrameError::NonFinite);
+        let mut outside_uv = vec![0u8; 16];
+        outside_uv[8..12].copy_from_slice(&1.01f32.to_le_bytes());
+        assert_eq!(decode_lightning(&outside_uv, 1).unwrap_err(), FrameError::NonFinite);
+        let mut too_many = vec![0u8; 16 + 33 * 32];
+        too_many[0..4].copy_from_slice(&16u32.to_le_bytes());
+        too_many[4..8].copy_from_slice(&33u32.to_le_bytes());
+        assert_eq!(decode_lightning(&too_many, 1).unwrap_err(), FrameError::FieldTooLarge);
     }}
 
     #[test]

@@ -54,8 +54,8 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Entity render grouping / OIT | WGPU entity batch groups, `EntitySpan`, OIT capability graph and composite | Reproduce the ten ordered overlay/render-type groups, pack-span extraction and OIT only if GLES2 render targets/blending support it. Otherwise reject improved-transparency and pack entity stages with actionable reason. | No duplicate/missing pack geometry; no pretending classic alpha blending is OIT. |
 | Block entities | WGPU model render path, animation, textures and lighting | GLES2 model batches for chests/signs/block entities and their animated states, using the same CPU model transforms and texture data. | Block entities render in the correct world order with animation/lighting; memory-safe retained buffers. |
 | Water / fluids | WGPU water plane/reflection and translucent terrain passes | GLES2 fluid geometry, tint, depth ordering, underwater fog and boat-water mask. Optional mirror only if a valid bounded FBO path is implemented. | Water and fluid surfaces are visible and correctly sorted; unsupported reflection path is explicit. |
-| Weather / particles | WGPU weather pipeline, rain/snow, lightning and particle vertex buffers | Vanilla rain/snow fields 42/43 now have a connected GLES2 ES 1.00 pass with exact CPU phase/UV/fog/light inputs, shared HudAtlas, pre-clear VBO preparation and bounded geometry. Generic particles and lightning remain separate pending passes. | Rain/snow source contract, phase, texel sampling, blend/depth/order, resource identity and context recovery are statically verified; particles/lightning remain fail-closed. |
-| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 compact cloud mesh now matches upstream fast/fancy geometry, supports Horizon's 128-chunk setting and splits ushort-indexed draws; sky/celestial passes are connected. Lightning and colored/dynamic lights remain pending. | Default cloud range fits the bounded CPU/GPU mesh budget; draw batches stay within GLES2 ushort indices; unsupported dynamic/emissive features remain rejected. |
+| Weather / particles | WGPU weather pipeline, rain/snow, lightning and particle vertex buffers | Vanilla rain/snow fields 42/43 have a connected GLES2 ES 1.00 pass; Frame v1 field 48 expands bounded seeded vanilla lightning geometry into an alpha-preserving additive shader mode. Generic particles remain pending. | Weather and lightning source contracts, blend/depth/order and bounded geometry are statically checked; OIT/HDR settings are rejected before native frame mutation; generic particles remain fail-closed. |
+| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 compact cloud mesh matches upstream fast/fancy geometry; sky/celestial passes and the vanilla lightning SDR additive pass are connected. Colored/dynamic lights remain pending. | Default cloud range fits the bounded CPU/GPU mesh budget; lightning uses 224 quads per bolt, f64 camera subtraction and `SRC_ALPHA/ONE`; unsupported OIT/HDR and dynamic/emissive features remain rejected. |
 | Hand / held items | WGPU hand pass and hand-specific projection/depth clear | A constrained GLES2 hand/item pass consumes Frame v1 fields 54/55, uses hand FOV plus bob/view, clears reversed-Z depth with full-surface state restoration, and draws supported entity/item-glint overlays through the shared atlas. Other material/arm variants and HDR/OIT remain unsupported. | Static pass-order/ABI/state checks and ARMv7 native compile; still requires visual/reference fixtures and device validation before claiming hand parity. |
 | Outlines / debug | WGPU line buffers, selection outline, high-contrast outline and debug gizmos | GLES2 line/triangle geometry with camera-relative transforms, widths and depth rules. | Selection, high contrast and debug overlays match intended depth/order; safe buffer bounds. |
 | Screen effects / portal / post | WGPU screen quads, portal/fire/pumpkin/powder-snow, menu blur, TAA, post chains | GLES2 fullscreen quads and supported effect shaders; bounded FBO chain only for effects actually supported. | All mandatory vanilla effects work; unsupported shader-pack/TAA/post options fail clearly, not silently. |
@@ -820,7 +820,7 @@ largest single allocation.
 | Sky/panorama/End/celestial | New dedicated ES 1.00 shaders and retained textures | Reject active modes until all required textures and geometry are resident. |
 | Entity material groups/glint | Extend native entity renderer and split shader variants | Reject unknown overlays, HDR tiers, OIT and pack spans; never drop them. |
 | Water/fluid | Dedicated fluid draw state and water plane/fog inputs | Reject frame requiring water until both depth and blend order match. |
-| Weather/cloud/lightning/particles | Vanilla rain/snow now uses a dedicated bounded Frame v1 → Rust → C++ GLES2 pass; clouds, lightning and generic particles require separate owners. | Accept only the implemented vanilla rain/snow fields 42/43; reject non-empty cloud/lightning/particle inputs and native shader-pack weather until their passes are complete. |
+| Weather/cloud/lightning/particles | Vanilla rain/snow, compact clouds and bounded vanilla lightning now have separate Frame v1 GLES2 consumers; generic particles and native shader-pack weather remain unsupported. | Accept the implemented vanilla rain/snow, clouds and classic SDR lightning paths; reject OIT/HDR settings, colored dynamic-light weather and generic particles before frame clear. |
 | Hand/held item | Dedicated hand projection/depth pass | Reject non-empty hand until its own FOV and ordering are implemented. |
 | Outline/debug/border | Dedicated line/outline/border buffers | Reject non-empty geometry until depth and high-contrast semantics are implemented. |
 | Screen/post/menu blur | Dedicated screen quad path; only explicitly supported effects | Reject any unsupported chain/cache request before clear. |
@@ -1108,7 +1108,7 @@ to be created/extended; they are not claims that the consumer exists today.
 | `weather`, `weather_time` | `Gles2WeatherRenderer` consumes Frame v1 fields 42/43 through Rust decode/FFI and shared HudAtlas/lightmap | Vanilla rain/snow geometry, exact animation phase/UV texel sampling, lighting/fog, alpha blend, depth/order, pre-clear allocation and context recovery are source-checked; generic particles/clouds/lightning remain independent unsupported inputs. |
 | `dynamic_lights`, `colored_lights`, `emissive_layers` | Bounded GLES2 light/emissive uniform or texture buffers | Preserve nearest-first ordering, fixed maxima, count validation and camera-relative positions. |
 | `clouds` | Cloud mesh cache + GLES2 cloud pass | Retained mesh invalidates on input change; correct fog, blend and depth policy. |
-| `lightning` | Lightning geometry and additive/HDR-equivalent pass | Bolt lifetime, geometry and additive order preserved; HDR fallback explicitly specified. |
+| `lightning` | Frame v1 field-48 bolt records, seeded geometry and additive pass | Bounded vanilla 224-quad geometry and additive order are connected in SDR; optional HDR alpha mark/resolve is not implemented, and OIT/HDR settings fail closed. |
 | `additive`, `see_through`, `shadow_only` | Separate additive, no-depth name-tag, and shadow-only passes | Blend/depth semantics and pack-only shadow usage preserved independently. |
 | `celestial`, `stars` | Sun/moon/End flash and star passes | Camera-relative geometry, rotation and brightness preserved; draw order behind world as required. |
 | `hand`, `hand_fov_degrees` | First-person hand/item pass | Separate hand projection/FOV and depth clear; must not inherit world bob/spin incorrectly. |
@@ -1189,7 +1189,7 @@ order (conditional passes may be skipped only when their Frame input says so):
 6. Render optional water mirror before the main world if the selected pack requests it.
 7. Render terrain solid/cutout and required material subpasses.
 8. Render translucent terrain in the upstream ordering/sort policy.
-9. Render late particles, deferred outline/debug geometry, vanilla rain/snow, then see-through entities in the exact upstream relative order; clouds/lightning remain rejected until their passes exist.
+9. Render late particles, deferred outline/debug geometry, vanilla rain/snow, then see-through entities in the exact upstream relative order; the compact cloud and bounded SDR lightning passes are connected, while generic particles and optional OIT/HDR variants remain gated.
 10. Render opaque/translucent entity material groups, block entities and pack entity spans.
 11. Render selection/debug geometry at its specified depth/order.
 12. Clear/prepare hand depth and render the supported first-person hand/item subset with its own FOV; reject unknown overlays/HDR/OIT until their material passes exist.
@@ -2698,7 +2698,7 @@ only creates an abstraction seam is not counted as implementing the renderer.
 | `crates/horizon-client-render/src/environment.rs::Sky`, `fog.rs::FogData`, `gfx.rs::draw_frame` | Sky clear, dimension skybox, blocked sky, sunrise, dark disc, fog modes and far-depth sky ordering; support ordinary Overworld before claiming playable. | No complete native sky/fog pass; current partial transaction rejects sky/fog cases. |
 | `crates/horizon-client-render/src/gfx.rs::draw_frame` + `gfx/terrain_source.rs` | Solid/cutout terrain, six-side culling, atlas sampling, alpha cutoff, fog/lightmap, LOD and translucent ordering with the exact pass state. | Native terrain subset exists; global translucent order, cave graph, full metadata and full material parity remain incomplete. |
 | `crates/horizon-client-render/src/gfx.rs::entity_batch.rs`, `entity_source.rs`, `entity.wgsl` | Implement all mandatory vanilla entity/item/particle material groups and ordered passes, including text, cracks, water mask, shadows, swirl, glint and hand. | Selected passes exist; complete entity/material/frame pass graph remains incomplete. |
-| `crates/horizon-client-render/src/weather.rs`, `clouds.rs`, `gfx/lightning.rs` | Dedicated weather, cloud and lightning geometry/time passes with bounded retained buffers and correct blend/depth order. | Vanilla rain/snow fields 42/43 now connect to `Gles2WeatherRenderer`; cloud, lightning and generic particle passes remain unimplemented and fail-closed. |
+| `crates/horizon-client-render/src/weather.rs`, `clouds.rs`, `gfx/lightning.rs` | Dedicated weather, cloud and lightning geometry/time passes with bounded retained buffers and correct blend/depth order. | Vanilla rain/snow fields 42/43 connect to `Gles2WeatherRenderer`; compact clouds and bounded seeded SDR lightning are connected; generic particles and OIT/HDR variants remain fail-closed. |
 | `crates/horizon-client-render/src/screen_effects.rs`, `border_render.rs`, `gfx/pack_uniforms.rs`, `gfx/pack_draw.rs` | Implement screen overlays and border; explicitly reject shader packs until their uniforms, entity spans, shadows and post stages are supported. | Owner/rejection policy documented; complete screen/border passes and pack gating are not fully implemented. |
 | `crates/horizon-client-render/src/post_chain.rs` and WGSL post modules | Either implement a finite supported set with target lifetime/format tests or reject every request before clear. | No full GLES2 post-target graph; keep non-empty chains unsupported. |
 | `tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp`, `gles2_hud_renderer.cpp` | Extract reusable native renderers into the Android cdylib; add separate native Frame/pass scheduler and shader programs without changing WGPU desktop. | `gles2-native-build.py` copies existing terrain/HUD C++; no complete native Frame renderer source exists. |
@@ -3254,7 +3254,7 @@ normal Overworld/Nether/End frames, common entities or the HUD.
 | Block entities | Required | CPU metadata inventoried; renderer-owned extraction/draw path incomplete | Chest/sign/furnace and resource-pack texture ownership fixture |
 | Particles | Required | Frame streams inventoried; dedicated native particle pass incomplete | Alpha/additive/translucent particle ordering and bounded stream fixture |
 | Vanilla rain/snow | Required | Frame v1 fields 42/43 are consumed by the connected GLES2 weather pass; no device/visual validation yet | Rain/snow, exact animation, alpha/depth/fog/light and context-loss fixtures |
-| Clouds and lightning | Required | Native passes missing; inputs remain fail-closed | Cloud time/color, lightning geometry and dimension fixture |
+| Clouds and lightning | Required | Compact clouds and bounded SDR lightning pass connected; HDR mark/OIT remain unsupported | Cloud time/color, lightning geometry, f64 camera origin and dimension fixture |
 | HUD crosshair/hotbar/health/armor/food/experience | Required | HUD prototype/adapter covers a subset; complete in-game batch parity unproven | GUI scale, hotbar texture, overlays, scissor, blend and resize screenshots |
 | Text/chat/tooltips/inventory/screens | Required | Font patch and HUD batch contracts inventoried; full native UI screen coverage incomplete | Unicode glyph patch, chat profile, tooltip, inventory, modal and input fixture |
 | Resource packs (local/server) | Required | Atlas conversion exists; lifecycle/replacement is incomplete; pre-enabled server-pack texture regression remains a known case | Vanilla/no-pack, pre-enabled, post-join enable, replacement, disconnect, dimension and context-loss matrix |
@@ -6542,13 +6542,14 @@ current contracts:
   sunrise, followed by field-52 sun/moon. When `sky_blocked` is true, the
   runtime suppresses the sky background, End dome and celestial draw. The dark
   disc and night stars remain rejected; this does not complete the full sky.
-- Frame field 48 (`lightning`) has a deterministic seeded mesh (224 quads per
-  bolt), camera-relative f64 offsets and a classic `SRC_ALPHA/ONE` additive
-  pass. WGPU also routes lightning through a separate OIT path when improved
-  transparency is enabled, while the Frame does not carry that renderer
-  setting. GLES2 has no OIT graph or HDR mark/resolve. Keep lightning rejected
-  until the Game/backend boundary explicitly disables or rejects OIT and the
-  SDR-only policy is enforced.
+- Frame field 48 (`lightning`) now has a bounded decoder and deterministic
+  seeded mesh (224 quads per bolt), camera-relative f64 offsets and a classic
+  `SRC_ALPHA/ONE` additive pass after additive entities. `Gles2GameBackend`
+  records the live Improved Transparency and HDR settings and rejects either
+  before sprite uploads or framebuffer clear, so this pass never silently
+  substitutes classic blending for WGPU OIT or omits an HDR mark while HDR is
+  selected. The GLES2 implementation remains SDR-only; the optional WGPU
+  lightning alpha-mark replay and OIT path are not implemented.
 - Entity overlay 34 (energy swirl) has per-quad packed atlas origin/extent and
   separate classic/OIT material behavior. The OIT selection state is likewise
   absent from Frame v1; do not infer classic mode from the vertices alone.

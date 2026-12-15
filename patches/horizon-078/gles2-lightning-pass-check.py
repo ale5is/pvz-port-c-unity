@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Verify the bounded vanilla Frame v1 lightning pass in the GLES2 Game path."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit("GLES2 lightning check failed: " + message)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--upstream-root", type=Path, default=ROOT / "upstream/horizon-078")
+    args = parser.parse_args()
+    upstream = args.upstream_root.resolve()
+    source = (upstream / "crates/horizon-client-render/src/gfx/lightning.rs").read_text(encoding="utf-8")
+    gfx = (upstream / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+    abi = (HERE / "renderer-frame-v1-abi.py").read_text(encoding="utf-8")
+    native = (HERE / "gles2-native-build.py").read_text(encoding="utf-8")
+    game_backend = (HERE / "game/gles2_game_backend.rs").read_text(encoding="utf-8")
+    lightning_module = (HERE / "gles2_lightning.rs").read_text(encoding="utf-8")
+    lightning_installer = (HERE / "gles2-lightning-module.py").read_text(encoding="utf-8")
+    native_entity = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+    schema = (ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8")
+
+    for marker in (
+        "pub struct Bolt", "pub at: [f64; 3]", "pub seed: i64", "pub uv: [f32; 2]",
+        "pub(super) const QUADS: u32 = 4 * 14 * 4", "LegacyRandom::new(seed)",
+        "for i in (0..8).rev()", "for layer in 0..4", "for branch in 0..3",
+        "let spread = if trunk { 11 } else { 31 }", "0.1 + layer as f32 * 0.2",
+        "layer: 2 | u32::from(crate::mesher::VERY_BRIGHT) << 16",
+        "let color = (76u32 << 24) | (127 << 16) | (114 << 8) | 114",
+        "light: 240 | 240 << 8", "fn offset(bolt: &Bolt, camera: DVec3)",
+    ):
+        require(marker in source, "upstream lightning geometry contract changed: " + marker)
+    for marker in (
+        "label: Some(\"Lightning\")", "entry_point: Some(\"vs_lightning\")",
+        "entry_point: Some(\"fs_celestial\")", "depth_write_enabled: Some(false)",
+        "depth_compare: Some(wgpu::CompareFunction::GreaterEqual)",
+        "src_factor: wgpu::BlendFactor::SrcAlpha", "dst_factor: wgpu::BlendFactor::One",
+        "if !frame.lightning.bolts.is_empty() && !oit_on", "self.lightning.draw(&mut pass, &frame.lightning)",
+    ):
+        require(marker in gfx, "upstream lightning pipeline/order contract changed: " + marker)
+    require('"LIGHTNING_INPUT_V1": 16' in schema and '"LightningBoltV1": 32' in schema,
+            "Frame v1 lightning wire records differ from the schema")
+    for marker in (
+        "pub fn decode_lightning(", "const MAX_LIGHTNING_BOLTS: usize = 32",
+        "nested_bytes(bytes, offset, count, 32)", "lightning_decoder_reads_seeded_bolts",
+        "lightning_decoder_rejects_bad_counts_uvs_and_unbounded_bolt_lists",
+    ):
+        require(marker in abi, "Frame v1 lightning decoder/test missing: " + marker)
+    for marker in (
+        "decode_frame_v1_lightning(", "build_lightning_triangles(",
+        "color: [0x72, 0x72, 0x7f, 0x4c]", "light: [240, 240]",
+        "entity_tier: 4.0", "lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
+        "native_frame_fields.field(48)?, 48", "frame_lightning_bolts, frame_lightning_uv, frame_camera",
+        "SRC_ALPHA/ONE with GEQUAL and does not write depth",
+    ):
+        require(marker in native, "native GLES2 lightning consumer missing: " + marker)
+    for marker in (
+        "use crate::gles2_frame_v1::LightningBoltV1", "LegacyRandom::new(bolt.seed)",
+        "pub const MAX_LIGHTNING_BOLTS: usize = 32", "pub const QUADS_PER_BOLT: usize = 4 * 14 * 4",
+        "for index in (0..8).rev()", "for layer in 0..4", "for branch in 0..3",
+        "let spread = if trunk { 11 } else { 31 }", "glam::DVec3::from_array(bolt.at)",
+        "camera-relative offset exceeds GLES2 float range",
+        "camera_origin_is_subtracted_in_f64_and_seeded_output_is_deterministic",
+        "empty_and_oversized_frames_are_bounded",
+    ):
+        require(marker in lightning_module, "shared CPU lightning module missing: " + marker)
+    require("pub mod gles2_lightning;" in lightning_installer and "gles2_lightning.rs" in lightning_installer,
+            "shared lightning module installer must add the host-testable crate module")
+    require('Some("lightning bolt pass")' not in native,
+            "Frame v1 lightning must be consumed rather than rejected by preflight")
+    for marker in (
+        "improved_transparency: bool", "hdr_enabled: bool",
+        "self.improved_transparency = settings.improved_transparency",
+        "self.hdr_enabled = settings.horizon.hdr",
+        "Native GLES2 does not support Improved Transparency (OIT)",
+        "Native GLES2 currently supports SDR only",
+    ):
+        require(marker in game_backend, "GLES2 must explicitly reject OIT/HDR before frame rendering: " + marker)
+    for marker in (
+        "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
+        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);",
+        "const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);",
+        "vertex.color[3] == 0x4c", "vertex.light[0] == 240 && vertex.light[1] == 240",
+        "if (!valid_lightning || celestial)", "if (u_celestial > 1.5)",
+        "gl_FragColor = texel * v_color * vec4(light, 1.0);",
+        "float celestial_mode", "glUniform1f(uniforms.celestial, celestial_mode)",
+        "int atlas_height_override, float celestial_mode",
+    ):
+        require(marker in native_entity, "native lightning shader/draw no longer matches fs_celestial alpha and additive depth/blend semantics: " + marker)
+    oit_gate = game_backend.find("if self.improved_transparency")
+    hdr_gate = game_backend.find("if self.hdr_enabled", oit_gate)
+    sprite_upload = game_backend.find("self.animate_block_textures(frame.ticks)?", oit_gate)
+    require(min(oit_gate, hdr_gate, sprite_upload) >= 0 and oit_gate < hdr_gate < sprite_upload,
+            "OIT/HDR settings must fail closed before sprite GL uploads")
+
+    draw = native.find("if !self.lightning_scratch.is_empty()")
+    additive = native.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
+    outline = native.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
+    terrain = native.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?", draw)
+    require(min(draw, additive, outline, terrain) >= 0 and additive < draw < outline < terrain,
+            "lightning must follow additive entities and precede outline/terrain continuation")
+    lightning_shader = native_entity.find("if (u_celestial > 1.5)")
+    celestial_shader = native_entity.find("if (u_celestial > 0.5)", lightning_shader)
+    fog_shader = native_entity.find("float environmental_span", celestial_shader)
+    require(min(lightning_shader, celestial_shader, fog_shader) >= 0
+            and lightning_shader < celestial_shader < fog_shader,
+            "lightning shader mode must return alpha-preserving colour before celestial HDR marking and fog")
+
+    print("PASS: bounded Frame v1 vanilla lightning geometry, decoder, additive blend/depth and Game pass order.")
+
+
+if __name__ == "__main__":
+    main()

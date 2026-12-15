@@ -771,7 +771,6 @@ else:
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials\")",
-        "Some(\"lightning bolt pass\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -2233,7 +2232,6 @@ else:
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
         "!frame.glowing.is_empty()",
-        "!frame.lightning.bolts.is_empty()",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
@@ -2245,6 +2243,21 @@ else:
     missing_rejections = [marker for marker in rejected_frame_inputs if marker not in partial_frame]
     if missing_rejections:
         blockers.append("Partial GLES2 frame no longer rejects unsupported Frame inputs: " + ", ".join(missing_rejections))
+    lightning_consumers = (
+        "native_frame_fields.field(48)?, 48",
+        "build_lightning_triangles(",
+        "if !self.lightning_scratch.is_empty()",
+        "self.renderer.draw_entity_batch(\n                &self.lightning_scratch",
+    )
+    missing_lightning = [marker for marker in lightning_consumers if marker not in partial_frame]
+    if missing_lightning:
+        blockers.append("Frame v1 lightning field 48 is not connected to the bounded GLES2 additive pass: " + ", ".join(missing_lightning))
+    lightning_additive = partial_frame.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
+    lightning_draw = partial_frame.find("if !self.lightning_scratch.is_empty()")
+    lightning_outline = partial_frame.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
+    lightning_translucent = partial_frame.find("chunk_fade_ms, false, true)?", lightning_draw)
+    if min(lightning_additive, lightning_draw, lightning_outline, lightning_translucent) < 0 or not lightning_additive < lightning_draw < lightning_outline < lightning_translucent:
+        blockers.append("GLES2 lightning must draw after additive entities and before outline/translucent terrain")
     weather_decode = (
         "native_frame_fields.field(42)?",
         "native_frame_fields.field(43)?",

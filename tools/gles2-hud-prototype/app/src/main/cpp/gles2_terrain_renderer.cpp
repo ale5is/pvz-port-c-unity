@@ -571,6 +571,13 @@ void main() {
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
     }
+    // Lightning uses fs_celestial's straight texture * vertex colour * light,
+    // retaining the packed alpha for SRC_ALPHA/ONE and bypassing entity fog.
+    // Mode 2 is selected only for the validated seeded Frame v1 lightning batch.
+    if (u_celestial > 1.5) {
+        gl_FragColor = texel * v_color * vec4(light, 1.0);
+        return;
+    }
     // Match entity.wgsl::fs_sky_celestial. Add premultiplied sprite colour
     // and write the HDR tier mark into destination alpha for the later resolve.
     // This branch bypasses entity tint flags, alpha cutout, glint and fog.
@@ -1909,7 +1916,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                               GLuint item_glint_texture, GLuint armor_glint_texture,
                                              float glint_alpha, float glint_ticks,
                                              GLuint atlas_override, int atlas_width_override,
-                                             int atlas_height_override, bool celestial,
+                                             int atlas_height_override, float celestial_mode,
                                              bool crumbling, const float crumbling_sprite_size[2],
                                              float section_visibility) {
     if (!program || !buffer || count <= 0) return;
@@ -1931,7 +1938,7 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
     if (uniforms.sprite_size >= 0) glUniform1f(uniforms.sprite_size, static_cast<float>(sprite_size_));
     if (uniforms.direct_uv >= 0) glUniform1f(uniforms.direct_uv, direct_uv ? 1.0f : 0.0f);
     if (uniforms.nether_lighting >= 0) glUniform1f(uniforms.nether_lighting, nether_lighting ? 1.0f : 0.0f);
-    if (uniforms.celestial >= 0) glUniform1f(uniforms.celestial, celestial ? 1.0f : 0.0f);
+    if (uniforms.celestial >= 0) glUniform1f(uniforms.celestial, celestial_mode);
     if (uniforms.crumbling >= 0) glUniform1f(uniforms.crumbling, crumbling ? 1.0f : 0.0f);
     if (uniforms.crumbling_sprite >= 0) {
         glUniform2f(uniforms.crumbling_sprite,
@@ -2065,6 +2072,36 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
     }
+    bool lightning = false;
+    if (additive) {
+        const bool has_lightning_tag = std::any_of(vertices, vertices + count,
+            [](const Gles2TerrainVertex& vertex) {
+                return std::fabs(vertex.opaque_layer - 2.0f) <= 0.001f &&
+                       std::fabs(vertex.entity_tier - 4.0f) <= 0.001f &&
+                       vertex.color[3] == 0x4c;
+            });
+        if (has_lightning_tag) {
+            const bool valid_lightning = count % 6 == 0 &&
+                std::all_of(vertices, vertices + count, [](const Gles2TerrainVertex& vertex) {
+                    return std::fabs(vertex.opaque_layer - 2.0f) <= 0.001f &&
+                           std::fabs(vertex.entity_tier - 4.0f) <= 0.001f &&
+                           vertex.material_flags == 2 && vertex.emission == 0 &&
+                           vertex.color[0] == 0x72 && vertex.color[1] == 0x72 &&
+                           vertex.color[2] == 0x7f && vertex.color[3] == 0x4c &&
+                           vertex.light[0] == 240 && vertex.light[1] == 240 &&
+                           vertex.atlas_origin[0] == 0.0f && vertex.atlas_origin[1] == 0.0f &&
+                           vertex.atlas_scale[0] == 0.0f && vertex.atlas_scale[1] == 0.0f &&
+                           vertex.glint_uv[0] == 0.0f && vertex.glint_uv[1] == 0.0f;
+                });
+            if (!valid_lightning || celestial) {
+                std::snprintf(error_, sizeof(error_),
+                              "GLES2 additive lightning batch has an invalid vanilla vertex contract");
+                return false;
+            }
+            lightning = true;
+        }
+    }
+    const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);
     if (celestial) {
         for (std::size_t i = 0; i < count; ++i) {
             const float overlay = vertices[i].opaque_layer;
@@ -2288,7 +2325,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                               item_glint_texture, armor_glint_texture,
                               std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
                               entity_atlas_texture, entity_atlas_width, entity_atlas_height,
-                              celestial, false, nullptr);
+                              celestial_mode, false, nullptr);
         }
     }
     // The scoped draw-state guard restores depth, blend and program state.

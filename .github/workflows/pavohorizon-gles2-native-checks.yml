@@ -38,6 +38,9 @@ jobs:
       - name: Verify Frame v1 ABI metadata against wire schema
         run: python3 tools/check_android5_frame_v1_abi.py
 
+      - name: Check the vanilla Frame v1 lightning GLES2 pass
+        run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root upstream/horizon-078
+
       - name: Check and test Frame v1 outline/debug, first-person hand and End sky/flash passes
         run: |
           python3 patches/horizon-078/gles2-outline-debug-check.py

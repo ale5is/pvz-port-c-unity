@@ -40,6 +40,8 @@ def check_sources(upstream):
         require(marker in stars_wgsl, "upstream stars.wgsl contract changed or missing: " + marker)
     require("self.stars.prepare(" in gfx and "jittered * rotation" in gfx,
             "Frame stars matrix must remain jittered projection * sky rotation")
+    require('Some("lightning bolt pass")' not in patcher,
+            "stars installer must not restore the obsolete lightning fail-closed gate")
     require("OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)" in abi
             and '"OPTIONAL_STARS_V1": 68' in abi,
             "Frame v1 field 53 must remain the optional 68-byte matrix/brightness record")
@@ -120,12 +122,14 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
 ''', encoding="utf-8")
     (root / "crates/horizon-client/src/android/gles2_egl.rs").write_text('''
 struct Runtime {
+    lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
+    star_vertices: Vec<[f32; 3]>,
 }
 impl Runtime {
     fn new() -> Self {
         Self {
-            cached_assets: None, entity_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_texture: (0, 0, Vec::new()),
             end_sky_cache: None,
@@ -133,10 +137,6 @@ impl Runtime {
     }
     fn render() {
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
-        let unsupported = if frame.title {
-        } else if !frame.lightning.bolts.is_empty() {
-            Some("lightning bolt pass")
-        };
         self.renderer.prepare_weather(&self.weather_scratch)?;
         self.begin_frame(generation, frame_clear)?;
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.

@@ -82,6 +82,8 @@ jobs:
             patches/horizon-078/gles2-native-stream-adapter.py \
             patches/horizon-078/gles2-native-lod-queue.py \
             patches/horizon-078/gles2-outline-debug-check.py \
+            patches/horizon-078/gles2-lightning-pass-check.py \
+            patches/horizon-078/gles2-lightning-module.py \
             patches/horizon-078/game-stream-upload-drain.py \
             patches/horizon-078/gles2-stars.py \
             patches/horizon-078/gles2-stars-check.py \
@@ -272,6 +274,9 @@ jobs:
           python3 patches/horizon-078/renderer-frame-v1-abi.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_frame_v1_abi_patch.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install the CPU-only GLES2 lightning geometry module
+        run: python3 patches/horizon-078/gles2-lightning-module.py "$RUNNER_TEMP/horizon-078"
+
       - name: Move CPU render inputs out of wgpu implementation modules
         run: |
           python3 patches/horizon-078/renderer-frame-inputs.py "$RUNNER_TEMP/horizon-078"
@@ -360,6 +365,15 @@ jobs:
           python3 patches/horizon-078/gles2-stars.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-stars-check.py
           python3 patches/horizon-078/test_gles2_stars.py
+
+      - name: Validate the vanilla Frame v1 lightning GLES2 pass
+        run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
+
+      - name: Host-test the CPU-only GLES2 lightning geometry
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render gles2_lightning::tests
 
       - name: Install the event-thread GLES2 Game backend adapter
         run: |

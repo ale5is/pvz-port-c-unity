@@ -5,6 +5,8 @@ struct Gles2GameBackend {
     last_size: [u32; 2],
     gamma: f32,
     fullbright: bool,
+    improved_transparency: bool,
+    hdr_enabled: bool,
     animated_textures: bool,
     sprite_size: u32,
     sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,
@@ -24,6 +26,8 @@ impl Gles2GameBackend {
             last_size: [size.width.max(1), size.height.max(1)],
             gamma: 0.0,
             fullbright: false,
+            improved_transparency: false,
+            hdr_enabled: false,
             animated_textures: true,
             sprite_size: 0,
             sprite_animations: Vec::new(),
@@ -466,6 +470,18 @@ impl GameRendererBackend for Gles2GameBackend {
         fullbright: bool,
         framebuffer_size: [u32; 2],
     ) -> Result<bool, horizon_render_api::RenderBackendError> {
+        // The native baseline has no OIT target graph or HDR alpha-mark/resolve.
+        // Reject these settings before sprite uploads, framebuffer clear or draw.
+        if self.improved_transparency {
+            return Err(horizon_render_api::RenderBackendError::new(
+                "Native GLES2 does not support Improved Transparency (OIT); disable it before rendering",
+            ));
+        }
+        if self.hdr_enabled {
+            return Err(horizon_render_api::RenderBackendError::new(
+                "Native GLES2 currently supports SDR only; disable HDR before rendering",
+            ));
+        }
         if self.animated_textures {
             self.animate_block_textures(frame.ticks)?;
         }
@@ -489,6 +505,8 @@ impl GameRendererBackend for Gles2GameBackend {
     ) {
         self.gamma = settings.gamma;
         self.fullbright = settings.extras.fullbright;
+        self.improved_transparency = settings.improved_transparency;
+        self.hdr_enabled = settings.horizon.hdr;
         self.animated_textures = settings.horizon.animated_textures
             && !horizon_client::ui_theme::motion::game_animations_disabled();
     }
