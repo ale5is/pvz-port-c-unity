@@ -205,6 +205,8 @@ def main() -> None:
     ):
         if marker not in rust_patcher:
             raise SystemExit(f"Rust Frame v1 regression coverage is missing {marker}")
+    if "offsets.try_reserve_exact(FIELD_COUNT)" in rust_patcher:
+        raise SystemExit("FrameArena offsets must remain a fixed stack array, not another heap allocation")
     for marker in (
         "frame.frame_flags = 1u;",
         "const std::array<std::uint32_t, 14> boolean_fields",
@@ -418,7 +420,7 @@ def main() -> None:
         "self.bytes.try_reserve_exact(aligned - self.bytes.len())",
         "self.bytes.try_reserve_exact(bytes.len())",
         "storage.try_reserve_exact(storage_len)",
-        "offsets.try_reserve_exact(FIELD_COUNT)",
+        "let mut offsets = [0usize; FIELD_COUNT];",
         "fields.try_reserve_exact(FIELD_COUNT)",
         "let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;",
         "let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;",
