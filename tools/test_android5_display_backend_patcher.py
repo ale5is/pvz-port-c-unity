@@ -52,9 +52,10 @@ with tempfile.TemporaryDirectory(prefix="android5-display-backend-") as temporar
 }
 
 """
-    if game_source.count(trait_anchor) != 1 or "trait GameRendererBackend:" in game_source:
-        raise SystemExit("Fixture setup expected pristine Game source without GameRendererBackend")
-    game_source = game_source.replace(trait_anchor, trait_fixture + trait_anchor, 1)
+    if game_source.count(trait_anchor) != 1:
+        raise SystemExit("Fixture setup expected exactly one Game struct anchor")
+    if "trait GameRendererBackend:" not in game_source:
+        game_source = game_source.replace(trait_anchor, trait_fixture + trait_anchor, 1)
     game_path.write_text(game_source, encoding="utf-8")
 
     run([sys.executable, str(patcher), str(root)])
