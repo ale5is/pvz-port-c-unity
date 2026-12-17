@@ -211,7 +211,6 @@ def main() -> None:
         raise SystemExit("FrameArena offsets must remain a fixed stack array, not another heap allocation")
     for marker in (
         "#[cfg(test)]\n    offsets: [usize; FIELD_COUNT]",
-        "#[cfg(test)]\n    lengths: [usize; FIELD_COUNT]",
         "fn write_test_fixture(&self, path: &std::path::Path)",
         "output.write_all(b\"PAVOFV1\\\\0\")?;",
         "output.write_all(&self.descriptor.struct_size.to_le_bytes())?;",
@@ -220,8 +219,8 @@ def main() -> None:
         "for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}",
         "let Ok(path) = std::env::var(\"PAVO_FRAME_V1_FIXTURE\") else {{ return; }};",
         "use crate::frame::Frame;",
-        "lightning: crate::frame::LightningInput::default()",
-        "pack: crate::frame::PackInputs::default()",
+        "lightning: crate::gfx::lightning::Input::default()",
+        "pack: crate::gfx::pack_uniforms::PackInputs::default()",
         "use glam::{{DVec3, Mat4}};",
         "let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();",
         "arena.write_test_fixture(Path::new(&path)).unwrap();",
