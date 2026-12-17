@@ -685,14 +685,14 @@ source = migrate_options(
 source = migrate_options(
     source,
     "renderer.lod_distance_capped(distance)",
-    "GameRendererBackend::lod_distance_capped(renderer, distance)",
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",
     "Game far-terrain distance capability",
     legacy_new="horizon_client::graphics::lod_distance_capped(distance, &renderer.info)",
 )
 source = migrate_options(
     source,
     "renderer.lod_distance_capped(far_distance)",
-    "GameRendererBackend::lod_distance_capped(renderer, far_distance)",
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance)",
     "Game streaming far-terrain distance capability",
     legacy_new="horizon_client::graphics::lod_distance_capped(far_distance, &renderer.info)",
 )
@@ -851,8 +851,8 @@ if ("renderer.invalidate_menu_blur()" in source
     raise SystemExit("Game retains a direct WGPU menu-blur or pass-timing method call")
 if source.count("GameRendererBackend::screen_size(renderer)") != 4:
     raise SystemExit("All four Game loading overlays must query backend framebuffer dimensions")
-if source.count("GameRendererBackend::lod_distance_capped(renderer,") != 2:
-    raise SystemExit("Both Game far-terrain distance queries must use the inherited backend capability")
+if source.count("horizon_render_api::RenderBackend::lod_distance_capped(renderer,") != 2:
+    raise SystemExit("Both Game far-terrain distance queries must use the inherited RenderBackend contract")
 if source.count("GameRendererBackend::update_occlusion(") != 1:
     raise SystemExit("Game cave occlusion must use the generation-aware backend operation")
 if ("r.last_wait" in source or "r.last_encode" in source or "r.gpu_times" in source

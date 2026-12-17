@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     if "renderer.hud" in fixture_game or "renderer.device" in fixture_game:
         raise SystemExit("Pristine fixture retained direct WGPU HUD/device access in Game")
     if (fixture_game.count("GameRendererBackend::screen_size(renderer)") != 4
-            or fixture_game.count("GameRendererBackend::lod_distance_capped(renderer,") != 2
+        or fixture_game.count("horizon_render_api::RenderBackend::lod_distance_capped(renderer,") != 2
             or fixture_game.count("GameRendererBackend::update_occlusion(") != 1
             or "renderer.config.width" in fixture_game
             or "renderer.config.height" in fixture_game
