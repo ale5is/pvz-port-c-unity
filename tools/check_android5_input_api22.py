@@ -2,11 +2,28 @@
 """Check Android API-22 compatibility and input lifecycle contracts statically."""
 import sys
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 
 def require(source: str, fragment: str, label: str) -> None:
     if fragment not in source:
         raise SystemExit(f"FAIL: {label}: missing {fragment!r}")
+
+
+def require_manifest_permission(manifest_path: Path, permission: str) -> None:
+    """Require an exact Android uses-permission declaration in the manifest."""
+    try:
+        manifest = ET.parse(manifest_path).getroot()
+    except (ET.ParseError, OSError) as error:
+        raise SystemExit(f"FAIL: Android manifest is not valid/readable XML: {error}") from error
+
+    android_name = "{http://schemas.android.com/apk/res/android}name"
+    declared = {
+        element.get(android_name)
+        for element in manifest.findall("uses-permission")
+    }
+    if permission not in declared:
+        raise SystemExit(f"FAIL: Android manifest: missing exact uses-permission {permission!r}")
 
 
 def main() -> None:
@@ -43,6 +60,7 @@ def main() -> None:
     if src["gallery"].count("permission(env, activity)?") != 1 or src["gallery"].count("permission(&mut env, request.activity.as_obj())?") != 1:
         raise SystemExit("FAIL: storage permission must have exactly the two reviewed call sites")
     require(src["manifest"], 'android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"', "legacy storage install permission")
+    require_manifest_permission(files["manifest"], "android.permission.VIBRATE")
     require(src["ime"], "if sdk >= 23 {\n                            let insets", "API-23 root window insets gate")
     require(src["ime"], "if !insets.is_null() {\n                                if !self.immersive", "nested WindowInsets body indentation")
     require(src["ime"], '"getRootWindowInsets"', "root window insets call")

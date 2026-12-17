@@ -61,7 +61,9 @@ for marker in (
     "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
     "GameRendererBackend::evict_columns(renderer, &pending_columns)",
     "self.pending_column_evictions.clear()", "self.pending_column_evictions.clear();\n",
-    "renderer.update_occlusion([camera.x, camera.y, camera.z],",
+    "GameRendererBackend::update_occlusion(",
+    "camera.to_array()",
+    "cave occlusion update deferred",
     "renderer.section_lod_revision()",
 ):
     if marker not in m:
@@ -94,7 +96,7 @@ if len(world_resets) != 3:
     raise SystemExit("FAIL: deferred evictions must reset only after each fallible world/dimension section clear succeeds")
 if 'horizon-render-api = { path = "../horizon-render-api" }' not in d:
     raise SystemExit("FAIL: horizon-client does not depend on the neutral renderer API")
-for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.lod_detail_revision()"):
+for stale in ("renderer.upload(", "renderer.remove_columns(", "renderer.start_occlusion(", "renderer.update_occlusion(", "renderer.lod_detail_revision()"):
     if stale in m:
         raise SystemExit(f"FAIL: concrete Game terrain call remains: {stale}")
 print("PASS: terrain residency operations have a GPU-independent contract.")

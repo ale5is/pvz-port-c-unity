@@ -7,6 +7,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHER = ROOT / "patches/horizon-078/android-api22-input.py"
+sys.path.insert(0, str(ROOT / "tools"))
+from check_android5_input_api22 import require_manifest_permission
 
 
 def run(root: Path) -> subprocess.CompletedProcess:
@@ -22,12 +24,28 @@ def main() -> None:
         runtime = root / "crates/horizon-client-render/src/android_runtime.rs"
         game = root / "crates/horizon-client/src/game.rs"
         platform = root / "crates/horizon-client/src/android/platform.rs"
+        manifest = root / "packaging/android/AndroidManifest.xml"
         gallery.parent.mkdir(parents=True, exist_ok=True)
         ime.parent.mkdir(parents=True, exist_ok=True)
         gamepad.parent.mkdir(parents=True, exist_ok=True)
         runtime.parent.mkdir(parents=True, exist_ok=True)
         game.parent.mkdir(parents=True, exist_ok=True)
         platform.parent.mkdir(parents=True, exist_ok=True)
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+</manifest>
+''', encoding="utf-8")
+        require_manifest_permission(manifest, "android.permission.VIBRATE")
+        manifest.write_text('''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
+''', encoding="utf-8")
+        try:
+            require_manifest_permission(manifest, "android.permission.VIBRATE")
+        except SystemExit as error:
+            assert "missing exact uses-permission 'android.permission.VIBRATE'" in str(error)
+        else:
+            raise AssertionError("checker accepted a manifest without android.permission.VIBRATE")
         gallery.write_text('''if sdk <= 28
             && !permission(env, activity)?
             && !PERMISSION_PENDING.swap(true, Ordering::Relaxed)

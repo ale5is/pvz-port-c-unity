@@ -2601,13 +2601,25 @@ else:
     stars_runtime_contract = (
         "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
         "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",
-        "frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
+        "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;",
+        "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;",
+        "frame_stars.is_some() && frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
         "self.renderer.prepare_stars(&self.star_vertices)?",
         "self.renderer.draw_stars(&matrix, brightness)?",
     )
     missing_stars_runtime = [marker for marker in stars_runtime_contract if marker not in egl]
     if missing_stars_runtime or "|| frame.stars.is_some()" in egl:
         blockers.append("Vanilla night stars are not fully wired through Frame v1: " + ", ".join(missing_stars_runtime or ["stars still rejected in Runtime preflight"]))
+    stars_gate_start = egl.find("if frame_stars.is_some() && frame_skybox")
+    stars_draw_end = egl.find("self.renderer.draw_stars(&matrix, brightness)?", stars_gate_start)
+    if stars_gate_start < 0 or stars_draw_end < 0:
+        blockers.append("Cannot isolate the decoded Frame v1 stars visibility gates")
+    else:
+        stars_visibility_code = egl[stars_gate_start:stars_draw_end + len("self.renderer.draw_stars(&matrix, brightness)?")]
+        stale_stars_visibility = ("frame.skybox", "frame.underwater", "frame.sky_blocked", "frame.end_sky")
+        reintroduced = [field for field in stale_stars_visibility if field in stars_visibility_code]
+        if reintroduced:
+            blockers.append("Night-stars post-bind visibility must use decoded Frame v1 locals, not " + ", ".join(reintroduced))
     stars_prepare_at = egl.find("self.renderer.prepare_stars(&self.star_vertices)?")
     stars_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     stars_draw_at = egl.find("self.renderer.draw_stars(&matrix, brightness)?")
@@ -2618,10 +2630,16 @@ else:
         blockers.append("Night stars and dark disc must draw after celestial bodies in upstream order before opaque terrain")
     for marker in (
         "frame_v1_field_bytes(field, 53, 68)", "decode_frame_v1_stars",
+        "decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)",
+        "decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)",
+        "frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
         "gles2_star_triangles()", "self.renderer.draw_stars(&matrix, brightness)?",
     ):
         if marker not in stars_patcher:
             blockers.append("Night stars patcher is missing " + marker)
+    for stale in ("frame.skybox", "frame.underwater", "frame.sky_blocked", "frame.end_sky"):
+        if stale in stars_patcher:
+            blockers.append("Night stars patcher must not reintroduce direct Frame visibility access " + stale)
     for marker in (
         "glDepthFunc(GL_ALWAYS)", "glDepthMask(GL_FALSE)",
         "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",

@@ -241,8 +241,16 @@ require(native_build, "counts: [usize; 6]", "End sky/celestial pre-clear capacit
 require(native_build, "frame.dark_disc", "dark-disc fail-closed gate")
 stars_patcher = read(PATCHES / "gles2-stars.py")
 require(stars_patcher,
-        "if frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
+        "if frame_stars.is_some() && frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
         "vanilla stars pass visibility gate")
+for marker, label in (
+    ("decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)", "Frame v1 sky-blocked decoder"),
+    ("decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)", "Frame v1 skybox decoder"),
+):
+    require(stars_patcher, marker, label)
+for stale in ("frame.skybox", "frame.underwater", "frame.sky_blocked", "frame.end_sky"):
+    if stale in stars_patcher:
+        raise SystemExit(f"Stars patcher must not use pre-bind Frame visibility field {stale}")
 require(stars_patcher, "self.renderer.draw_stars(&matrix, brightness)?", "vanilla stars pass draw")
 require(native_build, "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()", "underwater and sky-blocked frames suppress celestial bodies")
 require(native_build, "if frame_end_sky && !frame_underwater && !frame_sky_blocked", "underwater and sky-blocked frames suppress the End sky dome")
