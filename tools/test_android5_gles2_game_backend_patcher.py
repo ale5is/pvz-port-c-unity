@@ -103,6 +103,7 @@ impl Gles2NativeRenderer {
 }
 struct Runtime {
     cloud_mesh: horizon_client_render::clouds::Gles2Mesh,
+    cloud_vbo: horizon_client_render::clouds::CloudVboResidency,
     cloud_texture: (u32, u32, Vec<bool>),
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
     block_entity_revision: u64,
@@ -145,6 +146,7 @@ impl Runtime {
     fn render_sections(&mut self, frame: &Frame) {
         let _cloud_texture_default = Runtime {
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),
         };
         let frame_detail_distance = 0.0;
@@ -156,7 +158,9 @@ impl Runtime {
         let _ = horizon_client_render::clouds::cells(radius).count();
         let frame_clouds = super::gles2_native::decode_frame_v1_clouds(field, &mut self.cloud_texture)?;
         let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;
-        if rebuilt { if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) { return Err(error); } }
+        self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {
+            self.renderer.prepare_clouds(&self.cloud_mesh.vertices)
+        })?;
         let frame_fog_data = None;
         let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);
         self.renderer.draw_clouds(&mvp, &uniform.offset, &uniform.colors, &white_uv, cloud_fog_end)?;

@@ -537,7 +537,9 @@ else:
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
         "self.renderer.ensure_hud_initialized(&frame_hud)?",
-        "if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {",
+        "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
+        "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)",
+        "})?;",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
@@ -2845,9 +2847,13 @@ for marker in (
 for marker in (
     "let frame_clouds = super::gles2_native::decode_frame_v1_clouds(",
     "cloud_mesh: horizon_client_render::clouds::Gles2Mesh",
+    "cloud_vbo: horizon_client_render::clouds::CloudVboResidency",
+    "cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),",
     "cloud_texture: (u32, u32, Vec<bool>)",
     "let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;",
-    "if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {",
+    "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
+    "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)",
+    "})?;",
     "self.renderer.draw_clouds(",
     "let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);",
 ):
@@ -2883,7 +2889,7 @@ for marker in (
 ):
     if marker not in clouds_api:
         blockers.append("Compact GLES2 cloud mesh is missing bounded/fallible preparation " + marker)
-cloud_prepare_at = clouds_runtime.find("if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {")
+cloud_prepare_at = clouds_runtime.find("self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {")
 cloud_clear_at = clouds_runtime.find("self.begin_frame(generation, frame_clear)?")
 cloud_draw_at = clouds_runtime.find("self.renderer.draw_clouds(")
 weather_draw_at = clouds_runtime.find("self.renderer.draw_weather(")
