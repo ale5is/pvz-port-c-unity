@@ -423,6 +423,14 @@ impl GameRendererBackend for Gles2GameBackend {
         self.runtime.visible_block_entities(fade_seconds)
     }
 
+    fn block_entity_revision(&self) -> u64 {
+        self.runtime.block_entity_revision()
+    }
+
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+        self.runtime.visit_block_entities(visitor);
+    }
+
     fn screen_size(&self) -> [u32; 2] {
         let size = self.window.inner_size();
         [size.width.max(1), size.height.max(1)]

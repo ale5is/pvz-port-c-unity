@@ -1842,27 +1842,81 @@ The project has no evidence in this branch of a whole-process peak-RSS /
 PSS budget measured on the target Philips device while loading a world,
 joining a server, changing dimensions and opening the inventory.
 
-### 18.3 Candidate low-memory profile to implement and validate
+### 18.3 Android5 ARMv7 sprite policy implemented; remaining profile tuning
 
-The first profile candidate for a 1-GiB Android device is:
+The implemented sprite controls and remaining device-tuning candidates are:
 
-| Setting / owner | Candidate | Reason |
+| Setting / owner | State | Reason |
 |---|---:|---|
-| Launcher `worker_limit` | 1 | Prevent concurrent chunk decode/mesh peaks on the small heap. |
-| Launcher `cache_budget_mib` | 16 | 3.2 MiB mesh cache + 12.8 MiB sound cache under current 20/80 split. |
-| Horizon `texture_budget_mib` | 64 | Caps top-mip block sprite layers; packs are downsampled instead of allocating the 256 MiB default. |
-| LabPBR maps | Off | They are only useful to a native pack and can consume up to two additional 64 MiB map budgets. |
-| LOD distance | 0 | Avoid far-terrain meshes and extra GPU residency until a measured budget permits them. |
-| Menu blur / TAA / HDR / OIT / shader packs | Off or unsupported | Avoid additional render targets and multi-pass allocations on GLES2. |
-| Animated texture compute | CPU patch path with a bounded upload budget | GLES2 has no compute stage; do not allocate compute-only resources. |
-| Render scale | 50–67% initial test range | Reduce framebuffer and depth/colour target bytes; exact setting depends on device resolution. |
-| Chunk upload | 1 MiB / 1 ms while frame time exceeds 22 ms; otherwise no more than 2 MiB / 2 ms initially | Avoid upload spikes; must be tuned by measured frame pacing. |
+| Launcher `worker_limit` | Candidate: 1 | Prevent concurrent chunk decode/mesh peaks on the small heap. |
+| Launcher `cache_budget_mib` | Candidate: 16 | 3.2 MiB mesh cache + 12.8 MiB sound cache under current 20/80 split. |
+| Horizon block texture array | Enforced: 2 MiB | Per-load `SpriteLoadPolicy`; fails before final atlas allocation if even 16px layers exceed this limit. |
+| PNG decode scratch | Enforced: 2 MiB per image | Checked before decoder output/RGBA allocations; counts decoder output bytes plus expanded RGBA bytes. |
+| Native animation frames | Enforced: 8 MiB cumulative per load | Checked before decode; counts normalized square frames and rejects source frame sides above 1,024px. |
+| Resampled sprite frames | Enforced: 4 MiB cumulative per finish | Checked after final layer size is selected and before `finish` allocates resized copies for still or animated sprites. |
+| Policy/allocation failures | Fail closed | Typed errors bypass the normal missing-texture fallback; corrupt or absent files retain the existing fallback behavior. |
+| Sprite disk cache | Enforced: off | No cache open/read/parse/clone/serialize/save; still-texture deduplication is also off to avoid its frame clone. |
+| LabPBR maps | Enforced: off | No optional map decode; material-stage shader packs that require them are refused. |
+| Native shader packs | Enforced: disabled | Android5 returns from `tick_native_shader_pack` before fingerprinting or `Pack::read`, avoiding the WGPU-only shader-pack parsing path on the low-memory GLES2 profile. |
+| External WGPU shader packs | Enforced: disabled | `shader_pack_inputs`, `read_shader_options`, and the options read/write entry points return before `Pack::open`, filesystem probes, CPU/GPU workers or renderer calls. |
+| Resource-pack reload | Enforced: disabled | Rejected before `stage_pack` resolves the new root or starts RenderAssets, HUD-atlas and panorama work; the active pack stays loaded, the rejected selection is not staged, and the reason is shown. |
+| LOD distance | Candidate: 0 | Avoid far-terrain meshes and extra GPU residency until a measured budget permits them. |
+| Menu blur / TAA / HDR / OIT / shader packs | Candidate: off or unsupported | Avoid additional render targets and multi-pass allocations on GLES2. |
+| Animated texture compute | Candidate: CPU patch path with a bounded upload budget | GLES2 has no compute stage; do not allocate compute-only resources. |
+| Render scale | Candidate: 50–67% initial test range | Reduce framebuffer and depth/colour target bytes; exact setting depends on device resolution. |
+| Chunk upload | Candidate: 1 MiB / 1 ms under 22 ms frame time; otherwise 2 MiB / 2 ms | Avoid upload spikes; must be tuned by measured frame pacing. |
 
-This is a candidate configuration, not a verified final profile. The actual
-limits must be selected from measured peak PSS/RSS and GPU allocation results.
-The launcher configuration needs an explicit named “1 GiB / GLES2” profile,
-and the Game graphics settings need to inherit that profile without silently
-resetting it on resource reload or world change.
+The sprite rows above are implemented through an immutable policy passed to
+every initial Game load and every resource reload. The policy is enabled only
+by the dedicated `android5-low-memory` Cargo feature. `tools/android5_patch.py`
+sets the API-22 minimum SDK for the `armeabi-v7a` build, and the diagnostic
+workflow enables this feature only for that ARMv7/API-22 library build. It is
+not inferred from generic Android 32-bit architecture, pointer width or a
+runtime GPU query; desktop and modern Android ABI feature selection retain the
+normal policy. On Android5 the native shader loader refuses material stages
+that require LabPBR. On modern profiles, a runtime-discovered material stage
+records its requirement on Game and the next explicit load policy includes
+LabPBR without a process-global flag.
+
+The 2 MiB block texture array budget is only the finished sprite array limit;
+it does not bound PNG decode peak. The separate 2 MiB per-image scratch and
+8 MiB cumulative normalized-frame limits constrain those decode allocations.
+During finalization, the loader retains native frames while creating resized
+frame copies; the separate 4 MiB resampled-frame cap bounds that additional
+allocation before it begins.
+The native GLES2 2 MiB packed-atlas limit and 68 MiB + 1 KiB materialization
+peak remain separate handoff limits and are not added to or substituted for
+the sprite decode limits. These bounds still do not prove a 1-GiB whole-process
+memory ceiling. Launcher worker/cache settings, LOD distance, render scale and
+upload pacing remain candidates pending measurements on the target device.
+
+The Android5 reload gate is a build-profile guarantee for the API-22 ARMv7
+target, not a runtime renderer-capability probe. The current Game path still
+uses its existing renderer selection; the standalone native GLES2 diagnostic
+Runtime is not evidence that a live Game GLES2 backend is selected. The gate
+therefore conservatively disables resource-pack reload throughout this
+explicit low-memory build profile, before any replacement assets are staged.
+
+### 18.3.1 Backend-neutral Android display scaling
+
+`renderer-display-backend.py` moves the shared Android `display::apply` helper
+behind `GameRendererBackend`: it checks `RenderBackend::is_suspended`, reads
+the current dimensions through `GameRendererBackend::screen_size`, updates the
+window render size, and dispatches `RenderBackend::resize`. The helper no longer
+reads `Renderer.config`, `Renderer.suspended`, or a concrete WGPU `Renderer`,
+and it does not create, suspend, release, or recreate EGL objects.
+
+The Game touch/display path, Launcher, and Loading all use the same helper.
+Their previous error behavior is preserved: Game and Launcher reset the scale
+and report the error, while Loading remains best-effort. `check_android5_display_backend.py`
+checks the three callsites, None guards, capability-only dispatch and absence
+of WGPU/EGL lifecycle access; `test_android5_display_backend_patcher.py`
+checks idempotence and the caller policies.
+
+This is only a backend-neutral service migration. It does not replace
+`Game.renderer`, select the native GLES2 Game backend, or remove the existing
+fail-closed Loading-to-Game handoff. The render-scale range above remains a
+device-tuning candidate, not a validated Philips QM152E setting.
 
 ### 18.4 Required memory acceptance test
 
@@ -6132,14 +6186,19 @@ not either GLES2-expanded representation.
 
 `android5-patcher-map.json` inventories every Python patcher under
 `patches/horizon-078/` and compares its status with actual workflow commands.
-The diagnostic workflow now invokes 33 unique patchers. Two patchers belong to
-the separate optional SVC workflow. The remaining patchers are explicitly
+The diagnostic workflow now invokes 50 unique patchers. Two additional
+patchers are classified under separate optional feature workflows: the native
+mod loader/builder and Simple Voice Chat integration/branding. Neither is part
+of the vanilla GLES2 renderer baseline. All remaining patchers are explicitly
 deferred-required or deferred-optional; none is silently assumed to run.
 
 The workflow now applies the backend-neutral LOD API, native terrain stream
 adapter, bounded native LOD queue, unified Frame/terrain/LOD backend, native
 Game contract, object-safe Game owner, Loading EGL/HUD path, Launcher GLES2 UI
-and `launcher-gles2-runtime-handoff.py`. The Launcher patcher suspends and
+and `launcher-gles2-runtime-handoff.py`. It also applies the explicit Android5
+sprite/resource-pack memory policy and routes Game, Launcher and Loading
+display-scale updates through `GameRendererBackend` without direct WGPU config
+access. The Launcher patcher suspends and
 transfers the exact same `Runtime` into Loading on the event thread; a failed
 game startup restores that owner to Launcher. Loading resumes the transferred
 owner rather than constructing a second EGL context. The API-22 input patcher

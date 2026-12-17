@@ -59,6 +59,8 @@ def main() -> None:
     fn has_cached_menu_blur(&self, radius: f32) -> bool;
     fn set_detailed_gpu_timing(&mut self, enabled: bool);
     fn visible_block_entities(&self, fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
+    fn block_entity_revision(&self) -> u64;
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));
     fn apply_ui_settings(&mut self, settings: &Settings, path: &std::path::Path);
     fn render_game_frame(&mut self, _gamma: f32, _fullbright: bool, _size: [u32; 2]);
 }
@@ -74,6 +76,10 @@ impl GameRendererBackend for Renderer {
     fn has_cached_menu_blur(&self, radius: f32) -> bool { Renderer::has_cached_menu_blur(self, radius) }
     fn set_detailed_gpu_timing(&mut self, enabled: bool) { Renderer::set_detailed_gpu_timing(self, enabled) }
     fn visible_block_entities(&self, fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> { Box::new(Renderer::visible_block_entities(self, fade_seconds)) }
+    fn block_entity_revision(&self) -> u64 { Renderer::block_entity_revision(self) }
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+        for (position, state) in Renderer::block_entities(self) { visitor(position, *state); }
+    }
 }
 let _ = (self.settings.gamma, self.settings.extras.fullbright,);
 """, encoding="utf-8")
@@ -98,6 +104,8 @@ impl Gles2NativeRenderer {
 struct Runtime {
     cloud_mesh: horizon_client_render::clouds::Gles2Mesh,
     cloud_texture: (u32, u32, Vec<bool>),
+    cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
+    block_entity_revision: u64,
 }
 impl Runtime {
     fn window_generation(&self) -> WindowGeneration { todo!() }
@@ -125,6 +133,10 @@ impl Runtime {
     pub(crate) fn visible_block_entities(&self, _fade_seconds: f32) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
         Box::new(self.cached_sections.values().flat_map(|section| section.block_entities.iter()))
     }
+    pub(crate) fn block_entity_revision(&self) -> u64 { self.block_entity_revision }
+    pub(crate) fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+        visit_cached_block_entities(self.cached_sections.values(), visitor);
+    }
     fn retain_block_entities(&mut self, mesh: &SectionMesh) {
         let _ = mesh.block_entities.len();
         let mut block_entities = Vec::new();
@@ -151,6 +163,9 @@ impl Runtime {
     }
 }
 impl Drop for Runtime {
+}
+fn visit_cached_block_entities<'a>(sections: impl Iterator<Item = &'a CachedSection>, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+    for section in sections { for (position, state) in &section.block_entities { visitor(position, *state); } }
 }
 """, encoding="utf-8")
         gfx.write_text("/// Vanilla's `Projection`:\n", encoding="utf-8")
@@ -208,6 +223,13 @@ impl GameRendererBackend for Gles2GameBackend {
                 "Runtime helper include was not installed exactly once")
         require("cloud_vertices" not in egl_text,
                 "GLES2 Runtime must not retain a duplicate expanded cloud staging vector")
+        for marker in (
+            "block_entity_revision: u64,",
+            "pub(crate) fn block_entity_revision(&self) -> u64",
+            "pub(crate) fn visit_block_entities(",
+            "visit_cached_block_entities(self.cached_sections.values(), visitor);",
+        ):
+            require(marker in egl_text, "GLES2 Runtime block-entity residency missing " + marker)
 
         backend = backend.read_text(encoding="utf-8")
         runtime = runtime_adapter.read_text(encoding="utf-8")
@@ -220,6 +242,10 @@ impl GameRendererBackend for Gles2GameBackend {
             "fn window_generation(&self)",
             "fn visible_block_entities(",
             "self.runtime.visible_block_entities(fade_seconds)",
+            "fn block_entity_revision(&self) -> u64",
+            "self.runtime.block_entity_revision()",
+            "fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32))",
+            "self.runtime.visit_block_entities(visitor)",
             ".resume(generation, &self.window)",
             ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,",
             "pub(crate) fn initialize_world_assets(",

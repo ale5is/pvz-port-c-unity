@@ -123,6 +123,9 @@ jobs:
             tools/test_android5_game_screen_size_patcher.py \
             tools/check_android5_game_stream_upload.py \
             tools/test_android5_game_stream_upload_patcher.py \
+            tools/check_android5_section_lod_memory.py \
+            tools/test_android5_section_lod_memory.py \
+            tools/test_android5_gles2_lod_queue_patcher.py \
             tools/check_android5_frame_family_neutral.py \
             tools/test_android5_hud_frame_consumer.py \
             tools/test_android5_frame_v1_field_lifetime.py \
@@ -138,6 +141,12 @@ jobs:
             tools/test_android5_gles2_cloud_mesh.py \
             tools/check_android5_gles2_atlas_memory.py \
             tools/test_android5_gles2_atlas_memory.py \
+            patches/horizon-078/android5-sprite-policy.py \
+            tools/check_android5_sprite_memory.py \
+            tools/test_android5_sprite_policy_patcher.py \
+            patches/horizon-078/renderer-display-backend.py \
+            tools/check_android5_display_backend.py \
+            tools/test_android5_display_backend_patcher.py \
             tools/test_android5_input_api22_patcher.py \
             tools/test_android5_opensl_audio_patcher.py
       - name: Check and test the vanilla GLES2 rain/snow pass contract
@@ -319,6 +328,7 @@ jobs:
         run: |
           python3 patches/horizon-078/gles2-native-stream-adapter.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-native-lod-queue.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_gles2_lod_queue_patcher.py "$RUNNER_TEMP/horizon-078"
 
       - name: Compose frame and terrain into one game backend
         run: |
@@ -374,6 +384,8 @@ jobs:
           python3 patches/horizon-078/game-stream-upload-drain.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_stream_upload_patcher.py
           python3 tools/check_android5_game_stream_upload.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_section_lod_memory.py
+          python3 tools/check_android5_section_lod_memory.py
           python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Install and validate the vanilla GLES2 sky background pass
@@ -435,6 +447,24 @@ jobs:
           python3 tools/test_android5_opensl_audio_patcher.py
           python3 tools/check_android5_opensl_audio.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Install the Android5 low-memory sprite and resource-pack policy
+        run: |
+          python3 tools/test_android5_sprite_policy_patcher.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/android5-sprite-policy.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_sprite_memory.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Route Android display scaling through GameRendererBackend
+        run: |
+          python3 tools/test_android5_display_backend_patcher.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-display-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_display_backend.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Run Rust Android5 sprite decode and resample budget tests
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib android5_
+
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
@@ -483,7 +513,7 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
-        run: cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio
+        run: cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory
 
       - name: Publish the exact validation scope and source revision
         id: report

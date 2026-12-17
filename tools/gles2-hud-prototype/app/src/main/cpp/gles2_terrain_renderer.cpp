@@ -1363,7 +1363,7 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
     }
     const auto existing = sections_.find(section_key);
     constexpr std::size_t kMaximumResidentSections = 512;
-    constexpr std::size_t kMaximumResidentBytes = 32u * 1024u * 1024u;
+    constexpr std::size_t kMaximumResidentBytes = kMaximumResidentTerrainVboBytes;
     if (existing == sections_.end() && sections_.size() >= kMaximumResidentSections) {
         std::snprintf(error_, sizeof(error_), "GLES2 resident section limit (%zu) reached",
                       kMaximumResidentSections);
@@ -1382,6 +1382,12 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
         return false;
     }
     const std::size_t replacement_bytes = solid_bytes + translucent_bytes;
+    if (!terrain_vbo_replacement_peak_within_budget(resident_bytes_, replacement_bytes)) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 section VBO replacement peak exceeds the 48 MiB old+new budget: used %zu, new %zu",
+                      resident_bytes_, replacement_bytes);
+        return false;
+    }
     const std::size_t previous_bytes = existing == sections_.end() ? 0 : existing->second.byte_size;
     if (previous_bytes > resident_bytes_) {
         std::snprintf(error_, sizeof(error_), "GLES2 resident VBO accounting is inconsistent");
@@ -1520,7 +1526,7 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
     }
     const auto existing = lods_.find(lod_key);
     constexpr std::size_t kMaximumResidentLods = 256;
-    constexpr std::size_t kMaximumResidentBytes = 32u * 1024u * 1024u;
+    constexpr std::size_t kMaximumResidentBytes = kMaximumResidentTerrainVboBytes;
     if (existing == lods_.end() && lods_.size() >= kMaximumResidentLods) {
         std::snprintf(error_, sizeof(error_), "GLES2 resident LOD tile limit (%zu) reached",
                       kMaximumResidentLods);
@@ -1539,6 +1545,12 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
         return false;
     }
     const std::size_t replacement_bytes = solid_bytes + translucent_bytes;
+    if (!terrain_vbo_replacement_peak_within_budget(resident_bytes_, replacement_bytes)) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 LOD VBO replacement peak exceeds the 48 MiB old+new budget: used %zu, new %zu",
+                      resident_bytes_, replacement_bytes);
+        return false;
+    }
     const std::size_t previous_bytes = existing == lods_.end() ? 0 : existing->second.byte_size;
     if (previous_bytes > resident_bytes_) {
         std::snprintf(error_, sizeof(error_), "GLES2 resident VBO accounting is inconsistent");

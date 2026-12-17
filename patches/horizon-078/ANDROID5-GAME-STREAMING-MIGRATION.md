@@ -82,8 +82,27 @@ GLES2 has no WGPU queue wait to report.
 The helper preserves the small unqueued desktop batch of at most eight meshes,
 pending replacement by section key, removal of stale/unloaded meshes, the
 far-to-near sort with nearest-first pop, the existing count/byte/time budget,
-and the automatic desktop queue's 2 ms continuation slice. Successful uploads
-and deliberate stale/unloaded discards are returned to `Streaming::free`.
+and the automatic desktop queue's 2 ms continuation slice. Successfully
+uploaded source meshes return to `Streaming::free` (whose reusable mesh pool is
+separately capped at 16 MiB). Stale, unloaded, rejected, and replaced source
+meshes are dropped immediately rather than retained in the temporary free list;
+otherwise a stream of rejected results could occupy the in-flight budget and
+starve the older queue that must drain before retries can run.
+
+The live drain is capped at 512 pending keys and a 32 MiB peak covering pending
+source meshes, source meshes already uploaded during the current drain (before
+they are returned to `Streaming::free`), and the largest in-flight staging
+copy. The pre-existing reusable `Streaming::free` pool has its own 16 MiB cap.
+An individual source mesh over 16 MiB is terminal and is logged rather than
+endlessly re-meshed. Temporary saturation
+returns exact loaded keys to a bounded 4096-key deferred list. Up to 32 keys are
+re-dirtied only when `pending_uploads` is empty, before `Streaming::update`, so
+the same section is not repeatedly remeshed while the queue is full. A rejected
+same-key replacement leaves the old pending mesh intact and defers the key
+until that old work drains. The cap does not bound the upstream producer batch:
+`Streaming::update` still materializes completed worker results before this
+Game drain, so producer-side byte backpressure remains a separate task.
+
 When an upload callback fails, the failed source mesh and every unvisited mesh
 remain in `pending_uploads`; only meshes already uploaded or deliberately
 discarded are released. The WGPU callback is currently infallible, while the
@@ -136,7 +155,57 @@ timestamps.
 
 - The existing 32 MiB recovery-cache cap remains a hard upper bound on cached
   section and LOD vertex/range capacities.
+- Section and LOD replacement now have a separate 48 MiB CPU recovery peak
+  ceiling: `recovery_cache_bytes + replacement_bytes` is checked before the
+  replacement Vec is reserved/copied, while the final retained cache must
+  still fit 32 MiB. This explicitly counts the old and new CPU copies together.
+- The native section/LOD VBOs retain their shared 32 MiB resident cap and now
+  also check `resident_bytes_ + replacement_bytes <= 48 MiB` before allocating
+  the new VBOs. The old VBO remains counted until the new upload succeeds and
+  the atomic replacement commits; fade/retirement continues to count resident
+  LOD/section buffers until their existing expiry.
+- The far-LOD queue retains its 8 MiB / 24-operation cap, but its accounting is
+  now queued plus in-flight. Queued bytes already include every pending source
+  mesh, so admission adds **one largest-pending staging copy** (not another
+  source copy) plus any currently in-flight source and staging bytes. It counts
+  old+incoming meshes during same-key coalescing, and holds two mesh-capacity
+  units while upload is active. On
+  failure the exact operation is pushed back and its queued bytes restored once;
+  on success the source is dropped before in-flight bytes are released.
+- The Game's live section upload drain has a **32 MiB per-drain peak** and
+  512-pending-key cap. Its accounting includes pending source mesh capacities,
+  source meshes successfully uploaded during the current drain (until they are
+  returned to `Streaming::free`), and the largest in-flight source/staging
+  duplicate. The pre-existing `Streaming::free` mesh pool is a separate
+  **16 MiB** cap and is not included in that 32 MiB counter, so the combined
+  retained pool-plus-drain ceiling is 48 MiB before the producer-batch caveat
+  below.
+  Its byte measurement includes the inline `SectionMesh` (including `Sides`
+  and Vec descriptors) and capacities of solid, translucent, block-entity,
+  light and sprite-layer vectors. A rejected new source mesh is dropped
+  immediately, its loaded section key is deferred for idle-only retry, and a
+  source mesh over 16 MiB is terminal with an explicit warning. An upload
+  failure still restores the failed source and all unvisited meshes to the
+  queue.
+- Temporarily rejected loaded section keys enter a deduplicated deferred list
+  capped at 4,096 keys. Game re-dirties at most 32 still-loaded keys per frame,
+  immediately before `Streaming::update`, and only when `pending_uploads` was
+  empty at that point. Existing queued work therefore drains before the
+  scheduler remeshes rejected sections. Unloaded keys are discarded; world and
+  dimension changes, resource reloads and world close clear deferred keys with
+  the pending mesh queue.
+- A source mesh larger than 16 MiB is terminal for this 32 MiB source+staging
+  peak policy. `DrainOutcome` reports it separately from temporary saturation;
+  Game logs the section key and disables automatic retry. This admission
+  threshold leaves the queue byte/count accounting and section/LOD resident-cap
+  math unchanged.
+- The separate CPU-only `Gles2SectionQueue` in `gles2-terrain-adapter.py` also
+  has a caller-supplied byte cap plus its 512-key limit, but it is not wired to
+  the live Game streaming completion path; do not mistake it for the live queue.
 - Budget checks must run before allocating duplicate converted vertex arrays.
+- The packed solid-range Vec uses `try_reserve_exact(sides.quads() * 2)`;
+  `upload_horizon_section` preflights that full reserved capacity before the
+  range packer is called, not merely the smaller visible-run count.
 - Upload failure must not commit a new cache entry or free the source mesh as
   if it had uploaded.
 - A successful upload may release the streaming-owned source only after the
@@ -151,6 +220,25 @@ timestamps.
   then mutate CPU/GPU residency. Saturating arithmetic and `unwrap_or(usize::MAX)`
   are forbidden in recovery-cache accounting because they conceal invariant
   violations.
+
+### Section producer batch caveat
+
+The pinned upstream producer path was inspected separately from the Game's
+pending queue. `Streaming::update` takes the completed `Mailbox` deque wholesale
+and gathers valid `Done::Meshed` results into an `uploads: Vec` before Game's
+queue drain runs. This is an **unbounded mailbox** (`VecDeque<Done>`) and it does not
+track mesh bytes. `schedule_mesh` limits its current `meshing` map to
+`threads.len() * 32`; Android world loading limits worker threads to
+`res.threads().min(4)`, so the ordinary current outstanding mesh-job target is
+at most 128. However, stale sequence results can coexist with a newer entry for
+the same key, so that map count is not a strict byte cap on completed mailbox
+results. `MeshPool` separately caps returned/reusable buffers at 128 entries
+and the Android runtime's 16 MiB mesh-cache budget; it does not cap completed
+mailbox results before `Streaming::update` takes them. Therefore the 32 MiB
+Game pending-queue cap is a persistent queue/in-flight staging bound, not a
+whole-process peak guarantee for the producer's already-materialized batch.
+Strict end-to-end producer backpressure requires a later `Streaming` mailbox
+budget/reservation change; this block does not claim that path is byte-bounded.
 - Context recovery replays cached sections and LODs on the owner thread and
   must stop with a visible error if the cache cap prevented retaining required
   data. Never silently resume with holes.

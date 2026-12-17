@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Verify native GLES2 LOD queue patcher idempotence and partial-state recovery."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PATCHER = ROOT / "patches/horizon-078/gles2-native-lod-queue.py"
+API_REL = Path("crates/horizon-render-api/src/lib.rs")
+EGL_REL = Path("crates/horizon-client/src/android/gles2_egl.rs")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit("FAIL: " + message)
+
+
+def copy_fixture(source: Path, destination: Path) -> None:
+    for relative in (API_REL, EGL_REL):
+        src = source / relative
+        dst = destination / relative
+        require(src.is_file(), f"generated source is missing {relative}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def run_patcher(root: Path) -> None:
+    subprocess.run([sys.executable, str(PATCHER), str(root)], check=True)
+
+
+def remove_rust_function(source: str, name: str) -> str:
+    marker = f"fn {name}("
+    start = source.find(marker)
+    require(start >= 0, f"cannot find {name} definition to simulate partial state")
+    brace = source.find("{", start)
+    require(brace >= 0, f"cannot find body for {name}")
+    depth = 0
+    end = -1
+    for index in range(brace, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    require(end > start, f"cannot find closing brace for {name}")
+    while end < len(source) and source[end] == "\n":
+        end += 1
+    return source[:start] + source[end:]
+
+
+def snapshot(root: Path) -> tuple[bytes, bytes]:
+    return ((root / API_REL).read_bytes(), (root / EGL_REL).read_bytes())
+
+
+def main() -> None:
+    parser_source = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    require(parser_source is not None and parser_source.is_dir(), "pass the generated Android source root")
+
+    with tempfile.TemporaryDirectory(prefix="android5-lod-queue-idempotence-") as temporary:
+        temp = Path(temporary)
+
+        full_root = temp / "already-patched"
+        copy_fixture(parser_source, full_root)
+        before = snapshot(full_root)
+        run_patcher(full_root)
+        after_first = snapshot(full_root)
+        run_patcher(full_root)
+        after_second = snapshot(full_root)
+        require(after_first == after_second, "reapplying the native LOD queue patcher changed an already-patched source")
+        require(after_first == before, "the patcher changed a complete source unexpectedly")
+
+        partial_root = temp / "partial-helper-state"
+        copy_fixture(parser_source, partial_root)
+        egl_path = partial_root / EGL_REL
+        partial = egl_path.read_text(encoding="utf-8")
+        partial = remove_rust_function(partial, "lod_queue_peak_with_largest_pending")
+        partial = remove_rust_function(partial, "lod_queue_retry_pending_bytes")
+        in_flight_marker = "self.in_flight_lod_bytes = in_flight_bytes;"
+        require(partial.count(in_flight_marker) == 1,
+                "generated queue should contain exactly one in-flight commit point")
+        partial = partial.replace(in_flight_marker, "// simulated old queue missing in-flight commit", 1)
+        cutout_marker = "    fn supports_cutout_columns(&self) -> bool { false }\n"
+        require(partial.count(cutout_marker) == 1,
+                "generated adapter should contain exactly one cutout capability method")
+        partial = partial.replace(cutout_marker, "", 1)
+        egl_path.write_text(partial, encoding="utf-8")
+
+        run_patcher(partial_root)
+        repaired = egl_path.read_text(encoding="utf-8")
+        require(repaired.count("fn lod_queue_peak_with_largest_pending(") == 1,
+                "partial-state repair did not restore exactly one largest-pending helper")
+        require(repaired.count("fn lod_queue_retry_pending_bytes(") == 1,
+                "partial-state repair did not restore exactly one retry-byte helper")
+        require(repaired.count(in_flight_marker) == 1,
+                "partial-state repair did not replace the old queue with in-flight accounting")
+        require(repaired.count(cutout_marker) == 1,
+                "partial-state repair did not restore the complete backend adapter")
+        repaired_snapshot = snapshot(partial_root)
+        run_patcher(partial_root)
+        require(snapshot(partial_root) == repaired_snapshot,
+                "reapplying after partial-state repair was not byte-idempotent")
+
+    print("PASS native LOD queue patcher full idempotence and partial-helper recovery")
+
+
+if __name__ == "__main__":
+    main()

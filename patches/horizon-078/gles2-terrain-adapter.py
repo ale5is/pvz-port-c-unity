@@ -811,7 +811,7 @@ pub fn visible_solid_triangle_ranges_packed(
         .checked_mul(2)
         .ok_or("visible Horizon solid range capacity overflow")?;
     let mut packed = Vec::new();
-    packed.try_reserve(capacity)
+    packed.try_reserve_exact(capacity)
         .map_err(|_| "not enough memory to pack visible Horizon solid ranges")?;
     let mut overflow = false;
     sides.visible(eye, |first_quad, quad_count| {
@@ -1578,8 +1578,14 @@ mod tests {
 '''
 if adapter.exists():
     existing = adapter.read_text(encoding="utf-8")
+    if existing != adapter_source and "pub fn visible_solid_triangle_ranges_packed(" in existing:
+        old_reserve = "packed.try_reserve(capacity)"
+        if existing.count(old_reserve) == 1:
+            existing = existing.replace(old_reserve, "packed.try_reserve_exact(capacity)", 1)
     if existing != adapter_source:
         raise SystemExit("gles2_terrain.rs already exists with different content; refusing overwrite")
+    if adapter.read_text(encoding="utf-8") != existing:
+        adapter.write_text(existing, encoding="utf-8")
 else:
     adapter.write_text(adapter_source, encoding="utf-8")
 print("Installed horizon-client-render::gles2_terrain CPU adapter and tests.")

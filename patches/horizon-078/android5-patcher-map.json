@@ -64,7 +64,9 @@
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
     "android-api22-input.py",
-    "android-opensl-audio.py"
+    "android-opensl-audio.py",
+    "android5-sprite-policy.py",
+    "renderer-display-backend.py"
   ],
   "patchers": [
     {
@@ -155,7 +157,7 @@
       "depends_on": [
         "gles2-native-stream-adapter.py"
       ],
-      "reason": "Adds bounded generation-aware native LOD queue with byte accounting, stale revision rejection, retry ownership and event-thread budget, then exposes it through Runtime's NativeLodStreamBackend implementation."
+      "reason": "Adds a generation-aware native LOD queue capped at 8 MiB / 24 queued-plus-in-flight operations. Queued bytes already include pending sources; admission adds one largest-pending staging copy plus current in-flight source+staging bytes. Pop retains in-flight accounting until success/failure, and failure requeues the exact operation once."
     },
     {
       "file": "gles2-native-stream-adapter.py",
@@ -213,6 +215,25 @@
         "platform-dependency-split.py"
       ],
       "reason": "Replaces Android CPAL/AAudio output with an API22 OpenSL ES PCM backend; mixes on a worker thread and drains a bounded SPSC PCM ring in the native callback."
+    },
+    {
+      "file": "android5-sprite-policy.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "android-opensl-audio.py"
+      ],
+      "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, and fail-closed resource-pack reload before staging."
+    },
+    {
+      "file": "renderer-display-backend.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-loading-gles2.py",
+        "renderer-game-object.py",
+        "android-api22-input.py",
+        "android5-sprite-policy.py"
+      ],
+      "reason": "Moves Android Game, Launcher and Loading display-scale application behind GameRendererBackend screen_size/is_suspended/resize without WGPU config access or EGL lifecycle changes; preserves each caller's existing error policy."
     },
     {
       "file": "native-mod-system.py",
@@ -621,9 +642,44 @@
       "purpose": "Checks exact Rust/C++ atlas cap agreement, preflight before cache copies and GL upload, and fail-closed atlas replacement after abandon."
     },
     {
+      "file": "test_android5_sprite_policy_patcher.py",
+      "runs_after": "android-opensl-audio.py",
+      "purpose": "Applies the Android5 sprite policy to an isolated pinned-source fixture twice and checks feature gating, policy propagation and idempotence."
+    },
+    {
+      "file": "check_android5_sprite_memory.py",
+      "runs_after": "android5-sprite-policy.py",
+      "purpose": "Checks PNG header preflight before allocations, checked dimensions/frame arithmetic, under/exact/over/overflow Rust tests, per-load policy propagation, cache/LabPBR disablement and pre-stage reload rejection."
+    },
+    {
+      "file": "test_android5_display_backend_patcher.py",
+      "runs_after": "android-api22-input.py",
+      "purpose": "Applies the backend-neutral display-scale patcher twice and verifies byte-idempotence, exact callsite coverage, None guards and caller-specific error policies."
+    },
+    {
+      "file": "check_android5_display_backend.py",
+      "runs_after": "renderer-display-backend.py",
+      "purpose": "Checks display scale uses GameRendererBackend capabilities only, with no concrete WGPU config/suspended access or EGL lifecycle operations."
+    },
+    {
       "file": "check_android5_remote_column_eviction.py",
       "runs_after": "renderer-lod-api.py",
       "purpose": "Checks that remote view-range and ForgetLevelChunk removals queue through GameRendererBackend, preserve pending columns on native backend failure, and retry before accepting new streamed uploads."
+    },
+    {
+      "file": "test_android5_section_lod_memory.py",
+      "runs_after": "game-stream-upload-drain.py",
+      "purpose": "Exercises under/exact/over peak boundaries for GPU VBO replacement, CPU recovery replacement, section source+staging queue admission, and LOD admission reserving the largest pending staging copy plus in-flight source/staging bytes and retry accounting."
+    },
+    {
+      "file": "test_android5_gles2_lod_queue_patcher.py",
+      "runs_after": "gles2-native-lod-queue.py",
+      "purpose": "Verifies the native LOD queue patcher is byte-idempotent on a complete generated source and repairs a partial state missing both staging-reservation and retry-byte helpers."
+    },
+    {
+      "file": "check_android5_section_lod_memory.py",
+      "runs_after": "game-stream-upload-drain.py",
+      "purpose": "Checks shared 32 MiB resident/48 MiB replacement GPU and CPU caps, LOD largest-pending staging reservation and queued+in-flight lifecycle, 512-key live Game upload queue, retry behavior and producer-batch caveat."
     }
   ]
 }

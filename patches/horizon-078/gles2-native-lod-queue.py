@@ -22,11 +22,13 @@ def replace_runtime_method(source, start_marker, end_marker, old, new, label):
     if start < 0 or end < 0:
         raise SystemExit("Could not isolate Runtime method for " + label)
     method = source[start:end]
+    if new in method:
+        return source
     if old in method:
         if method.count(old) != 1:
             raise SystemExit("Expected one revision commit point for " + label)
         method = method.replace(old, new, 1)
-    elif new not in method:
+    else:
         raise SystemExit("Could not find detail revision commit point for " + label)
     return source[:start] + method + source[end:]
 
@@ -123,22 +125,60 @@ field_anchor = "    retiring_lods: std::collections::HashMap<[i32; 3], (CachedLo
 fields = field_anchor + """    /// Pending far meshes are bounded independently of resident recovery data.
     pending_lods: std::collections::VecDeque<PendingLodOperation>,
     pending_lod_bytes: usize,
+    /// The popped operation remains budgeted while its source and staging copy coexist.
+    in_flight_lod_bytes: usize,
+    in_flight_lod_operations: usize,
 """
 if "pending_lods: std::collections::VecDeque<PendingLodOperation>" not in egl_text:
     if egl_text.count(field_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime LOD fields")
     egl_text = egl_text.replace(field_anchor, fields, 1)
+elif "in_flight_lod_bytes: usize" not in egl_text:
+    egl_text = egl_text.replace(
+        "    pending_lod_bytes: usize,\n",
+        "    pending_lod_bytes: usize,\n    in_flight_lod_bytes: usize,\n    in_flight_lod_operations: usize,\n",
+        1,
+    )
 
 init_anchor = "            retiring_lods: std::collections::HashMap::new(),\n"
-init = init_anchor + "            pending_lods: std::collections::VecDeque::new(), pending_lod_bytes: 0,\n"
+init = init_anchor + "            pending_lods: std::collections::VecDeque::new(), pending_lod_bytes: 0,\n            in_flight_lod_bytes: 0, in_flight_lod_operations: 0,\n"
 if "pending_lods: std::collections::VecDeque::new()" not in egl_text:
     if egl_text.count(init_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime LOD initialization")
     egl_text = egl_text.replace(init_anchor, init, 1)
+elif "in_flight_lod_bytes: 0" not in egl_text:
+    egl_text = egl_text.replace(
+        "pending_lods: std::collections::VecDeque::new(), pending_lod_bytes: 0,\n",
+        "pending_lods: std::collections::VecDeque::new(), pending_lod_bytes: 0,\n            in_flight_lod_bytes: 0, in_flight_lod_operations: 0,\n",
+        1,
+    )
 
 enum_anchor = "pub(crate) struct Runtime {\n"
 enum_source = """const MAX_PENDING_LOD_OPERATIONS: usize = 24;
 const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;
+
+fn lod_queue_peak_within_budget(queued_bytes: usize, in_flight_bytes: usize) -> bool {
+    queued_bytes.checked_add(in_flight_bytes)
+        .map_or(false, |peak| peak <= MAX_PENDING_LOD_BYTES)
+}
+
+fn lod_queue_peak_with_largest_pending(
+    queued_bytes: usize,
+    largest_pending_bytes: usize,
+    in_flight_bytes: usize,
+) -> bool {
+    let Some(reserve_bytes) = largest_pending_bytes.checked_add(in_flight_bytes) else { return false; };
+    lod_queue_peak_within_budget(queued_bytes, reserve_bytes)
+}
+
+fn lod_queue_operations_within_budget(queued_operations: usize, in_flight_operations: usize) -> bool {
+    queued_operations.checked_add(in_flight_operations)
+        .map_or(false, |total| total <= MAX_PENDING_LOD_OPERATIONS)
+}
+
+fn lod_queue_retry_pending_bytes(pending_after_pop: usize, operation_bytes: usize) -> Option<usize> {
+    pending_after_pop.checked_add(operation_bytes)
+}
 
 enum PendingLodOperation {
     Upload {
@@ -159,17 +199,86 @@ if "enum PendingLodOperation" not in egl_text:
     if egl_text.count(enum_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime declaration for queue types")
     egl_text = egl_text.replace(enum_anchor, enum_source + enum_anchor, 1)
+if "fn lod_queue_peak_within_budget(" not in egl_text:
+    helper_source = """fn lod_queue_peak_within_budget(queued_bytes: usize, in_flight_bytes: usize) -> bool {
+    queued_bytes.checked_add(in_flight_bytes)
+        .map_or(false, |peak| peak <= MAX_PENDING_LOD_BYTES)
+}
+
+fn lod_queue_peak_with_largest_pending(
+    queued_bytes: usize,
+    largest_pending_bytes: usize,
+    in_flight_bytes: usize,
+) -> bool {
+    let Some(reserve_bytes) = largest_pending_bytes.checked_add(in_flight_bytes) else { return false; };
+    lod_queue_peak_within_budget(queued_bytes, reserve_bytes)
+}
+
+fn lod_queue_operations_within_budget(queued_operations: usize, in_flight_operations: usize) -> bool {
+    queued_operations.checked_add(in_flight_operations)
+        .map_or(false, |total| total <= MAX_PENDING_LOD_OPERATIONS)
+}
+
+fn lod_queue_retry_pending_bytes(pending_after_pop: usize, operation_bytes: usize) -> Option<usize> {
+    pending_after_pop.checked_add(operation_bytes)
+}
+
+"""
+    egl_text = egl_text.replace("const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;\n\n", "const MAX_PENDING_LOD_BYTES: usize = 8 * 1024 * 1024;\n\n" + helper_source, 1)
+if "fn lod_queue_peak_with_largest_pending(" not in egl_text:
+    largest_pending_helper = """fn lod_queue_peak_with_largest_pending(
+    queued_bytes: usize,
+    largest_pending_bytes: usize,
+    in_flight_bytes: usize,
+) -> bool {
+    let Some(reserve_bytes) = largest_pending_bytes.checked_add(in_flight_bytes) else { return false; };
+    lod_queue_peak_within_budget(queued_bytes, reserve_bytes)
+}
+
+"""
+    peak_anchor = "fn lod_queue_peak_within_budget(queued_bytes: usize, in_flight_bytes: usize) -> bool {\n    queued_bytes.checked_add(in_flight_bytes)\n        .map_or(false, |peak| peak <= MAX_PENDING_LOD_BYTES)\n}\n\n"
+    if egl_text.count(peak_anchor) != 1:
+        raise SystemExit("Could not uniquely add largest-pending staging reservation helper")
+    egl_text = egl_text.replace(peak_anchor, peak_anchor + largest_pending_helper, 1)
+if "fn lod_queue_retry_pending_bytes(" not in egl_text:
+    retry_helper = """fn lod_queue_retry_pending_bytes(pending_after_pop: usize, operation_bytes: usize) -> Option<usize> {
+    pending_after_pop.checked_add(operation_bytes)
+}
+
+"""
+    helper_anchor = "fn lod_queue_operations_within_budget(queued_operations: usize, in_flight_operations: usize) -> bool {\n    queued_operations.checked_add(in_flight_operations)\n        .map_or(false, |total| total <= MAX_PENDING_LOD_OPERATIONS)\n}\n\n"
+    if egl_text.count(helper_anchor) != 1:
+        raise SystemExit("Could not uniquely locate LOD queue helper migration point")
+    egl_text = egl_text.replace(helper_anchor, helper_anchor + retry_helper, 1)
 
 method_anchor = "    pub(crate) fn window_generation(&self) -> WindowGeneration {\n"
 methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::SectionMesh) -> Result<usize, String> {
-        mesh.solid.capacity().checked_add(mesh.translucent.capacity())
+        let vertices = mesh.solid.capacity().checked_add(mesh.translucent.capacity())
             .and_then(|count| count.checked_mul(std::mem::size_of::<horizon_client::mesher::TerrainVertex>()))
+            .ok_or_else(|| "Pending GLES2 LOD vertex byte count overflow".to_owned())?;
+        let block_entities = mesh.block_entities.capacity()
+            .checked_mul(std::mem::size_of::<([i32; 3], u32)>())
+            .ok_or_else(|| "Pending GLES2 LOD block-entity byte count overflow".to_owned())?;
+        let lights = mesh.lights.capacity()
+            .checked_mul(std::mem::size_of::<([i32; 3], u32)>())
+            .ok_or_else(|| "Pending GLES2 LOD light byte count overflow".to_owned())?;
+        let sprite_layers = mesh.sprite_layers.capacity()
+            .checked_mul(std::mem::size_of::<u16>())
+            .ok_or_else(|| "Pending GLES2 LOD sprite-layer byte count overflow".to_owned())?;
+        [vertices, block_entities, lights, sprite_layers,
+            std::mem::size_of::<horizon_client::mesher::SectionMesh>()]
+            .iter().copied()
+            .try_fold(0usize, |total, bytes| total.checked_add(bytes))
             .ok_or_else(|| "Pending GLES2 LOD mesh size overflow".to_owned())
     }
 
     fn pending_lod_queue_accounting(&self) -> Result<usize, String> {
-        if self.pending_lods.len() > MAX_PENDING_LOD_OPERATIONS {
+        if !lod_queue_operations_within_budget(self.pending_lods.len(), self.in_flight_lod_operations) {
             return Err("Pending GLES2 LOD operation count exceeds its hard limit".to_owned());
+        }
+        if self.in_flight_lod_operations > 1 ||
+            (self.in_flight_lod_operations == 0 && self.in_flight_lod_bytes != 0) {
+            return Err("Pending GLES2 LOD in-flight accounting is inconsistent".to_owned());
         }
         let measured = self.pending_lods.iter().try_fold(0usize, |total, operation| {
             let actual_bytes = match operation {
@@ -194,8 +303,12 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
                 self.pending_lod_bytes, measured
             ));
         }
-        if measured > MAX_PENDING_LOD_BYTES {
-            return Err("Pending GLES2 LOD queue exceeds its hard byte limit".to_owned());
+        let largest_pending = self.pending_lods.iter().filter_map(|operation| match operation {
+            PendingLodOperation::Upload { bytes, .. } => Some(*bytes),
+            PendingLodOperation::Remove { .. } => None,
+        }).max().unwrap_or(0);
+        if !lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes) {
+            return Err("Pending plus in-flight GLES2 LOD work exceeds its hard byte limit".to_owned());
         }
         Ok(measured)
     }
@@ -219,8 +332,8 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
             }
             let queued_bytes = self.pending_lod_queue_accounting()?;
             let bytes = Self::pending_lod_mesh_bytes(&mesh)?;
-            if bytes > MAX_PENDING_LOD_BYTES {
-                return Err("GLES2 LOD mesh exceeds the pending upload budget".to_owned());
+            if bytes > MAX_PENDING_LOD_BYTES / 2 {
+                return Err("GLES2 LOD mesh exceeds half the pending/in-flight budget required for staging".to_owned());
             }
             let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation {
                 PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key == key => Some(*bytes),
@@ -237,7 +350,16 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
             let next_bytes = queued_bytes.checked_sub(replaced_bytes)
                 .and_then(|used| used.checked_add(bytes))
                 .ok_or_else(|| "Pending GLES2 LOD queue accounting overflow".to_owned())?;
-            if next_count > MAX_PENDING_LOD_OPERATIONS || next_bytes > MAX_PENDING_LOD_BYTES {
+            let next_largest = self.pending_lods.iter().filter_map(|operation| match operation {
+                PendingLodOperation::Upload { key: queued_key, bytes, .. } if *queued_key != key => Some(*bytes),
+                _ => None,
+            }).max().unwrap_or(0).max(bytes);
+            let replacement_peak = queued_bytes.checked_add(bytes)
+                .and_then(|used| used.checked_add(self.in_flight_lod_bytes))
+                .ok_or_else(|| "Pending GLES2 LOD old+new replacement peak overflow".to_owned())?;
+            if !lod_queue_operations_within_budget(next_count, self.in_flight_lod_operations) ||
+                !lod_queue_peak_within_budget(0, replacement_peak) ||
+                !lod_queue_peak_with_largest_pending(next_bytes, next_largest, self.in_flight_lod_bytes) {
                 return Err("Pending GLES2 LOD queue is full; previous residency was preserved".to_owned());
             }
             Ok((bytes, next_count, next_bytes))
@@ -285,7 +407,7 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
                 .ok_or_else(|| "Pending GLES2 LOD operation count overflow/underflow".to_owned())?;
         let next_bytes = queued_bytes.checked_sub(replaced_bytes)
             .ok_or_else(|| "Pending GLES2 LOD removal accounting underflow".to_owned())?;
-        if next_count > MAX_PENDING_LOD_OPERATIONS {
+        if !lod_queue_operations_within_budget(next_count, self.in_flight_lod_operations) {
             return Err("Pending GLES2 LOD queue is full; removal was not silently discarded".to_owned());
         }
         let mut retained = std::collections::VecDeque::with_capacity(next_count);
@@ -319,12 +441,20 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
         {
             // Validate accounting while the operation is still in the queue,
             // before popping it or issuing any GPU work.
-            let next_pending_bytes = match self.pending_lods.front().expect("queue checked non-empty") {
-                PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes.checked_sub(*bytes)
-                    .ok_or_else(|| "Pending GLES2 LOD queue byte accounting underflow before upload".to_owned())?,
-                PendingLodOperation::Remove { .. } => self.pending_lod_bytes,
+            let (operation_bytes, in_flight_bytes) = match self.pending_lods.front().expect("queue checked non-empty") {
+                PendingLodOperation::Upload { bytes, .. } => (*bytes, bytes.checked_mul(2)
+                    .ok_or_else(|| "In-flight GLES2 LOD source+staging byte count overflow".to_owned())?),
+                PendingLodOperation::Remove { .. } => (0, 0),
             };
+            let next_pending_bytes = self.pending_lod_bytes.checked_sub(operation_bytes)
+                .ok_or_else(|| "Pending GLES2 LOD queue byte accounting underflow before upload".to_owned())?;
+            // The source mesh remains alive while upload_lod_mesh builds a staging copy.
+            // Keep both copies budgeted until success/failure is known.
+            if !lod_queue_peak_within_budget(next_pending_bytes, in_flight_bytes) { break; }
             let operation = self.pending_lods.pop_front().expect("queue checked non-empty");
+            self.pending_lod_bytes = next_pending_bytes;
+            self.in_flight_lod_bytes = in_flight_bytes;
+            self.in_flight_lod_operations = 1;
             let result = match &operation {
                 PendingLodOperation::Upload {
                     generation: queued_generation, detail_revision, key, mesh, ..
@@ -345,9 +475,16 @@ methods = r'''    fn pending_lod_mesh_bytes(mesh: &horizon_client::mesher::Secti
             };
             if let Err(error) = result {
                 self.pending_lods.push_front(operation);
+                self.pending_lod_bytes = lod_queue_retry_pending_bytes(
+                    self.pending_lod_bytes, operation_bytes,
+                ).ok_or_else(|| "Pending GLES2 LOD retry accounting overflow".to_owned())?;
+                self.in_flight_lod_bytes = 0;
+                self.in_flight_lod_operations = 0;
                 return Err(error);
             }
-            self.pending_lod_bytes = next_pending_bytes;
+            drop(operation);
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
             completed += 1;
         }
         Ok(completed)
@@ -364,6 +501,8 @@ resume_replacement = """        let generation = self.egl.resume(window)?;
         // must resubmit them after resume; never let stale work block the queue.
         self.pending_lods.clear();
         self.pending_lod_bytes = 0;
+        self.in_flight_lod_bytes = 0;
+        self.in_flight_lod_operations = 0;
         self.surface_attached = true;
 """
 if resume_anchor in egl_text:
@@ -375,7 +514,7 @@ if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     if egl_text.count(method_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime method insertion point")
     egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
-elif "let next_bytes = queued_bytes.checked_sub(replaced_bytes)" not in egl_text:
+elif "self.in_flight_lod_bytes = in_flight_bytes;" not in egl_text or "bytes.checked_mul(2)" not in egl_text:
     # An older queue helper may already exist in the pinned Runtime. Replace
     # that whole pre-generation block rather than treating its presence as a
     # completed migration or appending duplicate methods.
@@ -457,7 +596,8 @@ else:
     if impl_end < 0:
         raise SystemExit("Could not isolate existing Runtime NativeLodStreamBackend implementation")
     existing_impl = egl_text[impl_start:impl_end + 3]
-    required_methods = ("fn queue_native_lod(", "fn queue_native_lod_removal(",
+    required_methods = ("fn supports_cutout_columns(&self) -> bool { false }",
+                        "fn queue_native_lod(", "fn queue_native_lod_removal(",
                         "fn upload_queued_native_lods(", "fn clear_native_lods(")
     if not all(marker in existing_impl for marker in required_methods):
         legacy_methods = ("fn upload_native_lod(", "fn remove_native_lod(", "fn clear_native_lods(")
@@ -472,6 +612,8 @@ coverage_replacement = """        if coverage_changed {
             // All queued LOD work was produced for the previous detail layout.
             self.pending_lods.clear();
             self.pending_lod_bytes = 0;
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
             let retained_section_bytes = self.cached_sections.values()
 """
 if coverage_anchor in egl_text:
@@ -493,6 +635,8 @@ for start_marker, end_marker, label in (
             // A coverage transition makes all queued far meshes obsolete.
             self.pending_lods.clear();
             self.pending_lod_bytes = 0;
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
         }
         self.detail_revision = next_revision;""",
         label,
@@ -508,6 +652,8 @@ clear_new = """        self.ensure_window_generation(generation)
             .map(|_| {
                 self.pending_lods.clear();
                 self.pending_lod_bytes = 0;
+                self.in_flight_lod_bytes = 0;
+                self.in_flight_lod_operations = 0;
             })
 """
 if clear_old in egl_text:
@@ -525,10 +671,28 @@ for marker in (
     "pub(crate) fn queue_lod_removal(",
     "pub(crate) fn upload_queued_lods(",
     "self.pending_lods.push_front(operation);",
+    "self.in_flight_lod_bytes = in_flight_bytes;",
+    "self.in_flight_lod_operations = 1;",
+    "self.in_flight_lod_bytes = 0;",
+    "bytes.checked_mul(2)",
+    "fn lod_queue_peak_with_largest_pending(",
+    "largest_pending_bytes.checked_add(in_flight_bytes)",
+    "lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes)",
+    "lod_queue_peak_with_largest_pending(next_bytes, next_largest, self.in_flight_lod_bytes)",
+    "queued_bytes.checked_add(bytes)",
+    "let block_entities = mesh.block_entities.capacity()",
+    "let lights = mesh.lights.capacity()",
+    "let sprite_layers = mesh.sprite_layers.capacity()",
+    "std::mem::size_of::<horizon_client::mesher::SectionMesh>()",
+    "lod_queue_peak_within_budget(next_pending_bytes, in_flight_bytes)",
+    "lod_queue_retry_pending_bytes(",
+    "lod_queue_operations_within_budget(next_count, self.in_flight_lod_operations)",
+    "drop(operation);",
     "let next_count = self.pending_lods.len().checked_sub(replaced_count)",
     "VecDeque::with_capacity(next_count)",
     "let next_bytes = queued_bytes.checked_sub(replaced_bytes)",
     "Queued operations belong to the previous window generation.",
+    "self.in_flight_lod_bytes = 0;",
 ):
     if marker not in egl_text:
         raise SystemExit("Bounded LOD queue is missing required behavior: " + marker)
@@ -546,6 +710,52 @@ for marker in (
     if marker not in egl_text[egl_text.find(impl_anchor):]:
         raise SystemExit("Runtime NativeLodStreamBackend adapter is missing: " + marker)
 
+lod_queue_tests = r'''#[cfg(test)]
+mod gles2_lod_queue_memory_tests {
+    use super::{lod_queue_operations_within_budget, lod_queue_peak_within_budget,
+        lod_queue_peak_with_largest_pending,
+        lod_queue_retry_pending_bytes, MAX_PENDING_LOD_BYTES, MAX_PENDING_LOD_OPERATIONS};
+
+    #[test]
+    fn queued_plus_in_flight_lod_bytes_accept_under_exact_and_reject_over() {
+        assert!(lod_queue_peak_within_budget(MAX_PENDING_LOD_BYTES - 1, 1));
+        assert!(lod_queue_peak_within_budget(MAX_PENDING_LOD_BYTES, 0));
+        assert!(!lod_queue_peak_within_budget(MAX_PENDING_LOD_BYTES, 1));
+        // Replacing a queued key counts old and incoming meshes until coalescing commits.
+        assert!(lod_queue_peak_within_budget(4 * 1024 * 1024, 4 * 1024 * 1024));
+        assert!(!lod_queue_peak_within_budget(8 * 1024 * 1024, 1));
+    }
+
+    #[test]
+    fn queued_lod_reserves_largest_pending_staging_copy() {
+        assert!(lod_queue_peak_with_largest_pending(7 * 1024 * 1024, 1 * 1024 * 1024, 0));
+        assert!(lod_queue_peak_with_largest_pending(6 * 1024 * 1024, 1 * 1024 * 1024, 1 * 1024 * 1024));
+        assert!(!lod_queue_peak_with_largest_pending(7 * 1024 * 1024 + 1, 1 * 1024 * 1024, 0));
+        assert!(!lod_queue_peak_with_largest_pending(0, usize::MAX, 1));
+    }
+
+    #[test]
+    fn queued_plus_in_flight_lod_operations_accept_under_exact_and_reject_over() {
+        assert!(lod_queue_operations_within_budget(MAX_PENDING_LOD_OPERATIONS - 1, 1));
+        assert!(lod_queue_operations_within_budget(MAX_PENDING_LOD_OPERATIONS, 0));
+        assert!(!lod_queue_operations_within_budget(MAX_PENDING_LOD_OPERATIONS, 1));
+    }
+
+    #[test]
+    fn failed_lod_upload_restores_queued_bytes_once_after_dropping_staging() {
+        let queued_before_pop = 7 * 1024 * 1024;
+        let operation = 1 * 1024 * 1024;
+        let pending_after_pop = queued_before_pop - operation;
+        let in_flight_source_and_staging = operation * 2;
+        assert!(lod_queue_peak_within_budget(pending_after_pop, in_flight_source_and_staging));
+        assert_eq!(lod_queue_retry_pending_bytes(pending_after_pop, operation), Some(queued_before_pop));
+        assert!(lod_queue_peak_within_budget(queued_before_pop, 0));
+    }
+}
+'''
+if "queued_plus_in_flight_lod_bytes_accept_under_exact_and_reject_over" not in egl_text:
+    egl_text += "\n" + lod_queue_tests + "\n"
+
 api.write_text(api_text, encoding="utf-8")
 egl.write_text(egl_text, encoding="utf-8")
-print("Installed bounded GLES2 LOD queue: 24 operations, 8 MiB pending CPU meshes, replacement/removal ordering, generation checks, retry-on-failure and event-thread time budget.")
+print("Installed bounded GLES2 LOD queue: 24 queued+in-flight operations, 8 MiB source+staging peak, replacement/removal ordering, generation checks and retry-on-failure.")

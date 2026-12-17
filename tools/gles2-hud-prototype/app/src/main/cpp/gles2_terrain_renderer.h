@@ -50,6 +50,23 @@ static_assert(offsetof(Gles2TerrainVertex, entity_tier) == 48);
 static_assert(offsetof(Gles2TerrainVertex, glint_uv) == 52);
 static_assert(sizeof(Gles2TerrainVertex) == 60);
 
+// Section and LOD VBOs share one 32 MiB resident budget. Replacing a mesh
+// allocates its new VBOs before deleting the old ones, so cap the transient
+// old+new allocation separately at 48 MiB.
+constexpr std::size_t kMaximumResidentTerrainVboBytes = 32u * 1024u * 1024u;
+constexpr std::size_t kMaximumTerrainVboReplacementPeakBytes = 48u * 1024u * 1024u;
+constexpr bool terrain_vbo_replacement_peak_within_budget(
+    std::size_t used_bytes, std::size_t new_bytes) {
+    return used_bytes <= kMaximumTerrainVboReplacementPeakBytes &&
+        new_bytes <= kMaximumTerrainVboReplacementPeakBytes - used_bytes;
+}
+static_assert(terrain_vbo_replacement_peak_within_budget(
+    kMaximumTerrainVboReplacementPeakBytes - 1, 1));
+static_assert(terrain_vbo_replacement_peak_within_budget(
+    kMaximumTerrainVboReplacementPeakBytes, 0));
+static_assert(!terrain_vbo_replacement_peak_within_budget(
+    kMaximumTerrainVboReplacementPeakBytes, 1));
+
 // Every GL-facing method, including destruction/release, must run on the
 // thread that owns the current EGL context. Destroy this object before EGL teardown.
 class Gles2TerrainRenderer {

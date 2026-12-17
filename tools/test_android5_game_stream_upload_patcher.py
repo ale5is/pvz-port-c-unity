@@ -13,6 +13,9 @@ GAME = r'''use std::time::Duration;
 mod game_tests;
 
 struct Renderer;
+struct Game {
+    pending_uploads: Vec<((i32, i32, i32), horizon_client::mesher::SectionMesh)>,
+}
 trait GameRendererBackend {
     fn configure_hud(&mut self, atlas: &HudAtlas);
     fn clear_sections(
@@ -32,7 +35,17 @@ impl GameRendererBackend for Renderer {
 }
 
 impl Game {
+    fn new() -> Self {
+        Self {
+            pending_uploads: Vec::new(),
+        }
+    }
+    fn clear_world(&mut self) {
+        self.pending_uploads.clear();
+    }
     fn upload(&mut self) {
+        let (uploads, unloaded) =
+            horizon_client::spans::time("streaming", || self.streaming.update(&mut self.world));
             let g = &self.settings.horizon;
             let mobile_uploads =
                 cfg!(target_os = "android") && self.options.execution_role.is_client();
@@ -56,6 +69,14 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
     game_dir.mkdir(parents=True)
     game_path = root / "crates/horizon-client/src/game.rs"
     game_path.write_text(GAME, encoding="utf-8")
+    remote_path = game_dir / "remote.rs"
+    packs_path = game_dir / "packs.rs"
+    dispense_fixture_path = game_dir / "dispense_fixture.rs"
+    sculk_fixture_path = game_dir / "sculk_fixture.rs"
+    remote_path.write_text("impl Game {\n    fn reset_remote(&mut self) {\n        self.pending_uploads.clear();\n    }\n}\n", encoding="utf-8")
+    packs_path.write_text("impl Game {\n    fn reload_pack(&mut self) {\n        self.pending_uploads.clear();\n    }\n}\n", encoding="utf-8")
+    dispense_fixture_path.write_text("impl Game {\n    fn reset_fixture(&mut self) {\n        self.world = World::new(self.air, 1);\n    }\n}\n", encoding="utf-8")
+    sculk_fixture_path.write_text("impl Game {\n    fn reset_sculk(&mut self) {\n        self.world = World::new(self.air, 0);\n    }\n}\n", encoding="utf-8")
     command = [sys.executable, str(PATCHER), str(root)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
@@ -90,11 +111,62 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         raise SystemExit("Patcher did not preserve WGPU last_wait through the trait adapter")
     if "fn failed_upload_retains_source_mesh_and_unvisited_queue()" not in helper:
         raise SystemExit("Patcher-generated Rust ownership regression test is missing")
+    for marker in (
+        "const MAX_PENDING_SECTION_UPLOADS: usize = 512;",
+        "const MAX_PENDING_SECTION_UPLOAD_BYTES: u64 = 32 * 1024 * 1024;",
+        "used.checked_add(bytes)",
+        "total.checked_add(next_largest)",
+        "pending.retain(|(key, _)| loaded(*key));",
+        "drop(item);",
+        "free_bytes.checked_add(replaced_bytes)",
+        "free_bytes.checked_add(pending_bytes)",
+        "section_queue_caps_retained_keys_at_512_and_preserves_existing_work",
+        "pending_queue_accepts_exact_inflight_peak_and_rejects_over_half_budget_mesh",
+        "over_budget_same_key_replacement_preserves_old_pending_mesh_for_retry",
+        "same_key_replacement_retry_waits_until_old_pending_mesh_drains",
+        "temporary_queue_saturation_returns_exact_loaded_retry_keys",
+        "byte_saturated_queue_drops_rejected_new_source_and_still_drains_old_work",
+        "individually_oversized_mesh_is_terminal_and_never_scheduled_for_retry",
+        "deferred_retries_wait_for_idle_then_retry_at_most_32_loaded_keys",
+        "deferred_retries_deduplicate_and_discard_unloaded_keys",
+        "unloaded_deferred_keys_are_pruned_while_upload_queue_is_busy",
+        "deferred_retry_storage_is_bounded_and_reports_overflow",
+    ):
+        if marker not in helper:
+            raise SystemExit(f"Section upload queue memory contract is missing {marker}")
     if "let budget = budget.expect(" not in helper or "let mut budget = budget.expect(" in helper:
         raise SystemExit("UploadBudget's borrowed mutable reference should not require a mutable binding")
     if "renderer.upload_section(key, mesh, eye_in_section)" not in game:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
+    if "stream_upload::section_mesh_capacity_bytes(mesh)" not in game or "outcome.queue_full" not in game:
+        raise SystemExit("Game must account mesh vector capacities and report fail-closed section queue saturation")
     if "let mut budget = (!fast_path).then(|| {" not in game:
         raise SystemExit("UploadBudget must be mutable before the optional budget is borrowed for drain")
+    if game.count("deferred_upload_retries: Vec::new(),") != 1:
+        raise SystemExit("Game deferred retry storage was not initialized exactly once")
+    if game.index("stream_upload::retry_deferred(") > game.index("self.streaming.update(&mut self.world)"):
+        raise SystemExit("Deferred keys must be re-dirtied before Streaming::update")
+    if "stream_upload::defer_retries(" not in game or "outcome.oversized" not in game:
+        raise SystemExit("Game must capture temporary retry keys and terminal oversized keys")
+    if "self.deferred_upload_retries.clear();" not in remote_path.read_text(encoding="utf-8"):
+        raise SystemExit("Remote world reset must clear deferred retries")
+    if "self.deferred_upload_retries.clear();" not in packs_path.read_text(encoding="utf-8"):
+        raise SystemExit("Resource reload must clear deferred retries")
+    if "self.deferred_upload_retries.clear();" not in dispense_fixture_path.read_text(encoding="utf-8"):
+        raise SystemExit("Dispense fixture world replacement must clear deferred retries")
+    if "self.deferred_upload_retries.clear();" not in sculk_fixture_path.read_text(encoding="utf-8"):
+        raise SystemExit("Sculk fixture world replacement must clear deferred retries")
+    if "retry_deferred" not in helper or "deferred_retries_wait_for_idle_then_retry_at_most_32_loaded_keys" not in helper:
+        raise SystemExit("Deferred retry helper regression tests are missing")
+    checker = REPO / "tools/check_android5_game_stream_upload.py"
+    result = subprocess.run(
+        [sys.executable, str(checker), str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise SystemExit(f"Generated Game source checker failed:\n{result.stdout}\n{result.stderr}")
+    print(result.stdout, end="")
 
 print("PASS: Game stream upload patcher applies after the backend contract and is idempotent.")

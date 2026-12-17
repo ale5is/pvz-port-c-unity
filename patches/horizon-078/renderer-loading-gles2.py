@@ -331,7 +331,7 @@ impl std::fmt::Display for GameLodQueueFailure {
 }
 
 /// Renderer operations owned by the live Game event loop.
-trait GameRendererBackend:
+pub(crate) trait GameRendererBackend:
     horizon_render_api::NativeGameRenderBackend<
         horizon_client_render::gfx::HorizonFrameFamily,
         horizon_client::mesher::SectionMesh,

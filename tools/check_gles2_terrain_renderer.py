@@ -237,6 +237,8 @@ required_header = [
     "sizeof(Gles2TerrainVertex) == 60",
     "GLuint entity_vbo_ = 0;",
     "std::size_t entity_vbo_capacity_bytes_ = 0;",
+    "kMaximumResidentTerrainVboBytes = 32u * 1024u * 1024u",
+    "kMaximumTerrainVboReplacementPeakBytes = 48u * 1024u * 1024u",
     "GLuint water_mask_program_ = 0;",
     "UniformLocations water_mask_uniforms_;",
     "GLuint entity_shadow_program_ = 0;",
@@ -362,9 +364,10 @@ required_source = [
     "glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)",
     "v_material.x * 119.0",
     "kMaximumResidentSections = 512",
-    "kMaximumResidentBytes = 32u * 1024u * 1024u",
+    "terrain_vbo_replacement_peak_within_budget(",
     "previous_bytes > resident_bytes_",
     "replacement_bytes > kMaximumResidentBytes - retained_bytes",
+    "GLES2 section VBO replacement peak exceeds the 48 MiB old+new budget",
     "temporary plus resident VBO budget exceeded",
     "resident_bytes_ = retained_bytes + replacement_bytes",
     "Incoming solid side range",
@@ -751,7 +754,7 @@ atlas_start = adapter_source.index("bool build_gles2_terrain_atlas(")
 atlas_end = adapter_source.index("\nbool convert_horizon_terrain_vertices(", atlas_start)
 atlas_body = adapter_source[atlas_start:atlas_end]
 for item in [
-    "built.pixels.assign(atlas_bytes, 0)",
+    "built.pixels.assign(layout.packed_bytes, 0)",
     "catch (const std::bad_alloc&)",
     "catch (const std::length_error&)",
     "Not enough memory to allocate the GLES2 terrain atlas",
@@ -837,7 +840,7 @@ print("PASS: light, emission tier, fluid face, opaque flag and UV scale are deco
 print("PASS: eight GLES2 attributes, including packed emission/material bytes")
 print("PASS: atlas/lightmap sampling and VBO draw path")
 print("PASS: keyed multi-section residency, atomic replacement and bounded 512-section cache")
-print("PASS: 32 MiB GPU VBO budget with replacement-aware accounting and eviction")
+print("PASS: 32 MiB resident GPU VBO budget plus 48 MiB old+new replacement peak, with eviction")
 print("PASS: Horizon side-range validation and GLES2 glDrawArrays range culling")
 print("PASS: column/section eviction, distance culling and back-to-front translucent sections")
 print("PASS: opaque depth pass and translucent blend/depth-mask pass")
@@ -996,6 +999,7 @@ for item in [
     "queue_caps_distinct_pending_sections_and_still_coalesces_at_capacity",
     "payload_budget_includes_inline_payload_and_vector_descriptors",
     "payload_budget_counts_reserved_capacity_not_only_live_vertices",
+    "packed.try_reserve_exact(capacity)",
 ]:
     if item not in terrain_source:
         raise SystemExit(f"FAIL: GLES2 queue budget must account for reserved CPU payload memory: missing {item}")
@@ -1045,6 +1049,7 @@ lod_impl = [
     "solid_count % 3 != 0",
     "translucent_count % 3 != 0",
     "GLES2 temporary plus resident VBO budget exceeded for LOD",
+    "GLES2 LOD VBO replacement peak exceeds the 48 MiB old+new budget",
     "resident_bytes_ = resident_bytes_ - previous_bytes + replacement_bytes",
     "void Gles2TerrainRenderer::remove_lod(",
     "void Gles2TerrainRenderer::clear_lods()",

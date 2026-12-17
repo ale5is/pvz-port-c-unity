@@ -2473,6 +2473,8 @@ struct CachedLod {
 }
 
 const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
+/// Old cached mesh and its replacement coexist until the native upload succeeds.
+const MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES: usize = 48 * 1024 * 1024;
 /// Keep texture recovery copies bounded separately from terrain on 1 GiB devices.
 const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 /// Exact packed GLES2 atlas bytes, including one-pixel gutters on every sprite.
@@ -2606,12 +2608,75 @@ fn lod_recovery_bytes(tile: &CachedLod) -> Option<usize> {
     lod_recovery_size(tile.solid.capacity(), tile.translucent.capacity(), tile.sprite_layers.capacity())
 }
 
+fn terrain_recovery_replacement_peak_within_budget(used_bytes: usize, new_bytes: usize) -> bool {
+    used_bytes.checked_add(new_bytes)
+        .map_or(false, |peak| peak <= MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES)
+}
+
+fn next_block_entity_revision(current: u64) -> Result<u64, String> {
+    current.checked_add(1)
+        .ok_or_else(|| "GLES2 block-entity revision exhausted; refusing identity wraparound".to_owned())
+}
+
+fn visit_cached_block_entities<'a>(
+    sections: impl Iterator<Item = &'a CachedSection>,
+    visitor: &mut dyn FnMut(&[i32; 3], u32),
+) {
+    for section in sections {
+        for (position, state) in &section.block_entities {
+            visitor(position, *state);
+        }
+    }
+}
+
 #[cfg(test)]
 mod terrain_recovery_cache_tests {
     use super::{
         lod_recovery_bytes, lod_recovery_size, section_recovery_bytes,
-        section_recovery_size, CachedLod, CachedSection,
+        section_recovery_size, terrain_recovery_replacement_peak_within_budget,
+        next_block_entity_revision, visit_cached_block_entities,
+        MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES, CachedLod, CachedSection,
     };
+
+    #[test]
+    fn replacement_peak_budget_accepts_under_and_exact_but_rejects_over() {
+        assert!(terrain_recovery_replacement_peak_within_budget(
+            MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES - 1, 1));
+        assert!(terrain_recovery_replacement_peak_within_budget(
+            MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES, 0));
+        assert!(!terrain_recovery_replacement_peak_within_budget(
+            MAX_TERRAIN_RECOVERY_CACHE_PEAK_BYTES, 1));
+    }
+
+    #[test]
+    fn block_entity_revision_is_monotonic_and_never_wraps() {
+        assert_eq!(next_block_entity_revision(0).unwrap(), 1);
+        assert_eq!(next_block_entity_revision(u64::MAX - 1).unwrap(), u64::MAX);
+        assert!(next_block_entity_revision(u64::MAX).is_err());
+    }
+
+    #[test]
+    fn resident_block_entity_visitor_includes_all_cached_sections_without_a_boxed_iterator() {
+        let first = CachedSection {
+            solid: Vec::new(), translucent: Vec::new(), ranges: Vec::new(),
+            sprite_layers: Vec::new(),
+            block_entities: vec![([1, 2, 3], 7), ([4, 5, 6], 8)],
+            uploaded_at: std::time::Instant::now(),
+        };
+        let second = CachedSection {
+            solid: Vec::new(), translucent: Vec::new(), ranges: Vec::new(),
+            sprite_layers: Vec::new(),
+            block_entities: vec![([-1, 0, 2], 9)],
+            uploaded_at: std::time::Instant::now(),
+        };
+        let sections = [first, second];
+        let mut visited = Vec::new();
+        visit_cached_block_entities(sections.iter(), &mut |position, state| {
+            visited.push((*position, state));
+        });
+        visited.sort_unstable();
+        assert_eq!(visited, vec![([-1, 0, 2], 9), ([1, 2, 3], 7), ([4, 5, 6], 8)]);
+    }
 
     #[test]
     fn section_budget_counts_reserved_capacity_not_only_length() {        let section = CachedSection {
@@ -2703,6 +2768,8 @@ pub(crate) struct Runtime {
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
     recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
+    /// Changes whenever resident block-entity positions or states change.
+    block_entity_revision: u64,
     /// Active dimension layout and exact section coverage used by far-terrain LOD.
     detail_min_y: i32,
     detail_sections: u32,
@@ -2730,6 +2797,7 @@ impl Runtime {
             end_sky_cache: None,
             recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
+            block_entity_revision: 0,
             detail_min_y: 0, detail_sections: 0,
             detail_columns: std::collections::HashMap::new(), detail_revision: 0,
             cached_lods: std::collections::HashMap::new(),
@@ -3181,6 +3249,19 @@ impl Runtime {
         )
     }
 
+    /// Revision of all resident block-entity metadata, independent of fade visibility.
+    pub(crate) fn block_entity_revision(&self) -> u64 {
+        self.block_entity_revision
+    }
+
+    /// Visit every cached block entity without allocating an iterator or Vec.
+    pub(crate) fn visit_block_entities(
+        &self,
+        visitor: &mut dyn FnMut(&[i32; 3], u32),
+    ) {
+        visit_cached_block_entities(self.cached_sections.values(), visitor);
+    }
+
     /// Reject oversized meshes before allocating duplicate CPU staging buffers.
     fn check_section_cache_budget(
         &self, key: [i32; 3], solid: usize, translucent: usize, ranges: usize,
@@ -3196,6 +3277,12 @@ impl Runtime {
         let next = self.recovery_cache_bytes.checked_sub(previous)
             .and_then(|used| used.checked_add(replacement))
             .ok_or_else(|| "Horizon section recovery-cache accounting overflow".to_owned())?;
+        if !terrain_recovery_replacement_peak_within_budget(self.recovery_cache_bytes, replacement) {
+            return Err(format!(
+                "Horizon section replacement peak exceeds the 48 MiB old+new recovery-cache budget: {} MiB used, {} MiB new",
+                self.recovery_cache_bytes / (1024 * 1024), replacement / (1024 * 1024),
+            ));
+        }
         if next > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
             return Err(format!(
                 "Horizon terrain recovery cache budget exceeded before staging: {} MiB used, {} MiB limit",
@@ -3226,6 +3313,12 @@ impl Runtime {
         let next = self.recovery_cache_bytes.checked_sub(previous)
             .and_then(|used| used.checked_add(replacement))
             .ok_or_else(|| "Horizon LOD recovery-cache accounting overflow".to_owned())?;
+        if !terrain_recovery_replacement_peak_within_budget(self.recovery_cache_bytes, replacement) {
+            return Err(format!(
+                "Horizon LOD replacement peak exceeds the 48 MiB old+new recovery-cache budget: {} MiB used, {} MiB new",
+                self.recovery_cache_bytes / (1024 * 1024), replacement / (1024 * 1024),
+            ));
+        }
         if next > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
             return Err(format!(
                 "Horizon terrain recovery cache budget exceeded before staging: {} MiB used, {} MiB limit",
@@ -3261,11 +3354,16 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
+        // The packed range builder reserves `sides.quads() * 2` u32 words,
+        // even though the visible run count is usually much smaller. Budget
+        // that allocation before asking it to reserve the range Vec.
+        let range_capacity = (mesh.sides.quads() as usize).checked_mul(2)
+            .ok_or_else(|| "Horizon section visible-range capacity overflow".to_owned())?;
         self.check_section_cache_budget(
-            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(),
+            key, mesh.solid.len(), mesh.translucent.len(), range_capacity,
             mesh.sprite_layers.len(), mesh.block_entities.len(),
         )?;
+        let ranges = super::gles2_native::visible_solid_ranges(&mesh.sides, eye_in_section)?;
         let solid = super::gles2_native::copy_section_vertices(&mesh.solid)?;
         let translucent = super::gles2_native::copy_section_vertices(&mesh.translucent)?;
         let mut sprite_layers = Vec::new();
@@ -3297,6 +3395,7 @@ impl Runtime {
             solid, translucent, ranges, sprite_layers, block_entities,
             uploaded_at: std::time::Instant::now(),
         };
+        let next_block_entity_revision = next_block_entity_revision(self.block_entity_revision)?;
         let replacement_bytes = section_recovery_bytes(&replacement)
             .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?;
         let previous_bytes = match self.cached_sections.get(&key) {
@@ -3307,6 +3406,12 @@ impl Runtime {
         let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
             .and_then(|used| used.checked_add(replacement_bytes))
             .ok_or_else(|| "Horizon section recovery-cache accounting overflow".to_owned())?;
+        if !terrain_recovery_replacement_peak_within_budget(self.recovery_cache_bytes, replacement_bytes) {
+            return Err(format!(
+                "Horizon section replacement peak exceeds the 48 MiB old+new recovery-cache budget: {} MiB used, {} MiB new",
+                self.recovery_cache_bytes / (1024 * 1024), replacement_bytes / (1024 * 1024),
+            ));
+        }
         if next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
             return Err(format!(
                 "Horizon terrain recovery cache budget exceeded: {} MiB used, {} MiB limit",
@@ -3320,6 +3425,7 @@ impl Runtime {
         self.set_detail_section(key, true)?;
         self.cached_sections.insert(key, replacement);
         self.recovery_cache_bytes = next_bytes;
+        self.block_entity_revision = next_block_entity_revision;
         Ok(())
     }
 
@@ -3380,6 +3486,12 @@ impl Runtime {
         let next_bytes = self.recovery_cache_bytes.checked_sub(previous_bytes)
             .and_then(|used| used.checked_add(replacement_bytes))
             .ok_or_else(|| "Horizon LOD recovery-cache accounting overflow".to_owned())?;
+        if !terrain_recovery_replacement_peak_within_budget(self.recovery_cache_bytes, replacement_bytes) {
+            return Err(format!(
+                "Horizon LOD replacement peak exceeds the 48 MiB old+new recovery-cache budget: {} MiB used, {} MiB new",
+                self.recovery_cache_bytes / (1024 * 1024), replacement_bytes / (1024 * 1024),
+            ));
+        }
         if next_bytes > MAX_TERRAIN_RECOVERY_CACHE_BYTES {
             return Err(format!(
                 "Horizon terrain recovery cache budget exceeded: {} MiB used, {} MiB limit",
@@ -3443,6 +3555,11 @@ impl Runtime {
             })?;
         let remaining_bytes = self.recovery_cache_bytes.checked_sub(removed_bytes)
             .ok_or_else(|| "Horizon section recovery-cache accounting underflow".to_owned())?;
+        let removes_cached_sections = self.cached_sections.keys()
+            .any(|key| key[0] == x && key[2] == z);
+        let next_block_entity_revision = if removes_cached_sections {
+            Some(next_block_entity_revision(self.block_entity_revision)?)
+        } else { None };
         let was_complete = self.complete_detail_columns().binary_search(&(x, z)).is_ok();
         let next_revision = if was_complete {
             self.detail_revision.checked_add(1)
@@ -3453,6 +3570,9 @@ impl Runtime {
         self.detail_columns.remove(&(x, z));
         self.detail_revision = next_revision;
         self.recovery_cache_bytes = remaining_bytes;
+        if let Some(revision) = next_block_entity_revision {
+            self.block_entity_revision = revision;
+        }
         Ok(())
     }
 
@@ -3468,6 +3588,11 @@ impl Runtime {
                     .ok_or_else(|| "Horizon LOD recovery-cache size overflow".to_owned())?)
                     .ok_or_else(|| "Horizon recovery-cache accounting overflow".to_owned())
             })?;
+        let next_block_entity_revision = if self.cached_sections.is_empty() {
+            None
+        } else {
+            Some(next_block_entity_revision(self.block_entity_revision)?)
+        };
         let had_complete_columns = !self.complete_detail_columns().is_empty();
         let next_revision = if had_complete_columns {
             self.detail_revision.checked_add(1)
@@ -3478,6 +3603,9 @@ impl Runtime {
         self.detail_columns.clear();
         self.detail_revision = next_revision;
         self.recovery_cache_bytes = retained_lod_bytes;
+        if let Some(revision) = next_block_entity_revision {
+            self.block_entity_revision = revision;
+        }
         Ok(())
     }
 
