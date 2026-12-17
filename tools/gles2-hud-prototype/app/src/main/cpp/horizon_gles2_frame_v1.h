@@ -612,6 +612,9 @@ inline FrameValidation validate_frame(
         const auto& payload = field.payload;
         if (payload.element_stride != kExpectedStrides[expected_id]) return fail(FrameError::InvalidStride, expected_id);
         if (payload.element_type != field.value_type) return fail(FrameError::WrongValueType, expected_id);
+        const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
+                                    static_cast<std::uint64_t>(payload.element_stride);
+        if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
         const bool collection = (expected_id == 29u || expected_id == 32u ||
             expected_id == 33u || expected_id == 34u || expected_id == 39u || expected_id == 40u ||
             expected_id == 41u || expected_id == 42u || expected_id == 44u ||
@@ -628,9 +631,7 @@ inline FrameValidation validate_frame(
         if (!payload.element_count && payload.payload_bytes) return fail(FrameError::InvalidCount, expected_id);
         if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 7u))
             return fail(FrameError::MisalignedPayload, expected_id);
-        const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
-                                    static_cast<std::uint64_t>(payload.element_stride);
-        if (bytes > kMaxFieldBytes) return fail(FrameError::FieldTooLarge, expected_id);
+
         const bool composite = (expected_id == 35u || expected_id == 47u ||
             expected_id == 48u || expected_id == 58u ||
             expected_id == 71u);
