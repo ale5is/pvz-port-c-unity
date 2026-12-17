@@ -136,6 +136,8 @@ jobs:
             tools/check_android5_gles2_game_backend.py \
             tools/test_android5_gles2_game_backend_patcher.py \
             tools/test_android5_gles2_cloud_mesh.py \
+            tools/check_android5_gles2_atlas_memory.py \
+            tools/test_android5_gles2_atlas_memory.py \
             tools/test_android5_input_api22_patcher.py \
             tools/test_android5_opensl_audio_patcher.py
       - name: Check and test the vanilla GLES2 rain/snow pass contract
@@ -235,6 +237,8 @@ jobs:
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_gles2_cloud_mesh.py
+          python3 tools/test_android5_gles2_atlas_memory.py
+          python3 tools/check_android5_gles2_atlas_memory.py
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-outline-debug-check.py

@@ -23,13 +23,17 @@ bool checked_product(std::size_t a, std::size_t b, std::size_t* result) {
 
 }  // namespace
 
-bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
-                               std::size_t pixel_bytes, std::size_t layer_count, int sprite_size,
-                               int max_texture_size, Gles2TerrainAtlas* atlas,
-                               std::string* error) {
-    if (!atlas || !layer_major_rgba || layer_count == 0 || sprite_size <= 0 ||
-        max_texture_size <= 0) {
-        set_error(error, "Invalid sprite atlas input");
+bool calculate_gles2_terrain_atlas_layout(std::size_t pixel_bytes,
+                                          std::size_t layer_count, int sprite_size,
+                                          int max_texture_size,
+                                          Gles2TerrainAtlasLayout* layout,
+                                          std::string* error) {
+    if (!layout || layer_count == 0 || sprite_size <= 0 || max_texture_size <= 0) {
+        set_error(error, "Invalid sprite atlas dimensions or layout output");
+        return false;
+    }
+    if (layer_count > 32768) {
+        set_error(error, "Sprite layer count exceeds TerrainVertex's 15-bit layer index");
         return false;
     }
 
@@ -47,10 +51,6 @@ bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
         set_error(error, "Sprite pixel buffer is shorter than the declared layer count");
         return false;
     }
-    if (layer_count > 32768) {
-        set_error(error, "Sprite layer count exceeds TerrainVertex's 15-bit layer index");
-        return false;
-    }
 
     constexpr std::size_t gutter = 1;
     const std::size_t cell = side + gutter * 2;
@@ -65,22 +65,54 @@ bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
     const std::size_t rows = (layer_count + columns - 1) / columns;
     std::size_t width = 0;
     std::size_t height = 0;
-    std::size_t atlas_bytes = 0;
+    std::size_t packed_bytes = 0;
     if (!checked_product(columns, cell, &width) ||
         !checked_product(rows, cell, &height) ||
         width > static_cast<std::size_t>(max_texture_size) ||
         height > static_cast<std::size_t>(max_texture_size) ||
         width > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
         height > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
-        !checked_product(width, height, &atlas_bytes) ||
-        !checked_product(atlas_bytes, 4, &atlas_bytes)) {
+        !checked_product(width, height, &packed_bytes) ||
+        !checked_product(packed_bytes, 4, &packed_bytes)) {
         set_error(error, "All sprite layers do not fit in one GLES2 atlas texture");
         return false;
     }
+    if (!packed_terrain_atlas_bytes_within_budget(packed_bytes)) {
+        set_error(error, "Packed GLES2 terrain atlas exceeds the 2 MiB memory budget");
+        return false;
+    }
+
+    *layout = Gles2TerrainAtlasLayout{source_bytes, width, height, columns, rows, packed_bytes};
+    if (error) error->clear();
+    return true;
+}
+
+bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
+                               std::size_t pixel_bytes, std::size_t layer_count, int sprite_size,
+                               int max_texture_size, Gles2TerrainAtlas* atlas,
+                               std::string* error) {
+    if (!atlas || !layer_major_rgba || !atlas->pixels.empty()) {
+        set_error(error, "Invalid sprite atlas input or packed atlas replacement is not supported");
+        return false;
+    }
+
+    const std::size_t side = static_cast<std::size_t>(sprite_size);
+    std::size_t layer_bytes = 0;
+    if (!checked_product(side, side, &layer_bytes) || !checked_product(layer_bytes, 4, &layer_bytes)) {
+        set_error(error, "Sprite atlas source size overflows size_t");
+        return false;
+    }
+    Gles2TerrainAtlasLayout layout{};
+    if (!calculate_gles2_terrain_atlas_layout(
+            pixel_bytes, layer_count, sprite_size, max_texture_size, &layout, error)) return false;
+    constexpr std::size_t gutter = 1;
+    const std::size_t cell = side + gutter * 2;
 
     Gles2TerrainAtlas built;
     try {
-        built.pixels.assign(atlas_bytes, 0);
+        // The exact guttered byte count and 2 MiB cap were checked above,
+        // before this first packed CPU allocation or any source copy.
+        built.pixels.assign(layout.packed_bytes, 0);
     } catch (const std::bad_alloc&) {
         set_error(error, "Not enough memory to allocate the GLES2 terrain atlas");
         return false;
@@ -88,19 +120,19 @@ bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
         set_error(error, "GLES2 terrain atlas exceeds the vector allocation limit");
         return false;
     }
-    built.width = static_cast<int>(width);
-    built.height = static_cast<int>(height);
-    built.columns = static_cast<int>(columns);
+    built.width = static_cast<int>(layout.width);
+    built.height = static_cast<int>(layout.height);
+    built.columns = static_cast<int>(layout.columns);
     built.sprite_size = sprite_size;
     built.cell_size = static_cast<int>(cell);
     built.layer_count = layer_count;
 
     for (std::size_t layer = 0; layer < layer_count; ++layer) {
-        const std::size_t cell_x = (layer % columns) * cell;
-        const std::size_t cell_y = (layer / columns) * cell;
+        const std::size_t cell_x = (layer % layout.columns) * cell;
+        const std::size_t cell_y = (layer / layout.columns) * cell;
         for (std::size_t row = 0; row < side; ++row) {
             const std::size_t source_offset = layer * layer_bytes + row * side * 4;
-            const std::size_t target_offset = ((cell_y + gutter + row) * width + cell_x + gutter) * 4;
+            const std::size_t target_offset = ((cell_y + gutter + row) * layout.width + cell_x + gutter) * 4;
             std::memcpy(built.pixels.data() + target_offset - 4,
                         layer_major_rgba + source_offset, 4);
             std::memcpy(built.pixels.data() + target_offset,
@@ -109,10 +141,10 @@ bool build_gles2_terrain_atlas(const std::uint8_t* layer_major_rgba,
                         layer_major_rgba + source_offset + (side - 1) * 4, 4);
         }
         const std::size_t row_bytes = cell * 4;
-        const std::size_t first_inner = ((cell_y + gutter) * width + cell_x) * 4;
-        const std::size_t top = (cell_y * width + cell_x) * 4;
-        const std::size_t last_inner = ((cell_y + gutter + side - 1) * width + cell_x) * 4;
-        const std::size_t bottom = ((cell_y + cell - 1) * width + cell_x) * 4;
+        const std::size_t first_inner = ((cell_y + gutter) * layout.width + cell_x) * 4;
+        const std::size_t top = (cell_y * layout.width + cell_x) * 4;
+        const std::size_t last_inner = ((cell_y + gutter + side - 1) * layout.width + cell_x) * 4;
+        const std::size_t bottom = ((cell_y + cell - 1) * layout.width + cell_x) * 4;
         std::memcpy(built.pixels.data() + top, built.pixels.data() + first_inner, row_bytes);
         std::memcpy(built.pixels.data() + bottom, built.pixels.data() + last_inner, row_bytes);
     }

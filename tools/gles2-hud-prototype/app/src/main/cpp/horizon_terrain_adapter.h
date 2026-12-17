@@ -9,6 +9,21 @@
 
 namespace pavo {
 
+struct Gles2TerrainAtlasLayout {
+    std::size_t source_bytes = 0;
+    std::size_t width = 0;
+    std::size_t height = 0;
+    std::size_t columns = 0;
+    std::size_t rows = 0;
+    std::size_t packed_bytes = 0;
+};
+
+bool calculate_gles2_terrain_atlas_layout(std::size_t pixel_bytes,
+                                          std::size_t layer_count, int sprite_size,
+                                          int max_texture_size,
+                                          Gles2TerrainAtlasLayout* layout,
+                                          std::string* error = nullptr);
+
 struct HorizonTerrainVertex {
     float position[3];
     std::uint16_t uv[2];

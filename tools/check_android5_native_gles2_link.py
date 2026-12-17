@@ -52,6 +52,8 @@ for symbol in ("pavo_gles2_initialize_lines", "pavo_gles2_reserve_lines", "pavo_
 for symbol in ("pavo_gles2_draw_celestial_batch", "pavo_gles2_draw_crumbling_batch", "pavo_gles2_prepare_crumbling_atlas"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 world material pass bridge is missing {symbol}")
+if "pavo_gles2_atlas_preflight" not in bridge_header or "pavo_gles2_atlas_preflight" not in bridge_cpp:
+    raise SystemExit("FAIL: bounded terrain atlas preflight is not exposed through the C++ bridge")
 for symbol in ("pavo_gles2_prepare_stars", "pavo_gles2_draw_stars"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 night-stars bridge is missing {symbol}")
@@ -94,6 +96,7 @@ for marker in (
     '.file(native.join("horizon_egl_owner.cpp"))',
     '.file(native.join("gles2_hud_renderer.cpp"))',
     '.file(native.join("gles2_weather_renderer.cpp"))',
+    '.file(native.join("horizon_terrain_adapter.cpp"))',
     '.file(native.join("gles2-stars-renderer.cpp"))',
     '.file(native.join("gles2-line-renderer.cpp"))',
     '.file(native.join("gles2-sky-background.cpp"))',
@@ -146,6 +149,7 @@ for marker in (
     "fn pavo_gles2_clear_depth_for_hand(",
     "fn pavo_gles2_draw_celestial_batch(",
     "fn pavo_gles2_draw_crumbling_batch(",
+    "fn pavo_gles2_atlas_preflight(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
     "pub(crate) fn field(&self, field_id: u32)",
@@ -154,6 +158,8 @@ for marker in (
     "pub(crate) fn clear_depth_for_hand(",
     "pub(crate) fn draw_celestial_batch(",
     "pub(crate) fn draw_crumbling_batch(",
+    "pub(crate) fn preflight_atlas(",
+    "handle, sprite_pixel_bytes, layers, sprite_size, &mut packed_bytes,",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
     "self.check_owner()?",
     "self.active_generation != Some(generation)", "u32::try_from(generation.get())",

@@ -356,3 +356,42 @@ Lightning and other
 world passes remain unsupported. Static source-contract
 and negative-fixture checks cover the connected route; no NDK/ARMv7/APK or
 device build is part of this change.
+
+## GLES2 terrain atlas packed-memory preflight
+
+The native terrain packer places each sprite in an `(S + 2) × (S + 2)` cell:
+one duplicated texel on every edge, not just a two-pixel row/column overhead.
+For `N` layers and the current `GL_MAX_TEXTURE_SIZE`, it uses
+`columns = min(max_texture_size / (S + 2), ceil(sqrt(N)))`,
+`rows = ceil(N / columns)`, then allocates the full rectangular
+`columns × (S + 2)` by `rows × (S + 2)` RGBA image. Empty cells in a partial
+last row are part of the allocation and the byte budget.
+
+Upstream `sprites.rs` documents vanilla as about 1,300 layers at 16px. With
+the native layout that estimate is 37 columns × 36 rows, 666 × 648 pixels,
+1,726,272 packed bytes (about 1.65 MiB), versus 1,331,200 raw bytes. The
+vendored source tree does not contain the downloaded vanilla asset pack, so
+the exact runtime layer count is not asserted here. The 2 MiB packed cap
+supports the documented ~1,300-layer vanilla atlas with roughly 21% headroom
+(and up to the 1,600-layer 16px layout boundary), while rejecting the old
+32 MiB raw-cap case that could expand to more than 40 MiB after gutters.
+
+Rust now asks the native layout preflight for the exact packed size before
+allocating/copying the raw recovery cache. The C++ bridge repeats the same
+preflight before `Gles2TerrainAtlas::pixels.assign`; the terrain renderer
+checks the cap again before GL texture/program allocation and before
+`glTexImage2D`. The per-atlas peak accounting includes the live raw source,
+raw recovery copy, packed CPU atlas, packed GPU texture, and three 16×16
+lightmap copies. With the existing 32 MiB raw-plus-lightmap recovery cap and
+2 MiB packed cap, the enforced peak ceiling is 68 MiB + 1 KiB (the full
+16×16 RGBA lightmap allowance).
+
+Resource-pack replacement is intentionally fail-closed: the current GLES2
+backend has no transactional `PackResources` atlas replacement path, and the
+upstream `PackResources::load` / `RenderAssets::load` materializes replacement
+sprite pixels before the native backend is called. The native handle and Rust
+backend reject a second atlas generation rather than allowing old and new
+packed CPU/GPU atlases to overlap. Supporting live pack replacement requires
+a `PackResources` redesign that preflights sprite metadata before pixel
+materialization and coordinates old/new atlas ownership; the current route
+cannot guarantee an old-plus-new peak budget without that redesign.

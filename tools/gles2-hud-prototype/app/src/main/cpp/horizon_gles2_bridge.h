@@ -48,6 +48,10 @@ int pavo_gles2_frame_v1_read_fields(
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);
 void pavo_gles2_abandon(PavoGles2Handle* handle);
+// Computes the exact guttered packed-atlas size without allocating CPU or GL memory.
+int pavo_gles2_atlas_preflight(PavoGles2Handle* handle,
+    std::size_t sprite_pixel_bytes, std::size_t sprite_layer_count,
+    int sprite_size, std::size_t* packed_bytes);
 
 int pavo_gles2_initialize(
     PavoGles2Handle* handle,

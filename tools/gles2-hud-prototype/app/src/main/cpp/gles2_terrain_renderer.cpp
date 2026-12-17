@@ -888,6 +888,10 @@ bool Gles2TerrainRenderer::upload_texture(GLuint* texture, const std::uint8_t* p
         std::snprintf(error_, sizeof(error_), "Invalid texture data, dimensions, or byte size");
         return false;
     }
+    if (texture == &atlas_texture_ && !packed_terrain_atlas_bytes_within_budget(byte_size)) {
+        std::snprintf(error_, sizeof(error_), "Packed GLES2 terrain atlas exceeds the 2 MiB upload budget");
+        return false;
+    }
     clear_gl_errors();
     GLint max_size = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
@@ -950,6 +954,11 @@ bool Gles2TerrainRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_
         !rgba_byte_size(lightmap_width, lightmap_height, &lightmap_bytes) ||
         !atlas_rgba || !lightmap_rgba) {
         std::snprintf(error_, sizeof(error_), "Invalid atlas/lightmap pixels, dimensions, or sprite size");
+        return false;
+    }
+    // Fail before shader setup, texture-name allocation, or glTexImage2D.
+    if (!packed_terrain_atlas_bytes_within_budget(atlas_bytes)) {
+        std::snprintf(error_, sizeof(error_), "Packed GLES2 terrain atlas exceeds the 2 MiB memory budget");
         return false;
     }
     atlas_width_ = atlas_width;

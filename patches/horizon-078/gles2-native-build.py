@@ -1668,6 +1668,10 @@ unsafe extern "C" {
     fn pavo_gles2_create() -> *mut c_void;
     fn pavo_gles2_destroy(handle: *mut c_void);
     fn pavo_gles2_abandon(handle: *mut c_void);
+    fn pavo_gles2_atlas_preflight(
+        handle: *mut c_void, sprite_pixel_bytes: usize, layers: usize,
+        sprite_size: i32, packed_bytes: *mut usize,
+    ) -> i32;
     fn pavo_gles2_initialize(
         handle: *mut c_void, sprite_pixels: *const u8, sprite_bytes: usize,
         layers: usize, sprite_size: i32, lightmap: *const u8,
@@ -1822,6 +1826,21 @@ impl Backend {
             return "Native GLES2 operation failed without an error message".to_owned();
         }
         unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+    }
+
+    /// Compute the exact guttered atlas size on the EGL owner thread without
+    /// allocating the packed CPU atlas or any GL texture storage.
+    pub(crate) fn preflight_atlas(
+        &self, sprite_pixel_bytes: usize, layers: usize, sprite_size: i32,
+    ) -> Result<usize, String> {
+        let handle = self.check_owner()?;
+        let mut packed_bytes = 0usize;
+        let ok = unsafe {
+            pavo_gles2_atlas_preflight(
+                handle, sprite_pixel_bytes, layers, sprite_size, &mut packed_bytes,
+            )
+        };
+        if ok == 1 { Ok(packed_bytes) } else { Err(self.native_error()) }
     }
 
     /// Bind the actual Frame v1 packet in the native consumer and compare
@@ -2279,6 +2298,34 @@ if rust_module.exists():
         )
         if not all(marker in existing_rust for marker in recognized):
             raise SystemExit("Existing gles2_native.rs is not the recognized generated Runtime; refusing to overwrite")
+        if "fn pavo_gles2_atlas_preflight(" not in existing_rust:
+            anchor = "    fn pavo_gles2_abandon(handle: *mut c_void);\n"
+            addition = (
+                "    fn pavo_gles2_atlas_preflight(\n"
+                "        handle: *mut c_void, sprite_pixel_bytes: usize, layers: usize,\n"
+                "        sprite_size: i32, packed_bytes: *mut usize,\n"
+                "    ) -> i32;\n"
+            )
+            if existing_rust.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add the native atlas preflight declaration")
+            existing_rust = existing_rust.replace(anchor, anchor + addition, 1)
+        if "pub(crate) fn preflight_atlas(" not in existing_rust:
+            anchor = "    /// Bind the actual Frame v1 packet in the native consumer and compare\n"
+            addition = (
+                "    /// Compute the exact guttered atlas size without allocating CPU or GL storage.\n"
+                "    pub(crate) fn preflight_atlas(\n"
+                "        &self, sprite_pixel_bytes: usize, layers: usize, sprite_size: i32,\n"
+                "    ) -> Result<usize, String> {\n"
+                "        let handle = self.check_owner()?;\n"
+                "        let mut packed_bytes = 0usize;\n"
+                "        let ok = unsafe { pavo_gles2_atlas_preflight(handle, sprite_pixel_bytes, layers, sprite_size, &mut packed_bytes) };\n"
+                "        if ok == 1 { Ok(packed_bytes) } else { Err(self.native_error()) }\n"
+                "    }\n\n"
+            )
+            if existing_rust.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add the safe atlas preflight method")
+            existing_rust = existing_rust.replace(anchor, addition + anchor, 1)
+        rust_module.write_text(existing_rust, encoding="utf-8")
 else:
     rust_module.write_text(rust_source, encoding="utf-8")
 
@@ -2428,6 +2475,16 @@ struct CachedLod {
 const MAX_TERRAIN_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 /// Keep texture recovery copies bounded separately from terrain on 1 GiB devices.
 const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
+/// Exact packed GLES2 atlas bytes, including one-pixel gutters on every sprite.
+/// Upstream vanilla has about 1,300 layers at 16px: 666x648 RGBA ~= 1.65 MiB.
+/// 2 MiB preserves that atlas with modest layout/count headroom without allowing
+/// the raw 32 MiB ceiling to expand into a 40+ MiB packed atlas.
+const MAX_GLES2_PACKED_ATLAS_BYTES: usize = 2 * 1024 * 1024;
+/// Peak per atlas: raw source + raw recovery copy + packed CPU + GPU atlas,
+/// plus the original, recovery and GPU copies of the 16x16 lightmap.
+/// 68 MiB leaves the existing 32 MiB raw/cache ceiling and 2 MiB packed/GPU
+/// ceiling co-resident; the final 1 KiB is the full 16x16 RGBA lightmap.
+const MAX_GLES2_ATLAS_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
 
 /// Reserve a monotonically increasing Frame v1 identity without permitting ABA wraparound.
 fn next_frame_sequence(current: u64) -> Result<u64, String> {
@@ -2928,6 +2985,23 @@ impl Runtime {
         {
             return Err("GLES2 atlas dimensions must match its pixels and the lightmap must be exactly 16×16 RGBA".to_owned());
         }
+        // This backend has no transactional PackResources atlas-replacement
+        // path. Refuse a second generation rather than overlap old and new
+        // raw/packed/GPU atlas allocations on a 1 GiB device.
+        if self.initialized || self.cached_assets.is_some() {
+            return Err("GLES2 atlas replacement is unsupported; refusing overlapping PackResources generations".to_owned());
+        }
+        self.ensure_context_current()?;
+        let packed_atlas_bytes = self.renderer.preflight_atlas(
+            sprite_pixels.len(), layers, sprite_size,
+        )?;
+        if packed_atlas_bytes > MAX_GLES2_PACKED_ATLAS_BYTES {
+            return Err(format!(
+                "Packed GLES2 atlas requires {} MiB; limit is {} MiB",
+                packed_atlas_bytes / (1024 * 1024),
+                MAX_GLES2_PACKED_ATLAS_BYTES / (1024 * 1024),
+            ));
+        }
         let initial_asset_bytes = sprite_pixels.len().checked_add(lightmap.len())
             .ok_or_else(|| "GLES2 asset recovery-cache size overflow".to_owned())?;
         if initial_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES {
@@ -2935,6 +3009,19 @@ impl Runtime {
                 "GLES2 texture recovery cache requires {} MiB; limit is {} MiB",
                 initial_asset_bytes / (1024 * 1024),
                 MAX_ASSET_RECOVERY_CACHE_BYTES / (1024 * 1024),
+            ));
+        }
+        let peak_atlas_bytes = sprite_pixels.len().checked_mul(2)
+            .and_then(|raw_copies| packed_atlas_bytes.checked_mul(2)
+                .and_then(|packed_copies| raw_copies.checked_add(packed_copies)))
+            .and_then(|atlas_bytes| lightmap.len().checked_mul(3)
+                .and_then(|lightmap_copies| atlas_bytes.checked_add(lightmap_copies)))
+            .ok_or_else(|| "GLES2 raw + packed CPU/GPU atlas peak size overflow".to_owned())?;
+        if peak_atlas_bytes > MAX_GLES2_ATLAS_PEAK_BYTES {
+            return Err(format!(
+                "GLES2 atlas materialization peak requires {} MiB; 1 GiB profile limit is {} MiB",
+                peak_atlas_bytes / (1024 * 1024),
+                MAX_GLES2_ATLAS_PEAK_BYTES / (1024 * 1024),
             ));
         }
         let mut cached_sprites = Vec::new();
@@ -2950,7 +3037,6 @@ impl Runtime {
             lightmap: Arc::from(cached_lightmap), lightmap_width, lightmap_height, uv_steps,
             animated_layers: std::collections::HashMap::new(),
         };
-        self.ensure_context_current()?;
         self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
         self.cloud_texture = (0, 0, Vec::new());
         self.renderer.initialize(generation, sprite_pixels, layers, sprite_size,

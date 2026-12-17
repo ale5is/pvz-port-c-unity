@@ -125,6 +125,32 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     // allocation without issuing GL deletes against the lost context.
 }
 
+extern "C" int pavo_gles2_atlas_preflight(
+    PavoGles2Handle* handle, std::size_t sprite_pixel_bytes,
+    std::size_t sprite_layer_count, int sprite_size, std::size_t* packed_bytes) {
+    if (!valid_handle(handle) || !packed_bytes) {
+        set_error(handle, "Invalid GLES2 atlas preflight arguments");
+        return 0;
+    }
+    if (handle->initialized || !handle->atlas.pixels.empty()) {
+        set_error(handle, "GLES2 atlas replacement is unsupported; refusing overlapping atlas generations");
+        return 0;
+    }
+    GLint max_texture_size = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+    if (max_texture_size <= 0) {
+        set_error(handle, "Could not query GL_MAX_TEXTURE_SIZE for atlas preflight");
+        return 0;
+    }
+    pavo::Gles2TerrainAtlasLayout layout{};
+    if (!pavo::calculate_gles2_terrain_atlas_layout(
+            sprite_pixel_bytes, sprite_layer_count, sprite_size,
+            max_texture_size, &layout, &handle->error)) return 0;
+    *packed_bytes = layout.packed_bytes;
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_initialize(
     PavoGles2Handle* handle,
     const std::uint8_t* sprite_layers_rgba,
@@ -145,6 +171,9 @@ extern "C" int pavo_gles2_initialize(
         set_error(handle, "GLES2 bridge is already initialized; release and recreate after context loss");
         return 0;
     }
+    std::size_t packed_bytes = 0;
+    if (!pavo_gles2_atlas_preflight(
+            handle, sprite_pixel_bytes, sprite_layer_count, sprite_size, &packed_bytes)) return 0;
     GLint max_texture_size = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
     if (max_texture_size <= 0) {
@@ -154,6 +183,11 @@ extern "C" int pavo_gles2_initialize(
     if (!pavo::build_gles2_terrain_atlas(
             sprite_layers_rgba, sprite_pixel_bytes, sprite_layer_count, sprite_size,
             max_texture_size, &handle->atlas, &handle->error)) {
+        return 0;
+    }
+    if (handle->atlas.pixels.size() != packed_bytes) {
+        set_error(handle, "GLES2 atlas layout changed after preflight; refusing texture upload");
+        handle->atlas = {};
         return 0;
     }
     if (!handle->renderer.initialize(

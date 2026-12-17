@@ -98,7 +98,7 @@
       "depends_on": [
         "gles2-egl-diagnostics.py"
       ],
-      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices."
+      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Atlas initialization now preflights the padded 2 MiB packed atlas and the complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -609,6 +609,16 @@
       "file": "test_android5_frame_v1_aggregate_budget.py",
       "runs_after": "renderer-frame-v1-abi.py",
       "purpose": "Generates the Rust Frame v1 ABI source from the pinned wire schema and verifies aggregate payload, descriptor and alignment budgets reject oversized frames before payload scans, allocations or copies."
+    },
+    {
+      "file": "test_android5_gles2_atlas_memory.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks the vanilla Sprite16 padded atlas layout, 2 MiB packed cap and 68 MiB + 1 KiB aggregate raw/recovery/CPU/GPU peak boundaries."
+    },
+    {
+      "file": "check_android5_gles2_atlas_memory.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks exact Rust/C++ atlas cap agreement, preflight before cache copies and GL upload, and fail-closed atlas replacement after abandon."
     },
     {
       "file": "check_android5_remote_column_eviction.py",

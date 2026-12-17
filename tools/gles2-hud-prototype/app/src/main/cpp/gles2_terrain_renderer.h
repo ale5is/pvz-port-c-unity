@@ -14,6 +14,15 @@
 
 namespace pavo {
 
+// 1 GiB Android profile: includes the per-sprite 1px filtering gutters.
+constexpr std::size_t kMaxPackedTerrainAtlasBytes = 2u * 1024u * 1024u;
+constexpr bool packed_terrain_atlas_bytes_within_budget(std::size_t bytes) {
+    return bytes <= kMaxPackedTerrainAtlasBytes;
+}
+static_assert(packed_terrain_atlas_bytes_within_budget(kMaxPackedTerrainAtlasBytes - 1));
+static_assert(packed_terrain_atlas_bytes_within_budget(kMaxPackedTerrainAtlasBytes));
+static_assert(!packed_terrain_atlas_bytes_within_budget(kMaxPackedTerrainAtlasBytes + 1));
+
 struct Gles2TerrainVertex {
     float position[3];
     float uv[2];
