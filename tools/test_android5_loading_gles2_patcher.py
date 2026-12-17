@@ -112,6 +112,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-client/src/android_main.rs",
         "crates/horizon-client/src/android/launcher.rs",
         "crates/horizon-client/Cargo.toml",
+        "crates/horizon-client-render/Cargo.toml",
         "crates/horizon-client-render/src/gfx.rs",
         "crates/horizon-client-render/src/graphics.rs",
         "crates/horizon-render-api/Cargo.toml",
