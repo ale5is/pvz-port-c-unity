@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Check Frame v1 aggregate allocation accounting and preallocation rejection."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+
+
+WORKSPACE = Path(__file__).resolve().parents[1]
+PATCHER = WORKSPACE / "patches/horizon-078/renderer-frame-v1-abi.py"
+SCHEMA = WORKSPACE / "patches/horizon-078/android5-frame-v1-wire-schema.json"
+MAX_FRAME_BYTES = 16 * 1024 * 1024
+MAX_FIELD_BYTES = 8 * 1024 * 1024
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"FAIL: {message}")
+
+
+spec = importlib.util.spec_from_file_location("renderer_frame_v1_abi", PATCHER)
+if spec is None or spec.loader is None:
+    raise SystemExit("FAIL: cannot load Frame v1 ABI patcher")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+generated = module.rust_source(json.loads(SCHEMA.read_text(encoding="utf-8")))
+
+require("let mut offsets = [0usize; FIELD_COUNT];" in generated,
+        "offset bookkeeping must not allocate before aggregate preflight")
+require("size_of::<PavoFrameFieldV1>()\n            .checked_mul(FIELD_COUNT)" in generated,
+        "aggregate budget must include every field descriptor")
+require(".checked_add(size_of::<PavoGles2FrameV1>())" in generated,
+        "aggregate budget must include the top-level frame descriptor")
+require("let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;" in generated,
+        "aggregate budget must include final 8-byte arena alignment")
+
+require("fn preflight_frame_payload(total_payload_bytes: usize, next_payload_bytes: usize)" in generated,
+        "encode_frame must have an incremental aggregate preflight")
+require("fn push_frame_field(" in generated and "*total_payload_bytes = next_total;" in generated,
+        "a field must be budget-checked before it is retained")
+encode_start = generated.index("pub fn encode_frame(")
+encode_end = generated.index("FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)", encode_start)
+encode_body = generated[encode_start:encode_end]
+require("let mut accumulated_payload_bytes = 0usize;" in encode_body,
+        "encode_frame must track the accepted payload aggregate")
+require(encode_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,") == 65,
+        "all 71 fields (including grouped fields) must use budgeted pushes")
+
+import re
+dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+)\)\?;", encode_body))
+require(len(dynamic_reservations) == 11,
+        "all 11 dynamic record reservations must be visible to the incremental checker")
+for match in dynamic_reservations:
+    prefix = encode_body[max(0, match.start() - 180):match.start()]
+    count, stride = match.groups()
+    require(f"preflight_wire_records(accumulated_payload_bytes, {count}, {stride})?;" in prefix,
+            f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
+field_41_preflight = encode_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
+field_41_reserve = encode_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
+field_41_push = encode_body.index("OwnedFrameField::new(41, entity_span_count", field_41_reserve)
+field_42_preflight = encode_body.index("preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;", field_41_push)
+require(field_41_preflight < field_41_reserve < field_41_push < field_42_preflight,
+        "field 41 budget failure must return before field 42 encoding begins")
+
+budget_check = generated.index("if aggregate_bytes as u64 > MAX_FRAME_BYTES")
+content_scan = generated.index("validate_composite_payload(id, &payload.bytes)?;", budget_check)
+storage_gate = generated.index("before_payload_storage();", budget_check)
+storage_reserve = generated.index("storage.try_reserve_exact(storage_len)", storage_gate)
+payload_copy = generated.index("for (byte_index, byte) in payload.bytes.iter().copied().enumerate()", storage_reserve)
+require(budget_check < content_scan < storage_gate < storage_reserve < payload_copy,
+        "aggregate rejection must precede payload scans, storage reserve and copy")
+
+test_start = generated.index("fn frame_arena_rejects_aggregate_payload_alignment_and_descriptors_before_storage()")
+test_end = generated.index("#[test]", test_start)
+budget_test = generated[test_start:test_end]
+require("OwnedFrameField::new(\n            39, entity_count" in budget_test,
+        "budget test must construct a separately valid entity payload")
+require("OwnedFrameField::new(\n            41, span_count" in budget_test,
+        "budget test must construct a separately valid span payload")
+require("assert!(!reached_payload_storage" in budget_test,
+        "budget test must prove rejection precedes storage allocation/copy")
+
+incremental_test_start = generated.index("fn encode_frame_preflights_field_41_before_field_42_or_later_encoding()")
+incremental_test_end = generated.index("#[test]", incremental_test_start)
+incremental_test = generated[incremental_test_start:incremental_test_end]
+require("preflight_wire_records(total_payload_bytes, span_count, 28)" in incremental_test,
+        "incremental regression test must overflow at field 41 count/stride preflight")
+require("field_42_encode_count, 0" in incremental_test,
+        "incremental regression test must prove field 42+ encoding is skipped")
+require("fields.last().unwrap().field_id, 40" in incremental_test,
+        "field 41 must be rejected before being retained")
+
+entity_bytes = 190_650 * 44
+span_bytes = 299_593 * 28
+raw_pair = entity_bytes + span_bytes
+aligned_pair = (raw_pair + 7) & ~7
+require(entity_bytes <= MAX_FIELD_BYTES and span_bytes <= MAX_FIELD_BYTES,
+        "each test field must remain individually within 8 MiB")
+require(raw_pair <= MAX_FRAME_BYTES,
+        "raw payload pair should fit before alignment and descriptor overhead")
+require(aligned_pair > raw_pair,
+        "test payload pair must exercise final alignment padding")
+for field_descriptor_size in (28, 32):
+    descriptors = field_descriptor_size * 71 + 48
+    require(aligned_pair + descriptors > MAX_FRAME_BYTES,
+            f"ARM pointer-size descriptor accounting ({field_descriptor_size}) must exceed 16 MiB")
+
+print("PASS: Frame v1 preflights aligned payload storage plus all descriptors against 16 MiB before reserve/copy.")
