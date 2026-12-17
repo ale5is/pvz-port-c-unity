@@ -19,6 +19,8 @@ chat = root / "crates/horizon-client/src/game/chat.rs"
 control = root / "crates/horizon-client/src/game/control.rs"
 native_hooks = root / "crates/horizon-client/src/game/native_hooks.rs"
 saving = root / "crates/horizon-client/src/game/saving.rs"
+block_entity_anims = root / "crates/horizon-client/src/game/block_entity_anims.rs"
+render_tick = root / "crates/horizon-client/src/game/render_tick.rs"
 patchers = (
     workspace / "patches/horizon-078/renderer-loading-gles2.py",
     workspace / "patches/horizon-078/renderer-game-object.py",
@@ -33,6 +35,7 @@ game_dispatch_patcher = workspace / "patches/horizon-078/renderer-game-dispatch.
 game_lifecycle_patcher = workspace / "patches/horizon-078/renderer-game-lifecycle.py"
 if (not game.is_file() or not options.is_file() or not remote.is_file()
         or not all(path.is_file() for path in (chat, control, native_hooks, saving))
+        or not all(path.is_file() for path in (block_entity_anims, render_tick))
         or not hud_boundary_patcher.is_file()
         or not backend_api_patcher.is_file()
         or not terrain_api_patcher.is_file() or not lod_api_patcher.is_file()
@@ -42,7 +45,7 @@ if (not game.is_file() or not options.is_file() or not remote.is_file()
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
-before = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving)}
+before = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -111,6 +114,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         "crates/horizon-client/src/game/control.rs",
         "crates/horizon-client/src/game/native_hooks.rs",
         "crates/horizon-client/src/game/saving.rs",
+        "crates/horizon-client/src/game/block_entity_anims.rs",
+        "crates/horizon-client/src/game/render_tick.rs",
         "crates/horizon-client/src/android_main.rs",
         "crates/horizon-client/src/android/launcher.rs",
         "crates/horizon-client/Cargo.toml",
@@ -196,6 +201,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     fixture_control = (fixture / "crates/horizon-client/src/game/control.rs").read_text(encoding="utf-8")
     fixture_native_hooks = (fixture / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
     fixture_saving = (fixture / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
+    fixture_block_entity_anims = (fixture / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
+    fixture_render_tick = (fixture / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
     for marker in (
         "horizon_render_api::NativeGameRenderBackend<",
         "fn apply_ui_settings(\n        &mut self,\n        settings: &horizon_client::settings::Settings,",
@@ -214,6 +221,28 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
         raise SystemExit("Pristine fixture did not route all four HUD setups through GameRendererBackend")
     if "renderer.hud" in fixture_game or "renderer.device" in fixture_game:
         raise SystemExit("Pristine fixture retained direct WGPU HUD/device access in Game")
+    for marker in (
+        "fn block_entity_revision(&self) -> u64;",
+        "fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));",
+        "Renderer::block_entity_revision(self)",
+        "for (pos, state) in Renderer::block_entities(self)",
+    ):
+        if marker not in fixture_game:
+            raise SystemExit("Pristine fixture is missing resident block-entity backend capability: " + marker)
+    if ("super::GameRendererBackend::block_entity_revision(r)" not in fixture_block_entity_anims
+            or "super::GameRendererBackend::visit_block_entities(r, &mut |p, s|" not in fixture_block_entity_anims
+            or "r.block_entity_revision()" in fixture_block_entity_anims
+            or "r.block_entities()" in fixture_block_entity_anims
+            or "let Some(r) = &self.renderer else {" not in fixture_block_entity_anims
+            or "self.tick_gateway_servers();" not in fixture_block_entity_anims
+            or "present.sort_unstable_by_key(|(p, _)| *p);" not in fixture_block_entity_anims
+            or "self.be_anims.retain_present(&present);" not in fixture_block_entity_anims):
+        raise SystemExit("Pristine fixture did not migrate animated block entities or changed the renderer=None server fallback")
+    if ("super::GameRendererBackend::visit_block_entities(r, &mut |pos, state|" not in fixture_render_tick
+            or "std::iter::once(&block_entity)" not in fixture_render_tick
+            or "r.block_entities()" in fixture_render_tick
+            or "if let Some(r) = &self.renderer {" not in fixture_render_tick):
+        raise SystemExit("Pristine fixture did not migrate campfire metadata or changed its renderer=None fallback")
     if (fixture_game.count("GameRendererBackend::screen_size(renderer)") != 4
         or fixture_game.count("horizon_render_api::RenderBackend::lod_distance_capped(renderer,") != 2
             or fixture_game.count("GameRendererBackend::update_occlusion(") != 1
@@ -285,6 +314,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
             fixture / "crates/horizon-client/src/game/control.rs",
             fixture / "crates/horizon-client/src/game/native_hooks.rs",
             fixture / "crates/horizon-client/src/game/saving.rs",
+            fixture / "crates/horizon-client/src/game/block_entity_anims.rs",
+            fixture / "crates/horizon-client/src/game/render_tick.rs",
         )
     }
     run_patchers()

@@ -14,6 +14,8 @@ chat = (root / "crates/horizon-client/src/game/chat.rs").read_text(encoding="utf
 control = (root / "crates/horizon-client/src/game/control.rs").read_text(encoding="utf-8")
 native_hooks = (root / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
 saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
+block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
+render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
 game_start = game.find("struct Game<'a> {")
@@ -47,6 +49,12 @@ required = {
     "apply_ui_settings remains a required backend operation": "hdr_marker: &std::path::Path,\n    );" in backend_trait,
     "WGPU implements the section/layout operation": "Renderer::clear_sections(self, layout);" in game,
     "Game backend exposes visible block entities with an object-safe iterator": "fn visible_block_entities(" in backend_trait and "Renderer::visible_block_entities(self, fade_seconds)" in wgpu_impl,
+    "Game backend exposes a revision for all resident block entities": "fn block_entity_revision(&self) -> u64;" in backend_trait and "Renderer::block_entity_revision(self)" in wgpu_impl,
+    "Game backend visits all resident block entities without fade filtering or allocation": "fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));" in backend_trait and "for (pos, state) in Renderer::block_entities(self)" in wgpu_impl,
+    "Animated block entities use the backend revision and preserve sorted residency refresh": "super::GameRendererBackend::block_entity_revision(r)" in block_entity_anims and "super::GameRendererBackend::visit_block_entities(r, &mut |p, s|" in block_entity_anims and "present.sort_unstable_by_key(|(p, _)| *p);" in block_entity_anims and "self.be_anims.retain_present(&present);" in block_entity_anims and "self.be_anims.present_revision = Some(revision);" in block_entity_anims and "r.block_entity_revision()" not in block_entity_anims and "r.block_entities()" not in block_entity_anims,
+    "Animated block-entity server fallback is preserved when renderer is absent": "let Some(r) = &self.renderer else {" in block_entity_anims and "self.tick_gateway_servers();" in block_entity_anims and "return;" in block_entity_anims,
+    "Campfire particles visit all resident block entities without a per-tick collection": "super::GameRendererBackend::visit_block_entities(r, &mut |pos, state|" in render_tick and "std::iter::once(&block_entity)" in render_tick and "Vec<" not in render_tick[render_tick.find("if let Some(r) = &self.renderer {"):render_tick.find("// SpellParticle.isCloseToScopingPlayer")],
+    "Campfire particle extraction remains conditional on renderer presence": "if let Some(r) = &self.renderer {" in render_tick,
     "Game backend stream defaults dispatch through native generation-aware traits": "NativeTerrainStreamBackend::upload_native_section(" in backend_trait and "NativeLodStreamBackend::queue_native_lod(" in backend_trait and "TerrainStreamBackend::upload_section(self" not in backend_trait and "LodStreamBackend::queue_lods(self" not in backend_trait,
     "WGPU implements the settings operation": "fn apply_ui_settings(" in wgpu_impl and "self.set_hdr(" in wgpu_impl,
     "WGPU applies live gamma/fullbright on every Game frame": "self.gamma = gamma;" in wgpu_impl and "self.fullbright = fullbright;" in wgpu_impl,
@@ -91,7 +99,7 @@ for method in (
     "set_pass_timing", "native_shadow", "invalidate_menu_blur",
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
     "set_hdr_calibration", "render_game_frame", "clear_sections",
-    "visible_block_entities", "matches_sprite_layout", "set_world_assets",
+    "visible_block_entities", "block_entity_revision", "visit_block_entities", "matches_sprite_layout", "set_world_assets",
 ):
     if f"fn {method}(" not in wgpu_impl:
         failed.append("WGPU GameRendererBackend implementation is missing " + method)

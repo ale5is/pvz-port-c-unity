@@ -13,8 +13,10 @@ chat = root / "crates/horizon-client/src/game/chat.rs"
 control = root / "crates/horizon-client/src/game/control.rs"
 native_hooks = root / "crates/horizon-client/src/game/native_hooks.rs"
 saving = root / "crates/horizon-client/src/game/saving.rs"
-if any(not path.is_file() for path in (game, options, remote, chat, control, native_hooks, saving)):
-    raise SystemExit("Missing Game, options, remote, chat, control, native-hooks or saving source")
+block_entity_anims = root / "crates/horizon-client/src/game/block_entity_anims.rs"
+render_tick = root / "crates/horizon-client/src/game/render_tick.rs"
+if any(not path.is_file() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)):
+    raise SystemExit("Missing Game, options, remote, chat, control, native-hooks, saving or block-entity consumer source")
 source = game.read_text(encoding="utf-8")
 source_original = source
 options_source = options.read_text(encoding="utf-8")
@@ -29,6 +31,10 @@ native_hooks_source = native_hooks.read_text(encoding="utf-8")
 native_hooks_source_original = native_hooks_source
 saving_source = saving.read_text(encoding="utf-8")
 saving_source_original = saving_source
+block_entity_anims_source = block_entity_anims.read_text(encoding="utf-8")
+block_entity_anims_source_original = block_entity_anims_source
+render_tick_source = render_tick.read_text(encoding="utf-8")
+render_tick_source_original = render_tick_source
 
 def once(text, old, new, label):
     count = text.count(old)
@@ -78,6 +84,27 @@ visible_trait = """    /// Block entities whose section has crossed the vanilla 
 """
 if "fn visible_block_entities(\n        &self,\n        fade_seconds: f32," not in source:
     source = once(source, "    fn clear_sections(", visible_trait + "    fn clear_sections(", "object-safe visible block-entity iterator")
+
+resident_block_entity_trait = """    /// Revision of all resident block-entity metadata, independent of fade visibility.
+    fn block_entity_revision(&self) -> u64;
+
+    /// Visit every resident block entity, including entries whose section is still fading in.
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));
+
+"""
+resident_block_entity_trait_anchor = """    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
+
+"""
+if "fn block_entity_revision(&self) -> u64;" not in source:
+    source = once(
+        source,
+        resident_block_entity_trait_anchor,
+        resident_block_entity_trait_anchor + resident_block_entity_trait,
+        "object-safe resident block-entity capabilities",
+    )
 
 impl_anchor = """impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
@@ -241,6 +268,9 @@ impl_replacement_with_upload_wait = impl_replacement[:-1] + """
 }"""
 if impl_anchor in source:
     source = once(source, impl_anchor, impl_replacement, "WGPU GameRendererBackend adapter")
+elif "for (pos, state) in Renderer::block_entities(self)" in source:
+    # The full adapter already includes the allocation-free resident visitor.
+    pass
 elif impl_replacement not in source and impl_replacement_with_upload_wait not in source:
     previous_impl = """impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
@@ -352,6 +382,39 @@ elif impl_replacement not in source and impl_replacement_with_upload_wait not in
         source = once(source, previous_impl, impl_replacement, "WGPU GameRendererBackend visible block-entity adapter")
     else:
         raise SystemExit("WGPU GameRendererBackend adapter is neither pristine nor migrated")
+
+# Add unfiltered resident metadata operations to the WGPU adapter. The visible
+# iterator remains separate because it applies vanilla's fade-in threshold.
+renderer_impl_start = source.find("impl GameRendererBackend for Renderer {")
+renderer_impl_end = source.find("\n}", renderer_impl_start)
+if renderer_impl_start < 0 or renderer_impl_end < 0:
+    raise SystemExit("Could not isolate WGPU GameRendererBackend adapter for resident block entities")
+renderer_impl = source[renderer_impl_start:renderer_impl_end]
+resident_block_entity_impl = """    fn block_entity_revision(&self) -> u64 {
+        Renderer::block_entity_revision(self)
+    }
+
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+        for (pos, state) in Renderer::block_entities(self) {
+            visitor(pos, *state);
+        }
+    }
+"""
+if "fn block_entity_revision(&self) -> u64" not in renderer_impl:
+    visible_adapter_anchor = """    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
+    }
+"""
+    renderer_impl = once(
+        renderer_impl,
+        visible_adapter_anchor,
+        visible_adapter_anchor + "\n" + resident_block_entity_impl,
+        "WGPU resident block-entity adapter",
+    )
+    source = source[:renderer_impl_start] + renderer_impl + source[renderer_impl_end:]
 
 # The options module is part of Game's backend-contract consumer surface too.
 # Keep framebuffer queries and HDR calibration behind the neutral API.
@@ -953,6 +1016,80 @@ if "renderer.config.width" in saving_source or "renderer.config.height" in savin
 if "GameRendererBackend::screen_size(renderer)" not in native_hooks_source or "GameRendererBackend::screen_size(renderer)" not in saving_source:
     raise SystemExit("Game child modules must query framebuffer dimensions through the backend")
 
+block_entity_anims_source = migrate_options(
+    block_entity_anims_source,
+    "        // Read again only when the drawn block entities changed.",
+    "        // Read again only when the resident block-entity metadata changed.",
+    "animated block-entity residency comment",
+)
+block_entity_anims_source = migrate_options(
+    block_entity_anims_source,
+    "let revision = r.block_entity_revision();",
+    "let revision = super::GameRendererBackend::block_entity_revision(r);",
+    "animated block-entity revision dispatch",
+)
+block_entity_anims_source = migrate_options(
+    block_entity_anims_source,
+    """            let mut present: Vec<([i32; 3], Ticker)> = r
+                .block_entities()
+                .filter_map(|(p, s)| Some((*p, self.be_anims.ticker(*s)?)))
+                .collect();""",
+    """            let mut present: Vec<([i32; 3], Ticker)> = Vec::new();
+            super::GameRendererBackend::visit_block_entities(r, &mut |p, s| {
+                if let Some(ticker) = self.be_anims.ticker(s) {
+                    present.push((*p, ticker));
+                }
+            });""",
+    "animated block-entity resident iterator dispatch",
+)
+render_tick_source = migrate_options(
+    render_tick_source,
+    """            campfire_particles(
+                self.res.animate(),
+                &mut self.particles,
+                &ctx,
+                r.block_entities(),
+                &|pos| match self.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+                    Some(BlockEntity::Campfire(c)) => c.items.each_ref().map(Option::is_some),
+                    _ => [false; 4],
+                },
+            );""",
+    """            let tables = self.res.animate();
+            let particles = &mut self.particles;
+            super::GameRendererBackend::visit_block_entities(r, &mut |pos, state| {
+                let block_entity = (*pos, state);
+                campfire_particles(
+                    tables,
+                    particles,
+                    &ctx,
+                    std::iter::once(&block_entity),
+                    &|pos| match world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+                        Some(BlockEntity::Campfire(c)) => c.items.each_ref().map(Option::is_some),
+                        _ => [false; 4],
+                    },
+                );
+            });""",
+    "campfire block-entity resident iterator dispatch",
+)
+
+if ("r.block_entity_revision()" in block_entity_anims_source
+        or "r.block_entities()" in block_entity_anims_source
+        or "r.block_entities()" in render_tick_source):
+    raise SystemExit("Game block-entity consumers retain direct concrete Renderer access")
+if ("let Some(r) = &self.renderer else {" not in block_entity_anims_source
+        or "self.tick_gateway_servers();" not in block_entity_anims_source
+        or "present.sort_unstable_by_key(|(p, _)| *p);" not in block_entity_anims_source
+        or "self.be_anims.retain_present(&present);" not in block_entity_anims_source
+        or "self.be_anims.present_revision = Some(revision);" not in block_entity_anims_source
+        or "if let Some(r) = &self.renderer {" not in render_tick_source
+        or "std::iter::once(&block_entity)" not in render_tick_source):
+    raise SystemExit("Block-entity backend migration changed a renderer=None fallback")
+if ("fn block_entity_revision(&self) -> u64;" not in source
+        or "fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));" not in source
+        or "Renderer::block_entity_revision(self)" not in source
+        or "for (pos, state) in Renderer::block_entities(self)" not in source):
+    raise SystemExit("GameRendererBackend is missing the complete resident block-entity contract")
+
 if source != source_original:
     game.write_text(source, encoding="utf-8")
 if options_source != options_original:
@@ -967,4 +1104,8 @@ if native_hooks_source != native_hooks_source_original:
     native_hooks.write_text(native_hooks_source, encoding="utf-8")
 if saving_source != saving_source_original:
     saving.write_text(saving_source, encoding="utf-8")
+if block_entity_anims_source != block_entity_anims_source_original:
+    block_entity_anims.write_text(block_entity_anims_source, encoding="utf-8")
+if render_tick_source != render_tick_source_original:
+    render_tick.write_text(render_tick_source, encoding="utf-8")
 print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")
