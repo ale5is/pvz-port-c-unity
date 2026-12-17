@@ -163,8 +163,15 @@ clouds_api = (root / "crates/horizon-client-render/src/clouds.rs").read_text(enc
 for marker in (
     "pub struct Uniform {", "pub offset: [f32; 4],", "pub colors: [[f32; 4]; 4],",
     "pub struct Mesh {", "pub struct Gles2Vertex {", "pub struct Gles2Mesh {",
-    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+    "pub const MAX_NATIVE_CLOUD_RANGE_CHUNKS: i32 = 64;",
+    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 30_000;",
+    "pub const MAX_NATIVE_CLOUD_VERTICES: usize = MAX_NATIVE_CLOUD_CELLS * 6 * 4 + 54 * 4;",
     "pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String>",
+    "let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);",
+    "key.radius = (effective_range * 16 + 11) / 12;",
+    "cell_count > MAX_NATIVE_CLOUD_CELLS",
+    "vertex_count > MAX_NATIVE_CLOUD_VERTICES",
+    "range_128_is_clamped_to_64_chunks_and_stays_within_native_cloud_budgets",
 ):
     if marker not in clouds_api:
         raise SystemExit("Native GLES2 cloud mesh API is missing " + marker)
