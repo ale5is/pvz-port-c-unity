@@ -2995,6 +2995,11 @@ impl Runtime {
             self.initialized = false;
             self.hud_ready = false;
             self.hud_animation_states.clear();
+            // The EGL context owns the cloud VBO. A resumed context invalidates
+            // that buffer even when the CPU mesh key and source texture are unchanged.
+            // Reset only the mesh cache; retain cloud_texture so the next frame
+            // can rebuild and upload the same cloud geometry before frame clear.
+            self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
         }
         if self.initialized {
             return Ok(context_changed);

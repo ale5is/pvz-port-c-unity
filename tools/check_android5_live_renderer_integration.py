@@ -95,6 +95,18 @@ native_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/hor
 native_frame_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
 native_line_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2-line-renderer.cpp")
 native_terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+resume_start = native_build_lifecycle.find("pub(crate) fn resume(")
+resume_end = native_build_lifecycle.find("pub(crate) fn is_initialized(", resume_start)
+if resume_start < 0 or resume_end < 0:
+    blockers.append("GLES2 Runtime resume lifecycle is missing")
+else:
+    resume_code = native_build_lifecycle[resume_start:resume_end]
+    context_changed_at = resume_code.find("if context_changed {")
+    cloud_mesh_reset_at = resume_code.find("self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();", context_changed_at)
+    if context_changed_at < 0 or cloud_mesh_reset_at < 0:
+        blockers.append("EGL context recreation must invalidate the CPU cloud-mesh cache so its lost VBO is uploaded again")
+    elif "self.cloud_texture = (0, 0, Vec::new());" in resume_code[context_changed_at:cloud_mesh_reset_at]:
+        blockers.append("EGL resume must retain the CPU cloud texture while invalidating only the context-owned cloud mesh")
 frame_consumer_name = "pavo_gles2_frame_v1_read_fields"
 frame_consumer_start = native_bridge_cpp.find('extern "C" int ' + frame_consumer_name + "(")
 frame_consumer_end = native_bridge_cpp.find('extern "C" PavoGles2Handle* pavo_gles2_create()', frame_consumer_start)
