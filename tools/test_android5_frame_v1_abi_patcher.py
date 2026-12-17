@@ -182,9 +182,7 @@ pub mod gfx {
 }
 ''' + "\npub mod frame;\n", encoding="utf-8")
         (source / "frame.rs").write_text(
-            "pub use crate::gfx::Frame;\n"
-            "pub use crate::gfx::lightning::Input as LightningInput;\n"
-            "pub use crate::gfx::pack_uniforms::PackInputs;\n",
+            "pub use crate::gfx::Frame;\n",
             encoding="utf-8",
         )
         # The generated ABI module's upstream-parity snapshots intentionally use
