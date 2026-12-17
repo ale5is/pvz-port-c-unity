@@ -179,7 +179,15 @@ jobs:
         working-directory: /tmp/pavo-horizon-upstream
         env:
           CARGO_BUILD_JOBS: 2
+          PAVO_FRAME_V1_FIXTURE: ${{ runner.temp }}/pavo-frame-v1-rust.bin
         run: cargo test -p horizon-client-render --lib gles2_frame_v1::tests
+      - name: Read the real Rust Frame v1 fixture through C++ FrameViewV1
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp \
+            -o "$RUNNER_TEMP/frame-v1-rust-cpp-test"
+          "$RUNNER_TEMP/frame-v1-rust-cpp-test" "$RUNNER_TEMP/pavo-frame-v1-rust.bin"
       - name: Install and compile the safe GLES2 HUD CPU adapter
         run: python3 patches/horizon-078/gles2-hud-adapter.py /tmp/pavo-horizon-upstream
       - name: Run GLES2 HUD adapter tests on the host
@@ -473,6 +481,12 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client --bin horizon-client game::stream_upload::tests
+
+      - name: Host-test cloud VBO residency across EGL context generations
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib clouds::cloud_vbo_residency_tests
 
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)

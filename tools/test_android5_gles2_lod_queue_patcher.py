@@ -25,7 +25,9 @@ def copy_fixture(source: Path, destination: Path) -> None:
         dst = destination / relative
         require(src.is_file(), f"generated source is missing {relative}")
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        # The patcher reads and rewrites text files. Normalize fixture copies
+        # to LF so byte-idempotence is tested identically on Windows and CI.
+        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
 
 
 def run_patcher(root: Path) -> None:
@@ -55,7 +57,12 @@ def remove_rust_function(source: str, name: str) -> str:
 
 
 def snapshot(root: Path) -> tuple[bytes, bytes]:
-    return ((root / API_REL).read_bytes(), (root / EGL_REL).read_bytes())
+    # Patcher writes use the host's native newline convention. Compare source
+    # content, not CRLF-vs-LF transport differences, on Windows and Linux.
+    return tuple(
+        path.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+        for path in (root / API_REL, root / EGL_REL)
+    )
 
 
 def main() -> None:
@@ -85,6 +92,11 @@ def main() -> None:
         require(partial.count(in_flight_marker) == 1,
                 "generated queue should contain exactly one in-flight commit point")
         partial = partial.replace(in_flight_marker, "// simulated old queue missing in-flight commit", 1)
+        largest_pending_marker = "lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes)"
+        require(partial.count(largest_pending_marker) == 1,
+                "generated queue should contain exactly one largest-pending accounting gate")
+        partial = partial.replace(largest_pending_marker,
+                                  "lod_queue_peak_within_budget(measured, self.in_flight_lod_bytes)", 1)
         cutout_marker = "    fn supports_cutout_columns(&self) -> bool { false }\n"
         require(partial.count(cutout_marker) == 1,
                 "generated adapter should contain exactly one cutout capability method")
@@ -99,6 +111,8 @@ def main() -> None:
                 "partial-state repair did not restore exactly one retry-byte helper")
         require(repaired.count(in_flight_marker) == 1,
                 "partial-state repair did not replace the old queue with in-flight accounting")
+        require(repaired.count(largest_pending_marker) == 1,
+                "partial-state repair did not restore the largest-pending staging reservation gate")
         require(repaired.count(cutout_marker) == 1,
                 "partial-state repair did not restore the complete backend adapter")
         repaired_snapshot = snapshot(partial_root)

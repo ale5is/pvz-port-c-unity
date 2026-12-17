@@ -228,6 +228,8 @@ impl Gles2Mesh {
         let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);
         let (mut key, uniform) = input.state();
         key.radius = (effective_range * 16 + 11) / 12;
+        // This key tracks CPU geometry only. Runtime separately tracks the
+        // EGL generation owning the native VBO and may upload these same bytes again.
         if self.key.as_ref() == Some(&key) {
             return Ok((false, uniform));
         }
@@ -325,6 +327,56 @@ impl Gles2Mesh {
         debug_assert_eq!(self.vertices.len(), vertex_count);
         self.key = Some(key);
         Ok((true, uniform))
+    }
+}
+
+/// Tracks native cloud VBO ownership independently from the cached CPU mesh.
+/// A same-key Gles2Mesh result can still require upload after EGL recreation.
+#[derive(Default)]
+pub struct CloudVboResidency {
+    uploaded_generation: Option<u64>,
+}
+
+impl CloudVboResidency {
+    pub fn needs_upload(&self, generation: u64) -> bool {
+        self.uploaded_generation != Some(generation)
+    }
+
+    pub fn mark_uploaded(&mut self, generation: u64) {
+        self.uploaded_generation = Some(generation);
+    }
+
+    pub fn abandon_context(&mut self) {
+        self.uploaded_generation = None;
+    }
+
+    pub fn is_ready(&self, generation: u64) -> bool {
+        self.uploaded_generation == Some(generation)
+    }
+
+    pub fn prepare_if_needed(
+        &mut self,
+        generation: u64,
+        mesh_rebuilt: bool,
+        prepare: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if !mesh_rebuilt && !self.needs_upload(generation) {
+            return Ok(false);
+        }
+        prepare()?;
+        self.mark_uploaded(generation);
+        Ok(true)
+    }
+
+    pub fn draw_if_ready(
+        &self,
+        generation: u64,
+        draw: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.is_ready(generation) {
+            return Err("Cloud mesh has no VBO uploaded for the active EGL context generation".to_owned());
+        }
+        draw()
     }
 }
 
@@ -428,6 +480,85 @@ mod gles2_mesh_tests {
     }
 }
 
+#[cfg(test)]
+mod cloud_vbo_residency_tests {
+    use super::{CloudVboResidency, Gles2Mesh, Input};
+
+    fn input<'a>(texture: &'a (u32, u32, Vec<bool>)) -> Input<'a> {
+        Input {
+            texture,
+            uv: [0.5; 2],
+            camera: glam::DVec3::new(1.0, 100.0, 1.0),
+            time: 0,
+            partial_tick: 0.0,
+            range: 2,
+            fast: false,
+            color: [1.0; 4],
+        }
+    }
+
+    #[test]
+    fn same_cpu_mesh_is_reuploaded_after_egl_context_loss_and_only_ready_vbo_draws() {
+        let texture = (8, 8, (0..64).map(|i| i % 3 != 0).collect());
+        let input = input(&texture);
+        let mut mesh = Gles2Mesh::default();
+        let mut residency = CloudVboResidency::default();
+        let mut upload_count = 0;
+
+        let (rebuilt, _) = mesh.prepare(&input).unwrap();
+        assert!(rebuilt, "first frame builds the real GLES2 CPU mesh");
+        assert!(residency.prepare_if_needed(7, rebuilt, || {
+            assert!(!mesh.vertices.is_empty());
+            upload_count += 1;
+            Ok(())
+        }).unwrap());
+        assert!(residency.is_ready(7));
+
+        residency.abandon_context();
+        assert!(!residency.is_ready(7));
+
+        let (rebuilt, _) = mesh.prepare(&input).unwrap();
+        assert!(!rebuilt, "the real Gles2Mesh retains its same-key CPU geometry");
+        assert!(residency.needs_upload(8));
+        assert!(residency.prepare_if_needed(8, rebuilt, || {
+            assert!(!mesh.vertices.is_empty());
+            upload_count += 1;
+            Ok(())
+        }).unwrap());
+        assert_eq!(upload_count, 2, "new EGL generation uploads the cached vertices again");
+
+        let mut draw_count = 0;
+        residency.draw_if_ready(8, || {
+            draw_count += 1;
+            Ok(())
+        }).unwrap();
+        assert!(residency.draw_if_ready(7, || {
+            draw_count += 1;
+            Ok(())
+        }).is_err());
+        assert_eq!(draw_count, 1, "stale generation never reaches native draw");
+        assert!(!residency.prepare_if_needed(8, false, || {
+            upload_count += 1;
+            Ok(())
+        }).unwrap());
+        assert_eq!(upload_count, 2, "same generation and same CPU key reuse the VBO");
+    }
+
+    #[test]
+    fn failed_native_prepare_does_not_mark_vbo_resident() {
+        let mut residency = CloudVboResidency::default();
+        let result = residency.prepare_if_needed(11, true, || Err("simulated upload failure".to_owned()));
+        assert_eq!(result.unwrap_err(), "simulated upload failure");
+        assert!(!residency.is_ready(11));
+        let mut draw_count = 0;
+        assert!(residency.draw_if_ready(11, || {
+            draw_count += 1;
+            Ok(())
+        }).is_err());
+        assert_eq!(draw_count, 0, "failed upload must never reach draw");
+    }
+}
+
 """
 cloud_mesh_start = clouds_source.find("/// Compact cloud geometry for GLES2.")
 cloud_tests_start = clouds_source.find("#[cfg(test)]\nmod tests {", cloud_mesh_start)
@@ -448,6 +579,12 @@ for marker in (
     "pub const MAX_NATIVE_CLOUD_CELLS: usize = 30_000;",
     "pub const MAX_NATIVE_CLOUD_VERTICES: usize = MAX_NATIVE_CLOUD_CELLS * 6 * 4 + 54 * 4;",
     "pub struct Gles2Mesh",
+    "pub struct CloudVboResidency",
+    "pub fn prepare_if_needed(",
+    "pub fn draw_if_ready(",
+    "mod cloud_vbo_residency_tests",
+    "same_cpu_mesh_is_reuploaded_after_egl_context_loss_and_only_ready_vbo_draws",
+    "failed_native_prepare_does_not_mark_vbo_resident",
     "pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String>",
     "let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);",
     "key.radius = (effective_range * 16 + 11) / 12;",

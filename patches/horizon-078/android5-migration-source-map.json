@@ -57,7 +57,12 @@
     {
       "path": "crates/horizon-client/src/android/gles2_egl.rs",
       "generator": "patches/horizon-078/gles2-native-build.py",
-      "reason": "Event-thread EGL owner Runtime wrapper generated for the Android client; prebuilds/reserves the End-sky mesh before clear and draws End sky/flash through the celestial pipeline."
+      "reason": "Event-thread EGL owner Runtime wrapper generated for the Android client; uses the public clouds::CloudVboResidency state machine to re-upload retained CPU cloud meshes after EGL generation changes, prebuilds/reserves the End-sky mesh before clear, and draws End sky/flash through the celestial pipeline."
+    },
+    {
+      "path": "crates/horizon-client-render/src/clouds.rs",
+      "generator": "patches/horizon-078/renderer-gles2-game-backend.py",
+      "reason": "GLES2 compact cloud mesh adapter plus public generation-scoped CloudVboResidency upload/draw gate and host tests using the real Gles2Mesh/Input cache."
     }
   ],
   "vertex_abis": [
@@ -427,6 +432,7 @@
         "patches/horizon-078/test_gles2_outline_debug.py",
         "patches/horizon-078/gles2-weather-pass-check.py",
         "patches/horizon-078/test_gles2_weather_pass.py",
+        "crates/horizon-client-render/src/clouds.rs",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-line-renderer.cpp",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2_weather_renderer.cpp",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp",
@@ -437,7 +443,9 @@
         "patches/horizon-078/renderer-gles2-game-backend.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
         "tools/test_android5_gles2_cloud_mesh.py",
-        "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
+        "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h",
+        "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
+        ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
       ],
       "acceptance": "Every Frame field is consumed by its owning pass or rejected before framebuffer clear; all nested ranges, alignment, strides, counts, finite values and borrowed lifetimes are validated; presentation occurs exactly once after all mandatory passes and the same Runtime is transferred into Game."
     },
@@ -445,7 +453,7 @@
       "id": "gles2-world-pass-graph",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
+      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. Cloud CPU geometry/source bitmap are retained across EGL context loss; Runtime invalidates cloud VBO residency by context generation, re-uploads unchanged mesh keys before drawing, and rejects draws without a current-generation upload. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
         "patches/horizon-078/gles2-native-build.py",
@@ -465,13 +473,17 @@
         "patches/horizon-078/gles2-lightning-module.py",
         "patches/horizon-078/gles2_lightning.rs",
         "patches/horizon-078/gles2-lightning-pass-check.py",
+        "patches/horizon-078/gles2-weather-pass-check.py",
+        "patches/horizon-078/test_gles2_weather_pass.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2_lightning_batch_contract.h",
         "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp",
         "patches/horizon-078/renderer-gles2-game-backend.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2-stars-renderer.cpp",
-        "tools/test_android5_gles2_cloud_mesh.py"
+        "tools/test_android5_gles2_cloud_mesh.py",
+        "crates/horizon-client-render/src/clouds.rs",
+        ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
       ],
-      "acceptance": "Implemented vanilla passes are connected through Frame v1, ordered against upstream WGPU, restore GL state, use GLSL ES 1.00 and have positive/negative fixtures; unsupported optional stages fail closed."
+      "acceptance": "Implemented vanilla passes are connected through Frame v1, ordered against upstream WGPU, restore GL state, use GLSL ES 1.00 and have positive/negative fixtures; cloud VBOs are re-uploaded after EGL generation changes even when the CPU mesh key is unchanged; unsupported optional stages fail closed."
     },
     {
       "id": "egl-single-owner-game-handoff",

@@ -13,6 +13,7 @@ REPO_FILES = (
     "patches/horizon-078/android5-migration-source-map.json",
     "patches/horizon-078/android5-patcher-map.json",
     "patches/horizon-078/gles2-native-build.py",
+    "patches/horizon-078/renderer-gles2-game-backend.py",
     "patches/horizon-078/renderer-frame-v1-abi.py",
     "patches/horizon-078/gles2-weather-pass-check.py",
     "patches/horizon-078/test_gles2_weather_pass.py",
@@ -86,6 +87,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         errors.append(f"Frame v1 weather schema cannot be parsed: {exc}")
 
     rust = repo["patches/horizon-078/gles2-native-build.py"]
+    game_backend = repo["patches/horizon-078/renderer-gles2-game-backend.py"]
     encoder = repo["patches/horizon-078/renderer-frame-v1-abi.py"]
     frame_header = repo["tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"]
     _tokens(errors, encoder, (
@@ -187,6 +189,77 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     _need(errors, "draw_weather" not in rust[rust.find("// Match LevelRenderer.executeSeeThrough"):],
           "weather is drawn after see-through entities")
 
+    _tokens(errors, rust, (
+        "cloud_vbo: horizon_client_render::clouds::CloudVboResidency,",
+        "cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),",
+        "self.cloud_vbo.abandon_context();",
+        "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
+        "self.cloud_vbo.draw_if_ready(self.context_generation, || {",
+    ), "Runtime cloud VBO residency callsites")
+    _need(errors, "mod cloud_context_recovery_tests" not in rust,
+          "cloud recovery test remains in Android-only gles2_egl.rs")
+    _tokens(errors, game_backend, (
+        "pub struct CloudVboResidency",
+        "pub fn needs_upload(&self, generation: u64) -> bool",
+        "pub fn mark_uploaded(&mut self, generation: u64)",
+        "pub fn abandon_context(&mut self)",
+        "pub fn is_ready(&self, generation: u64) -> bool",
+        "pub fn prepare_if_needed(", "if !mesh_rebuilt && !self.needs_upload(generation)",
+        "prepare()?;", "self.mark_uploaded(generation);",
+        "pub fn draw_if_ready(", "if !self.is_ready(generation)", "draw()",
+        "mod cloud_vbo_residency_tests",
+        "same_cpu_mesh_is_reuploaded_after_egl_context_loss_and_only_ready_vbo_draws",
+        "failed_native_prepare_does_not_mark_vbo_resident",
+        "let (rebuilt, _) = mesh.prepare(&input).unwrap();",
+        "assert!(rebuilt, \"first frame builds the real GLES2 CPU mesh\");",
+        "assert!(!rebuilt, \"the real Gles2Mesh retains its same-key CPU geometry\");",
+        "residency.abandon_context();",
+        "assert!(residency.needs_upload(8));",
+        "prepare_if_needed(8, rebuilt, || {",
+        "Err(\"simulated upload failure\".to_owned())",
+        "assert!(!residency.is_ready(11));",
+        "draw_if_ready(11, || {",
+    ), "host-testable clouds module VBO generation residency and real-mesh regression")
+    recovery_start = rust.find("fn ensure_context_current(&mut self)")
+    recovery_end = rust.find("pub(crate) fn initialize(", recovery_start)
+    recovery = rust[recovery_start:recovery_end] if recovery_start >= 0 and recovery_end > recovery_start else ""
+    _tokens(errors, recovery, (
+        "self.cloud_vbo.abandon_context();", "self.renderer.abandon();",
+    ), "cloud VBO context-loss invalidation")
+    _need(errors, "self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();" not in recovery,
+          "EGL recovery discards the retained CPU cloud mesh")
+    _need(errors, "self.cloud_texture = (0, 0, Vec::new());" not in recovery,
+          "EGL recovery discards the retained cloud source bitmap")
+    resume_start = rust.find("pub(crate) fn resume(&mut self, generation:")
+    resume_end = rust.find("pub(crate) fn is_initialized(", resume_start)
+    resume = rust[resume_start:resume_end] if resume_start >= 0 and resume_end > resume_start else ""
+    _tokens(errors, resume, ("self.cloud_vbo.abandon_context();",), "resume cloud VBO invalidation")
+    _need(errors, "self.cloud_texture = (0, 0, Vec::new());" not in resume,
+          "resume discards the retained cloud source bitmap")
+    cloud_prepare_start = rust.find("let cloud_draw = if let Some(clouds)", render_method)
+    cloud_end = rust.find("if has_crumbling", cloud_prepare_start)
+    cloud_prepare = rust[render_method:cloud_end] if render_method >= 0 and cloud_end > cloud_prepare_start else ""
+    _need(errors, "self.ensure_context_current()?;\n        self.renderer.ensure_hud_initialized(hud)?;" in cloud_prepare,
+          "EGL context must be checked immediately before cloud/HUD GPU preparation")
+    _ordered(errors, cloud_prepare, (
+        "self.ensure_context_current()?;", "self.renderer.ensure_hud_initialized(hud)?;",
+        "let cloud_draw = if let Some(clouds)", "self.cloud_mesh.prepare(&input)?",
+        "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
+        "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)", "})?;",
+    ), "EGL recovery before same-key cloud VBO upload")
+    draw_cloud_start = rust.find("if let Some((uniform, white_uv)) = cloud_draw")
+    draw_cloud_end = rust.find("if !self.weather_scratch.is_empty()", draw_cloud_start)
+    cloud_draw_body = rust[draw_cloud_start:draw_cloud_end] if draw_cloud_start >= 0 and draw_cloud_end > draw_cloud_start else ""
+    _tokens(errors, cloud_draw_body, (
+        "self.cloud_vbo.draw_if_ready(self.context_generation, || {",
+        "self.renderer.draw_clouds(",
+    ), "cloud draw requires current-generation VBO")
+    _tokens(errors, game_backend, (
+        "pub struct Gles2Mesh", "if self.key.as_ref() == Some(&key)",
+        "This key tracks CPU geometry only.", "EGL generation owning the native VBO",
+        "Ok((false, uniform))", "self.key = Some(key)",
+    ), "same-key CPU cloud mesh cache")
+
     cpp_header = repo["tools/gles2-hud-prototype/app/src/main/cpp/gles2_weather_renderer.h"]
     cpp = repo["tools/gles2-hud-prototype/app/src/main/cpp/gles2_weather_renderer.cpp"]
     bridge_h = repo["tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h"]
@@ -209,6 +282,12 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "void Gles2WeatherRenderer::release()", "void Gles2WeatherRenderer::abandon_context()",
         "glBufferData(GL_ARRAY_BUFFER", "glBufferSubData(GL_ARRAY_BUFFER",
     ), "native weather GLSL/state/lifecycle")
+    cloud_abandon_start = cpp.find("void Gles2CloudRenderer::abandon_context()")
+    cloud_abandon_end = cpp.find("void Gles2CloudRenderer::release()", cloud_abandon_start)
+    cloud_abandon = cpp[cloud_abandon_start:cloud_abandon_end] if cloud_abandon_start >= 0 and cloud_abandon_end > cloud_abandon_start else ""
+    _tokens(errors, cloud_abandon, ("vertex_buffer_ = index_buffer_ = 0;", "vertex_count_ = 0;",
+                                    "quad_count_ = 0;", "batch_index_count_ = 0;"),
+           "native cloud VBO abandon")
     draw_body = cpp[cpp.find("bool Gles2WeatherRenderer::draw"):cpp.find("void Gles2WeatherRenderer::abandon_context")]
     _need(errors, "glBufferData" not in draw_body and "glBufferSubData" not in draw_body,
           "weather draw allocates/uploads after the back buffer clear instead of using the pre-reserved batch")

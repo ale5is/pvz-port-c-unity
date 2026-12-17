@@ -142,6 +142,10 @@ pub struct FrameArena {{
     _storage: Vec<AlignedBytes>,
     fields: Vec<PavoFrameFieldV1>,
     descriptor: PavoGles2FrameV1,
+    #[cfg(test)]
+    offsets: [usize; FIELD_COUNT],
+    #[cfg(test)]
+    lengths: [usize; FIELD_COUNT],
 }}
 
 #[repr(C)]
@@ -542,6 +546,8 @@ impl FrameArena {{
         // Fixed-size stack bookkeeping avoids a separate heap allocation before the
         // aggregate budget has been checked.
         let mut offsets = [0usize; FIELD_COUNT];
+        #[cfg(test)]
+        let mut lengths = [0usize; FIELD_COUNT];
         let mut total = 0usize;
         for (index, payload) in payloads.iter().enumerate() {{
             let id = index as u32 + 1;
@@ -576,6 +582,8 @@ impl FrameArena {{
             }}
             total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
             offsets[index] = total;
+            #[cfg(test)]
+            lengths[index] = payload.bytes.len();
             total = total.checked_add(payload.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
         }}
 
@@ -655,11 +663,48 @@ impl FrameArena {{
             frame_flags: 0,
             fields: fields.as_ptr(),
         }};
-        Ok(Self {{ _storage: storage, fields, descriptor }})
+        Ok(Self {{
+            _storage: storage, fields, descriptor,
+            #[cfg(test)] offsets,
+            #[cfg(test)] lengths,
+        }})
     }}
 
     pub fn descriptor(&self) -> &PavoGles2FrameV1 {{ &self.descriptor }}
     pub fn fields(&self) -> &[PavoFrameFieldV1] {{ &self.fields }}
+
+    #[cfg(test)]
+    fn write_test_fixture(&self, path: &std::path::Path) -> std::io::Result<()> {{
+        use std::io::Write;
+        let mut output = std::fs::File::create(path)?;
+        output.write_all(b"PAVOFV1\\0")?;
+        output.write_all(&self.descriptor.struct_size.to_le_bytes())?;
+        output.write_all(&self.descriptor.abi_version.to_le_bytes())?;
+        output.write_all(&self.descriptor.window_generation.to_le_bytes())?;
+        output.write_all(&self.descriptor.frame_id.to_le_bytes())?;
+        output.write_all(&self.descriptor.drawable_width.to_le_bytes())?;
+        output.write_all(&self.descriptor.drawable_height.to_le_bytes())?;
+        output.write_all(&self.descriptor.frame_flags.to_le_bytes())?;
+        let storage_bytes = u32::try_from(self._storage.len() * size_of::<AlignedBytes>())
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "fixture storage too large"))?;
+        output.write_all(&storage_bytes.to_le_bytes())?;
+        output.write_all(&(FIELD_COUNT as u32).to_le_bytes())?;
+        for (index, field) in self.fields.iter().enumerate() {{
+            for value in [
+                field.field_id,
+                field.value_type,
+                field.payload.element_count,
+                field.payload.element_stride,
+                self.lengths[index] as u32,
+                self.offsets[index] as u32,
+            ] {{
+                output.write_all(&value.to_le_bytes())?;
+            }}
+            debug_assert_eq!(self.lengths[index], field.payload.payload_bytes as usize);
+        }}
+        for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}
+        Ok(())
+    }}
 
 }}
 
@@ -1672,6 +1717,70 @@ pub fn encode_frame(
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    #[test]
+    fn export_real_upstream_frame_for_cpp_typed_read_test() {{
+        let Ok(path) = std::env::var("PAVO_FRAME_V1_FIXTURE") else {{ return; }};
+        use crate::frame::Frame;
+        use glam::{{DVec3, Mat4}};
+        use crate::hud::{{EndPortalFill, HudBatch}};
+        use std::path::Path;
+
+        let sky = crate::environment::Sky {{
+            sky_color: [1.0, 2.0, 3.0], fog_color: [4.0, 5.0, 6.0], sky_light_factor: 7.0,
+            sky_light_color: [8.0, 9.0, 10.0], block_light_tint: [11.0, 12.0, 13.0],
+            ambient_light_color: [14.0, 15.0, 16.0], sun_angle: 17.0, moon_angle: 18.0,
+            star_angle: 19.0, star_brightness: 20.0, sunrise_color: [21.0, 22.0, 23.0, 24.0],
+            cloud_color: [25.0, 26.0, 27.0, 28.0], sky_light_level: 29.0,
+            fog_start: 30.0, fog_end: 31.0, cloud_fog_end: 32.0,
+        }};
+        let hud = HudBatch {{
+            vertices: Vec::new(), scale: 1.0, width: 320.0, height: 240.0,
+            patches: Vec::new(), blends: Vec::new(), end_portal: EndPortalFill::default(),
+            glint_alpha: 0.0, game_time: 0.0, blur_at: 0, inline_profiles: Vec::new(),
+        }};
+        let bob = [
+            1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+            9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+        ];
+        let spin = [
+            -16.0, 15.0, -14.0, 13.0, -12.0, 11.0, -10.0, 9.0,
+            -8.0, 7.0, -6.0, 5.0, -4.0, 3.0, -2.0, 1.0,
+        ];
+        let effects: [String; 0] = [];
+        let root = Path::new(".");
+        let frame = Frame {{
+            camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
+            yaw: 123.25, pitch: -47.5, fov_degrees: 73.125,
+            eye: DVec3::new(1_600_000_000.375, 70.25, -1_600_000_000.625),
+            eye_rotation: [0.3125, -0.6875], first_person: true,
+            bob: Mat4::from_cols_array(&bob), spin: Mat4::from_cols_array(&spin), sky,
+            shadow_scene_revision: (0, 0), shadow_cache: false, distance: 0.0,
+            detail_distance: 0.0, distant_terrain: false, depth_far: 0.0, underwater: false,
+            water_plane: None, cave_culling: false, title: false, sky_blocked: false,
+            skybox: true, end_sky: false, end_sky_sprite: None, environment_fog: None,
+            water_fog: [0.0; 3], fog: None, dark_disc: false, outline: Vec::new(),
+            outline_after_terrain: false, outline_high_contrast: false,
+            debug_lines: &[], debug_lines_on_top: &[], debug_crosshair: &[], hud: &hud,
+            glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
+            entities: &[], glowing: &[], entity_spans: &[], weather: &[],
+            weather_time: crate::weather::Time {{ values: [0.0; 4] }},
+            dynamic_lights: &[], colored_lights: &[], emissive_layers: &[], clouds: None,
+            lightning: crate::frame::LightningInput::default(), additive: &[], see_through: &[],
+            shadow_only: &[], celestial: &[], stars: None, hand: &[], hand_fov_degrees: 0.0,
+            screen: &[], pack: crate::frame::PackInputs::default(), border: None,
+            game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
+            crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,
+            block_flicker: 0.0, boss_darken: 0.0, menu_blur: None, menu_blur_cache: false,
+            chunk_fade: 0.0,
+            post_effects: crate::post_chain::Request {{
+                effects: &effects, root, menu_blur_radius: 0.0,
+                globals: crate::post_chain::Globals::default(),
+            }},
+        }};
+        let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
+        arena.write_test_fixture(Path::new(&path)).unwrap();
+    }}
 
     fn hud_v1_put_u32(bytes: &mut [u8], offset: usize, value: u32) {{
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());

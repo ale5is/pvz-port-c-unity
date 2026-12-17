@@ -84,7 +84,7 @@ files = {
     name: game_dir / f"{name}.rs"
     for name in (
         "agent", "android_input", "block_editor", "chat", "command_blocks",
-        "debug_options", "loom", "mount_menu", "native_hooks", "native_panel",
+        "control", "debug_options", "loom", "mount_menu", "native_hooks", "native_panel",
         "options", "pad_menu", "recipe_book", "remote", "saving", "screens",
         "station_control", "stations", "trading", "tweaks",
     )
@@ -139,10 +139,38 @@ game = in_function(
     4, "Game loading overlays",
 )
 
+# Remaining Game-owned input/menu consumers. Keep the renderer-absent behavior
+# byte-for-byte: these conversions change only the source of the dimensions.
+for function, old, new, count, label in (
+    ("fn search_tab_hotbar_key(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative search hotkey viewport"),
+    ("fn inventory_hotkey(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory hotkey viewport"),
+    ("fn inventory_pick_key(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory pick viewport"),
+    ("fn inventory_drag_move(", "HudBatch::new([r.config.width, r.config.height])",
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory drag viewport"),
+    ("fn inventory_target(", "HudBatch::new([r.config.width, r.config.height])",
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory target viewport"),
+    ("fn click_inventory(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory click viewport"),
+    ("fn click_creative(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative click viewport"),
+    ("fn handle_window_event(", "HudBatch::new([r.config.width, r.config.height])",
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 2, "window-event cursor viewports"),
+    ("fn handle_window_event(", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 3, "title/book/sign click viewports"),
+    ("fn handle_window_event(", ".map_or([1, 1], |r| [r.config.width, r.config.height])",
+     ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))", 2, "advancement/stats click viewports"),
+    ("fn draw(&mut self)", ".map(|r| [r.config.width, r.config.height])",
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "Game draw viewport"),
+):
+    game = in_function(game, function, old, new, count, label)
+
 # Each count is an audited operation in the named Game child module. The
 # already-neutralized native_hooks/saving sites are accepted on replay.
 counts = {
-    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4,
+    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4, "control": 1,
     "command_blocks": 1, "debug_options": 1, "loom": 1, "mount_menu": 1,
     "native_hooks": 1, "native_panel": 1, "options": 1, "pad_menu": 1,
     "recipe_book": 1, "remote": 1, "saving": 1, "screens": 3,
@@ -154,11 +182,17 @@ for name, count in counts.items():
     # HUD batches and ordinary [width, height] closures share the same neutral
     # query. Preserve surrounding Option/map_or/early-return behavior verbatim.
     if name == "android_input":
-        # The diagnostic JSON's WGPU-only device report is intentionally outside
-        # this viewport migration; only the touch PhysicalSize read is targeted.
+        # The Android surface-size diagnostic is deliberately WGPU telemetry;
+        # only the Game touch viewport belongs to this backend query migration.
         old = "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)"
         new = "{ let [width, height] = super::GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }"
         source = replace_exact(source, old, new, 1, "android_input touch viewport")
+    elif name == "control":
+        source = replace_exact(
+            source, '"size": [r.config.width, r.config.height],',
+            '"size": super::GameRendererBackend::screen_size(r),',
+            1, "control diagnostic surface size",
+        )
     elif name == "saving":
         old = "[renderer.config.width, renderer.config.height]"
         new = "super::GameRendererBackend::screen_size(renderer)"
@@ -210,9 +244,22 @@ for name, count in counts.items():
         source = replace_exact(source, old, new, 1, "native_hooks screen_view_now")
     sources[name] = source
 
+# Startup-menu interactions still belong to Game and must use its backend
+# accessor. Missing-resources has a separate renderer owner; packs.rs resizes
+# the replacement WGPU renderer from the old WGPU owner's dimensions.
+startup_menu = read(game_dir / "startup_menu.rs")
+startup_menu_original = startup_menu
+startup_menu = replace_exact(
+    startup_menu, "map_or([1280, 720], |r| [r.config.width, r.config.height])",
+    "map_or([1280, 720], |r| super::GameRendererBackend::screen_size(r))",
+    2, "Game startup-menu framebuffer queries",
+)
+
 for name, source in sources.items():
     if source != originals[name]:
         files[name].write_text(source, encoding="utf-8")
+if startup_menu != startup_menu_original:
+    (game_dir / "startup_menu.rs").write_text(startup_menu, encoding="utf-8")
 if game != game_original:
     game_rs.write_text(game, encoding="utf-8")
 

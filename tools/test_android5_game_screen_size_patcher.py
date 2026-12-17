@@ -17,10 +17,10 @@ checker = workspace / "tools/check_android5_game_screen_size.py"
 dispatcher = workspace / "patches/horizon-078/renderer-game-dispatch.py"
 game_rel = Path("crates/horizon-client/src/game")
 modules = (
-    "agent", "android_input", "block_editor", "chat", "command_blocks",
+    "agent", "android_input", "block_editor", "chat", "command_blocks", "control",
     "debug_options", "loom", "mount_menu", "native_hooks", "native_panel",
     "options", "pad_menu", "recipe_book", "remote", "saving", "screens",
-    "station_control", "stations", "trading", "tweaks",
+    "station_control", "stations", "trading", "tweaks", "startup_menu",
 )
 
 
@@ -70,6 +70,16 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     if text.count(physical_old) != 1:
         raise SystemExit("Fixture setup expected one pristine Game::handle_window_event PhysicalSize")
     text = text.replace(physical_old, physical_new, 1)
+    event_start = text.index("pub(super) fn handle_window_event(")
+    event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", text[event_start + len("pub(super) fn handle_window_event("):])
+    event_end = event_start + len("pub(super) fn handle_window_event(") + event_next.start() if event_next else len(text)
+    event_body = text[event_start:event_end]
+    cursor_batch_old = "HudBatch::new([r.config.width, r.config.height])"
+    if event_body.count(cursor_batch_old) != 2:
+        raise SystemExit(
+            "Fixture setup expected both pristine Game::handle_window_event HudBatch viewports; "
+            f"found {event_body.count(cursor_batch_old)}"
+        )
     screenshot_assignment = "renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {"
     if text.count(screenshot_assignment) != 1:
         raise SystemExit("Fixture setup expected one pristine Game screenshot assignment")
@@ -158,6 +168,56 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
 
     run([sys.executable, str(patcher), str(root)])
     run([sys.executable, str(checker), str(root)])
+    game_text = game_rs.read_text(encoding="utf-8")
+    event_start = game_text.index("pub(super) fn handle_window_event(")
+    event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", game_text[event_start + len("pub(super) fn handle_window_event("):])
+    event_end = event_start + len("pub(super) fn handle_window_event(") + event_next.start() if event_next else len(game_text)
+    event_body = game_text[event_start:event_end]
+    cursor_batch_new = "HudBatch::new(GameRendererBackend::screen_size(r))"
+    if event_body.count(cursor_batch_new) != 2:
+        raise SystemExit(
+            "FAIL: Game::handle_window_event must migrate both cursor HudBatch viewports; "
+            f"found {event_body.count(cursor_batch_new)}"
+        )
+    if event_body.count("GameRendererBackend::screen_size(r)") != 8:
+        raise SystemExit(
+            "FAIL: Game::handle_window_event must have eight backend size reads "
+            "(PhysicalSize 1 + HudBatch 2 + map 3 + map_or 2)"
+        )
+    # The checker must fail if a migrated Game parent callsite regresses even
+    # when the patcher itself is not rerun.
+    regressed = replace_in_function(
+        game_text,
+        "fn inventory_hotkey(",
+        ".map(|r| GameRendererBackend::screen_size(r))",
+        ".map(|r| [r.config.width, r.config.height])",
+        "inventory hotkey direct framebuffer regression",
+    )
+    game_rs.write_text(regressed, encoding="utf-8")
+    run([sys.executable, str(checker), str(root)], expected=1)
+    game_rs.write_text(game_text, encoding="utf-8")
+    event_start = game_text.index("pub(super) fn handle_window_event(")
+    event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", game_text[event_start + len("pub(super) fn handle_window_event("):])
+    event_end = event_start + len("pub(super) fn handle_window_event(") + event_next.start() if event_next else len(game_text)
+    event_body = game_text[event_start:event_end]
+    if event_body.count(cursor_batch_new) != 2:
+        raise SystemExit("Fixture setup expected both migrated cursor HudBatch viewports before negative mutation")
+    event_regressed = game_text[:event_start] + event_body.replace(cursor_batch_new, cursor_batch_old, 1) + game_text[event_end:]
+    game_rs.write_text(event_regressed, encoding="utf-8")
+    run([sys.executable, str(checker), str(root)], expected=1)
+    game_rs.write_text(game_text, encoding="utf-8")
+    startup_menu = target_game / "startup_menu.rs"
+    startup_text = startup_menu.read_text(encoding="utf-8")
+    startup_regressed = startup_text.replace(
+        "super::GameRendererBackend::screen_size(r)",
+        "[r.config.width, r.config.height]",
+        1,
+    )
+    if startup_regressed == startup_text:
+        raise SystemExit("Fixture setup could not locate migrated startup-menu accessor")
+    startup_menu.write_text(startup_regressed, encoding="utf-8")
+    run([sys.executable, str(checker), str(root)], expected=1)
+    startup_menu.write_text(startup_text, encoding="utf-8")
     android_input = (target_game / "android_input.rs").read_text(encoding="utf-8")
     telemetry = '"surface":[r.config.width,r.config.height]'
     if android_input.count(telemetry) != 1:

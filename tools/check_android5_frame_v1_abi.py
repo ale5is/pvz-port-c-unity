@@ -9,6 +9,8 @@ SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 HEADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
 RUST_ABI_PATCHER = ROOT / "patches/horizon-078/renderer-frame-v1-abi.py"
 CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
+CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
+FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -207,6 +209,57 @@ def main() -> None:
             raise SystemExit(f"Rust Frame v1 regression coverage is missing {marker}")
     if "offsets.try_reserve_exact(FIELD_COUNT)" in rust_patcher:
         raise SystemExit("FrameArena offsets must remain a fixed stack array, not another heap allocation")
+    for marker in (
+        "#[cfg(test)]\n    offsets: [usize; FIELD_COUNT]",
+        "#[cfg(test)]\n    lengths: [usize; FIELD_COUNT]",
+        "fn write_test_fixture(&self, path: &std::path::Path)",
+        "output.write_all(b\"PAVOFV1\\\\0\")?;",
+        "output.write_all(&self.descriptor.struct_size.to_le_bytes())?;",
+        "output.write_all(&self.descriptor.abi_version.to_le_bytes())?;",
+        "output.write_all(&self.descriptor.frame_flags.to_le_bytes())?;",
+        "for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}",
+        "let Ok(path) = std::env::var(\"PAVO_FRAME_V1_FIXTURE\") else {{ return; }};",
+        "use crate::frame::Frame;",
+        "lightning: crate::frame::LightningInput::default()",
+        "pack: crate::frame::PackInputs::default()",
+        "use glam::{{DVec3, Mat4}};",
+        "let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();",
+        "arena.write_test_fixture(Path::new(&path)).unwrap();",
+    ):
+        if marker not in rust_patcher:
+            raise SystemExit(f"real Rust Frame v1 cross-language fixture is missing {marker}")
+    if "pub use crate::gfx::Frame;" not in rust_patcher_test:
+        raise SystemExit("Frame v1 patcher fixture must compile the crate::frame::Frame re-export")
+    if 'fixture_env.pop("PAVO_FRAME_V1_FIXTURE", None)' not in rust_patcher_test:
+        raise SystemExit("Mock Frame patcher tests must never emit the cross-language fixture")
+    cpp_fixture = CPP_RUST_FIXTURE_TEST.read_text(encoding="utf-8")
+    for marker in (
+        "FrameViewV1 view;", "view.bind(&descriptor, generation)",
+        "read_scalar_typed(id, type, &actual)",
+        "struct_size != sizeof(PavoGles2FrameV1) || abi_version != kAbiVersion",
+        "storage_size > kMaxFrameBytes || (storage_size & 7u) != 0u",
+        "std::vector<std::uint64_t> storage_words((storage_size + 7u) / 8u)",
+        "record.offset < previous_end",
+        "FrameFieldId::Camera, 12u", "FrameFieldId::Yaw, 1u",
+        "FrameFieldId::Pitch, 1u", "FrameFieldId::FovDegrees, 1u",
+        "FrameFieldId::Eye, 12u", "FrameFieldId::EyeRotation, 7u",
+        "FrameFieldId::FirstPerson, 6u", "FrameFieldId::Bob, 14u",
+        "FrameFieldId::Spin, 14u", "FrameFieldId::Sky, 15u",
+        "std::memcmp(actual.data(), expected.data(), sizeof(actual))",
+        "malformed_descriptor.field_count = kFieldCount - 1u",
+        "malformed_fields[0].payload.payload_bytes = 23u",
+        "malformed_fields[0].payload.element_count = std::numeric_limits<std::uint32_t>::max()",
+    ):
+        if marker not in cpp_fixture:
+            raise SystemExit(f"C++ FrameViewV1 Rust fixture test is missing {marker}")
+    frame_workflow = FRAME_V1_WORKFLOW.read_text(encoding="utf-8")
+    for marker in (
+        "PAVO_FRAME_V1_FIXTURE: ${{ runner.temp }}/pavo-frame-v1-rust.bin",
+        "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
+        '"$RUNNER_TEMP/frame-v1-rust-cpp-test" "$RUNNER_TEMP/pavo-frame-v1-rust.bin"',
+    ):
+        if marker not in frame_workflow:
+            raise SystemExit(f"Frame v1 cross-language test is not connected to host CI: {marker}")
     for marker in (
         "frame.frame_flags = 1u;",
         "const std::array<std::uint32_t, 14> boolean_fields",

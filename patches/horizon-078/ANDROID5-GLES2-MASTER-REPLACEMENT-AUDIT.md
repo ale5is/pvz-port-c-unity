@@ -6772,3 +6772,96 @@ Loading-to-Game Runtime handoff. Keep unsupported inputs rejected before
 clear/present until each required pass has a validated implementation. Native
 Activity synthetic rendering, source/host checks, ARMv7 linking and physical
 device gameplay are separate validation stages.
+
+## 97. Frame v1 camera/view/sky cross-language fixture (2026-12-17)
+
+The host diagnostic now has a real Rust-to-C++ test path for Frame v1 fields
+1–10. The generated Rust unit test constructs `crate::frame::Frame` from the
+upstream contract, gives the camera and eye non-round F64 coordinates, assigns
+distinct yaw/pitch/FOV and eye-rotation values, sets the first-person flag,
+uses asymmetric column-major bob/spin matrices, and fills the 32 sky floats
+with values 1 through 32. It calls the production `encode_frame` and
+`FrameArena::new` path.
+
+Under `PAVO_FRAME_V1_FIXTURE`, the test-only arena exporter writes the complete
+descriptor metadata, all 71 field records (including offsets and byte lengths),
+and the aligned arena storage. It iterates the safe `AlignedBytes` storage;
+the exporter contains no unsafe code and is absent from non-test builds. The
+host C++ runner reconstructs the descriptor and aligned payload pointers,
+binds `FrameViewV1`, and compares typed reads for fields 1–10 bit-for-bit.
+It also checks descriptor-count truncation, a truncated camera payload, and an
+overflowing element count. The Android 5 diagnostic runs the Rust test with
+the fixture environment variable, then compiles and executes this C++ runner
+immediately afterward.
+
+The patcher self-test keeps its small mock crate only for generator compile and
+idempotence coverage; it explicitly removes `PAVO_FRAME_V1_FIXTURE` from its
+Cargo subprocess environment, so the mock cannot become the cross-language
+fixture source. The actual fixture is emitted only by the pinned upstream
+crate's `crate::frame::Frame` test. This new CI path has not yet been executed
+for the pending local changes. The shared Windows shell has no `python`
+command on PATH, but static checks were run with the bundled Python runtime;
+Cargo/Rust and C++ toolchains are not available locally. Treat the
+cross-language proof as pending until the diagnostic workflow reports the Rust
+test and C++ runner results for the new commit.
+
+## 98. Frame v1 encoder peak-memory blocker (2026-12-17)
+
+The production `encode_frame` path remains unchanged and is **not** proven to
+fit the 16 MiB ARMv7 budget as a peak-memory bound. It still builds 71
+`OwnedFrameField` payloads, including temporary `Vec<u8>` buffers for flat
+collections and nested composite builders for fields 35, 47, 48, 58 and 71;
+`FrameArena::new` then reserves a second aligned storage allocation and copies
+all source payloads into it while those source allocations remain live. The
+wire-size preflight therefore bounds the final packet, not the transient
+encoder peak. A direct writer requires a separate sizing pass for every field
+and nested offset, an aggregate preflight including descriptor allocations,
+and a second pass that writes all 71 payloads directly into one final aligned
+allocation. No partial conversion or reduced cap is accepted as a substitute.
+
+This direct-writer conversion is deliberately blocked rather than partially
+implemented: the current host has no Cargo/Rust compiler available to validate
+a complete 71-field rewrite, and the five composite layouts need byte-for-byte
+differential coverage against the existing legacy encoder. Keep the legacy
+`FrameArena::new(Vec<OwnedFrameField>)` implementation as the oracle until the
+full writer, exact-16-MiB/reject-before-write tests, allocation-failure tests,
+and peak-requested-byte accounting test can land together. Do not describe the
+16 MiB wire cap as a 16 MiB peak-memory guarantee before that work is complete.
+
+The Rust→C++ fixture now refers to the extracted CPU contract types at their
+actual paths, `crate::frame::LightningInput` and `crate::frame::PackInputs`;
+the patcher mock re-exports those same names. This path correction does not
+change the production encoder or resolve the peak-memory blocker.
+
+## 99. Game framebuffer-size accessor migration (2026-12-17)
+
+`renderer-game-screen-size.py` now routes Game-owned viewport reads through
+`GameRendererBackend::screen_size`: capture, render dispatch, inventory and
+creative hotkeys/clicks, inventory drag/target, Android touch `PhysicalSize`,
+window-event cursor/title/book/sign/advancement/stats interactions, startup-menu
+layout/drag, the four Game-owned Loading overlays, file-fixer cursor sizing,
+the Game draw viewport, and the generic surface-size field in the control
+diagnostic. The conversions preserve the existing
+`Option` early returns, `[1, 1]` / `[1280, 720]` defaults, and window-size
+fallbacks. `renderer-game-object.py` remains the owner of the WGPU adapter's
+`Renderer::screen_size` implementation; this migration does not rewrite reads
+inside that renderer owner.
+
+The separate `Loading` owner remains isolated and unchanged. Also intentionally
+unchanged are the Android surface telemetry field in `game/android_input.rs`,
+`game/no_resources.rs`'s separate `Missing` renderer, and `game/packs.rs`'s
+old-WGPU-renderer resize handoff. Other WGPU-only control diagnostics remain
+owner-specific; only their generic surface-size field is neutralized. The
+checker now rejects regressions at migrated parent and child callsites while
+asserting those explicit exceptions and renderer-absent fallbacks. The patcher
+fixture exercises pristine and ordered intermediate inputs, idempotence, and a
+negative direct-read mutation. In `Game::handle_window_event`, the two cursor
+`HudBatch` viewports are distinct callsites (the file-fixer path near upstream
+line 17024 and the normal cursor path near 17303); both are migrated. The
+audited backend-read total in that function is eight: Android touch
+`PhysicalSize` 1, cursor `HudBatch` 2, title/book/sign maps 3, and
+advancement/stats `map_or` fallbacks 2. The checker asserts each category and
+the total, while the fixture verifies both pristine constructors, both migrated
+constructors, the eight-read total, and fails when either cursor constructor is
+regressed.
+No workflow, Frame, Cloud or APK/ARM build is part of this block.

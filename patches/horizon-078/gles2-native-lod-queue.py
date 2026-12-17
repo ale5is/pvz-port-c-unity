@@ -514,7 +514,11 @@ if "pub(crate) fn queue_lod_mesh(" not in egl_text:
     if egl_text.count(method_anchor) != 1:
         raise SystemExit("Could not uniquely locate Runtime method insertion point")
     egl_text = egl_text.replace(method_anchor, methods + method_anchor, 1)
-elif "self.in_flight_lod_bytes = in_flight_bytes;" not in egl_text or "bytes.checked_mul(2)" not in egl_text:
+elif (
+    "self.in_flight_lod_bytes = in_flight_bytes;" not in egl_text
+    or "largest_pending_bytes.checked_add(in_flight_bytes)" not in egl_text
+    or "lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes)" not in egl_text
+):
     # An older queue helper may already exist in the pinned Runtime. Replace
     # that whole pre-generation block rather than treating its presence as a
     # completed migration or appending duplicate methods.

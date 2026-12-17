@@ -47,17 +47,22 @@ game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 require(game, "|r| GameRendererBackend::screen_size(r),", "Game::capture")
 require(game, "GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height)", "Android touch viewport")
 require(game, "HudBatch::new(GameRendererBackend::screen_size(renderer))", "loading overlays", 4)
-require(game, ".map(|r| GameRendererBackend::screen_size(r))", "render touch viewport")
+require(
+    function_body(game, "fn render(&mut self) -> Result<bool>", "Game::render"),
+    ".map(|r| GameRendererBackend::screen_size(r))",
+    "render touch viewport",
+)
 reject(game, "|r| [r.config.width, r.config.height],", "Game::capture")
 reject(game, "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)", "Android touch viewport")
 reject(game, "HudBatch::new([renderer.config.width, renderer.config.height])", "loading overlays")
 
 expected = {
-    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4,
+    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4, "control": 1,
     "command_blocks": 1, "debug_options": 2, "loom": 1, "mount_menu": 1,
     "native_hooks": 2, "native_panel": 1, "options": 5, "pad_menu": 1,
     "recipe_book": 1, "remote": 1, "saving": 1, "screens": 3,
     "station_control": 1, "stations": 2, "trading": 1, "tweaks": 1,
+    "startup_menu": 2,
 }
 for name, count in expected.items():
     text = source(name)
@@ -67,13 +72,15 @@ for name, count in expected.items():
     )
     if name == "android_input":
         # android_performance_context intentionally reports WGPU surface
-        # telemetry. It is outside this viewport migration and may retain the
-        # concrete config fields; verify only the targeted touch callsite.
+        # telemetry. It remains the sole child-module direct-read exception.
+        require(text, '"surface":[r.config.width,r.config.height]', "android_input WGPU surface telemetry")
         reject(
             text,
             "PhysicalSize::new(r.config.width, r.config.height)",
             "android_input touch viewport",
         )
+        if text.count(".config.width") != 1 or text.count(".config.height") != 1:
+            raise SystemExit("FAIL: android_input must retain only its single WGPU surface telemetry dimension pair")
         continue
     reject(text, ".config.width", f"game/{name}.rs")
     reject(text, ".config.height", f"game/{name}.rs")
@@ -115,6 +122,41 @@ require(source("native_hooks"), "let r = self.renderer.as_ref()?;", "native scre
 require(source("saving"), "let Some(renderer) = &mut self.renderer else {\n            return Ok(());\n        };", "saving screen no-renderer success")
 require(game, "|| window.inner_size().into(),", "Game capture window-size fallback")
 require(game, "else if let Some(w) = self.window.as_ref() {\n                w.inner_size()\n            } else {\n                return;\n            };", "Game touch window-size fallback")
+
+# Parent Game input, menu, loading and draw callsites are backend-owned dimensions.
+parent_callsites = {
+    "Game::search_tab_hotbar_key": ("fn search_tab_hotbar_key(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::inventory_hotkey": ("fn inventory_hotkey(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::inventory_pick_key": ("fn inventory_pick_key(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::inventory_drag_move": ("fn inventory_drag_move(", "HudBatch::new(GameRendererBackend::screen_size(r))", 1),
+    "Game::inventory_target": ("fn inventory_target(", "HudBatch::new(GameRendererBackend::screen_size(r))", 1),
+    "Game::click_inventory": ("fn click_inventory(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::click_creative": ("fn click_creative(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::handle_window_event": ("pub(super) fn handle_window_event(", "GameRendererBackend::screen_size(r)", 8),
+    "Game::draw": ("fn draw(&mut self)", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+}
+for label, (anchor, marker, count) in parent_callsites.items():
+    require(function_body(game, anchor, label), marker, label, count)
+render_body = function_body(game, "fn render(&mut self) -> Result<bool>", "Game::render")
+require(render_body, "HudBatch::new(GameRendererBackend::screen_size(renderer))", "Game render Loading overlays", 4)
+event_body = function_body(game, "pub(super) fn handle_window_event(", "Game::handle_window_event")
+require(
+    event_body,
+    "{ let [width, height] = GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }",
+    "window-event Android touch PhysicalSize",
+)
+require(event_body, "HudBatch::new(GameRendererBackend::screen_size(r))", "window-event cursor viewports", 2)
+require(event_body, ".map(|r| GameRendererBackend::screen_size(r))", "window-event title/book/sign viewports", 3)
+require(
+    event_body,
+    ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))",
+    "window-event advancement/stats viewports",
+    2,
+)
+require(event_body, "GameRendererBackend::screen_size(r)", "window-event total backend size reads", 8)
+reject(game, ".config.width", "Game parent framebuffer accessors")
+reject(game, ".config.height", "Game parent framebuffer accessors")
+
 render_body = function_body(game, "fn render(&mut self) -> Result<bool>", "Game::render")
 require(render_body, "else {\n            return Ok(false);\n        };", "Game render fail-closed without renderer")
 frame_dispatches = render_body.count("render_game_frame(")

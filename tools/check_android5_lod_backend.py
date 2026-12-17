@@ -115,13 +115,17 @@ for marker in (
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "measured != self.pending_lod_bytes",
-    "measured > MAX_PENDING_LOD_BYTES",
+    "fn lod_queue_peak_within_budget(queued_bytes: usize, in_flight_bytes: usize) -> bool",
+    "fn lod_queue_peak_with_largest_pending(",
+    "largest_pending_bytes.checked_add(in_flight_bytes)",
+    "peak <= MAX_PENDING_LOD_BYTES",
+    "lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes)",
     "self.pending_lod_queue_accounting()?",
     "PendingLodOperation::Upload { mesh, bytes, .. }",
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "self.pending_lod_bytes.checked_sub(operation_bytes)",
     "Pending GLES2 LOD queue byte accounting underflow before upload",
 ):
     if marker not in q: raise SystemExit("FAIL: bounded LOD queue patcher missing " + marker)
@@ -141,15 +145,20 @@ queue_end = e.find("pub(crate) fn window_generation(", queue_start)
 queue_body = e[queue_start:queue_end]
 if queue_start < 0 or queue_end < 0:
     raise SystemExit("FAIL: cannot isolate bounded LOD upload scheduling")
-preflight = queue_body.find("self.pending_lod_bytes.checked_sub(*bytes)")
+preflight = queue_body.find("self.pending_lod_bytes.checked_sub(operation_bytes)")
 pop = queue_body.find("self.pending_lods.pop_front()")
+pending_commit = queue_body.find("self.pending_lod_bytes = next_pending_bytes;")
+in_flight_commit = queue_body.find("self.in_flight_lod_bytes = in_flight_bytes;")
 upload = queue_body.find("self.upload_lod_mesh(")
-commit = queue_body.find("self.pending_lod_bytes = next_pending_bytes;")
-if min(preflight, pop, upload, commit) < 0 or not preflight < pop < upload < commit:
-    raise SystemExit("FAIL: queued LOD accounting must preflight before pop/upload and commit only after success")
+success_drop = queue_body.find("drop(operation);")
+in_flight_clear = queue_body.find("self.in_flight_lod_bytes = 0;", success_drop)
+if min(preflight, pop, pending_commit, in_flight_commit, upload, success_drop, in_flight_clear) < 0 or not (
+    preflight < pop < pending_commit < in_flight_commit < upload < success_drop < in_flight_clear
+):
+    raise SystemExit("FAIL: queued LOD accounting must preflight before pop, transfer bytes to in-flight before upload, and release only after completion")
 if "self.pending_lod_bytes.saturating_sub(" in queue_body:
     raise SystemExit("FAIL: LOD queue hides byte-accounting underflow with saturating subtraction")
-if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(*bytes)" not in queue_body:
+if "self.pending_lods.push_front(operation);" not in queue_body or "self.pending_lod_bytes.checked_sub(operation_bytes)" not in queue_body:
     raise SystemExit("FAIL: failed LOD uploads must preserve the operation and checked byte accounting")
 print("PASS: bounded GLES2 LOD queue contract, replacement/removal operations and retry-on-failure are present.")
 print("PASS: queue byte accounting is independently recomputed and checked before mutation/upload.")

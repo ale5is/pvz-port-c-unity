@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise Frame v1 Rust patcher output, idempotence and overwrite protection."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -26,13 +27,7 @@ def main() -> None:
         source = root / "crates/horizon-client-render/src"
         source.mkdir(parents=True)
         (source / "lib.rs").write_text(r'''#![forbid(unsafe_code)]
-pub mod glam {
-    #[derive(Clone, Copy, Default)]
-    pub struct DVec3 { pub x: f64, pub y: f64, pub z: f64 }
-    #[derive(Clone, Copy, Default)]
-    pub struct Mat4;
-    impl Mat4 { pub fn to_cols_array(self) -> [f32; 16] { [0.0; 16] } }
-}
+extern crate glam;
 
 pub mod environment {
     #[derive(Default)]
@@ -112,32 +107,40 @@ pub mod screen_effects {
     pub struct ScreenQuad { pub vertices: [ScreenVertex; 4], pub blend: Blend, pub sampling: u32 }
 }
 pub mod post_chain {
+        use std::path::Path;
+        #[derive(Default)]
     pub struct Globals {
         pub camera_block_pos: [i32; 3], pub glint_alpha: f32, pub camera_offset: [f32; 3],
         pub game_time: f32, pub use_rgss: bool,
     }
-    pub struct Request<'a> {
-        pub effects: &'a [String], pub menu_blur_radius: f32, pub globals: Globals,
+        pub struct Request<'a> {
+            pub effects: &'a [String], pub root: &'a Path,
+            pub menu_blur_radius: f32, pub globals: Globals,
     }
 }
 pub mod gfx {
     use crate::{clouds, environment, fog, glam, hud, mesher, post_chain, screen_effects, weather};
-    pub mod lightning {
+        pub mod lightning {
         pub struct Bolt { pub at: [f64; 3], pub seed: i64 }
+        #[derive(Default)]
         pub struct Input<'a> { pub bolts: &'a [Bolt], pub uv: [f32; 2] }
     }
     pub struct EntitySpan {
         pub start: u32, pub stage: u32, pub id: i32, pub translucent: bool,
         pub hidden: bool, pub player: bool, pub emissive: bool,
     }
-    pub struct PackInputs {
-        pub day_time: i64, pub rain: f32, pub thunder: f32, pub eye_in: i32,
-        pub blindness: f32, pub eye_light: [i32; 2], pub hide_gui: bool,
-        pub brightness: f32, pub biome: i32, pub biome_category: i32,
-        pub biome_precipitation: i32, pub temperature: f32, pub rainfall: f32,
-        pub biome_known: bool, pub held_items: [i32; 2], pub held_light: [i32; 2],
-        pub mod_params: [[f32; 4]; 8],
+    pub mod pack_uniforms {
+        #[derive(Default)]
+        pub struct PackInputs {
+            pub day_time: i64, pub rain: f32, pub thunder: f32, pub eye_in: i32,
+            pub blindness: f32, pub eye_light: [i32; 2], pub hide_gui: bool,
+            pub brightness: f32, pub biome: i32, pub biome_category: i32,
+            pub biome_precipitation: i32, pub temperature: f32, pub rainfall: f32,
+            pub biome_known: bool, pub held_items: [i32; 2], pub held_light: [i32; 2],
+            pub mod_params: [[f32; 4]; 8],
+        }
     }
+    use self::pack_uniforms::PackInputs;
     pub struct BorderTransforms {
         pub color: [f32; 4], pub model_offset: [f32; 3], pub texture_offset: f32,
     }
@@ -178,7 +181,12 @@ pub mod gfx {
     }
 }
 ''' + "\npub mod frame;\n", encoding="utf-8")
-        (source / "frame.rs").write_text("// fixture Frame module\n", encoding="utf-8")
+        (source / "frame.rs").write_text(
+            "pub use crate::gfx::Frame;\n"
+            "pub use crate::gfx::lightning::Input as LightningInput;\n"
+            "pub use crate::gfx::pack_uniforms::PackInputs;\n",
+            encoding="utf-8",
+        )
         # The generated ABI module's upstream-parity snapshots intentionally use
         # the same small dependencies as horizon-client-render. Compile this
         # fixture as a real Cargo crate rather than invoking rustc directly,
@@ -186,7 +194,7 @@ pub mod gfx {
         (root / "Cargo.toml").write_text(
             "[package]\nname = \"frame-v1-abi-fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n"
             "[lib]\npath = \"crates/horizon-client-render/src/lib.rs\"\n\n"
-            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\n\n"
+            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nglam = \"0.30\"\n\n"
             "[dev-dependencies]\nsha2 = \"0.10.9\"\n",
             encoding="utf-8",
         )
@@ -195,9 +203,11 @@ pub mod gfx {
         run(CHECKER, root)
         lib_before = (source / "lib.rs").read_bytes()
         module = source / "gles2_frame_v1.rs"
+        fixture_env = os.environ.copy()
+        fixture_env.pop("PAVO_FRAME_V1_FIXTURE", None)
         compiled = subprocess.run(
             ["cargo", "test", "--manifest-path", str(root / "Cargo.toml"), "--no-run"],
-            cwd=root, text=True, capture_output=True,
+            cwd=root, text=True, capture_output=True, env=fixture_env,
         )
         if compiled.returncode != 0:
             raise AssertionError(
@@ -206,7 +216,7 @@ pub mod gfx {
             )
         executed = subprocess.run(
             ["cargo", "test", "--manifest-path", str(root / "Cargo.toml")],
-            cwd=root, text=True, capture_output=True,
+            cwd=root, text=True, capture_output=True, env=fixture_env,
         )
         if executed.returncode != 0:
             raise AssertionError(

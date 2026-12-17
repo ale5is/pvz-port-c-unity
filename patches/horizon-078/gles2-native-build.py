@@ -2762,6 +2762,8 @@ pub(crate) struct Runtime {
     weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
     /// Compact cached cloud geometry; no duplicate generic Vertex staging allocation.
     cloud_mesh: horizon_client_render::clouds::Gles2Mesh,
+    /// EGL context generation in which the retained CPU cloud mesh was uploaded.
+    cloud_vbo: horizon_client_render::clouds::CloudVboResidency,
     cloud_texture: (u32, u32, Vec<bool>),
     /// Cached camera-centered End sky mesh; only atlas UV changes rebuild it.
     end_sky_cache: Option<([f32; 4], Vec<super::gles2_native::Gles2EntityVertex>)>,
@@ -2793,6 +2795,7 @@ impl Runtime {
             hud_animation_states: Vec::new(),
             cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),
             end_sky_cache: None,
             recovery_cache_bytes: 0,
@@ -2986,8 +2989,9 @@ impl Runtime {
         self.initialized = false;
         self.hud_ready = false;
         self.hud_animation_states.clear();
-        self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
-        self.cloud_texture = (0, 0, Vec::new());
+        // The CPU mesh and source bitmap survive EGL loss. Only the GL VBOs
+        // were abandoned, so force their upload in the newly current context.
+        self.cloud_vbo.abandon_context();
         if let Some(assets) = self.cached_assets.as_ref() {
             let restore = (|| -> Result<(), String> {
                 self.renderer.initialize(
@@ -3106,6 +3110,7 @@ impl Runtime {
             animated_layers: std::collections::HashMap::new(),
         };
         self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
+        self.cloud_vbo.abandon_context();
         self.cloud_texture = (0, 0, Vec::new());
         self.renderer.initialize(generation, sprite_pixels, layers, sprite_size,
             lightmap, lightmap_width, lightmap_height, uv_steps)?;
@@ -3149,11 +3154,9 @@ impl Runtime {
             self.initialized = false;
             self.hud_ready = false;
             self.hud_animation_states.clear();
-            // The EGL context owns the cloud VBO. A resumed context invalidates
-            // that buffer even when the CPU mesh key and source texture are unchanged.
-            // Reset only the mesh cache; retain cloud_texture so the next frame
-            // can rebuild and upload the same cloud geometry before frame clear.
-            self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
+            // The EGL context owns the cloud VBO. Keep the CPU mesh and source
+            // bitmap, but require its upload in the new context generation.
+            self.cloud_vbo.abandon_context();
         }
         if self.initialized {
             return Ok(context_changed);
@@ -4116,6 +4119,9 @@ impl Runtime {
         // The entity renderer borrows both HUD-owned repeating item- and armour-glint textures.
         // This is also the exact shared entity atlas bound by gfx.rs::entity_group;
         // weather samples its environment/rain and environment/snow sprite rects.
+        // Detect and restore a lost EGL context before deciding whether the
+        // unchanged cloud key still has a resident VBO.
+        self.ensure_context_current()?;
         self.renderer.ensure_hud_initialized(hud)?;
         // Build/upload the exact upstream cloud mesh before begin_frame. The
         // cached Mesh only rebuilds when its camera/range/texture key changes.
@@ -4131,12 +4137,9 @@ impl Runtime {
                 color: clouds.color,
             };
             let (rebuilt, uniform) = self.cloud_mesh.prepare(&input)?;
-            if rebuilt {
-                if let Err(error) = self.renderer.prepare_clouds(&self.cloud_mesh.vertices) {
-                    self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();
-                    return Err(error);
-                }
-            }
+            self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {
+                self.renderer.prepare_clouds(&self.cloud_mesh.vertices)
+            })?;
             Some((uniform, clouds.uv))
         } else {
             None
@@ -4320,9 +4323,11 @@ impl Runtime {
         // translucent particles and deferred outlines, then rain/snow follows clouds.
         if let Some((uniform, white_uv)) = cloud_draw {
             let cloud_fog_end = frame_fog_data.as_ref().map_or(2048.0, |fog| fog.cloud_end);
-            self.renderer.draw_clouds(
-                &native_mvp, &uniform.offset, &uniform.colors, &white_uv, cloud_fog_end,
-            )?;
+            self.cloud_vbo.draw_if_ready(self.context_generation, || {
+                self.renderer.draw_clouds(
+                    &native_mvp, &uniform.offset, &uniform.colors, &white_uv, cloud_fog_end,
+                )
+            })?;
         }
         if !self.weather_scratch.is_empty() {
             self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;
