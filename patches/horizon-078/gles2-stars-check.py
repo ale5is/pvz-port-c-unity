@@ -66,6 +66,15 @@ def check_sources(upstream):
         "stars draw after celestial before terrain",
     ):
         require(marker in patcher, "Frame v1 stars patcher missing: " + marker)
+    for marker in (
+        "decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)",
+        "decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)",
+        "frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
+    ):
+        require(marker in patcher, "Frame v1 stars visibility must use decoded fields: " + marker)
+    require("frame.skybox" not in patcher and "frame.underwater" not in patcher
+            and "frame.sky_blocked" not in patcher and "frame.end_sky" not in patcher,
+            "stars patcher must not inject direct Frame access after Frame v1 validation")
 
 
 def make_fixture(root):
@@ -137,6 +146,8 @@ impl Runtime {
     }
     fn render() {
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
+        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
+        let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         self.renderer.prepare_weather(&self.weather_scratch)?;
         self.begin_frame(generation, frame_clear)?;
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
@@ -167,10 +178,22 @@ def check_fixture():
         for marker in (
             "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
             "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",
-            "frame_stars.is_some() && frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
-            "if frame.skybox && !frame.underwater && !frame.sky_blocked && !frame.end_sky",
+            "decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)",
+            "decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)",
+            "frame_stars.is_some() && frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
+            "if frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
         ):
             require(marker in runtime, "generated Runtime missing stars visibility/Frame gate: " + marker)
+        prepare_at = runtime.index("self.renderer.prepare_stars(&self.star_vertices)?")
+        prepare_if = runtime.rfind("if ", 0, prepare_at)
+        prepare_block = runtime[prepare_if:prepare_at]
+        require("frame." not in prepare_block,
+                "stars preparation must use decoded Frame v1 values after bind: " + prepare_block.strip())
+        draw_at = runtime.index("self.renderer.draw_stars(&matrix, brightness)?")
+        draw_if = runtime.rfind("if ", 0, draw_at)
+        draw_block = runtime[draw_if:draw_at]
+        require("frame." not in draw_block,
+                "stars draw must use decoded Frame v1 values after bind: " + draw_block.strip())
         for marker in ("fn pavo_gles2_prepare_stars", "fn pavo_gles2_draw_stars", "decode_frame_v1_stars"):
             require(marker in native, "generated Rust native module missing " + marker)
         require('native.join("gles2-stars-renderer.cpp")' in build,

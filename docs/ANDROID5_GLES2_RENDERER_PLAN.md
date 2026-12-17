@@ -1,6 +1,6 @@
 # Android 5 GLES2 renderer plan — Horizon 0.7.8
 
-Status: an isolated GLES2 terrain-renderer prototype and CPU adapters exist, but neither is connected to Horizon's live launcher/game loop. The real Philips device has passed the basic GLES2 capability probes; the native terrain prototype itself has not yet been visually validated on the TV.
+Status: two distinct GLES2 paths now exist. The standalone `tools/gles2-hud-prototype` NativeActivity still renders synthetic geometry and is not a live Horizon scene. Separately, the generated Horizon patcher source contains a partial Runtime/Frame v1 renderer path with terrain, HUD and selected world passes, including clouds, weather, lightning and celestial draws. That Runtime is still owned by Loading: the Loading-to-Game handoff remains fail-closed, so this is not a playable or fully integrated Game renderer. The Philips device has passed GLES2 capability probes, but the Horizon Runtime/Frame path has not been validated on hardware.
 
 ## Fixed target and evidence
 
@@ -46,11 +46,11 @@ The new tests are independent capability checks; they do not imply integration w
 
 ## Current prototype implementation boundary
 
-The repository now contains an isolated Android NativeActivity/EGL GLES2 terrain prototype under `tools/gles2-hud-prototype`. It includes GLSL ES 1.00 solid/translucent programs, a 48-byte GLES2 vertex ABI, keyed section VBO storage, solid side ranges, distance culling, section eviction, a 32 MiB resident-VBO ceiling, owner-thread checks, and a CPU-side Horizon vertex/atlas adapter. These are prototype capabilities; the NativeActivity still submits synthetic geometry rather than live `SectionMesh` values.
+The repository contains an isolated Android NativeActivity/EGL GLES2 terrain prototype under `tools/gles2-hud-prototype`. It includes GLSL ES 1.00 solid/translucent programs, a 48-byte GLES2 vertex ABI, keyed section VBO storage, solid side ranges, distance culling, section eviction, a 32 MiB resident-VBO ceiling, owner-thread checks, and a CPU-side Horizon vertex/atlas adapter. The NativeActivity still submits synthetic geometry rather than live `SectionMesh` values; its CI/native checks and the TV capability probes do not validate the generated Horizon Runtime.
 
-The CPU atlas adapter now supports replacing one animated sprite layer while regenerating its duplicated one-texel filtering gutter. The native renderer exposes a matching owner-thread-only `update_atlas_layer()` path that stages one padded cell and updates the existing texture with `glTexSubImage2D`, without reallocating the atlas. Horizon's animation clock/frame selection is not yet connected to this API.
+The CPU atlas adapter supports replacing one animated sprite layer while regenerating its duplicated one-texel filtering gutter. The standalone prototype renderer exposes a matching owner-thread-only `update_atlas_layer()` path. Separately, the generated Runtime/Frame backend has a sprite-animation update path driven by frame ticks; these are distinct paths and should not be conflated.
 
-The isolated NativeActivity surface lifecycle and NDK compilation are covered by CI, but the native terrain prototype has not yet been confirmed rendering on the Philips TV. The user's successful GLES2 probe results validate device capabilities, not this renderer's complete shaders, atlas, lightmap, or terrain output.
+The isolated NativeActivity surface lifecycle and NDK compilation are covered by CI, but the synthetic terrain prototype has not been confirmed rendering on the Philips TV. The successful GLES2 probes validate device capabilities, not the prototype's complete terrain output or the generated Horizon Runtime.
 
 ## Recommended implementation strategy
 
@@ -164,7 +164,7 @@ Se añadió patches/horizon-078/gles2-terrain-adapter.py. Durante el build insta
 
 La cuadrícula calcula columnas y filas respetando el límite de textura GLES2 y los 15 bits que Horizon deja disponibles para el índice de sprite (el bit alto identifica la capa opaca). Se rechazan capas fuera del conjunto cargado y configuraciones que excedan el límite de textura.
 
-Este es el primer adaptador de malla real del terreno; no es todavía el cargador/empacador de píxeles del atlas, el shader GLSL ES 1.00, la subida VBO ni el renderer EGL. La ruta wgpu de Horizon sigue siendo la que crea el launcher y el juego, por lo que este módulo todavía no se ejecuta durante una partida.
+Este adaptador de malla se instala en el source generado de Horizon. La ruta GLES2 Runtime/Frame también contiene un consumidor parcial de terreno y otros pases, pero sigue sin estar instalada en un Game activo: `Loading::finish` conserva el rechazo fail-closed y no transfiere el Runtime. La ruta WGPU continúa siendo la que usa el Game.
 
 El workflow Android 5 ahora instala y ejecuta sus pruebas unitarias junto a las del adaptador HUD. La aceptación de esta etapa requiere que el CI compile el módulo contra el commit exacto de Horizon. La integración visual en el televisor seguirá siendo una etapa posterior.
 
@@ -173,7 +173,7 @@ El workflow Android 5 ahora instala y ejecuta sus pruebas unitarias junto a las 
 
 El adaptador ahora también copia las capas RGBA base de Horizon a un atlas 2D compacto, en orden de capa y sin reservar automáticamente todo el ancho máximo de la GPU. La cuadrícula intenta mantener una forma aproximadamente cuadrada y valida el tamaño de entrada, los cálculos de memoria y el límite de 4096 px. Se agregó una prueba de ubicación de píxeles para verificar que las capas 0, 1 y 2 terminan en los tiles esperados.
 
-El empaquetador trabaja con el bloque RGBA base layer-major que Horizon entrega a su preparación de texturas; todavía no reproduce los mipmaps ni el sistema de animación de sprites. El renderer GLES2 tendrá que actualizar las regiones de atlas cuando cambien las texturas animadas y aplicar un margen de muestreo para evitar bleeding entre tiles.
+El empaquetador del prototipo independiente trabaja con el bloque RGBA base layer-major que Horizon entrega a su preparación de texturas; por sí solo no reproduce los mipmaps ni el sistema de animación de sprites. El Runtime/Frame generado tiene su propia ruta de actualización de sprites animados, descrita arriba. El atlas del prototipo aún requiere actualizar regiones y aplicar un margen de muestreo para evitar bleeding entre tiles.
 
 
 ### Prototipo inicial de shaders GLES2 para terreno (25-11-2026)
@@ -195,4 +195,4 @@ Pendiente antes de integrar:
 - implementar EGL, carga de texturas, subida de mallas y los pases de profundidad/mezcla;
 - manejar sprites animados y sus actualizaciones del atlas.
 
-Por tanto, estos shaders son una primera implementación fuente del camino de terreno, pero aún no se ejecutan en Horizon ni forman parte de un APK jugable.
+Por tanto, estos shaders son fuentes independientes del prototipo de terreno y el checker asociado es estático; no deben confundirse con los shaders embebidos que usa el Runtime generado. Su compilación/ejecución en el dispositivo y la validación visual de terreno siguen pendientes. La existencia del consumidor parcial Runtime/Frame no cierra el handoff Loading→Game ni constituye un APK jugable; véase `../patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md` para el estado detallado de los pases y bloqueos.
