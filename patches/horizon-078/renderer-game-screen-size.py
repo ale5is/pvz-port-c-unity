@@ -18,25 +18,36 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def replace_exact(source: str, old: str, new: str, count: int, label: str) -> str:
-    found = source.count(old)
-    migrated = source.count(new)
-    if found + migrated != count:
+def replace_exact(
+    source: str, old: str, new: str, count: int, label: str,
+    intermediates: tuple[str, ...] = (),
+) -> str:
+    forms = (old, *intermediates, new)
+    found = [(form, source.count(form)) for form in forms]
+    total = sum(amount for _, amount in found)
+    if total != count:
+        detail = ", ".join(f"{form!r}={amount}" for form, amount in found)
         raise SystemExit(
-            f"{label}: expected {count} pristine/migrated callsites, "
-            f"found pristine={found}, migrated={migrated}"
+            f"{label}: expected {count} pristine/intermediate/migrated callsites, "
+            f"found {total}: {detail}"
         )
-    return source.replace(old, new)
+    for form, amount in found[:-1]:
+        if amount:
+            source = source.replace(form, new)
+    return source
 
 
-def in_function(source: str, function: str, old: str, new: str, count: int, label: str) -> str:
+def in_function(
+    source: str, function: str, old: str, new: str, count: int, label: str,
+    intermediates: tuple[str, ...] = (),
+) -> str:
     start = source.find(function)
     if start < 0:
         raise SystemExit(f"{label}: missing function anchor {function!r}")
     end_match = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", source[start + len(function):])
     end = start + len(function) + end_match.start() if end_match else len(source)
     body = source[start:end]
-    body = replace_exact(body, old, new, count, label)
+    body = replace_exact(body, old, new, count, label, intermediates)
     return source[:start] + body + source[end:]
 
 
@@ -99,9 +110,9 @@ pair_new = "super::GameRendererBackend::screen_size(r)"
 renderer_pair = "[renderer.config.width, renderer.config.height]"
 
 # renderer-hud-boundary.py runs before this patcher. renderer-game-dispatch.py
-# then adds six renderer.screen_size() arguments to Game::render_game_frame;
-# renderer-game-object.py migrates the four HudBatch constructors separately.
-# Accept only the exact touch-map forms and the six audited dispatch arguments.
+# and renderer-game-object.py may leave concrete Renderer::screen_size()
+# intermediates in Game-owned callsites; this patcher converts those to the
+# object-safe GameRendererBackend accessor without changing fallback behavior.
 game = in_function_one_of(
     game, "fn capture(",
     ("|r| " + pair + ",", "|r| r.screen_size(),", "|r| GameRendererBackend::screen_size(r),"),
@@ -141,31 +152,42 @@ game = in_function(
 
 # Remaining Game-owned input/menu consumers. Keep the renderer-absent behavior
 # byte-for-byte: these conversions change only the source of the dimensions.
-for function, old, new, count, label in (
+for function, old, new, count, label, intermediates in (
     ("fn search_tab_hotbar_key(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative search hotkey viewport"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative search hotkey viewport",
+     (".map(|r| r.screen_size())",)),
     ("fn inventory_hotkey(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory hotkey viewport"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory hotkey viewport",
+     (".map(|r| r.screen_size())",)),
     ("fn inventory_pick_key(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory pick viewport"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory pick viewport",
+     (".map(|r| r.screen_size())",)),
     ("fn inventory_drag_move(", "HudBatch::new([r.config.width, r.config.height])",
-     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory drag viewport"),
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory drag viewport",
+     ("HudBatch::new(r.screen_size())",)),
     ("fn inventory_target(", "HudBatch::new([r.config.width, r.config.height])",
-     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory target viewport"),
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory target viewport",
+     ("HudBatch::new(r.screen_size())",)),
     ("fn click_inventory(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory click viewport"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory click viewport",
+     (".map(|r| r.screen_size())",)),
     ("fn click_creative(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative click viewport"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative click viewport",
+     (".map(|r| r.screen_size())",)),
     ("fn handle_window_event(", "HudBatch::new([r.config.width, r.config.height])",
-     "HudBatch::new(GameRendererBackend::screen_size(r))", 2, "window-event cursor viewports"),
+     "HudBatch::new(GameRendererBackend::screen_size(r))", 2, "window-event cursor viewports",
+     ("HudBatch::new(r.screen_size())",)),
     ("fn handle_window_event(", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 3, "title/book/sign click viewports"),
+     ".map(|r| GameRendererBackend::screen_size(r))", 3, "title/book/sign click viewports",
+     (".map(|r| r.screen_size())",)),
     ("fn handle_window_event(", ".map_or([1, 1], |r| [r.config.width, r.config.height])",
-     ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))", 2, "advancement/stats click viewports"),
+     ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))", 2, "advancement/stats click viewports",
+     (".map_or([1, 1], |r| r.screen_size())",)),
     ("fn draw(&mut self)", ".map(|r| [r.config.width, r.config.height])",
-     ".map(|r| GameRendererBackend::screen_size(r))", 1, "Game draw viewport"),
+     ".map(|renderer| GameRendererBackend::screen_size(renderer))", 1, "Game draw viewport",
+     (".map(|renderer| renderer.screen_size())",)),
 ):
-    game = in_function(game, function, old, new, count, label)
+    game = in_function(game, function, old, new, count, label, intermediates)
 
 # Each count is an audited operation in the named Game child module. The
 # already-neutralized native_hooks/saving sites are accepted on replay.

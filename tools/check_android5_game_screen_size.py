@@ -47,6 +47,15 @@ game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 require(game, "|r| GameRendererBackend::screen_size(r),", "Game::capture")
 require(game, "GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height)", "Android touch viewport")
 require(game, "HudBatch::new(GameRendererBackend::screen_size(renderer))", "loading overlays", 4)
+draw_body = function_body(game, "fn draw(&mut self)", "Game::draw")
+require(
+    draw_body,
+    ".map(|renderer| GameRendererBackend::screen_size(renderer))",
+    "Game draw viewport",
+)
+reject(draw_body, ".map(|renderer| renderer.screen_size())", "Game draw concrete renderer accessor")
+reject(game, ".config.width", "Game parent framebuffer dimensions")
+reject(game, ".config.height", "Game parent framebuffer dimensions")
 require(
     function_body(game, "fn render(&mut self) -> Result<bool>", "Game::render"),
     ".map(|r| GameRendererBackend::screen_size(r))",
@@ -133,7 +142,7 @@ parent_callsites = {
     "Game::click_inventory": ("fn click_inventory(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
     "Game::click_creative": ("fn click_creative(", ".map(|r| GameRendererBackend::screen_size(r))", 1),
     "Game::handle_window_event": ("pub(super) fn handle_window_event(", "GameRendererBackend::screen_size(r)", 8),
-    "Game::draw": ("fn draw(&mut self)", ".map(|r| GameRendererBackend::screen_size(r))", 1),
+    "Game::draw": ("fn draw(&mut self)", ".map(|renderer| GameRendererBackend::screen_size(renderer))", 1),
 }
 for label, (anchor, marker, count) in parent_callsites.items():
     require(function_body(game, anchor, label), marker, label, count)

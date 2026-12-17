@@ -47,6 +47,23 @@ def replace_in_function(text: str, anchor: str, old: str, new: str, label: str) 
     return text[:start] + body + text[end:]
 
 
+def replace_in_function_count(
+    text: str, anchor: str, old: str, new: str, count: int, label: str,
+) -> str:
+    start = text.find(anchor)
+    if start < 0:
+        raise SystemExit(f"Fixture setup missing {label} anchor {anchor!r}")
+    next_function = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", text[start + len(anchor):])
+    end = start + len(anchor) + next_function.start() if next_function else len(text)
+    body = text[start:end]
+    if body.count(old) != count:
+        raise SystemExit(
+            f"Fixture setup expected {count} pristine {label}; found {body.count(old)}"
+        )
+    body = body.replace(old, new)
+    return text[:start] + body + text[end:]
+
+
 with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     root = Path(temp)
     target_game = root / "crates/horizon-client/src/game"
@@ -131,7 +148,42 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     overlay_new = "HudBatch::new(GameRendererBackend::screen_size(renderer))"
     if text.count(overlay_old) != 4:
         raise SystemExit("Fixture setup expected four renderer-game-object loading-overlay migrations")
-    game_rs.write_text(text.replace(overlay_old, overlay_new), encoding="utf-8")
+    text = text.replace(overlay_old, overlay_new)
+
+    # renderer-game-object.py leaves concrete Renderer::screen_size() calls
+    # in Game's input, inventory, click, cursor and draw paths. Exercise those
+    # exact intermediate forms before the object-safe backend migration.
+    for function, old, new, label in (
+        ("fn search_tab_hotbar_key(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "creative search hotkey"),
+        ("fn inventory_hotkey(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory hotkey"),
+        ("fn inventory_pick_key(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory pick"),
+        ("fn inventory_drag_move(", "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())", "inventory drag"),
+        ("fn inventory_target(", "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())", "inventory target"),
+        ("fn click_inventory(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory click"),
+        ("fn click_creative(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "creative click"),
+    ):
+        text = replace_in_function(text, function, old, new, label)
+    text = replace_in_function_count(
+        text, "pub(super) fn handle_window_event(",
+        "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())",
+        2, "window-event cursor HudBatch intermediate",
+    )
+    text = replace_in_function_count(
+        text, "pub(super) fn handle_window_event(",
+        ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())",
+        3, "window-event map intermediate",
+    )
+    text = replace_in_function_count(
+        text, "pub(super) fn handle_window_event(",
+        ".map_or([1, 1], |r| [r.config.width, r.config.height])",
+        ".map_or([1, 1], |r| r.screen_size())", 2,
+        "window-event map_or intermediate",
+    )
+    text = replace_in_function(
+        text, "fn draw(&mut self)", ".map(|r| [r.config.width, r.config.height])",
+        ".map(|renderer| renderer.screen_size())", "Game draw intermediate",
+    )
+    game_rs.write_text(text, encoding="utf-8")
 
     # Model the actual patcher ordering: the Game-object migration may already
     # have neutralized native screen hooks and the save overlay.

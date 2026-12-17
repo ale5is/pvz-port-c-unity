@@ -58,11 +58,6 @@
       "path": "crates/horizon-client/src/android/gles2_egl.rs",
       "generator": "patches/horizon-078/gles2-native-build.py",
       "reason": "Event-thread EGL owner Runtime wrapper generated for the Android client; uses the public clouds::CloudVboResidency state machine to re-upload retained CPU cloud meshes after EGL generation changes, prebuilds/reserves the End-sky mesh before clear, and draws End sky/flash through the celestial pipeline."
-    },
-    {
-      "path": "crates/horizon-client-render/src/clouds.rs",
-      "generator": "patches/horizon-078/renderer-gles2-game-backend.py",
-      "reason": "GLES2 compact cloud mesh adapter plus public generation-scoped CloudVboResidency upload/draw gate and host tests using the real Gles2Mesh/Input cache."
     }
   ],
   "vertex_abis": [

@@ -626,7 +626,7 @@
     {
       "file": "test_android5_game_screen_size_patcher.py",
       "runs_after": "renderer-game-screen-size.py",
-      "purpose": "Exercises pristine upstream and the ordered HUD-boundary/Game-dispatch/Game-object intermediate state, including six render_game_frame size arguments, Game inventory/event/draw callsites, both window-event cursor HudBatch viewports, the touch viewport, startup-menu and control size queries, pre-migrated overlays/options/native hooks/saving, then verifies idempotence and fail-fast behavior."
+      "purpose": "Exercises pristine upstream and the ordered HUD-boundary/Game-dispatch/Game-object intermediate state, including concrete Renderer::screen_size() intermediates, six render_game_frame size arguments, Game inventory/event/draw callsites, both window-event cursor HudBatch viewports, the touch viewport, startup-menu and control size queries, pre-migrated overlays/options/native hooks/saving, then verifies idempotence and fail-fast behavior."
     },
     {
       "file": "check_android5_gles2_game_backend.py",

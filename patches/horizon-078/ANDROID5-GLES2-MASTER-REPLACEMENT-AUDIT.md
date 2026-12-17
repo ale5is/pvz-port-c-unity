@@ -6847,6 +6847,13 @@ fallbacks. `renderer-game-object.py` remains the owner of the WGPU adapter's
 `Renderer::screen_size` implementation; this migration does not rewrite reads
 inside that renderer owner.
 
+The ordered workflow may first leave concrete `Renderer::screen_size()`
+intermediates in Game methods after `renderer-game-dispatch.py` and
+`renderer-game-object.py`. This patcher now accepts those exact intermediate
+forms as well as pristine config reads and already-migrated trait calls, then
+normalizes them to `GameRendererBackend::screen_size`. The generated
+pre-screen-size integration tree was patched and passed the full checker.
+
 The separate `Loading` owner remains isolated and unchanged. Also intentionally
 unchanged are the Android surface telemetry field in `game/android_input.rs`,
 `game/no_resources.rs`'s separate `Missing` renderer, and `game/packs.rs`'s
