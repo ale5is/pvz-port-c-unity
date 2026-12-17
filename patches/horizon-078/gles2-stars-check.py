@@ -133,13 +133,13 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
 struct Runtime {
     lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     weather_scratch: Vec<super::gles2_native::Gles2WeatherVertex>,
-    star_vertices: Vec<[f32; 3]>,
 }
 impl Runtime {
     fn new() -> Self {
         Self {
             cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
+            cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),
             end_sky_cache: None,
         }
