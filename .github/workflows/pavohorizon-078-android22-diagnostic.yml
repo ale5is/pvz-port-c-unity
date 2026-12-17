@@ -99,6 +99,7 @@ jobs:
             patches/horizon-078/renderer-game-dispatch.py \
             patches/horizon-078/renderer-loading-gles2.py \
             patches/horizon-078/renderer-game-object.py \
+            patches/horizon-078/renderer-game-screen-size.py \
             patches/horizon-078/renderer-gles2-game-backend.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
@@ -108,6 +109,7 @@ jobs:
             tools/check_android5_audit_closure.py \
             tools/check_android5_egl_lifecycle.py \
             tools/check_android5_game_renderer_object.py \
+            tools/check_android5_game_screen_size.py \
             tools/check_android5_game_backend_dispatch.py \
             tools/check_android5_lod_backend.py \
             tools/check_android5_native_gles2_link.py \
@@ -118,11 +120,13 @@ jobs:
             tools/check_android5_input_api22.py \
             tools/check_android5_opensl_audio.py \
             tools/test_android5_loading_gles2_patcher.py \
+            tools/test_android5_game_screen_size_patcher.py \
             tools/check_android5_game_stream_upload.py \
             tools/test_android5_game_stream_upload_patcher.py \
             tools/check_android5_frame_family_neutral.py \
             tools/test_android5_hud_frame_consumer.py \
             tools/test_android5_frame_v1_field_lifetime.py \
+            tools/test_android5_frame_v1_aggregate_budget.py \
             tools/check_android5_frame_v1_abi.py \
             tools/check_gles2_terrain_renderer.py \
             tools/check_android5_crumbling_pass.py \
@@ -158,6 +162,8 @@ jobs:
         run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream
       - name: Install generated Frame v1 ABI into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-v1-abi.py /tmp/pavo-horizon-upstream
+      - name: Test Frame v1 aggregate allocation budget before payload storage
+        run: python3 tools/test_android5_frame_v1_aggregate_budget.py
       - name: Run generated Frame v1 Rust validator tests
         working-directory: /tmp/pavo-horizon-upstream
         env:
@@ -351,6 +357,9 @@ jobs:
           python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-game-screen-size.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_screen_size.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_screen_size_patcher.py upstream/horizon-078
           python3 tools/test_android5_loading_gles2_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"

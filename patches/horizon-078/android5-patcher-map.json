@@ -50,6 +50,7 @@
     "renderer-loading-gles2.py",
     "gles2-frame-v1-hud-check.py",
     "renderer-game-object.py",
+    "renderer-game-screen-size.py",
     "game-stream-upload-drain.py",
     "gles2-sky-background.py",
     "gles2-sky-background-check.py",
@@ -343,6 +344,14 @@
       "reason": "Installs the object-safe backend contract and WGPU adapter, migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
     },
     {
+      "file": "renderer-game-screen-size.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-object.py"
+      ],
+      "reason": "Migrates audited Game parent and child-module framebuffer-size queries to GameRendererBackend::screen_size after the object-safe Game backend exists, preserving renderer-absent fallbacks and native-hook/saving callsites already neutralized by renderer-game-object.py."
+    },
+    {
       "file": "gles2-sky-background.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -537,7 +546,7 @@
         "gles2-native-lod-queue.py",
         "gles2-stars.py"
       ],
-      "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle and native terrain/LOD operations. It adds a compact CPU cloud mesh that matches upstream fast/fancy geometry, bounds allocation to Horizon's 128-chunk cloud range, and feeds GLES2's ushort-safe multi-draw batches. It stages PackResources block atlas assets and updates only active changed SpriteAnimation layers with Horizon's integer interpolation, committing state after successful GL uploads. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
+      "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle and native terrain/LOD operations. Cloud input/settings remain compatible with Horizon's 0..=128 range, but GLES2 geometry generation clamps the effective visual range to 64 chunks; this is not the full 128-chunk visual range and trades distant cloud coverage for the 1 GiB Mali-450 memory budget. The compact CPU mesh is bounded to 30,000 cells and 720,216 vertices, with a combined VBO plus ushort index-buffer budget of 12 MiB, and uses GLES2-safe multi-draw batches. It stages PackResources block atlas assets and updates only active changed SpriteAnimation layers with Horizon's integer interpolation, committing state after successful GL uploads. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
     }
   ],
   "module_sources": [
@@ -577,6 +586,16 @@
       "purpose": "Runs the GLES2 Game adapter installer twice against an isolated fixture and verifies idempotence."
     },
     {
+      "file": "check_android5_game_screen_size.py",
+      "runs_after": "renderer-game-screen-size.py",
+      "purpose": "Checks the migrated Game parent and child framebuffer queries, absence of targeted WGPU config reads, and preservation of renderer-absent fallbacks."
+    },
+    {
+      "file": "test_android5_game_screen_size_patcher.py",
+      "runs_after": "renderer-game-screen-size.py",
+      "purpose": "Exercises pristine upstream and the ordered HUD-boundary/Game-dispatch/Game-object intermediate state, including six render_game_frame size arguments, the touch viewport, pre-migrated overlays/options/native hooks/saving, then verifies idempotence and fail-fast behavior."
+    },
+    {
       "file": "check_android5_gles2_game_backend.py",
       "runs_after": "renderer-gles2-game-backend.py",
       "purpose": "Checks borrowed Frame lifetime, native terrain/LOD forwarding, Game surface methods, live settings and the retained Loading guard."
@@ -585,6 +604,11 @@
       "file": "test_android5_remote_column_eviction_patcher.py",
       "runs_after": "renderer-lod-api.py",
       "purpose": "Re-runs the terrain/backend and remote-eviction patcher against the generated source tree and requires byte-for-byte idempotence."
+    },
+    {
+      "file": "test_android5_frame_v1_aggregate_budget.py",
+      "runs_after": "renderer-frame-v1-abi.py",
+      "purpose": "Generates the Rust Frame v1 ABI source from the pinned wire schema and verifies aggregate payload, descriptor and alignment budgets reject oversized frames before payload scans, allocations or copies."
     },
     {
       "file": "check_android5_remote_column_eviction.py",

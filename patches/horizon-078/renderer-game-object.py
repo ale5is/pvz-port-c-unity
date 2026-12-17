@@ -362,6 +362,7 @@ def migrate_options(
     label: str,
     expected: int = 1,
     legacy_new: str | None = None,
+    legacy_final: bool = False,
 ) -> str:
     old_count = text.count(old)
     new_count = text.count(new)
@@ -371,7 +372,7 @@ def migrate_options(
     if old_count == 0 and new_count == expected and legacy_count == 0:
         return text
     if old_count == 0 and new_count == 0 and legacy_count == expected and legacy_new:
-        return text.replace(legacy_new, new)
+        return text if legacy_final else text.replace(legacy_new, new)
     raise SystemExit(
         f"{label}: expected {expected} pristine or migrated anchors, "
         f"found old={old_count}, new={new_count}, legacy_new={legacy_count}"
@@ -429,9 +430,15 @@ gui_size_new = """        let size = self
             .renderer
             .as_ref()
             .map_or([1280, 720], |renderer| renderer.screen_size());"""
+gui_size_legacy_new = """        let size = self
+            .renderer
+            .as_ref()
+            .map_or([1280, 720], |renderer| super::GameRendererBackend::screen_size(renderer));"""
 options_source = migrate_options(
     options_source, gui_size_old, gui_size_new,
     "Game options GUI framebuffer query",
+    legacy_new=gui_size_legacy_new,
+    legacy_final=True,
 )
 
 framebuffer_old = """        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
@@ -441,9 +448,15 @@ framebuffer_new = """        let framebuffer = self.renderer.as_ref().map_or([12
             let [width, height] = renderer.screen_size();
             [width as i32, height as i32]
         });"""
+framebuffer_legacy_new = """        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = super::GameRendererBackend::screen_size(renderer);
+            [width as i32, height as i32]
+        });"""
 options_source = migrate_options(
     options_source, framebuffer_old, framebuffer_new,
     "Game options input framebuffer queries", expected=4,
+    legacy_new=framebuffer_legacy_new,
+    legacy_final=True,
 )
 
 calibration_old = """            r.set_hdr_calibration(picture.map(|(step, nits, band)| {
@@ -476,7 +489,11 @@ for marker in (
         raise SystemExit("Game options still accesses a concrete WGPU renderer member: " + marker)
 if "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);" not in options_source:
     raise SystemExit("Game::apply_ui_settings is not dispatched through GameRendererBackend")
-if "super::GameRendererBackend::set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCalibration" in options_source or options_source.count("renderer.screen_size()") != 5:
+framebuffer_query_count = (
+    options_source.count("renderer.screen_size()")
+    + options_source.count("super::GameRendererBackend::screen_size(renderer)")
+)
+if "super::GameRendererBackend::set_hdr_calibration(" not in options_source or "horizon_client::gfx::HdrCalibration" in options_source or framebuffer_query_count != 5:
     raise SystemExit("Game options HDR calibration or framebuffer queries are not backend-dispatched")
 
 old_clear = "            r.clear_sections(self.world.layout());"
@@ -849,7 +866,7 @@ if ("renderer.invalidate_menu_blur()" in source
         or "renderer.has_cached_menu_blur(" in source
         or "renderer.set_pass_timing(" in source):
     raise SystemExit("Game retains a direct WGPU menu-blur or pass-timing method call")
-if source.count("GameRendererBackend::screen_size(renderer)") != 4:
+if source.count("HudBatch::new(GameRendererBackend::screen_size(renderer))") != 4:
     raise SystemExit("All four Game loading overlays must query backend framebuffer dimensions")
 if source.count("horizon_render_api::RenderBackend::lod_distance_capped(renderer,") != 2:
     raise SystemExit("Both Game far-terrain distance queries must use the inherited RenderBackend contract")

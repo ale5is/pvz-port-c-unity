@@ -22,12 +22,19 @@ if game.count(normal) != 1:
     raise SystemExit(f"FAIL: expected 1 generic backend-dispatched normal frame, got {game.count(normal)}")
 if game.count(loading) != 5:
     raise SystemExit(f"FAIL: expected 5 GameRendererBackend loading frames with HUD, got {game.count(loading)}")
-if game.count("renderer.screen_size()") < 6:
-    raise SystemExit("FAIL: loading/Game frame adapters must pass physical framebuffer dimensions from renderer.screen_size()")
+framebuffer_args = (
+    game.count("self.settings.extras.fullbright, renderer.screen_size(),")
+    + game.count("self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),")
+)
+if framebuffer_args != 6:
+    raise SystemExit(
+        "FAIL: five loading frames and one live Game frame must pass physical framebuffer dimensions "
+        f"through the backend screen-size capability; got {framebuffer_args}"
+    )
 screenshot = "horizon_render_api::RenderBackend::request_screenshot("
 if game.count(screenshot) != 1 or "renderer.request_screenshot(" in game:
     raise SystemExit("FAIL: Game screenshot request does not use the backend-neutral API")
-if game.count("renderer.render_game_frame(\n                    &frame, &hud, &self.gui.atlas, self.settings.gamma,") != 1 or "self.settings.extras.fullbright" not in game or "renderer.screen_size()" not in game:
+if game.count("renderer.render_game_frame(\n                    &frame, &hud, &self.gui.atlas, self.settings.gamma,") != 1 or "self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer)," not in game:
     raise SystemExit("FAIL: live Game frame and HUD are not submitted exactly once through the backend handle")
 for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"):
     if stale in game:

@@ -71,12 +71,14 @@ for path, original in before.items():
 options_text = options.read_text(encoding="utf-8")
 for marker in (
     "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
-    "renderer.screen_size()",
     "super::GameRendererBackend::set_hdr_calibration(",
     "(step.number(), nits, band)",
 ):
     if marker not in options_text:
         raise SystemExit("Game options backend migration is missing " + marker)
+if (options_text.count("renderer.screen_size()")
+        + options_text.count("super::GameRendererBackend::screen_size(renderer)") != 5):
+    raise SystemExit("Game options must retain exactly five backend framebuffer queries across concrete and trait-final forms")
 if any(marker in options_text for marker in (
     "r.config.width", "r.config.height", "r.gamma", "r.fullbright",
     "r.set_present_mode(", "r.set_texture_filtering(", "r.set_world_post(", "r.set_hdr(",
@@ -289,5 +291,28 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     for path, original in first_pass.items():
         if path.read_bytes() != original:
             raise SystemExit("Pristine Game renderer patchers are not idempotent: " + str(path))
+
+    # The downstream screen-size patcher owns the final trait-qualified
+    # spelling in options.rs. Replaying Game-object must preserve those exact
+    # bytes rather than downgrading them to its concrete intermediate form.
+    fixture_options_path = fixture / "crates/horizon-client/src/game/options.rs"
+    options_before_screen_size = fixture_options_path.read_text(encoding="utf-8")
+    concrete_query_count = options_before_screen_size.count("renderer.screen_size()")
+    if concrete_query_count != 5:
+        raise SystemExit(
+            "Game-object fixture must expose exactly five concrete options framebuffer queries before screen-size migration; "
+            f"found {concrete_query_count}"
+        )
+    options_after_screen_size = options_before_screen_size.replace(
+        "renderer.screen_size()",
+        "super::GameRendererBackend::screen_size(renderer)",
+    )
+    fixture_options_path.write_text(options_after_screen_size, encoding="utf-8")
+    final_options_bytes = fixture_options_path.read_bytes()
+    run_patchers()
+    if fixture_options_path.read_bytes() != final_options_bytes:
+        raise SystemExit(
+            "Game-object patcher replay changed options.rs after downstream screen-size migration"
+        )
 
 print("PASS: pristine pinned Game/options/remote/child-module fixture installs the WGPU adapter and replays idempotently.")
