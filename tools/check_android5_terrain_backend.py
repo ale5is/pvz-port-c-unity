@@ -86,6 +86,7 @@ if eviction_start < 0 or eviction_success < eviction_start:
     raise SystemExit("FAIL: unloaded columns must remain queued until backend eviction succeeds")
 world_resets = re.findall(
     r"self\.pending_uploads\.clear\(\);\s*"
+    r"(?:self\.deferred_upload_retries\.clear\(\);\s*)?"
     r"if let Some\(r\) = self\.renderer\.as_mut\(\) \{\s*"
     r"GameRendererBackend::clear_sections\(r, self\.world\.layout\(\)\)\s*"
     r"\.map_err\(\|error\| Box::new\(error\) as Box<dyn std::error::Error>\)\?;\s*"
