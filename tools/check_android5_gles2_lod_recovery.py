@@ -87,8 +87,8 @@ queue_checks = {
         "let replaced_bytes = self.pending_lods.iter().filter_map(|operation| match operation" in queue_source and
         "let next_count = self.pending_lods.len().checked_sub(replaced_count)" in queue_source and
         "let next_bytes = queued_bytes.checked_sub(replaced_bytes)" in queue_source and
-        "if next_count > MAX_PENDING_LOD_OPERATIONS" in queue_source and
-        queue_source.index("if next_count > MAX_PENDING_LOD_OPERATIONS") <
+        "if !lod_queue_operations_within_budget(next_count, self.in_flight_lod_operations)" in queue_source and
+        queue_source.index("if !lod_queue_operations_within_budget(next_count, self.in_flight_lod_operations)") <
             queue_source.index("while let Some(operation) = self.pending_lods.pop_front()", queue_source.index("pub(crate) fn queue_lod_removal(")),
     "queued removal coalesces older upload and removal operations for the same tile":
         "PendingLodOperation::Upload { key: queued_key, .. }" in queue_source and
@@ -99,11 +99,12 @@ queue_checks = {
         "self.pending_lods.push_front(operation);" in queue_source and
         "return Err(error);" in queue_source,
     "successful and stale queued uploads release their tracked CPU byte budget":
-        "PendingLodOperation::Upload { bytes, .. } => self.pending_lod_bytes.checked_sub(*bytes)" in queue_source and
+        "let next_pending_bytes = self.pending_lod_bytes.checked_sub(operation_bytes)" in queue_source and
         "if *detail_revision != self.detail_revision {\n                        Ok(())" in queue_source and
         "self.pending_lod_bytes = next_pending_bytes;" in queue_source and
-        queue_source.find("self.pending_lod_bytes = next_pending_bytes;") >
-            queue_source.find("if let Err(error) = result"),
+        queue_source.find("self.pending_lod_bytes = next_pending_bytes;") <
+            queue_source.find("if let Err(error) = result") and
+        "self.pending_lod_bytes = lod_queue_retry_pending_bytes(" in queue_source,
     "a zero-duration drain still makes bounded forward progress on one operation":
         "while !self.pending_lods.is_empty()" in queue_source and
         "(completed == 0 || started.elapsed() < budget)" in queue_source,
