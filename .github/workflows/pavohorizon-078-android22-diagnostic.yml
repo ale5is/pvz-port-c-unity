@@ -335,6 +335,7 @@ jobs:
         run: |
           python3 patches/horizon-078/renderer-capabilities-api.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_capabilities.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_renderer_capabilities_api_patcher.py
 
       - name: Route Game frame submission through RenderBackend
         run: |

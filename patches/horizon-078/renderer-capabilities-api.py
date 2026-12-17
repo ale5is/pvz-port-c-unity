@@ -23,18 +23,25 @@ if "fn sprite_layout_matches(&self, layers: u32) -> bool;" not in a:
         raise SystemExit("Could not uniquely locate RenderBackend backend_info declaration")
     a = a.replace(anchor, "    fn sprite_layout_matches(&self, layers: u32) -> bool;\n" + anchor, 1)
 
-if "pub integrated_gpu: bool" not in a:
-    old="""    pub pending_gpu_time_samples: usize,
-}"""
-    new="""    pub pending_gpu_time_samples: usize,
-    pub integrated_gpu: bool,
-    pub last_encode_ns: u64,
-}"""
-    if a.count(old)!=1:
+metrics_start = a.find("pub struct RendererMetrics {")
+metrics_end = a.find("\n}", metrics_start)
+if metrics_start < 0 or metrics_end < 0:
+    raise SystemExit("Could not isolate RendererMetrics API struct")
+metrics_api = a[metrics_start:metrics_end]
+if "pub integrated_gpu: bool" not in metrics_api:
+    anchor = "    pub pending_gpu_time_samples: usize,"
+    if metrics_api.count(anchor) != 1:
         raise SystemExit("RendererMetrics API shape changed")
-    a=a.replace(old,new,1)
-elif "pub last_encode_ns: u64" not in a:
-    a=a.replace("    pub integrated_gpu: bool,\n}","    pub integrated_gpu: bool,\n    pub last_encode_ns: u64,\n}",1)
+    metrics_api = metrics_api.replace(anchor, anchor + "\n    pub integrated_gpu: bool,", 1)
+    a = a[:metrics_start] + metrics_api + a[metrics_end:]
+    metrics_end = a.find("\n}", metrics_start)
+    metrics_api = a[metrics_start:metrics_end]
+if "pub last_encode_ns: u64" not in metrics_api:
+    anchor = "    pub integrated_gpu: bool,"
+    if metrics_api.count(anchor) != 1:
+        raise SystemExit("RendererMetrics integrated_gpu field is not unique")
+    metrics_api = metrics_api.replace(anchor, anchor + "\n    pub last_encode_ns: u64,", 1)
+    a = a[:metrics_start] + metrics_api + a[metrics_end:]
 
 if "pub backend_name: String" not in a:
     old="""pub struct BackendInfo {
@@ -66,16 +73,26 @@ if 'backend_name: "EGL/GLES2"' not in a:
         raise SystemExit("BackendInfo test fixture changed")
     a=a.replace(test_old,test_new,1)
 
-if "last_encode_ns: self.last_encode.as_nanos()" not in g:
+if "integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu" not in g:
     pattern=r"(pending_gpu_time_samples:\s*self\.gpu_times\.len\(\),\s*)}"
-    def extend_metrics(match):
+    def add_integrated_gpu(match):
         return match.group(1)+"""integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu
                 && !self.info.name.starts_with("Apple"),
-            last_encode_ns: self.last_encode.as_nanos().min(u128::from(u64::MAX)) as u64,
         }"""
-    g,count=re.subn(pattern,extend_metrics,g,count=1)
+    g,count=re.subn(pattern,add_integrated_gpu,g,count=1)
     if count!=1:
-        raise SystemExit("Could not extend RendererMetrics implementation")
+        raise SystemExit("Could not add integrated-GPU capability to RendererMetrics implementation")
+if "last_encode_ns: self.last_encode.as_nanos()" not in g:
+    anchor = """            integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu
+                && !self.info.name.starts_with("Apple"),
+"""
+    if g.count(anchor) != 1:
+        raise SystemExit("Could not uniquely locate integrated-GPU metrics initializer for encode timing")
+    g = g.replace(
+        anchor,
+        anchor + "            last_encode_ns: self.last_encode.as_nanos().min(u128::from(u64::MAX)) as u64,\n",
+        1,
+    )
 
 if "fn sprite_layout_matches(&self, layers: u32) -> bool {" not in g:
     marker = "    fn backend_info(&self) -> horizon_render_api::BackendInfo {"
@@ -191,6 +208,20 @@ if any(marker in m for marker in (
     "renderer.set_screenshot_request(", "renderer.request_screenshot(",
 )):
     raise SystemExit("Game still calls concrete Renderer GPU sample drain methods")
+
+metrics_start = g.find("pub fn metrics(&self) -> horizon_render_api::RendererMetrics")
+metrics_end = g.find("\n    }\n", metrics_start)
+if metrics_start < 0 or metrics_end < 0:
+    raise SystemExit("Could not isolate the WGPU RendererMetrics accessor")
+metrics_impl = g[metrics_start:metrics_end]
+if metrics_impl.count("integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu") != 1:
+    raise SystemExit("WGPU RendererMetrics must initialize integrated_gpu exactly once")
+if metrics_impl.count("last_encode_ns: self.last_encode.as_nanos()") != 1:
+    raise SystemExit("WGPU RendererMetrics must initialize last_encode_ns exactly once")
+if metrics_api.count("pub integrated_gpu: bool,") != 1:
+    raise SystemExit("RendererMetrics API must declare integrated_gpu exactly once")
+if metrics_api.count("pub last_encode_ns: u64,") != 1:
+    raise SystemExit("RendererMetrics API must declare last_encode_ns exactly once")
 
 for pattern in (
     r"\b(?:renderer|previous|r)\.(?:device|queue|surface|spare_surface|instance|adapter|config|"

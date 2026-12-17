@@ -18,12 +18,30 @@ for marker in ("pub struct RendererMetrics","pub pending_gpu_time_samples: usize
                "pub kind: BackendKind","pub suspended: bool"):
     if marker not in api:
         raise SystemExit(f"FAIL: neutral API missing {marker}")
+metrics_api_start = api.find("pub struct RendererMetrics {")
+metrics_api_end = api.find("\n}", metrics_api_start)
+if metrics_api_start < 0 or metrics_api_end < 0:
+    raise SystemExit("FAIL: could not isolate RendererMetrics API struct")
+metrics_api = api[metrics_api_start:metrics_api_end]
+if metrics_api.count("pub last_encode_ns: u64,") != 1:
+    raise SystemExit("FAIL: RendererMetrics must declare last_encode_ns exactly once")
+if metrics_api.count("pub integrated_gpu: bool,") != 1:
+    raise SystemExit("FAIL: RendererMetrics must declare integrated_gpu exactly once")
 for marker in ("pub fn metrics(&self)","fn backend_info(&self) -> horizon_render_api::BackendInfo","pub fn lod_distance_capped(&self",
                "pub fn take_latest_gpu_time(&mut self)","pub fn take_gpu_times(&mut self)",
                "pub fn last_wait_duration(&self)","pub fn last_encode_duration(&self)",
                "pub fn adapter_name(&self)","pub fn backend_name(&self)","pub fn is_gl_backend(&self)"):
     if marker not in gfx:
         raise SystemExit(f"FAIL: renderer adapter missing {marker}")
+metrics_start = gfx.find("pub fn metrics(&self) -> horizon_render_api::RendererMetrics")
+metrics_end = gfx.find("\n    }\n", metrics_start)
+if metrics_start < 0 or metrics_end < 0:
+    raise SystemExit("FAIL: could not isolate WGPU RendererMetrics accessor")
+metrics_impl = gfx[metrics_start:metrics_end]
+if metrics_impl.count("integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu") != 1:
+    raise SystemExit("FAIL: WGPU RendererMetrics must initialize integrated_gpu exactly once")
+if metrics_impl.count("last_encode_ns: self.last_encode.as_nanos()") != 1:
+    raise SystemExit("FAIL: WGPU RendererMetrics must initialize last_encode_ns exactly once")
 for marker in ("renderer.lod_distance_capped(distance)","renderer.lod_distance_capped(far_distance)",
                "r.adapter_name()","r.backend_name()","previous.is_gl_backend()",
                "previous.is_vulkan_backend()","r.is_gl_backend()","horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
