@@ -74,6 +74,24 @@ static_assert(offsetof(Gles2CloudVertex, position) == 0);
 static_assert(offsetof(Gles2CloudVertex, face_index) == 12);
 static_assert(sizeof(Gles2CloudVertex) == 16);
 
+// Low-memory GLES2 cloud budget shared by CPU validation and native VBOs.
+constexpr std::size_t kMaxNativeCloudCells = 30'000u;
+constexpr std::size_t kMaxNativeCloudVertices = kMaxNativeCloudCells * 6u * 4u + 54u * 4u;
+constexpr std::size_t kMaxNativeCloudBufferBytes = 12u * 1024u * 1024u;
+constexpr std::size_t kMaxNativeCloudQuadsPerDraw = 16'384u;
+constexpr bool cloud_buffer_bytes_within_budget(std::size_t vertex_bytes,
+                                                std::size_t index_bytes) noexcept {
+    return vertex_bytes <= kMaxNativeCloudBufferBytes &&
+           index_bytes <= kMaxNativeCloudBufferBytes - vertex_bytes;
+}
+static_assert(kMaxNativeCloudVertices == 720'216u);
+static_assert(cloud_buffer_bytes_within_budget(kMaxNativeCloudBufferBytes - 1u, 0u));
+static_assert(cloud_buffer_bytes_within_budget(kMaxNativeCloudBufferBytes, 0u));
+static_assert(!cloud_buffer_bytes_within_budget(kMaxNativeCloudBufferBytes + 1u, 0u));
+static_assert(cloud_buffer_bytes_within_budget(
+    kMaxNativeCloudVertices * sizeof(Gles2CloudVertex),
+    kMaxNativeCloudQuadsPerDraw * 6u * sizeof(GLushort)));
+
 class Gles2CloudRenderer {
 public:
     Gles2CloudRenderer() = default;

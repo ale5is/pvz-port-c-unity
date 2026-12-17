@@ -669,15 +669,22 @@ bool Gles2CloudRenderer::prepare(const Gles2CloudVertex* vertices, std::size_t c
     quad_count_ = 0;
     batch_index_count_ = 0;
     if (count == 0) return true;
-    // Cloud Distance 128 yields 91,829 cells. Fancy mode emits at most six
-    // exterior quads per cell plus six inward quads for each of the 3x3
-    // camera-interior cells: (100,000*6 + 54)*4 vertices.
-    constexpr std::size_t kMaxVertices = 2'400'216u;
-    constexpr std::size_t kMaxQuadsPerDraw = 16'384u; // 65,536 vertices per GLES2 ushort-indexed draw.
-    if (!vertices || count % 4u != 0 || count > kMaxVertices ||
+    if (!vertices || count % 4u != 0 || count > kMaxNativeCloudVertices ||
         count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
-        count > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(Gles2CloudVertex)) {
+        count > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) / sizeof(Gles2CloudVertex) ||
+        count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2CloudVertex)) {
         std::snprintf(error_, sizeof(error_), "Invalid GLES2 cloud quad batch or size");
+        return false;
+    }
+    const std::size_t required = count * sizeof(Gles2CloudVertex);
+    const std::size_t quad_count = count / 4u;
+    const std::size_t batch_quads = std::min(quad_count, kMaxNativeCloudQuadsPerDraw);
+    const std::size_t required_indices = batch_quads * 6u;
+    const std::size_t required_index_bytes = required_indices * sizeof(GLushort);
+    // Count both cloud buffers and reject before shader creation, index staging,
+    // glGenBuffers or either glBufferData call.
+    if (!cloud_buffer_bytes_within_budget(required, required_index_bytes)) {
+        std::snprintf(error_, sizeof(error_), "GLES2 cloud buffers exceed the 12 MiB native budget");
         return false;
     }
     for (std::size_t i = 0; i < count; ++i) {
@@ -691,10 +698,6 @@ bool Gles2CloudRenderer::prepare(const Gles2CloudVertex* vertices, std::size_t c
         }
     }
     if (!create_program()) return false;
-    const std::size_t required = count * sizeof(Gles2CloudVertex);
-    const std::size_t quad_count = count / 4u;
-    const std::size_t batch_quads = std::min(quad_count, kMaxQuadsPerDraw);
-    const std::size_t required_indices = batch_quads * 6u;
     try {
         indices_.resize(required_indices);
     } catch (const std::bad_alloc&) {
@@ -819,8 +822,8 @@ bool Gles2CloudRenderer::draw(GLuint shared_atlas, const float* mvp, const float
         const GLsizei stride = static_cast<GLsizei>(sizeof(Gles2CloudVertex));
         glEnableVertexAttribArray(0);
         glEnableVertexAttribArray(1);
-        for (std::size_t first_quad = 0; first_quad < quad_count_; first_quad += 16'384u) {
-            const std::size_t batch_quads = std::min<std::size_t>(quad_count_ - first_quad, 16'384u);
+        for (std::size_t first_quad = 0; first_quad < quad_count_; first_quad += kMaxNativeCloudQuadsPerDraw) {
+            const std::size_t batch_quads = std::min<std::size_t>(quad_count_ - first_quad, kMaxNativeCloudQuadsPerDraw);
             const std::uintptr_t vertex_offset = first_quad * 4u * sizeof(Gles2CloudVertex);
             glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride,
                 reinterpret_cast<const void*>(vertex_offset + offsetof(Gles2CloudVertex, position)));

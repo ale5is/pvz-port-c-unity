@@ -199,9 +199,12 @@ pub struct Gles2Vertex {
     pub face_index: f32,
 }
 
-/// Horizon's maximum Cloud Distance is 128 chunks. Its radius-171 circle
-/// contains fewer than 100,000 cells; keep this bound ahead of all allocation.
-pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;
+/// Low-memory GLES2 profile for devices such as the 1 GiB Mali-450 target.
+/// Keep the wire/settings range at 0..=128, but generate no more than 64 chunks.
+pub const MAX_NATIVE_CLOUD_RANGE_CHUNKS: i32 = 64;
+pub const MAX_NATIVE_CLOUD_CELLS: usize = 30_000;
+/// Six exterior quads per cell plus the six inward camera-interior quads.
+pub const MAX_NATIVE_CLOUD_VERTICES: usize = MAX_NATIVE_CLOUD_CELLS * 6 * 4 + 54 * 4;
 
 #[derive(Default)]
 pub struct Gles2Mesh {
@@ -214,7 +217,9 @@ impl Gles2Mesh {
         if !(0..=128).contains(&input.range) {
             return Err("GLES2 cloud distance is outside Horizon's supported 0..=128 range".to_owned());
         }
-        let (key, uniform) = input.state();
+        let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);
+        let (mut key, uniform) = input.state();
+        key.radius = (effective_range * 16 + 11) / 12;
         if self.key.as_ref() == Some(&key) {
             return Ok((false, uniform));
         }
@@ -262,6 +267,9 @@ impl Gles2Mesh {
         }
         let vertex_count = quad_count.checked_mul(4)
             .ok_or_else(|| "GLES2 cloud vertex count overflow".to_owned())?;
+        if vertex_count > MAX_NATIVE_CLOUD_VERTICES {
+            return Err(format!("GLES2 cloud mesh exceeds its {}-vertex budget", MAX_NATIVE_CLOUD_VERTICES));
+        }
         self.key = None;
         self.vertices.clear();
         self.vertices.try_reserve_exact(vertex_count)
@@ -373,6 +381,29 @@ mod gles2_mesh_tests {
     }
 
     #[test]
+    fn range_128_is_clamped_to_64_chunks_and_stays_within_native_cloud_budgets() {
+        let texture = (1, 1, vec![true]);
+        let input = Input {
+            texture: &texture,
+            uv: [0.5; 2],
+            camera: glam::DVec3::new(0.0, 100.0, 0.0),
+            time: 0,
+            partial_tick: 0.0,
+            range: 128,
+            fast: true,
+            color: [1.0; 4],
+        };
+        let mut mesh = Gles2Mesh::default();
+        assert!(mesh.prepare(&input).unwrap().0);
+        assert_eq!(mesh.key.as_ref().unwrap().radius, 86); // ceil(64 * 16 / 12)
+        let cell_count = cells(mesh.key.as_ref().unwrap().radius).count();
+        assert_eq!(cell_count, 23_217);
+        assert!(cell_count <= MAX_NATIVE_CLOUD_CELLS);
+        assert!(mesh.vertices.len() <= MAX_NATIVE_CLOUD_VERTICES);
+        assert_eq!(mesh.vertices.len(), cell_count * 2 * 4); // fast mode emits two quads per filled cell
+    }
+
+    #[test]
     fn compact_gles2_cloud_mesh_rejects_camera_cells_that_overflow_neighbour_coordinates() {
         let texture = (1, 1, vec![true]);
         let input = Input {
@@ -405,10 +436,15 @@ else:
     )
 for marker in (
     "pub struct Gles2Vertex",
-    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+    "pub const MAX_NATIVE_CLOUD_RANGE_CHUNKS: i32 = 64;",
+    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 30_000;",
+    "pub const MAX_NATIVE_CLOUD_VERTICES: usize = MAX_NATIVE_CLOUD_CELLS * 6 * 4 + 54 * 4;",
     "pub struct Gles2Mesh",
     "pub fn prepare(&mut self, input: &Input<'_>) -> Result<(bool, Uniform), String>",
+    "let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);",
+    "key.radius = (effective_range * 16 + 11) / 12;",
     "self.vertices.try_reserve_exact(vertex_count)",
+    "vertex_count > MAX_NATIVE_CLOUD_VERTICES",
     "debug_assert_eq!(self.vertices.len(), vertex_count)",
 ):
     if marker not in clouds_source:

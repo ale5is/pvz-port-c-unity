@@ -2804,10 +2804,11 @@ for marker, description in (
     ("u_fog_end", "cloud fog fade"),
     ("GL_GEQUAL", "reversed-Z cloud depth test"),
     ("glFrontFace(static_cast<GLenum>(front_face_))", "cloud front-face state restoration"),
-    ("kMaxVertices = 2'400'216u", "full default-range cloud vertex budget"),
-    ("kMaxQuadsPerDraw = 16'384u", "GLES2 16-bit cloud index batches"),
+    ("count > kMaxNativeCloudVertices", "low-memory native cloud vertex count cap"),
+    ("if (!cloud_buffer_bytes_within_budget(required, required_index_bytes))", "cloud byte-budget rejection before GL allocation"),
+    ("kMaxNativeCloudQuadsPerDraw", "GLES2 16-bit cloud index batches"),
     ("indices_.resize(required_indices)", "bounded cloud index staging"),
-    ("for (std::size_t first_quad = 0; first_quad < quad_count_; first_quad += 16'384u)", "cloud draws split into ushort-safe batches"),
+    ("for (std::size_t first_quad = 0; first_quad < quad_count_; first_quad += kMaxNativeCloudQuadsPerDraw)", "cloud draws split into ushort-safe batches"),
     ("const std::uintptr_t vertex_offset = first_quad * 4u * sizeof(Gles2CloudVertex);", "cloud batch base-vertex offsets"),
     ("batch_quads * 6u), GL_UNSIGNED_SHORT", "cloud batch index count"),
 ):
@@ -2815,6 +2816,18 @@ for marker, description in (
         blockers.append("GLES2 cloud renderer is missing " + description)
 if "class Gles2CloudRenderer" not in clouds_cpp_header:
     blockers.append("GLES2 cloud renderer is missing its public C++ class declaration")
+for marker in (
+    "kMaxNativeCloudCells = 30'000u",
+    "kMaxNativeCloudVertices = kMaxNativeCloudCells * 6u * 4u + 54u * 4u",
+    "kMaxNativeCloudBufferBytes = 12u * 1024u * 1024u",
+    "kMaxNativeCloudQuadsPerDraw = 16'384u",
+    "cloud_buffer_bytes_within_budget",
+    "kMaxNativeCloudBufferBytes - 1u",
+    "kMaxNativeCloudBufferBytes, 0u",
+    "kMaxNativeCloudBufferBytes + 1u",
+):
+    if marker not in clouds_cpp_header:
+        blockers.append("GLES2 cloud header is missing " + marker)
 if "std::vector<GLushort> indices_;" not in clouds_cpp_header or "std::size_t quad_count_ = 0;" not in clouds_cpp_header:
     blockers.append("GLES2 cloud renderer is missing reusable chunked ushort-index state")
 for marker in ("pavo_gles2_prepare_clouds", "pavo_gles2_draw_clouds", "cloud_renderer.abandon_context()", "cloud_renderer.release()"):
@@ -2852,11 +2865,17 @@ for marker in (
     if marker not in clouds_native_rs:
         blockers.append("Frame v1 cloud wire decoder is missing signed/checked field handling " + marker)
 for marker in (
-    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 100_000;",
+    "pub const MAX_NATIVE_CLOUD_RANGE_CHUNKS: i32 = 64;",
+    "pub const MAX_NATIVE_CLOUD_CELLS: usize = 30_000;",
+    "pub const MAX_NATIVE_CLOUD_VERTICES: usize = MAX_NATIVE_CLOUD_CELLS * 6 * 4 + 54 * 4;",
     "pub struct Gles2Mesh",
     "cell_count > MAX_NATIVE_CLOUD_CELLS",
     "!(0..=128).contains(&input.range)",
+    "let effective_range = input.range.min(MAX_NATIVE_CLOUD_RANGE_CHUNKS);",
+    "key.radius = (effective_range * 16 + 11) / 12;",
+    "vertex_count > MAX_NATIVE_CLOUD_VERTICES",
     "self.vertices.try_reserve_exact(vertex_count)",
+    "range_128_is_clamped_to_64_chunks_and_stays_within_native_cloud_budgets",
     "compact_gles2_cloud_geometry_matches_upstream_fast_and_fancy_meshes",
     "compact_gles2_cloud_mesh_bounds_range_and_texture_before_allocation",
     "compact_gles2_cloud_mesh_rejects_camera_cells_that_overflow_neighbour_coordinates",

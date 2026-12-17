@@ -340,14 +340,19 @@ lightmap sampling cannot reproduce the upstream per-vertex sampled-light
 interpolation; colored lights remain rejected by the existing gate. Clouds now
 decode Frame v1 field 47 with its signed i64 tick and i32 range, and use a compact
 CPU mesh that matches `clouds::Mesh` without retaining a second generic Vertex
-buffer. The decoder accepts Horizon's full 0..=128 setting range; 100,000 cells
-bound the CPU allocation, while the GLES2 renderer uploads a reusable 16-bit
-index pattern and draws large meshes in 16,384-quad batches. Cloud geometry is
+buffer. The decoder accepts Horizon's full 0..=128 setting range, while the
+low-memory GLES2 mesh clamps generation to an effective 64 chunks (range 128
+therefore produces radius 86 / 23,217 cells). The CPU mesh is bounded at 30,000
+cells and 720,216 vertices; native vertex plus ushort-index buffers are checked
+against a combined 12 MiB budget before shader or GL buffer allocation. The
+renderer uploads a reusable 16-bit index pattern and draws large meshes in
+16,384-quad batches. Cloud geometry is
 prepared before clear and drawn after translucent terrain/particles/deferred
 outlines and before rain/snow, with upstream face shades, fog end, reversed-Z
 `GEQUAL`, depth writes, back-face culling and alpha blending. Rust regression
-tests compare compact fast/fancy geometry with the upstream mesh, and a range
-test covers the default 128 setting and ushort batch limits. Lightning and other
+tests compare compact fast/fancy geometry with the upstream mesh, and range,
+cell/vertex/byte-budget and ushort-boundary tests cover the default 128 setting.
+Lightning and other
 world passes remain unsupported. Static source-contract
 and negative-fixture checks cover the connected route; no NDK/ARMv7/APK or
 device build is part of this change.
