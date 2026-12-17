@@ -144,8 +144,6 @@ pub struct FrameArena {{
     descriptor: PavoGles2FrameV1,
     #[cfg(test)]
     offsets: [usize; FIELD_COUNT],
-    #[cfg(test)]
-    lengths: [usize; FIELD_COUNT],
 }}
 
 #[repr(C)]
@@ -546,8 +544,6 @@ impl FrameArena {{
         // Fixed-size stack bookkeeping avoids a separate heap allocation before the
         // aggregate budget has been checked.
         let mut offsets = [0usize; FIELD_COUNT];
-        #[cfg(test)]
-        let mut lengths = [0usize; FIELD_COUNT];
         let mut total = 0usize;
         for (index, payload) in payloads.iter().enumerate() {{
             let id = index as u32 + 1;
@@ -582,8 +578,6 @@ impl FrameArena {{
             }}
             total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
             offsets[index] = total;
-            #[cfg(test)]
-            lengths[index] = payload.bytes.len();
             total = total.checked_add(payload.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
         }}
 
@@ -666,7 +660,6 @@ impl FrameArena {{
         Ok(Self {{
             _storage: storage, fields, descriptor,
             #[cfg(test)] offsets,
-            #[cfg(test)] lengths,
         }})
     }}
 
@@ -695,12 +688,11 @@ impl FrameArena {{
                 field.value_type,
                 field.payload.element_count,
                 field.payload.element_stride,
-                self.lengths[index] as u32,
+                field.payload.payload_bytes,
                 self.offsets[index] as u32,
             ] {{
                 output.write_all(&value.to_le_bytes())?;
             }}
-            debug_assert_eq!(self.lengths[index], field.payload.payload_bytes as usize);
         }}
         for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}
         Ok(())

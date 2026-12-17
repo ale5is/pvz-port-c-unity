@@ -217,6 +217,7 @@ size_replacement = """        let size = self.renderer.as_ref()
                 [size.width.max(1), size.height.max(1)]
             }));
         let Some(size) = size else { return; };"""
+final_size_replacement = size_replacement.replace("renderer.screen_size()", "GameRendererBackend::screen_size(renderer)")
 if len(matched_sizes) == 1:
     draw_section = once(
         draw_section,
@@ -224,7 +225,7 @@ if len(matched_sizes) == 1:
         size_replacement,
         "Loading framebuffer size",
     )
-elif not (len(matched_sizes) == 0 and draw_section.count(size_replacement) == 1):
+elif not (len(matched_sizes) == 0 and (draw_section.count(size_replacement) == 1 or draw_section.count(final_size_replacement) == 1)):
     raise SystemExit(f"Loading framebuffer anchor is ambiguous or missing: {[draw_section.count(anchor) for anchor in size_anchors]}")
 source = source[:draw_start] + draw_section + source[draw_end:]
 draw_start = source.find("fn draw(&mut self)", source.find("impl Loading"))
