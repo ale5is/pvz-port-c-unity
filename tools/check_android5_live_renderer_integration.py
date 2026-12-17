@@ -223,7 +223,7 @@ for source, markers, label in (
     (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)", "pending_lod_queue: Option<GameLodQueueFailure>", "pending_lod_queue: None,", "pending_lod_clear: bool", "pending_lod_clear: false,", "if self.pending_lod_clear", "if !self.pending_lod_clear", "self.pending_lod_clear = true;", "pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>", "pending_column_evictions: Default::default(),", "if let Some(pending) = self.pending_lod_queue.take()", "pending.meshes", "pending.removed", "self.pending_lod_queue = Some(failure)", "self.pending_lod_queue = None;\n        self.pending_lod_clear = true;\n        if let Some(renderer) = &mut self.renderer"), "LOD streaming"),
     (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
     (capabilities_patcher, ("horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)", "horizon_render_api::RenderBackend::take_gpu_times(r)", "horizon_render_api::RenderBackend::request_screenshot(", "RenderBackend::metrics(r).last_wait_ns", "RenderBackend::metrics(r).last_encode_ns"), "backend-neutral GPU timing, screenshot and sample capabilities"),
-    (remote_clear_patcher, ("super::GameRendererBackend::clear_sections(r, self.world.layout())?;", "super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;", "self.pending_column_evictions.clear();", "fn enter_remote_dimension(", ") -> Result<()> {", "self.enter_remote_dimension(&p.spawn, true, reason)?;", "GameRendererBackend::screen_size(renderer)", "GameRendererBackend::lod_distance_capped(renderer, distance)", "GameRendererBackend::update_occlusion(", "horizon_render_api::RenderBackend::take_gpu_times(r)", "metrics.last_wait_ns", "metrics.last_encode_ns", "request_screenshot(renderer, path.clone(), None, true)", "renderer does not support screenshots"), "remote and Game view-state backend dispatch"),
+    (remote_clear_patcher, ("super::GameRendererBackend::clear_sections(r, self.world.layout())?;", "super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;", "self.pending_column_evictions.clear();", "fn enter_remote_dimension(", ") -> Result<()> {", "self.enter_remote_dimension(&p.spawn, true, reason)?;", "GameRendererBackend::screen_size(renderer)", "GameRendererBackend::lod_distance_capped(renderer, distance)", "GameRendererBackend::update_occlusion(", "horizon_render_api::RenderBackend::take_gpu_times(r)", "request_screenshot(renderer, path.clone(), None, true)", "renderer does not support screenshots"), "remote and Game view-state backend dispatch"),
 ):
     for marker in markers:
         if marker not in source:
@@ -247,14 +247,21 @@ else:
         "fn flush_pending_column_evictions(&mut self) -> bool",
         "if self.pending_column_evictions.is_empty()",
         "self.pending_column_evictions.iter().copied().collect()",
-        "GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "Some(renderer) => GameRendererBackend::evict_columns(renderer, &pending_columns)",
+        "None => return false,",
+        "if let Err(error) = result",
         "log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")",
-        "return false;",
-        "self.pending_column_evictions.clear()",
-        "true",
     )
     retry_offsets = [eviction_helper.find(step) for step in retry_steps]
-    if any(offset < 0 for offset in retry_offsets) or retry_offsets != sorted(retry_offsets):
+    error_log_at = eviction_helper.find("log::warn!(\"Horizon: terrain column eviction retry deferred: {error}\")")
+    error_return_at = eviction_helper.find("return false;", error_log_at + 1) if error_log_at >= 0 else -1
+    successful_clear_at = eviction_helper.find("self.pending_column_evictions.clear()")
+    success_at = eviction_helper.find("true", successful_clear_at + 1) if successful_clear_at >= 0 else -1
+    if (any(offset < 0 for offset in retry_offsets)
+            or retry_offsets != sorted(retry_offsets)
+            or error_return_at < 0
+            or successful_clear_at <= error_return_at
+            or success_at <= successful_clear_at):
         blockers.append("Terrain eviction helper must retain failures and clear queued columns only after backend success")
 camera_decl_start = terrain_stream_patcher.find('camera_with_declaration = """')
 camera_decl_end = terrain_stream_patcher.find("if camera_with_declaration not in game_text", camera_decl_start)
