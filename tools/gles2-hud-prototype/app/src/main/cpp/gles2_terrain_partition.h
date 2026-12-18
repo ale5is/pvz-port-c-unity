@@ -10,6 +10,25 @@
 
 namespace pavo {
 
+enum class TerrainSectionDrawMode : std::uint8_t {
+    LegacyAll,
+    SplitOpaqueCutout,
+    CombinedOpaqueCutout,
+};
+
+// Horizon only separates stable, resident opaque/cutout sections when no far
+// LOD is visible. A section in either LOD fade direction is submitted as one
+// Part::All batch during the cutout phase; visible LODs disable the split for
+// every section. Keep that policy pure so host tests can exercise every case.
+inline constexpr TerrainSectionDrawMode terrain_section_draw_mode(
+    bool partitioned, std::uint32_t fade_code, bool has_visible_lods) noexcept {
+    if (!partitioned) return TerrainSectionDrawMode::LegacyAll;
+    if (fade_code != 0 || has_visible_lods) {
+        return TerrainSectionDrawMode::CombinedOpaqueCutout;
+    }
+    return TerrainSectionDrawMode::SplitOpaqueCutout;
+}
+
 // Inspect the CPU mesh without allocating another full-size vertex array.
 // `opaque_prefix_vertices` is measured in source vertices, not quads.
 template <typename Vertex, typename IsOpaque, typename IsValid>

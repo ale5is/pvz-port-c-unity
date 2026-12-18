@@ -589,7 +589,7 @@ if min(initial_lod_sort, solid_loop, translucent_sort, blend_enable, blend_func,
     raise SystemExit("FAIL: renderer: incomplete LOD/opaque/translucent pass state sequence")
 if not (initial_lod_sort < solid_loop < translucent_sort < blend_enable < blend_func < depth_enable < translucent_loop < depth_restore < blend_disable):
     raise SystemExit("FAIL: renderer: LOD ordering must precede opaque/cutout drawing; translucent sections must then be sorted back-to-front, blended with WGPU depth writes, and restore depth/blend state")
-global_phase_marker = sections_body.find("// Match gfx.rs Part order: all safe opaque ranges")
+global_phase_marker = sections_body.find("// Match gfx.rs [Part::Opaque, Part::Cutout, Part::All].")
 opaque_global_loop = sections_body.find("for (const auto& section : visible)", global_phase_marker)
 cutout_global_loop = sections_body.find("for (const auto& section : visible)", opaque_global_loop + 1)
 legacy_global_loop = sections_body.find("for (const auto& section : visible)", cutout_global_loop + 1)
@@ -601,11 +601,15 @@ if min(global_phase_marker, opaque_global_loop, cutout_global_loop, legacy_globa
 if not (global_phase_marker < opaque_global_loop < cutout_global_loop < legacy_global_loop <
         global_translucent_sort < global_translucent_loop):
     raise SystemExit("FAIL: renderer: global terrain passes must be opaque, cutout, legacy Part::All, then sorted translucent")
-if "draw_batch(section, opaque_program_, opaque_uniforms_" not in sections_body[opaque_global_loop:cutout_global_loop]:
+if ("TerrainSectionDrawMode::SplitOpaqueCutout" not in sections_body[opaque_global_loop:cutout_global_loop] or
+        "draw_batch(section, opaque_program_, opaque_uniforms_" not in sections_body[opaque_global_loop:cutout_global_loop]):
     raise SystemExit("FAIL: renderer: opaque global phase does not submit the opaque VBO")
-if "draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo" not in sections_body[cutout_global_loop:legacy_global_loop]:
+if ("TerrainSectionDrawMode::CombinedOpaqueCutout" not in sections_body[cutout_global_loop:legacy_global_loop] or
+        "draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo" not in sections_body[cutout_global_loop:legacy_global_loop] or
+        "buffers.opaque_vbo" not in sections_body[cutout_global_loop:legacy_global_loop]):
     raise SystemExit("FAIL: renderer: cutout global phase does not submit the cutout VBO")
-if "if (!buffers.partitioned_solid)" not in sections_body[legacy_global_loop:global_translucent_sort]:
+if ("TerrainSectionDrawMode::LegacyAll" not in sections_body[legacy_global_loop:global_translucent_sort] or
+        "buffers.opaque_vbo" not in sections_body[legacy_global_loop:global_translucent_sort]):
     raise SystemExit("FAIL: renderer: legacy Part::All fallback must follow the two safe solid phases")
 if "return a.distance_squared > b.distance_squared;" not in sections_body:
     raise SystemExit("FAIL: renderer: translucent sections must be sorted far-to-near")
@@ -932,6 +936,9 @@ print("PASS: EGL window setup and dimensions are checked before rendering")
 print("PASS: terrain uploads reject incomplete triangle lists and restore GL bindings")
 
 for item in [
+    "enum class TerrainSectionDrawMode",
+    "inline constexpr TerrainSectionDrawMode terrain_section_draw_mode(",
+    "if (fade_code != 0 || has_visible_lods)",
     "is_opaque(source[first])",
     "is_opaque(source[first + i]) != opaque",
     "is_valid(source[first + i])",
@@ -962,6 +969,11 @@ for item in [
     "assert(!partitioned)",
     "partition_terrain_solid(mixed_quad, 6",
     "partition_terrain_solid(cutout_only, 6",
+    "terrain_section_draw_mode(false, 0, false)",
+    "terrain_section_draw_mode(true, 0, false)",
+    "terrain_section_draw_mode(true, 1, false)",
+    "terrain_section_draw_mode(true, 130, false)",
+    "terrain_section_draw_mode(true, 0, true)",
 ]:
     if item not in terrain_partition_test:
         raise SystemExit(f"FAIL: terrain partition regression test missing {item}")
@@ -1001,19 +1013,40 @@ for item in [
 ]:
     if item not in adapter_source:
         raise SystemExit(f"FAIL: native terrain upload partition handshake missing {item}")
-opaque_draw = sections_body.find("draw_batch(section, opaque_program_")
-cutout_draw = sections_body.find("draw_batch(section, solid_program_")
-translucent_draw = sections_body.find("draw_section_range(translucent_program_")
-if not (0 <= opaque_draw < cutout_draw < translucent_draw):
+has_visible_lods_at = sections_body.find("const bool has_visible_lods = std::any_of(")
+lod_fallback_at = sections_body.find(
+    "} else {\n            // Match gfx.rs [Part::Opaque, Part::Cutout, Part::All].",
+    has_visible_lods_at,
+)
+split_phases = sections_body[lod_fallback_at:] if lod_fallback_at >= 0 else ""
+opaque_draw = split_phases.find("draw_batch(section, opaque_program_")
+cutout_draw = split_phases.find("draw_batch(section, solid_program_")
+translucent_draw = split_phases.find("if (draw_translucent)")
+if not (0 <= has_visible_lods_at < lod_fallback_at and 0 <= opaque_draw < cutout_draw < translucent_draw):
     raise SystemExit("FAIL: terrain draw dispatch must submit opaque, cutout, then translucent batches")
 for item in [
     "const bool has_visible_lods = std::any_of(",
     "if (has_visible_lods)",
-    "// Match gfx.rs Part order: all safe opaque ranges, all safe cutout",
-    "if (!buffers.partitioned_solid)",
+    "terrain_section_draw_mode(",
+    "TerrainSectionDrawMode::SplitOpaqueCutout",
+    "TerrainSectionDrawMode::CombinedOpaqueCutout",
+    "TerrainSectionDrawMode::LegacyAll",
+    "// Match gfx.rs [Part::Opaque, Part::Cutout, Part::All].",
+    "section.fade_code, true",
+    "section.fade_code, false",
 ]:
     if item not in sections_body:
         raise SystemExit(f"FAIL: native terrain phase fallback missing {item}")
+for item in [
+    "existing->second.uploaded_at",
+    "existing->second.lod_shown_at",
+    "lods_.empty() ? uploaded_at",
+    "lods_.empty() ? Gles2LodFade::TimePoint{} : uploaded_at",
+    "Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)",
+    "entry.second.lod_shown_at != Gles2LodFade::TimePoint{}",
+]:
+    if item not in source:
+        raise SystemExit(f"FAIL: Horizon section fade-in/reupload contract missing {item}")
 if "opaque_fragment.erase(cutout_test_at, cutout_test.size())" not in source:
     raise SystemExit("FAIL: opaque terrain shader must omit the cutout alpha discard")
 for item in [

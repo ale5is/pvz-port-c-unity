@@ -1,6 +1,7 @@
 #include "gles2_terrain_renderer.h"
 #include "gles2_glint_phase.h"
 #include "gles2_lightning_batch_contract.h"
+#include "gles2_terrain_partition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1452,7 +1453,13 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
 
     SectionBuffers replacement;
     replacement.byte_size = replacement_bytes;
-    replacement.uploaded_at = Gles2LodFade::Clock::now();
+    const auto uploaded_at = Gles2LodFade::Clock::now();
+    replacement.uploaded_at = existing != sections_.end()
+        ? existing->second.uploaded_at
+        : (lods_.empty() ? uploaded_at : Gles2LodFade::TimePoint{});
+    replacement.lod_shown_at = existing != sections_.end()
+        ? existing->second.lod_shown_at
+        : (lods_.empty() ? Gles2LodFade::TimePoint{} : uploaded_at);
     replacement.center_y = gles2_terrain_mesh_center_y(
         opaque, opaque_count, cutout, cutout_count, translucent, translucent_count, 8.0f);
     replacement.bounds = gles2_terrain_mesh_bounds(
@@ -1847,7 +1854,9 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         // Store camera-relative origins for clip-space draws; shader fog distance
         // is the length of the same camera-relative vertex position.
         const std::uint32_t fade_code = entry.second.lod_dying
-            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;
+            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now)
+            : (entry.second.lod_shown_at != Gles2LodFade::TimePoint{}
+                ? Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now) : 0u);
         visible.push_back({distance_squared, &entry.second,
                            {relative_origin[0], relative_origin[1], relative_origin[2]},
                            entry.first, fade_code, 0u, visibility, false});
@@ -1933,13 +1942,14 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
         const bool has_visible_lods = std::any_of(
             visible.begin(), visible.end(), [](const VisibleSection& section) { return section.is_lod; });
         if (has_visible_lods) {
-            // WGPU disables the split material path while LOD instances are
-            // visible. Keep section ordering (coarse LOD, then near sections)
-            // and submit each section's grouped solid parts together.
+            // WGPU disables split_terrain globally while any LOD is visible.
+            // Preserve each section's original Part::All order and shader.
             for (const auto& section : visible) {
                 const auto& buffers = *section.buffers;
-                if (buffers.partitioned_solid) {
-                    draw_batch(section, opaque_program_, opaque_uniforms_, buffers.opaque_vbo,
+                const auto mode = terrain_section_draw_mode(
+                    buffers.partitioned_solid, section.fade_code, true);
+                if (mode == TerrainSectionDrawMode::CombinedOpaqueCutout) {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.opaque_vbo,
                                buffers.opaque_count, buffers.opaque_ranges);
                     draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo,
                                buffers.cutout_count, buffers.cutout_ranges);
@@ -1949,25 +1959,37 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
                 }
             }
         } else {
-            // Match gfx.rs Part order: all safe opaque ranges, all safe cutout
-            // ranges, then Part::All legacy meshes that cannot be reordered.
+            // Match gfx.rs [Part::Opaque, Part::Cutout, Part::All]. Stable
+            // grouped sections use the fast opaque/cutout pipelines. Fading
+            // grouped sections are Part::All and must stay adjacent in the
+            // cutout phase; legacy interleaved meshes remain last.
             for (const auto& section : visible) {
                 const auto& buffers = *section.buffers;
-                if (buffers.partitioned_solid) {
+                const auto mode = terrain_section_draw_mode(
+                    buffers.partitioned_solid, section.fade_code, false);
+                if (mode == TerrainSectionDrawMode::SplitOpaqueCutout) {
                     draw_batch(section, opaque_program_, opaque_uniforms_, buffers.opaque_vbo,
                                buffers.opaque_count, buffers.opaque_ranges);
                 }
             }
             for (const auto& section : visible) {
                 const auto& buffers = *section.buffers;
-                if (buffers.partitioned_solid) {
+                const auto mode = terrain_section_draw_mode(
+                    buffers.partitioned_solid, section.fade_code, false);
+                if (mode == TerrainSectionDrawMode::SplitOpaqueCutout) {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo,
+                               buffers.cutout_count, buffers.cutout_ranges);
+                } else if (mode == TerrainSectionDrawMode::CombinedOpaqueCutout) {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.opaque_vbo,
+                               buffers.opaque_count, buffers.opaque_ranges);
                     draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo,
                                buffers.cutout_count, buffers.cutout_ranges);
                 }
             }
             for (const auto& section : visible) {
                 const auto& buffers = *section.buffers;
-                if (!buffers.partitioned_solid) {
+                if (terrain_section_draw_mode(buffers.partitioned_solid, section.fade_code, false)
+                    == TerrainSectionDrawMode::LegacyAll) {
                     draw_batch(section, solid_program_, solid_uniforms_, buffers.opaque_vbo,
                                buffers.opaque_count, buffers.opaque_ranges);
                 }

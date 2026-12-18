@@ -1109,9 +1109,13 @@ else:
             blockers.append("Cannot isolate GLES2 " + description + " upload validation")
         else:
             upload_function = terrain_renderer_cpp[function_start:function_end]
-            finite_check = upload_function.find("terrain_vertices_are_finite(solid, solid_count)")
+            finite_checks = [
+                upload_function.find("terrain_vertices_are_finite(opaque, opaque_count)"),
+                upload_function.find("terrain_vertices_are_finite(cutout, cutout_count)"),
+                upload_function.find("terrain_vertices_are_finite(translucent, translucent_count)"),
+            ]
             bounds_calculation = upload_function.find("gles2_terrain_mesh_bounds(")
-            if finite_check < 0 or bounds_calculation < 0 or finite_check > bounds_calculation:
+            if any(position < 0 for position in finite_checks) or bounds_calculation < 0 or max(finite_checks) > bounds_calculation:
                 blockers.append("GLES2 " + description + " upload computes mesh bounds before rejecting non-finite vertices")
 
     shader_create_start = terrain_renderer_cpp.find("GLuint compile_shader(")
@@ -1807,7 +1811,9 @@ else:
     for marker in (
         "glDisable(GL_SCISSOR_TEST)",
         "glDisable(GL_STENCIL_TEST)",
-        "glDisable(GL_CULL_FACE)",
+        "glEnable(GL_CULL_FACE)",
+        "glCullFace(GL_BACK)",
+        "glFrontFace(GL_CCW)",
         "glDisable(GL_POLYGON_OFFSET_FILL)",
         "glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)",
         "glDisable(GL_DEPTH_TEST)",
@@ -2783,13 +2789,21 @@ bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gl
 for marker, description in (
     ("uniform float u_section_visibility;", "section visibility shader uniform"),
     ("color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));", "WGPU fog-colour chunk fade"),
-    ("replacement.uploaded_at = Gles2LodFade::Clock::now();", "section upload timestamp"),
+    ("replacement.uploaded_at = existing != sections_.end()", "preserved section upload timestamp"),
+    ("replacement.lod_shown_at = existing != sections_.end()", "preserved section LOD fade-in origin"),
+    ("lods_.empty() ? uploaded_at", "new section upload timestamp only when no LOD is resident"),
+    ("lods_.empty() ? Gles2LodFade::TimePoint{} : uploaded_at", "new section fade-in only over resident far terrain"),
+    ("Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)", "section fade-in code"),
     ("lod_now - entry.second.uploaded_at", "per-section fade elapsed time"),
-    ("draw_section_range(solid_program_", "solid section visibility binding"),
+    ("draw_section_range(program, uniforms, vbo", "solid/cutout section draw binding"),
     ("draw_section_range(translucent_program_", "translucent section visibility binding"),
 ):
     if marker not in terrain_cpp:
         blockers.append("GLES2 terrain renderer is missing " + description)
+draw_batch_start = terrain_cpp.find("const auto draw_batch =")
+draw_batch_end = terrain_cpp.find("};", draw_batch_start)
+if draw_batch_start < 0 or draw_batch_end < 0 or "section.visibility" not in terrain_cpp[draw_batch_start:draw_batch_end]:
+    blockers.append("GLES2 solid/cutout section batches do not bind per-section visibility")
 if "std::uint64_t chunk_fade_ms" not in terrain_header or "std::uint64_t chunk_fade_ms" not in bridge_header or "std::uint64_t chunk_fade_ms" not in bridge_cpp:
     blockers.append("Chunk fade duration is not carried through the GLES2 terrain draw ABI")
 if "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;" not in native_build or "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;" not in native_build or "frame_section_distance, chunk_fade_ms, true, false" not in native_build or "frame_section_distance, chunk_fade_ms, false, true" not in native_build:

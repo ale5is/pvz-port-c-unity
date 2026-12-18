@@ -16,6 +16,12 @@ struct HorizonVertex {
 
 int main() {
     using namespace pavo;
+    assert(terrain_section_draw_mode(false, 0, false) == TerrainSectionDrawMode::LegacyAll);
+    assert(terrain_section_draw_mode(true, 0, false) == TerrainSectionDrawMode::SplitOpaqueCutout);
+    assert(terrain_section_draw_mode(true, 1, false) == TerrainSectionDrawMode::CombinedOpaqueCutout);
+    assert(terrain_section_draw_mode(true, 130, false) == TerrainSectionDrawMode::CombinedOpaqueCutout);
+    assert(terrain_section_draw_mode(true, 0, true) == TerrainSectionDrawMode::CombinedOpaqueCutout);
+
     const TestVertex grouped[] = {
         {1.0f, 0}, {1.0f, 1}, {1.0f, 2}, {1.0f, 3}, {1.0f, 4}, {1.0f, 5},
         {0.0f, 6}, {0.0f, 7}, {0.0f, 8}, {0.0f, 9}, {0.0f, 10}, {0.0f, 11},
