@@ -152,8 +152,8 @@ impl Runtime {
         let frame_detail_distance = 0.0;
         let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
         let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
-        self.draw_sections(frame_detail_distance, chunk_fade_ms, true, false);
-        self.draw_sections(frame_detail_distance, chunk_fade_ms, false, true);
+        self.draw_sections(frame_section_distance, chunk_fade_ms, true, false);
+        self.draw_sections(frame_section_distance, chunk_fade_ms, false, true);
         let radius = horizon_client_render::clouds::radius_cells(12);
         let _ = horizon_client_render::clouds::cells(radius).count();
         let frame_clouds = super::gles2_native::decode_frame_v1_clouds(field, &mut self.cloud_texture)?;

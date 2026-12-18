@@ -114,7 +114,7 @@ def main() -> None:
     draw = native.find("if !self.lightning_scratch.is_empty()")
     additive = native.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
     outline = native.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
-    terrain = native.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?", draw)
+    terrain = native.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?", draw)
     require(min(draw, additive, outline, terrain) >= 0 and additive < draw < outline < terrain,
             "lightning must follow additive entities and precede outline/terrain continuation")
     lightning_shader = native_entity.find("if (u_celestial > 1.5)")

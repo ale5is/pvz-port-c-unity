@@ -194,8 +194,8 @@ for label, candidate, markers in [
         "self.renderer.ensure_hud_initialized(hud)?;",
     )),
     ("Rust Game backend frame fade ABI", game_backend_patch, (
-        "frame_detail_distance, chunk_fade_ms, true, false",
-        "frame_detail_distance, chunk_fade_ms, false, true",
+        "frame_section_distance, chunk_fade_ms, true, false",
+        "frame_section_distance, chunk_fade_ms, false, true",
     )),
 ]:
     missing_markers = [item for item in markers if item not in candidate]
