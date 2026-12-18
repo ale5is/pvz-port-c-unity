@@ -9,6 +9,7 @@ backend = (ROOT / "patches/horizon-078/game/gles2_game_backend.rs").read_text(en
 backend_checker = (ROOT / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
 abi = (ROOT / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
 game_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+workflow = (ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml").read_text(encoding="utf-8")
 
 def section(source: str, start: str, end: str) -> str:
     a = source.find(start)
@@ -122,6 +123,15 @@ checks = {
         and "animate_block_textures" not in backend
         and "frame.ticks" not in backend
         and "must live in Runtime" in backend_checker
+    ),
+    "Host Rust tracker tests run after generated workspace API crates exist": (
+        workflow.count("- name: Run GLES2 terrain sprite-animation tracker Rust tests") == 1
+        and workflow.find("- name: Install backend-neutral frame and lifecycle API")
+        < workflow.find("- name: Run GLES2 terrain sprite-animation tracker Rust tests")
+        and workflow.find("- name: Route Android display scaling through GameRendererBackend")
+        < workflow.find("- name: Run GLES2 terrain sprite-animation tracker Rust tests")
+        < workflow.find("- name: Run Rust Android5 sprite decode and resample budget tests")
+        and "cargo test -p horizon-client-render --lib gles2_terrain::tests" in workflow
     ),
 }
 failed = [name for name, passed in checks.items() if not passed]
