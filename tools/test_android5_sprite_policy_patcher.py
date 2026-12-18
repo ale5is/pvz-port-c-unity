@@ -120,6 +120,8 @@ def test_policy_patcher_is_idempotent_and_profile_scoped() -> None:
             raise AssertionError("failed animation resampling must not leave a false animated-layer flag")
         if animate.count("test animation frame resampling should fit the fixture") != 2:
             raise AssertionError("both animation test fixtures must handle the fallible resampler")
+        if animate.count("test animation mip-chain construction should fit the fixture") != 2:
+            raise AssertionError("both direct source-chain regression fixtures must handle its fallible result")
         if "animation_source_chains_reject_invalid_frame_lengths" not in animate:
             raise AssertionError("malformed animation frame lengths need a fallible source-chain regression test")
 

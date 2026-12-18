@@ -91,6 +91,8 @@ def main() -> None:
             "animation mip-chain construction must propagate fallible frame resampling")
     require("Err(error)" in animate and "it stays still" in animate,
             "a failed animation resample must leave its sprite static rather than abort resource loading")
+    require(animate.count("test animation mip-chain construction should fit the fixture") == 2,
+            "both direct animation mip-chain regression tests must handle the fallible result")
     require("for sprite in &sprites" in animate
             and "sprites.iter().map(|sprite| sprite.animation.layer)" in animate,
             "only successfully constructed animation chains may be exposed as animated layers")

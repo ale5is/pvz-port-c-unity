@@ -487,6 +487,26 @@ replace_once(
 
 replace_once(
     animate,
+    """            let (chains, edge) = source_chains(&pixels, size, &sprites.mips, animation.layer);
+""",
+    """            let (chains, edge) = source_chains(&pixels, size, &sprites.mips, animation.layer)
+                .expect("test animation mip-chain construction should fit the fixture");
+""",
+    "Handle fallible source-chain construction in the mip-coverage regression test",
+)
+
+replace_once(
+    animate,
+    """                let (chains, edge) = source_chains(&pixels, size, &mips, animation.layer);
+""",
+    """                let (chains, edge) = source_chains(&pixels, size, &mips, animation.layer)
+                    .expect("test animation mip-chain construction should fit the fixture");
+""",
+    "Handle fallible source-chain construction in the animation-chain regression test",
+)
+
+replace_once(
+    animate,
     """        let max_layer = animations.iter().map(|a| a.layer).max().unwrap_or(0);
         let mut is_animated = vec![false; (max_layer + 1) as usize];
         for a in animations {
@@ -676,7 +696,6 @@ replace_once(
 """,
     """        let source = open_png(&path)?;
         let png_width = source.width;
-        let png_height = source.height;
         let (width, height) = if let Some(animation) = &animation {
             let [width, height] =
                 animation.frame_size(i32::try_from(source.width)?, i32::try_from(source.height)?);
