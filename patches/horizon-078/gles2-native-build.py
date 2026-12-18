@@ -726,6 +726,27 @@ pub(crate) fn decode_frame_v1_f64x3(field: &NativeFrameFieldViewV1, expected_id:
         .map_err(|error| format!("Frame v1 F64X3 field {expected_id} decode failed: {error:?}"))
 }}
 
+/// Camera/entity-eye values used by upstream shader-pack uniforms and camera overlays.
+/// The GLES2 path preserves this snapshot even though those independent passes are gated.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrameV1PlayerCamera {{
+    pub(crate) eye: [f64; 3],
+    pub(crate) eye_rotation: [f32; 2],
+    pub(crate) first_person: bool,
+}}
+
+pub(crate) fn decode_frame_v1_player_camera(
+    eye: &NativeFrameFieldViewV1,
+    eye_rotation: &NativeFrameFieldViewV1,
+    first_person: &NativeFrameFieldViewV1,
+) -> Result<FrameV1PlayerCamera, String> {{
+    Ok(FrameV1PlayerCamera {{
+        eye: decode_frame_v1_f64x3(eye, 5)?,
+        eye_rotation: decode_frame_v1_f32x2(eye_rotation, 6)?,
+        first_person: decode_frame_v1_bool32(first_person, 7)?,
+    }})
+}}
+
 pub(crate) fn decode_frame_v1_atlas_rects<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
     let stride = N.checked_mul(4)
         .and_then(|value| u32::try_from(value).ok())
@@ -1431,6 +1452,59 @@ mod entity_vertex_tests {
             color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
         }; 4];
         assert!(copy_entity_vertices(&invalid, &[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod frame_v1_player_camera_tests {
+    use super::*;
+
+    fn field(id: u32, stride: u32, bytes: &[u8]) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: id, value_type: 0, element_count: 1,
+            element_stride: stride, element_type: 0, payload_bytes: bytes.len() as u32,
+            data: bytes.as_ptr(),
+        }
+    }
+
+    #[test]
+    fn player_camera_decoder_preserves_eye_rotation_and_first_person() {
+        let eye = [1_600_000_000.125f64, 70.25, -1_600_000_000.625]
+            .into_iter().flat_map(f64::to_le_bytes).collect::<Vec<_>>();
+        let rotation = [123.25f32, -47.5]
+            .into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>();
+        let first_person = 1u32.to_le_bytes();
+        let decoded = decode_frame_v1_player_camera(
+            &field(5, 24, &eye), &field(6, 8, &rotation), &field(7, 4, &first_person),
+        ).unwrap();
+        assert_eq!(decoded.eye, [1_600_000_000.125, 70.25, -1_600_000_000.625]);
+        assert_eq!(decoded.eye_rotation, [123.25, -47.5]);
+        assert!(decoded.first_person);
+        let third_person = decode_frame_v1_player_camera(
+            &field(5, 24, &eye), &field(6, 8, &rotation), &field(7, 4, &0u32.to_le_bytes()),
+        ).unwrap();
+        assert!(!third_person.first_person);
+    }
+
+    #[test]
+    fn player_camera_decoder_rejects_malformed_fields_instead_of_defaulting() {
+        let eye = [1.0f64, 2.0, 3.0].into_iter().flat_map(f64::to_le_bytes).collect::<Vec<_>>();
+        let rotation = [0.0f32, f32::NAN].into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>();
+        let first_person = 2u32.to_le_bytes();
+        assert!(decode_frame_v1_player_camera(
+            &field(5, 24, &eye), &field(6, 8, &rotation), &field(7, 4, &1u32.to_le_bytes()),
+        ).is_err());
+        assert!(decode_frame_v1_player_camera(
+            &field(5, 24, &eye), &field(6, 8, &[0; 8]), &field(7, 4, &first_person),
+        ).is_err());
+        let invalid_eye = [1.0f64, f64::INFINITY, 3.0]
+            .into_iter().flat_map(f64::to_le_bytes).collect::<Vec<_>>();
+        assert!(decode_frame_v1_player_camera(
+            &field(5, 24, &invalid_eye), &field(6, 8, &[0; 8]), &field(7, 4, &1u32.to_le_bytes()),
+        ).is_err());
+        assert!(decode_frame_v1_player_camera(
+            &field(5, 16, &eye), &field(6, 8, &[0; 8]), &field(7, 4, &1u32.to_le_bytes()),
+        ).is_err());
     }
 }
 
@@ -2747,6 +2821,9 @@ pub(crate) struct Runtime {
     frame_context_generation: u64,
     /// Monotonic source-frame identity carried by the borrowed Frame v1 packet.
     frame_sequence: u64,
+    /// Last presented player-eye inputs. Shader-pack uniforms and camera-overlay
+    /// passes are not implemented by this GLES2 slice, so retain the decoded values.
+    player_camera: Option<super::gles2_native::FrameV1PlayerCamera>,
     window_generation: WindowGenerationClock,
     surface_attached: bool,
     initialized: bool,
@@ -2790,6 +2867,7 @@ impl Runtime {
         Ok(Self {
             renderer, egl, context_generation, frame_context_generation: 0,
             frame_sequence: 0,
+            player_camera: None,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
@@ -3902,6 +3980,9 @@ impl Runtime {
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
         let frame_camera = super::gles2_native::decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)?;
+        let frame_player_camera = super::gles2_native::decode_frame_v1_player_camera(
+            native_frame_fields.field(5)?, native_frame_fields.field(6)?, native_frame_fields.field(7)?,
+        )?;
         let frame_yaw = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(2)?, 2)?;
         let frame_pitch = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(3)?, 3)?;
         let frame_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(4)?, 4)?;
@@ -4363,7 +4444,12 @@ impl Runtime {
             1.0, false, false, false, false,
         )?;
         self.draw_hud(generation, hud, framebuffer_size)?;
-        self.present(generation)
+        self.present(generation)?;
+        // Keep the exact decoded player-eye snapshot paired with the last frame
+        // actually presented. Upstream camera overlays are already baked into
+        // HUD field 35; shader-pack uniforms remain rejected by the active-pack gate.
+        self.player_camera = Some(frame_player_camera);
+        Ok(())
     }
 
     /// Rebuild the same lightmap used by the WGPU renderer from the live Horizon frame.

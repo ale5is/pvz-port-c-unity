@@ -276,6 +276,33 @@ Runtime Rust still requires the host and Android ARMv7/API-22 compile jobs;
 the Game call site and the remaining Frame passes are still absent, so
 Loading → Game remains blocked.
 
+### Frame v1 player-eye inputs (fields 5–7)
+
+The Runtime now decodes fields 5 (`eye`, `F64X3`), 6 (`eye_rotation`, `F32X2`)
+and 7 (`first_person`, `BOOL32`) together into a typed player-camera snapshot.
+The snapshot is retained by Runtime only after the corresponding frame has
+been presented successfully; malformed sizes, non-finite coordinates or
+rotations, and non-boolean BOOL32 values fail the frame rather than defaulting.
+
+The pinned WGPU consumers are deliberately distinct from the ordinary world
+camera: `gfx/pack_uniforms.rs` uses field 5 for `eyePosition` and
+`relativeEyePosition`, field 6 for `playerLookVector` / `playerBodyVector`,
+and field 7 for `firstPersonCamera`. Those uniforms belong to shader-pack
+rendering, which this GLES2 Runtime does not implement; its existing active
+shader-pack gate rejects those frames before Frame encoding or surface clear.
+The decoded eye values are therefore preserved, not substituted for fields
+1–4 or silently fed into an unrelated vanilla GLES2 pass.
+
+WGPU's `hud_overlays::camera_overlays` also consults `first_person` when it
+constructs spyglass/equipment camera overlays. Those resulting draw commands
+are already part of the serialized HUD batch (field 35) consumed by GLES2;
+the Runtime does not rebuild that overlay list or gate the separate hand pass
+on `first_person` (WGPU itself submits the supplied `Frame.hand` batch). The
+player-camera decoder tests cover exact values and reject malformed eye,
+rotation and boolean payloads. The ABI checker pins these WGPU use sites and
+the GLES2 preservation/rejection boundary. Host Rust tests and Android builds
+remain unexecuted in this environment.
+
 The decoded `detail_distance` now limits resident near sections only. Far LOD
 tiles keep the range selected by Horizon's bounded streaming plan and remain
 visible while their 600 ms retirement fade runs; applying the near-section

@@ -11,6 +11,9 @@ RUST_ABI_PATCHER = ROOT / "patches/horizon-078/renderer-frame-v1-abi.py"
 CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
 FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+UPSTREAM_GFX = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
+UPSTREAM_PACK_UNIFORMS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/pack_uniforms.rs"
+UPSTREAM_HUD_OVERLAYS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/hud_overlays.rs"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -37,6 +40,9 @@ def array(name: str, source: str) -> list[str]:
 def main() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     header = HEADER.read_text(encoding="utf-8")
+    upstream_gfx = UPSTREAM_GFX.read_text(encoding="utf-8")
+    upstream_pack_uniforms = UPSTREAM_PACK_UNIFORMS.read_text(encoding="utf-8")
+    upstream_hud_overlays = UPSTREAM_HUD_OVERLAYS.read_text(encoding="utf-8")
     fields = schema["fields"]
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
@@ -378,6 +384,14 @@ def main() -> None:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
     for marker in (
         "pub(crate) fn decode_frame_v1_f64x3(",
+        "pub(crate) struct FrameV1PlayerCamera",
+        "pub(crate) fn decode_frame_v1_player_camera(",
+        "eye: decode_frame_v1_f64x3(eye, 5)",
+        "eye_rotation: decode_frame_v1_f32x2(eye_rotation, 6)",
+        "first_person: decode_frame_v1_bool32(first_person, 7)",
+        "decode_frame_v1_player_camera(\n            native_frame_fields.field(5)?, native_frame_fields.field(6)?, native_frame_fields.field(7)?,",
+        "player_camera: Option<super::gles2_native::FrameV1PlayerCamera>",
+        "self.player_camera = Some(frame_player_camera)",
         "decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)",
         "decode_frame_v1_f32(native_frame_fields.field(2)?, 2)",
         "decode_frame_v1_f32(native_frame_fields.field(3)?, 3)",
@@ -395,6 +409,20 @@ def main() -> None:
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 camera/projection consumer is missing {marker}")
+    for marker in (
+        "fn player_camera_decoder_preserves_eye_rotation_and_first_person()",
+        "fn player_camera_decoder_rejects_malformed_fields_instead_of_defaulting()",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Frame v1 player-camera regression coverage is missing {marker}")
+    for source, markers, label in (
+        (upstream_gfx, ("pub eye: DVec3", "pub eye_rotation: [f32; 2]", "pub first_person: bool"), "pinned Frame camera fields"),
+        (upstream_pack_uniforms, ("let [yaw, pitch] = frame.eye_rotation.map(f32::to_radians)", '"eyePosition" => v3(frame.eye.as_vec3())', '"relativeEyePosition" => v3((frame.camera - frame.eye).as_vec3())', '"firstPersonCamera" => Value::i(&[i32::from(frame.first_person)])'), "pinned shader-pack camera uniforms"),
+        (upstream_hud_overlays, ("if i.first_person {", "out.extend(spyglass(w, h, *scope_scale));"), "pinned first-person camera overlays"),
+    ):
+        for marker in markers:
+            if marker not in source:
+                raise SystemExit(f"{label} no longer contains {marker}")
     render_start = native_build.index("pub(crate) fn render_terrain_and_hud(")
     render_end = native_build.index("/// Rebuild the same lightmap", render_start)
     render_method = native_build[render_start:render_end]
