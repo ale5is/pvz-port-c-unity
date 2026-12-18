@@ -16,6 +16,8 @@ UPSTREAM_PACK_UNIFORMS = ROOT / "upstream/horizon-078/crates/horizon-client-rend
 UPSTREAM_HUD_OVERLAYS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/hud_overlays.rs"
 UPSTREAM_GAME = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
 UPSTREAM_TOTEM = ROOT / "upstream/horizon-078/crates/horizon-client/src/game/totem.rs"
+UPSTREAM_RESIDENT = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/resident.rs"
+UPSTREAM_STREAMING = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/streaming.rs"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -47,6 +49,8 @@ def main() -> None:
     upstream_hud_overlays = UPSTREAM_HUD_OVERLAYS.read_text(encoding="utf-8")
     upstream_game = UPSTREAM_GAME.read_text(encoding="utf-8")
     upstream_totem = UPSTREAM_TOTEM.read_text(encoding="utf-8")
+    upstream_resident = UPSTREAM_RESIDENT.read_text(encoding="utf-8")
+    upstream_streaming = UPSTREAM_STREAMING.read_text(encoding="utf-8")
     fields = schema["fields"]
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
@@ -448,6 +452,15 @@ def main() -> None:
         "decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)",
         "decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)",
         "decode_frame_v1_f32(native_frame_fields.field(13)?, 13)",
+        "decode_frame_v1_bool32(native_frame_fields.field(15)?, 15)",
+        "let frame_distant_terrain =",
+        "decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)",
+        "decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)",
+        "gles2_fog_culled_section_distance(",
+        "frame_skybox, frame_end_sky, frame_distant_terrain",
+        "!self.cached_lods.is_empty() || !self.retiring_lods.is_empty()",
+        "frame_section_distance, chunk_fade_ms, true, false",
+        "frame_section_distance, chunk_fade_ms, false, true",
         "decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)",
         "decode_frame_v1_optional_f32x2(native_frame_fields.field(25)?, 25)",
         "decode_frame_v1_f32x3(native_frame_fields.field(26)?, 26)",
@@ -475,10 +488,24 @@ def main() -> None:
         "fn underwater_frames_use_water_fog_without_requiring_a_water_plane()",
         "fn explicit_fog_data_takes_precedence_over_underwater_defaults()",
         "fn dry_frames_use_environment_and_render_distance_fog()",
+        "fn gles2_fog_culled_section_distance(",
+        "fn opaque_nether_fog_reduces_near_section_distance_conservatively()",
+        "fn distant_terrain_or_live_lod_tiles_keep_the_full_radius()",
+        "fn non_nether_non_atmospheric_or_sky_passes_keep_the_full_radius()",
+        "fn translucent_or_disabled_fog_and_unknown_vertical_bounds_fail_closed()",
         "&native_fog_color, &native_fog_range",
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 fog semantics or renderer consumption is missing {marker}")
+    for source, markers, label in (
+        (upstream_gfx, ("fn fog_culled_radius(", "struct FogCullCover", "distant_terrain: frame.distant_terrain", "fn fog_is_only_cover(", "fog_culled_radius(frame.detail_distance, frame.fog.as_ref(), own_fog)"), "pinned fog-culling policy"),
+        (upstream_game, ("distant_terrain: self.lod.is_some()", "skybox: self.dim == Dim::Overworld && self.settings.horizon.sky", "environment_fog: (self.dim == Dim::Nether).then_some((sky.fog_start, sky.fog_end))", "fog: Some(self.frame_fog(camera, &sky, biome, water_fog))"), "Game::frame distant-terrain/fog construction"),
+        (upstream_resident, ("pub fn visible(", "let near = in_view_distance(from, radius, column.x, column.z);"), "resident horizontal section visibility"),
+        (upstream_streaming, ("pub fn in_view_distance(", "dx * dx + dz * dz < i64::from(radius) * i64::from(radius)"), "horizontal chunk-radius contract"),
+    ):
+        for marker in markers:
+            if marker not in source:
+                raise SystemExit(f"{label} no longer contains {marker}")
     frame_abi_source = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     for marker in (
         "pub fn decode_entity_vertices(",

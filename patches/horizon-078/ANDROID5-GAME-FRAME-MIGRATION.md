@@ -312,6 +312,33 @@ rotation and boolean payloads. The ABI checker pins these WGPU/Game use sites,
 the mixed hand-batch behavior, and the GLES2 preservation/rejection boundary.
 Host Rust tests and Android builds remain unexecuted in this environment.
 
+### Frame v1 distant-terrain fog culling (field 15)
+
+The Runtime decodes field 15 (`distant_terrain`, `BOOL32`) and applies it to
+the near-section visibility distance instead of merely retaining the flag.
+Pinned `Game::frame` sets it from `self.lod.is_some()`. In `gfx.rs`, the
+`FogCullCover` policy permits shortening the near-section radius only in the
+Nether with environmental fog, ordinary atmospheric fog, and a fog-colour
+clear; it keeps the full radius for Distant terrain, live/retiring LOD tiles,
+shader packs, or the title screen. `fog_culled_radius` further requires an
+opaque fog colour and positive `FogData.environmental_end`, and uses
+`min(detail_distance / 16, ceil(environmental_end / 16) + 1)` chunks.
+
+GLES2 currently culls near sections in C++ with a 3D section-centre sphere,
+whereas WGPU's `Resident::visible` tests horizontal chunk columns and leaves
+all vertical sections in accepted columns eligible. The Runtime therefore
+uses a conservative circumscribed sphere: it bounds horizontal columns using
+the pinned `in_view_distance` one-column slack, and bounds vertical distance
+from every cached section. This can retain extra sections but cannot cull a
+section WGPU would keep. Unknown vertical bounds fail closed to the original
+detail distance. Distant terrain or cached/retiring LOD tiles also keep the
+full radius, and the independent LOD draw remains outside the near-section
+distance limit. The same derived limit is passed to both opaque and
+translucent near-section draws. Regression tests cover opaque Nether fog,
+Distant terrain, live LODs, non-atmospheric/sky passes, translucent fog, and
+unknown bounds; the ABI checker pins the upstream `Game::frame`, `FogCullCover`,
+`fog_culled_radius`, and horizontal-column contract.
+
 The decoded `detail_distance` now limits resident near sections only. Far LOD
 tiles keep the range selected by Horizon's bounded streaming plan and remain
 visible while their 600 ms retirement fade runs; applying the near-section

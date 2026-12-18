@@ -2576,6 +2576,61 @@ struct NativeFrameFog {
     range: [f32; 4],
 }
 
+/// Conservative GLES2 equivalent of gfx.rs's fog-cull radius for near sections.
+/// WGPU tests horizontal chunk columns; the current native backend uses a 3D
+/// section-centre sphere. Bound that sphere around every cached section that
+/// can be inside WGPU's horizontal radius, so this optimization never drops a
+/// section WGPU would retain. `None` vertical bounds means fail closed.
+fn gles2_fog_culled_section_distance(
+    detail_distance: f32,
+    fog: Option<&horizon_client_render::fog::FogData>,
+    environment_fog: Option<[f32; 2]>,
+    nether_lighting: bool,
+    underwater: bool,
+    sky_blocked: bool,
+    skybox: bool,
+    end_sky: bool,
+    distant_terrain: bool,
+    tiles_live: bool,
+    title: bool,
+    camera_y: f64,
+    max_vertical_section_distance: Option<f64>,
+) -> f32 {
+    let fog_is_only_cover = nether_lighting
+        && environment_fog.is_some()
+        && !underwater
+        && !sky_blocked
+        && !skybox
+        && !end_sky
+        && !(distant_terrain || tiles_live || title);
+    let Some(fog) = fog.filter(|fog| fog.color[3] >= 1.0 && fog.environmental_end > 0.0) else {
+        return detail_distance;
+    };
+    if !fog_is_only_cover {
+        return detail_distance;
+    }
+    let full_radius = (detail_distance / 16.0) as i32;
+    let fog_radius = ((fog.environmental_end / 16.0).ceil() as i32).saturating_add(1);
+    let visible_radius = full_radius.min(fog_radius);
+    if visible_radius >= full_radius {
+        return detail_distance;
+    }
+    let Some(max_vertical) = max_vertical_section_distance.filter(|value| value.is_finite()) else {
+        return detail_distance;
+    };
+    if !camera_y.is_finite() || max_vertical < 0.0 {
+        return detail_distance;
+    }
+    // streaming::in_view_distance permits one column of slack per axis; the
+    // extra 2.2 chunks conservatively encloses all accepted column centres.
+    let horizontal = (f64::from(visible_radius) + 2.2) * 16.0;
+    let centre_bound = horizontal.hypot(max_vertical);
+    // C++ adds the section half-diagonal (13.8564) before comparing centres.
+    // A non-positive threshold disables its sphere cull, which is fail-closed.
+    let native_limit = (centre_bound - 13.856_406_46).max(0.0) as f32;
+    detail_distance.min(native_limit)
+}
+
 /// Resolve the vanilla fog contract before any GL state is touched. Underwater
 /// is a supported vanilla state: it uses the biome water-fog colour and the
 /// same fixed start/end range as Horizon, rather than being rejected as a
@@ -2643,6 +2698,94 @@ mod frame_fog_tests {
         assert_eq!(
             native_frame_fog(None, false, Some([3.0, 24.0]), [0.0; 3], [0.4, 0.5, 0.6], 128.0),
             NativeFrameFog { color: [0.4, 0.5, 0.6, 1.0], range: [3.0, 24.0, 112.0, 128.0] },
+        );
+    }
+}
+
+#[cfg(test)]
+mod distant_terrain_fog_culling_tests {
+    use super::gles2_fog_culled_section_distance;
+    use horizon_client_render::fog::FogData;
+
+    fn opaque_nether_fog() -> FogData {
+        FogData {
+            color: [0.2, 0.03, 0.03, 1.0],
+            environmental_start: 10.0,
+            environmental_end: 96.0,
+            render_distance_start: 180.0,
+            render_distance_end: 192.0,
+            sky_end: 192.0,
+            cloud_end: 192.0,
+        }
+    }
+
+    fn distance(
+        distant_terrain: bool,
+        tiles_live: bool,
+        underwater: bool,
+        sky_blocked: bool,
+        skybox: bool,
+        end_sky: bool,
+    ) -> f32 {
+        let fog = opaque_nether_fog();
+        gles2_fog_culled_section_distance(
+            192.0, Some(&fog), Some([10.0, 96.0]), true, underwater,
+            sky_blocked, skybox, end_sky, distant_terrain, tiles_live, false,
+            64.0, Some(48.0),
+        )
+    }
+
+    #[test]
+    fn opaque_nether_fog_reduces_near_section_distance_conservatively() {
+        let reduced = distance(false, false, false, false, false, false);
+        assert!(reduced < 192.0, "fog should shorten the near-section radius: {reduced}");
+        // The circumscribed 3D bound deliberately retains more than WGPU's
+        // exact column radius rather than risking a vertically distant omission.
+        assert!(reduced > 96.0, "native sphere bound must remain conservative: {reduced}");
+    }
+
+    #[test]
+    fn distant_terrain_or_live_lod_tiles_keep_the_full_radius() {
+        assert_eq!(distance(true, false, false, false, false, false), 192.0);
+        assert_eq!(distance(false, true, false, false, false, false), 192.0);
+    }
+
+    #[test]
+    fn non_nether_non_atmospheric_or_sky_passes_keep_the_full_radius() {
+        assert_eq!(
+            gles2_fog_culled_section_distance(
+                192.0, Some(&opaque_nether_fog()), None, false, false,
+                false, false, false, false, false, false, 64.0, Some(48.0),
+            ),
+            192.0,
+        );
+        for (underwater, sky_blocked, skybox, end_sky) in [
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+        ] {
+            assert_eq!(distance(false, false, underwater, sky_blocked, skybox, end_sky), 192.0);
+        }
+    }
+
+    #[test]
+    fn translucent_or_disabled_fog_and_unknown_vertical_bounds_fail_closed() {
+        let mut translucent = opaque_nether_fog();
+        translucent.color[3] = 0.5;
+        assert_eq!(
+            gles2_fog_culled_section_distance(
+                192.0, Some(&translucent), Some([10.0, 96.0]), true,
+                false, false, false, false, false, false, false, 64.0, Some(48.0),
+            ),
+            192.0,
+        );
+        assert_eq!(
+            gles2_fog_culled_section_distance(
+                192.0, Some(&opaque_nether_fog()), Some([10.0, 96.0]), true,
+                false, false, false, false, false, false, false, 64.0, None,
+            ),
+            192.0,
         );
     }
 }
@@ -3993,6 +4136,7 @@ impl Runtime {
         let frame_spin_values = super::gles2_native::decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)?;
         let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
         let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
+        let frame_distant_terrain = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(15)?, 15)?;
         let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
         let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
         let frame_hand_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(55)?, 55)?;
@@ -4070,6 +4214,8 @@ impl Runtime {
         let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(36)?, 36)?;
         let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(37)?, 37)?;
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
+        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
+        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
         if frame_end_sky {
@@ -4113,6 +4259,23 @@ impl Runtime {
         let resolved_frame_fog = native_frame_fog(
             frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog,
             frame_sky.fog_color, frame_distance,
+        );
+        // C++ currently uses a 3D section-centre sphere while WGPU's resident
+        // selector uses horizontal chunk columns. Bound the sphere around every
+        // cached section vertically, and disable this optimization while LODs
+        // are live; this is conservative and cannot drop a WGPU-visible section.
+        let max_vertical_section_distance = self.cached_sections.keys().map(|key| {
+            let section_min_y = f64::from(key[1]) * 16.0;
+            (frame_camera[1] - section_min_y)
+                .abs()
+                .max((frame_camera[1] - (section_min_y + 16.0)).abs())
+        }).reduce(f64::max);
+        let frame_section_distance = gles2_fog_culled_section_distance(
+            frame_detail_distance, frame_fog_data.as_ref(), frame_environment_fog,
+            frame_nether_lighting, frame_underwater, frame_sky_blocked,
+            frame_skybox, frame_end_sky, frame_distant_terrain,
+            !self.cached_lods.is_empty() || !self.retiring_lods.is_empty(),
+            frame.title, frame_camera[1], max_vertical_section_distance,
         );
         let native_fog_range = resolved_frame_fog.range;
         let native_fog_color = resolved_frame_fog.color;
@@ -4266,7 +4429,7 @@ impl Runtime {
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
-        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
@@ -4367,7 +4530,7 @@ impl Runtime {
             framebuffer_size[0] as f32, framebuffer_size[1] as f32,
             1.0, false, false, false, true,
         )?;
-        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;
+        self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
             &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
