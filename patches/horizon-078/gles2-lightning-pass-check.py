@@ -107,9 +107,11 @@ def main() -> None:
         require(marker in native_entity, "native lightning shader/draw no longer matches fs_celestial alpha and additive depth/blend semantics: " + marker)
     oit_gate = game_backend.find("if self.improved_transparency")
     hdr_gate = game_backend.find("if self.hdr_enabled", oit_gate)
-    sprite_upload = game_backend.find("self.animate_block_textures(frame.ticks)?", oit_gate)
-    require(min(oit_gate, hdr_gate, sprite_upload) >= 0 and oit_gate < hdr_gate < sprite_upload,
-            "OIT/HDR settings must fail closed before sprite GL uploads")
+    runtime_dispatch = game_backend.find("self.runtime\n            .render_game_frame(", hdr_gate)
+    require(min(oit_gate, hdr_gate, runtime_dispatch) >= 0
+            and oit_gate < hdr_gate < runtime_dispatch
+            and "self.animated_textures," in game_backend[runtime_dispatch:],
+            "OIT/HDR settings must fail closed before Runtime can upload animated sprites or clear")
 
     draw = native.find("if !self.lightning_scratch.is_empty()")
     additive = native.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
