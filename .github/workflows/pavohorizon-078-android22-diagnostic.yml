@@ -300,11 +300,6 @@ jobs:
         run: python3 tools/check_android5_terrain_animation_buffers.py
       - name: Verify Frame v1 field63 GLES2 terrain sprite-animation transaction
         run: python3 tools/check_android5_gles2_terrain_sprite_animation.py
-      - name: Run GLES2 terrain sprite-animation tracker Rust tests
-        working-directory: ${{ runner.temp }}/horizon-078
-        env:
-          CARGO_BUILD_JOBS: 2
-        run: cargo test -p horizon-client-render --lib gles2_terrain::tests
 
       - name: Encapsulate renderer HUD backend setup
         run: python3 patches/horizon-078/renderer-hud-boundary.py "$RUNNER_TEMP/horizon-078"
@@ -484,6 +479,12 @@ jobs:
           python3 tools/test_android5_display_backend_patcher.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-display-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_display_backend.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Run GLES2 terrain sprite-animation tracker Rust tests
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib gles2_terrain::tests
 
       - name: Run Rust Android5 sprite decode and resample budget tests
         working-directory: ${{ runner.temp }}/horizon-078
