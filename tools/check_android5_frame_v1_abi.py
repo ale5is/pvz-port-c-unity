@@ -18,6 +18,8 @@ UPSTREAM_GAME = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
 UPSTREAM_TOTEM = ROOT / "upstream/horizon-078/crates/horizon-client/src/game/totem.rs"
 UPSTREAM_RESIDENT = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/resident.rs"
 UPSTREAM_STREAMING = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/streaming.rs"
+UPSTREAM_OCCLUSION = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/occlusion.rs"
+UPSTREAM_MESHER = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/mesher.rs"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -51,6 +53,8 @@ def main() -> None:
     upstream_totem = UPSTREAM_TOTEM.read_text(encoding="utf-8")
     upstream_resident = UPSTREAM_RESIDENT.read_text(encoding="utf-8")
     upstream_streaming = UPSTREAM_STREAMING.read_text(encoding="utf-8")
+    upstream_occlusion = UPSTREAM_OCCLUSION.read_text(encoding="utf-8")
+    upstream_mesher = UPSTREAM_MESHER.read_text(encoding="utf-8")
     fields = schema["fields"]
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
@@ -436,6 +440,67 @@ def main() -> None:
         for marker in markers:
             if marker not in source:
                 raise SystemExit(f"{label} no longer contains {marker}")
+
+    # Field 19 is only the user/runtime toggle. The exact per-section VisGraph
+    # metadata exists on SectionMesh but is currently discarded by the GLES2
+    # recovery cache; do not remove the fail-closed preflight until the same
+    # graph and key-based visible-set filter reach the native draw consumer.
+    cave_field = next((field for field in fields if field["id"] == 19), None)
+    if cave_field is None or cave_field["name"] != "cave_culling" or cave_field["value_type"] != "BOOL32":
+        raise SystemExit("Frame v1 field 19 must remain the cave_culling BOOL32 toggle")
+    for marker in (
+        "pub visibility: u64,",
+        "VisGraph: bit `a * 6 + b` is set when faces `a` and `b`",
+    ):
+        if marker not in upstream_mesher:
+            raise SystemExit(f"upstream SectionMesh cave metadata contract is missing {marker}")
+    for marker in (
+        "let cave_culling = self.settings.horizon.cave_culling",
+        "&& !self",
+        "renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)",
+        "cave_culling,",
+    ):
+        if marker not in upstream_game:
+            raise SystemExit(f"Game::frame cave-culling construction is missing {marker}")
+    for marker in (
+        "self.occlusion.set(key, mesh.visibility)",
+        "let culling = !frame.title && frame.cave_culling",
+        "self.start_occlusion(camera, frame.detail_distance)",
+        "|k| !culling || reachable.contains(k)",
+    ):
+        if marker not in upstream_gfx:
+            raise SystemExit(f"upstream renderer cave graph consumption is missing {marker}")
+    for marker in (
+        "const STEPS: [(i32, i32, i32); 6]",
+        "const DISTANT_SECTIONS: i32 = 60 >> 4",
+        "const DISTANT_SQR: f64 = 3600.0",
+        "fn seed_outside(",
+        "fn propagate(",
+        "fn sees_camera(",
+        "fn walk(",
+        "pub fn update(&mut self, camera: DVec3, radius: i32)",
+        "fn propagate_changes(&mut self, camera: DVec3)",
+        "pub fn contains(&self, key: SectionKey)",
+        "self.graph.as_ref().is_none_or(|g| g.contains(key))",
+    ):
+        if marker not in upstream_occlusion:
+            raise SystemExit(f"upstream cave-occlusion traversal contract is missing {marker}")
+
+    cached_section = re.search(r"struct CachedSection\s*\{(.*?)\n\}", native_build, re.S)
+    upload_mesh = re.search(
+        r"pub\(crate\) fn upload_horizon_section\(.*?\n    \}\n",
+        native_build,
+        re.S,
+    )
+    if not cached_section or "visibility" in cached_section.group(1):
+        raise SystemExit("GLES2 CachedSection visibility metadata changed; audit cave-culling fail-closed gate")
+    if not upload_mesh or "mesh.visibility" in upload_mesh.group(0):
+        raise SystemExit("GLES2 section upload now forwards VisGraph metadata; revisit cave-culling integration")
+    cave_rejection = native_build.find('Some("the chunk visibility graph and cave-occlusion traversal")')
+    cave_gate = native_build.find("else if frame.cave_culling {")
+    clear_before_gate = native_build.find("self.begin_frame(generation, frame_clear)?", cave_gate)
+    if cave_gate < 0 or cave_rejection < cave_gate or clear_before_gate < 0:
+        raise SystemExit("GLES2 must keep cave_culling fail-closed before framebuffer clear until native visible-set culling exists")
     render_start = native_build.index("pub(crate) fn render_terrain_and_hud(")
     render_end = native_build.index("/// Rebuild the same lightmap", render_start)
     render_method = native_build[render_start:render_end]
@@ -659,7 +724,7 @@ def main() -> None:
     water_mask_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     if min(opaque_items_at, opaque_crumbling_at, entity_shadow_at, water_mask_at) < 0 or not opaque_items_at < opaque_crumbling_at < entity_shadow_at < water_mask_at:
         raise SystemExit("Opaque crumbling must draw after translucent items and before entity shadows/water mask")
-    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;")
+    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;")
     deferred_outline_at = native_build.find("if frame_outline_after_terrain && !outline_primary.is_empty()", translucent_terrain_at)
     translucent_crumbling_at = native_build.find("if has_translucent_crumbling {", deferred_outline_at)
     weather_at = native_build.find("if !self.weather_scratch.is_empty()", translucent_crumbling_at)

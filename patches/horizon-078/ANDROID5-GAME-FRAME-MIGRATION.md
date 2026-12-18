@@ -344,6 +344,50 @@ tiles keep the range selected by Horizon's bounded streaming plan and remain
 visible while their 600 ms retirement fade runs; applying the near-section
 radius to those tiles had hidden distant terrain and cut off that fade.
 
+### Frame v1 cave culling (field 19) — audited, still fail-closed
+
+Field 19 is only the `cave_culling` `BOOL32` option. `Game::frame` enables it
+when the Horizon setting is on and the camera's current block is not
+`solid_render`; it starts the renderer's asynchronous occlusion update while
+the frame is prepared. The graph itself is not carried in Frame v1.
+
+The pinned `SectionMesh` does carry the required per-section metadata:
+`visibility: u64`, a 36-bit face-connectivity matrix (`a * 6 + b`). WGPU's
+`gfx::Renderer::upload` stores that value in `Occlusion`; its render path
+updates the graph with the full detail radius and filters resident section
+keys with `reachable.contains(key)`. The graph is not a simple neighbor flood
+fill: it seeds from the camera (or outside-world sky), propagates through six
+connected faces, handles the 60-block distant-ray rule and sky band, and
+preserves a completed graph while a worker searches. Newly uploaded/removed
+sections propagate partial changes into the current graph so openings become
+visible promptly; when no usable graph reaches the camera, `contains` is
+conservative and returns visible.
+
+The current GLES2 upload receives `&SectionMesh` but copies only vertices,
+side ranges, sprite layers and block-entity metadata. `CachedSection` does not
+retain `mesh.visibility`; the EGL recovery cache therefore cannot reconstruct
+the graph. The Runtime also has no `Occlusion` instance, graph update/removal
+path, or key-based visible-set passed to the C++ `draw_sections` consumer.
+Consequently it cannot currently reproduce WGPU's exact visible set. Merely
+decoding field 19 or running a generic flood fill would be unsafe: missing
+connectivity must be treated as all-visible, not as an opaque barrier, and
+hidden keys must be filtered before both solid and translucent section draws.
+
+The preflight rejection `the chunk visibility graph and cave-occlusion
+traversal` is intentionally retained before `begin_frame` clears the surface.
+The ABI checker now pins the upstream graph inputs/algorithm and asserts that
+GLES2 still rejects the option while `CachedSection` discards the visibility
+word. The smallest safe follow-up is to (1) retain each mesh's 64-bit
+connectivity in `CachedSection` and its recovery accounting, updating it on
+upload, column removal and world-layout reset; (2) expose/reuse the existing
+`gfx::occlusion::Occlusion` API rather than fork its traversal, feeding it
+those updates and the camera/full detail radius each frame; and (3) extend the
+native section draw contract with a key-based visible set, applying the same
+predicate to opaque and translucent draws while keeping the WGPU no-graph
+fallback (all visible). Step 3 touches the shared C++ terrain renderer owned
+by worker-2 and was deliberately not changed in this slice. Remove the
+preflight only after all three paths and their graph-transition tests pass.
+
 ## HUD crosshair shader parity
 
 The native HUD had a dedicated `kCrosshairShader` matching WGPU's
