@@ -34,7 +34,8 @@ inline bool gles2_camera_relative_origin(
 
 template <typename Vertex>
 inline Gles2TerrainBounds gles2_terrain_mesh_bounds(
-    const Vertex* solid, std::size_t solid_count,
+    const Vertex* opaque, std::size_t opaque_count,
+    const Vertex* cutout, std::size_t cutout_count,
     const Vertex* translucent, std::size_t translucent_count) noexcept {
     Gles2TerrainBounds bounds{{0.0f, 0.0f, 0.0f},
                               {0.0f, 0.0f, 0.0f}, false};
@@ -45,11 +46,10 @@ inline Gles2TerrainBounds gles2_terrain_mesh_bounds(
     const auto include = [&bounds](const Vertex* vertices, std::size_t count) {
         if (!vertices) return;
         for (std::size_t i = 0; i < count; ++i) {
-            const float x = vertices[i].position[0];
-            const float y = vertices[i].position[1];
-            const float z = vertices[i].position[2];
-            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
-            const float position[3] = {x, y, z};
+            const float position[3] = {vertices[i].position[0], vertices[i].position[1],
+                                       vertices[i].position[2]};
+            if (!std::isfinite(position[0]) || !std::isfinite(position[1]) ||
+                !std::isfinite(position[2])) continue;
             for (int axis = 0; axis < 3; ++axis) {
                 bounds.minimum[axis] = std::min(bounds.minimum[axis], position[axis]);
                 bounds.maximum[axis] = std::max(bounds.maximum[axis], position[axis]);
@@ -57,9 +57,18 @@ inline Gles2TerrainBounds gles2_terrain_mesh_bounds(
             bounds.valid = true;
         }
     };
-    include(solid, solid_count);
+    include(opaque, opaque_count);
+    include(cutout, cutout_count);
     include(translucent, translucent_count);
     return bounds;
+}
+
+template <typename Vertex>
+inline Gles2TerrainBounds gles2_terrain_mesh_bounds(
+    const Vertex* solid, std::size_t solid_count,
+    const Vertex* translucent, std::size_t translucent_count) noexcept {
+    return gles2_terrain_mesh_bounds(solid, solid_count, static_cast<const Vertex*>(nullptr),
+                                     0, translucent, translucent_count);
 }
 
 // Conservative clip-space AABB test for column-major OpenGL matrices.
@@ -100,7 +109,8 @@ inline bool gles2_aabb_intersects_clip(const float* mvp, const float origin[3],
 
 template <typename Vertex>
 inline float gles2_terrain_mesh_center_y(
-    const Vertex* solid, std::size_t solid_count,
+    const Vertex* opaque, std::size_t opaque_count,
+    const Vertex* cutout, std::size_t cutout_count,
     const Vertex* translucent, std::size_t translucent_count,
     float fallback) noexcept {
     float minimum = std::numeric_limits<float>::infinity();
@@ -114,9 +124,20 @@ inline float gles2_terrain_mesh_center_y(
             maximum = std::max(maximum, y);
         }
     };
-    include(solid, solid_count);
+    include(opaque, opaque_count);
+    include(cutout, cutout_count);
     include(translucent, translucent_count);
     return std::isfinite(minimum) ? minimum + (maximum - minimum) * 0.5f : fallback;
+}
+
+template <typename Vertex>
+inline float gles2_terrain_mesh_center_y(
+    const Vertex* solid, std::size_t solid_count,
+    const Vertex* translucent, std::size_t translucent_count,
+    float fallback) noexcept {
+    return gles2_terrain_mesh_center_y(solid, solid_count,
+                                       static_cast<const Vertex*>(nullptr), 0,
+                                       translucent, translucent_count, fallback);
 }
 
 }  // namespace pavo

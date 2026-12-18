@@ -1,4 +1,5 @@
 #include "horizon_terrain_adapter.h"
+#include "gles2_terrain_partition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,93 @@ void set_error(std::string* error, const char* message) {
 bool checked_product(std::size_t a, std::size_t b, std::size_t* result) {
     if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) return false;
     *result = a * b;
+    return true;
+}
+
+bool convert_horizon_solid_batches(
+    const HorizonTerrainVertex* source, std::size_t count,
+    const Gles2TerrainAtlas& atlas, float uv_steps,
+    bool allow_partition,
+    std::vector<Gles2TerrainVertex>* opaque,
+    std::vector<Gles2TerrainVertex>* cutout,
+    bool* partitioned, std::string* error) {
+    if (!opaque || !cutout || !partitioned) {
+        set_error(error, "Horizon solid terrain partition requires output batches");
+        return false;
+    }
+    if ((count != 0 && !source) || count % 4 != 0) {
+        set_error(error, "Horizon solid terrain must contain complete four-vertex quads");
+        return false;
+    }
+    constexpr std::uint16_t kOpaqueLayerBit = 0x8000u;
+    std::size_t opaque_vertices = 0;
+    bool grouped = false;
+    if (!inspect_terrain_partition(source, count, 4,
+            [kOpaqueLayerBit](const HorizonTerrainVertex& vertex) {
+                return (vertex.layer & kOpaqueLayerBit) != 0;
+            },
+            [](const HorizonTerrainVertex&) { return true; },
+            &opaque_vertices, &grouped)) {
+        set_error(error, "Horizon solid terrain contains inconsistent per-quad opaque-layer markers");
+        return false;
+    }
+    if (allow_partition && !grouped) {
+        set_error(error, "Pinned mesher marked solid terrain partitionable but its opaque/cutout quads are not grouped");
+        return false;
+    }
+    if (!allow_partition) {
+        if (!convert_horizon_terrain_vertices(source, count, atlas, uv_steps, opaque, error)) {
+            return false;
+        }
+        cutout->clear();
+        *partitioned = false;
+        return true;
+    }
+    if (!convert_horizon_terrain_vertices(source, opaque_vertices, atlas, uv_steps, opaque, error) ||
+        !convert_horizon_terrain_vertices(source ? source + opaque_vertices : nullptr,
+                                          count - opaque_vertices, atlas, uv_steps, cutout, error)) {
+        return false;
+    }
+    *partitioned = true;
+    return true;
+}
+
+bool pack_partitioned_ranges(
+    const std::uint32_t* first_count_pairs, std::size_t range_count,
+    std::size_t solid_count, std::size_t opaque_count, bool partitioned,
+    std::vector<std::uint32_t>* opaque_ranges,
+    std::vector<std::uint32_t>* cutout_ranges, std::string* error) {
+    if (!opaque_ranges || !cutout_ranges) {
+        set_error(error, "Horizon solid range partition requires output arrays");
+        return false;
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> opaque_pairs;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> cutout_pairs;
+    if (!partition_terrain_ranges(first_count_pairs, range_count, solid_count, opaque_count,
+                                  partitioned, &opaque_pairs, &cutout_pairs)) {
+        set_error(error, "Horizon solid side ranges cross or exceed the opaque/cutout partition");
+        return false;
+    }
+    try {
+        opaque_ranges->clear();
+        cutout_ranges->clear();
+        opaque_ranges->reserve(opaque_pairs.size() * 2);
+        cutout_ranges->reserve(cutout_pairs.size() * 2);
+        for (const auto& range : opaque_pairs) {
+            opaque_ranges->push_back(range.first);
+            opaque_ranges->push_back(range.second);
+        }
+        for (const auto& range : cutout_pairs) {
+            cutout_ranges->push_back(range.first);
+            cutout_ranges->push_back(range.second);
+        }
+    } catch (const std::bad_alloc&) {
+        set_error(error, "Not enough memory to pack partitioned Horizon solid side ranges");
+        return false;
+    } catch (const std::length_error&) {
+        set_error(error, "Partitioned Horizon solid side ranges exceed the vector allocation limit");
+        return false;
+    }
     return true;
 }
 
@@ -276,10 +364,12 @@ bool upload_horizon_section(Gles2TerrainRenderer* renderer,
         return false;
     }
 
-    std::vector<Gles2TerrainVertex> converted_solid;
+    std::vector<Gles2TerrainVertex> converted_opaque;
+    std::vector<Gles2TerrainVertex> converted_cutout;
     std::vector<Gles2TerrainVertex> converted_translucent;
-    if (!convert_horizon_terrain_vertices(solid, solid_count, atlas, uv_steps,
-                                          &converted_solid, error)) {
+    bool partitioned = false;
+    if (!convert_horizon_solid_batches(solid, solid_count, atlas, uv_steps, false,
+                                       &converted_opaque, &converted_cutout, &partitioned, error)) {
         return false;
     }
     if (!convert_horizon_terrain_vertices(translucent, translucent_count, atlas, uv_steps,
@@ -288,9 +378,10 @@ bool upload_horizon_section(Gles2TerrainRenderer* renderer,
     }
 
     if (!renderer->upload_section(key,
-                                  converted_solid.data(), converted_solid.size(),
+                                  converted_opaque.data(), converted_opaque.size(),
+                                  converted_cutout.data(), converted_cutout.size(),
                                   converted_translucent.data(), converted_translucent.size(),
-                                  nullptr, 0, false)) {
+                                  nullptr, 0, nullptr, 0, partitioned, false)) {
         set_error(error, renderer->last_error());
         return false;
     }
@@ -314,16 +405,19 @@ bool upload_horizon_lod(Gles2TerrainRenderer* renderer,
     // UV_STEPS (1/32768), but distant tiles must retain their block-scale
     // repetition or their textures collapse to a tiny fraction of one sprite.
     constexpr float HORIZON_TILED_UV_STEPS = 32.0f;
-    std::vector<Gles2TerrainVertex> converted_solid;
+    std::vector<Gles2TerrainVertex> converted_opaque;
+    std::vector<Gles2TerrainVertex> converted_cutout;
     std::vector<Gles2TerrainVertex> converted_translucent;
-    if (!convert_horizon_terrain_vertices(solid, solid_count, atlas, HORIZON_TILED_UV_STEPS,
-                                          &converted_solid, error) ||
+    bool partitioned = false;
+    if (!convert_horizon_solid_batches(solid, solid_count, atlas, HORIZON_TILED_UV_STEPS, false,
+                                       &converted_opaque, &converted_cutout, &partitioned, error) ||
         !convert_horizon_terrain_vertices(translucent, translucent_count, atlas, HORIZON_TILED_UV_STEPS,
                                           &converted_translucent, error)) {
         return false;
     }
     if (!renderer->upload_lod(key,
-                              converted_solid.data(), converted_solid.size(),
+                              converted_opaque.data(), converted_opaque.size(),
+                              converted_cutout.data(), converted_cutout.size(),
                               converted_translucent.data(), converted_translucent.size())) {
         set_error(error, renderer->last_error());
         return false;
@@ -339,26 +433,43 @@ bool upload_horizon_section_with_ranges(
     const std::uint32_t* first_count_pairs, std::size_t range_count,
     const Gles2TerrainAtlas& atlas, float uv_steps,
     std::string* error) {
-    if (range_count != 0 && !first_count_pairs) {
-        set_error(error, "Horizon solid side ranges require a first/count array");
+    if (!first_count_pairs || range_count == 0 || first_count_pairs[0] != UINT32_MAX ||
+        first_count_pairs[1] > 1u) {
+        set_error(error, "Horizon solid side ranges require the pinned mesher partition header");
         return false;
     }
     if (!renderer || !key) {
         set_error(error, "Horizon section upload requires a renderer and section key");
         return false;
     }
-    std::vector<Gles2TerrainVertex> converted_solid;
+    std::vector<Gles2TerrainVertex> converted_opaque;
+    std::vector<Gles2TerrainVertex> converted_cutout;
     std::vector<Gles2TerrainVertex> converted_translucent;
-    if (!convert_horizon_terrain_vertices(solid, solid_count, atlas, uv_steps,
-                                          &converted_solid, error) ||
+    bool partitioned = false;
+    const bool allow_partition = first_count_pairs[1] == 1u;
+    const std::uint32_t* source_ranges = first_count_pairs + 2;
+    const std::size_t source_range_count = range_count - 1;
+    if (!convert_horizon_solid_batches(solid, solid_count, atlas, uv_steps, allow_partition,
+                                       &converted_opaque, &converted_cutout, &partitioned, error) ||
         !convert_horizon_terrain_vertices(translucent, translucent_count, atlas, uv_steps,
                                           &converted_translucent, error)) {
         return false;
     }
+    std::vector<std::uint32_t> opaque_ranges;
+    std::vector<std::uint32_t> cutout_ranges;
+    if (!pack_partitioned_ranges(source_ranges, source_range_count,
+                                 converted_opaque.size() + converted_cutout.size(),
+                                 converted_opaque.size(), partitioned,
+                                 &opaque_ranges, &cutout_ranges, error)) {
+        return false;
+    }
     if (!renderer->upload_section(key,
-                                  converted_solid.data(), converted_solid.size(),
+                                  converted_opaque.data(), converted_opaque.size(),
+                                  converted_cutout.data(), converted_cutout.size(),
                                   converted_translucent.data(), converted_translucent.size(),
-                                  first_count_pairs, range_count, true)) {
+                                  opaque_ranges.data(), opaque_ranges.size() / 2,
+                                  cutout_ranges.data(), cutout_ranges.size() / 2,
+                                  partitioned, true)) {
         set_error(error, renderer->last_error());
         return false;
     }

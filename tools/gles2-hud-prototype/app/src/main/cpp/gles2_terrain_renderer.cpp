@@ -70,6 +70,7 @@ public:
         scissor_enabled_ = glIsEnabled(GL_SCISSOR_TEST);
         stencil_enabled_ = glIsEnabled(GL_STENCIL_TEST);
         glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_);
+        glGetIntegerv(GL_FRONT_FACE, &front_face_);
         glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &polygon_offset_factor_);
         glGetFloatv(GL_POLYGON_OFFSET_UNITS, &polygon_offset_units_);
         cull_enabled_ = glIsEnabled(GL_CULL_FACE);
@@ -104,6 +105,7 @@ public:
         restore_capability(GL_SCISSOR_TEST, scissor_enabled_);
         restore_capability(GL_STENCIL_TEST, stencil_enabled_);
         glCullFace(static_cast<GLenum>(cull_mode_));
+        glFrontFace(static_cast<GLenum>(front_face_));
         glPolygonOffset(polygon_offset_factor_, polygon_offset_units_);
         restore_capability(GL_CULL_FACE, cull_enabled_);
         restore_capability(GL_POLYGON_OFFSET_FILL, polygon_offset_enabled_);
@@ -130,6 +132,7 @@ private:
     GLint array_buffer_ = 0;
     GLint depth_func_ = GL_LEQUAL;
     GLint cull_mode_ = GL_BACK;
+    GLint front_face_ = GL_CCW;
     GLfloat polygon_offset_factor_ = 0.0f;
     GLfloat polygon_offset_units_ = 0.0f;
     GLint blend_equation_rgb_ = GL_FUNC_ADD;
@@ -826,9 +829,19 @@ bool Gles2TerrainRenderer::create_programs() {
         return prepared;
     };
     const std::string solid_fragment = prepare_fragment(kSolidFragmentShader);
+    std::string opaque_fragment = solid_fragment;
+    const std::string cutout_test = "if (texel.a < 0.5 && v_opaque.x < 0.5) discard;";
+    const std::size_t cutout_test_at = opaque_fragment.find(cutout_test);
+    if (cutout_test_at == std::string::npos) {
+        std::snprintf(error_, sizeof(error_), "Could not derive the no-discard opaque terrain shader");
+        return false;
+    }
+    opaque_fragment.erase(cutout_test_at, cutout_test.size());
     const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
     const std::string water_mask_fragment = prepare_fragment(kWaterMaskFragmentShader);
     const std::string entity_shadow_fragment = prepare_fragment(kEntityShadowFragmentShader);
+    opaque_program_ = link_program(opaque_fragment.c_str(), error_, sizeof(error_));
+    if (!opaque_program_) return false;
     solid_program_ = link_program(solid_fragment.c_str(), error_, sizeof(error_));
     if (!solid_program_) return false;
     translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
@@ -837,6 +850,7 @@ bool Gles2TerrainRenderer::create_programs() {
     if (!water_mask_program_) return false;
     entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));
     if (!entity_shadow_program_) return false;
+    if (!cache_uniforms(opaque_program_, &opaque_uniforms_)) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
     if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
     if (!cache_uniforms(water_mask_program_, &water_mask_uniforms_)) return false;
@@ -1299,64 +1313,81 @@ bool Gles2TerrainRenderer::upload_translucent(const Gles2TerrainVertex* vertices
 }
 
 bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
-                                          const Gles2TerrainVertex* solid,
-                                          std::size_t solid_count,
+                                          const Gles2TerrainVertex* opaque,
+                                          std::size_t opaque_count,
+                                          const Gles2TerrainVertex* cutout,
+                                          std::size_t cutout_count,
                                           const Gles2TerrainVertex* translucent,
                                           std::size_t translucent_count,
-                                          const std::uint32_t* first_count_pairs,
-                                          std::size_t range_count,
+                                          const std::uint32_t* opaque_first_count_pairs,
+                                          std::size_t opaque_range_count,
+                                          const std::uint32_t* cutout_first_count_pairs,
+                                          std::size_t cutout_range_count,
+                                          bool partitioned,
                                           bool use_solid_ranges) {
     if (!check_owner_thread("upload_section")) return false;
-    if (!key || (range_count != 0 && !first_count_pairs) ||
-        (!use_solid_ranges && range_count != 0)) {
-        std::snprintf(error_, sizeof(error_), "Section key and optional solid range data are required");
+    if (!key || (opaque_range_count != 0 && !opaque_first_count_pairs) ||
+        (cutout_range_count != 0 && !cutout_first_count_pairs) ||
+        (!use_solid_ranges && (opaque_range_count != 0 || cutout_range_count != 0)) ||
+        (!partitioned && cutout_count != 0)) {
+        std::snprintf(error_, sizeof(error_), "Section key and valid opaque/cutout batch data are required");
         return false;
     }
-    if (((solid_count != 0) && !solid) || ((translucent_count != 0) && !translucent) ||
-        solid_count % 3 != 0 || translucent_count % 3 != 0) {
+    if (((opaque_count != 0) && !opaque) || ((cutout_count != 0) && !cutout) ||
+        ((translucent_count != 0) && !translucent) ||
+        opaque_count % 3 != 0 || cutout_count % 3 != 0 || translucent_count % 3 != 0) {
         std::snprintf(error_, sizeof(error_), "Section mesh data must contain complete triangles");
         return false;
     }
-    if (!terrain_vertices_are_finite(solid, solid_count) ||
+    if (!terrain_vertices_are_finite(opaque, opaque_count) ||
+        !terrain_vertices_are_finite(cutout, cutout_count) ||
         !terrain_vertices_are_finite(translucent, translucent_count)) {
         std::snprintf(error_, sizeof(error_), "Section mesh contains non-finite vertex attributes");
         return false;
     }
-    std::vector<std::pair<GLint, GLsizei>> solid_ranges;
-    if (use_solid_ranges) {
-        if (range_count > std::numeric_limits<std::size_t>::max() / 2 ||
-            solid_count % 3 != 0 || range_count > solid_count / 3) {
-            std::snprintf(error_, sizeof(error_), "Solid side range count exceeds the incoming triangle list or packed-index limit");
+    const auto parse_ranges = [this](const std::uint32_t* pairs, std::size_t count,
+                                     std::size_t vertex_count,
+                                     std::vector<std::pair<GLint, GLsizei>>* output,
+                                     const char* label) {
+        if (!output || (count != 0 && !pairs) || count > vertex_count / 6) {
+            std::snprintf(error_, sizeof(error_), "%s side range count exceeds its triangle batch", label);
             return false;
         }
         try {
-            solid_ranges.reserve(range_count);
+            output->reserve(count);
         } catch (const std::bad_alloc&) {
-            std::snprintf(error_, sizeof(error_), "Not enough memory to allocate solid side ranges");
+            std::snprintf(error_, sizeof(error_), "Not enough memory to allocate %s side ranges", label);
             return false;
         } catch (const std::length_error&) {
-            std::snprintf(error_, sizeof(error_), "Solid side range count exceeds the vector allocation limit");
+            std::snprintf(error_, sizeof(error_), "%s side range count exceeds the vector allocation limit", label);
             return false;
         }
         std::uint64_t previous_end = 0;
-        for (std::size_t i = 0; i < range_count; ++i) {
-            const std::uint64_t first = first_count_pairs[i * 2];
-            const std::uint64_t count = first_count_pairs[i * 2 + 1];
-            const std::uint64_t end = first + count;
-            if (count == 0 || first % 3 != 0 || count % 3 != 0 ||
-                end > static_cast<std::uint64_t>(solid_count) || end < first ||
-                (i != 0 && first < previous_end) ||
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::uint64_t first = pairs[i * 2];
+            const std::uint64_t length = pairs[i * 2 + 1];
+            const std::uint64_t end = first + length;
+            if (length == 0 || first % 6 != 0 || length % 6 != 0 ||
+                end > vertex_count || end < first || (i != 0 && first < previous_end) ||
                 first > static_cast<std::uint64_t>(std::numeric_limits<GLint>::max()) ||
-                count > static_cast<std::uint64_t>(std::numeric_limits<GLsizei>::max())) {
-                std::snprintf(error_, sizeof(error_), "Incoming solid side range %zu is invalid or overlaps", i);
+                length > static_cast<std::uint64_t>(std::numeric_limits<GLsizei>::max())) {
+                std::snprintf(error_, sizeof(error_), "Incoming %s side range %zu is invalid or overlaps", label, i);
                 return false;
             }
-            solid_ranges.emplace_back(static_cast<GLint>(first), static_cast<GLsizei>(count));
+            output->emplace_back(static_cast<GLint>(first), static_cast<GLsizei>(length));
             previous_end = end;
         }
+        return true;
+    };
+    std::vector<std::pair<GLint, GLsizei>> opaque_ranges;
+    std::vector<std::pair<GLint, GLsizei>> cutout_ranges;
+    if (use_solid_ranges &&
+        (!parse_ranges(opaque_first_count_pairs, opaque_range_count, opaque_count, &opaque_ranges, "opaque") ||
+         !parse_ranges(cutout_first_count_pairs, cutout_range_count, cutout_count, &cutout_ranges, "cutout"))) {
+        return false;
     }
     const std::array<std::int32_t, 3> section_key{{key[0], key[1], key[2]}};
-    if (solid_count == 0 && translucent_count == 0) {
+    if (opaque_count == 0 && cutout_count == 0 && translucent_count == 0) {
         remove_section(key);
         error_[0] = '\0';
         return true;
@@ -1369,19 +1400,22 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
                       kMaximumResidentSections);
         return false;
     }
-    const std::size_t vertex_size = sizeof(Gles2TerrainVertex);
-    if (solid_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
+    constexpr std::size_t vertex_size = sizeof(Gles2TerrainVertex);
+    if (opaque_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
+        cutout_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
         translucent_count > std::numeric_limits<std::size_t>::max() / vertex_size) {
         std::snprintf(error_, sizeof(error_), "Section VBO byte count overflow");
         return false;
     }
-    const std::size_t solid_bytes = solid_count * vertex_size;
+    const std::size_t opaque_bytes = opaque_count * vertex_size;
+    const std::size_t cutout_bytes = cutout_count * vertex_size;
     const std::size_t translucent_bytes = translucent_count * vertex_size;
-    if (translucent_bytes > std::numeric_limits<std::size_t>::max() - solid_bytes) {
+    if (cutout_bytes > std::numeric_limits<std::size_t>::max() - opaque_bytes ||
+        translucent_bytes > std::numeric_limits<std::size_t>::max() - opaque_bytes - cutout_bytes) {
         std::snprintf(error_, sizeof(error_), "Combined section VBO byte count overflow");
         return false;
     }
-    const std::size_t replacement_bytes = solid_bytes + translucent_bytes;
+    const std::size_t replacement_bytes = opaque_bytes + cutout_bytes + translucent_bytes;
     if (!terrain_vbo_replacement_peak_within_budget(resident_bytes_, replacement_bytes)) {
         std::snprintf(error_, sizeof(error_),
                       "GLES2 section VBO replacement peak exceeds the 48 MiB old+new budget: used %zu, new %zu",
@@ -1420,22 +1454,27 @@ bool Gles2TerrainRenderer::upload_section(const std::int32_t key[3],
     replacement.byte_size = replacement_bytes;
     replacement.uploaded_at = Gles2LodFade::Clock::now();
     replacement.center_y = gles2_terrain_mesh_center_y(
-        solid, solid_count, translucent, translucent_count, 8.0f);
+        opaque, opaque_count, cutout, cutout_count, translucent, translucent_count, 8.0f);
     replacement.bounds = gles2_terrain_mesh_bounds(
-        solid, solid_count, translucent, translucent_count);
+        opaque, opaque_count, cutout, cutout_count, translucent, translucent_count);
+    replacement.partitioned_solid = partitioned;
     replacement.has_solid_ranges = use_solid_ranges;
-    replacement.solid_ranges = std::move(solid_ranges);
-    if (!upload_buffer(&replacement.solid_vbo, &replacement.solid_count, solid, solid_count) ||
+    replacement.opaque_ranges = std::move(opaque_ranges);
+    replacement.cutout_ranges = std::move(cutout_ranges);
+    if (!upload_buffer(&replacement.opaque_vbo, &replacement.opaque_count, opaque, opaque_count) ||
+        !upload_buffer(&replacement.cutout_vbo, &replacement.cutout_count, cutout, cutout_count) ||
         !upload_buffer(&replacement.translucent_vbo, &replacement.translucent_count,
                        translucent, translucent_count)) {
-        if (replacement.solid_vbo) glDeleteBuffers(1, &replacement.solid_vbo);
+        if (replacement.opaque_vbo) glDeleteBuffers(1, &replacement.opaque_vbo);
+        if (replacement.cutout_vbo) glDeleteBuffers(1, &replacement.cutout_vbo);
         if (replacement.translucent_vbo) glDeleteBuffers(1, &replacement.translucent_vbo);
         if (insertion != sections_.end()) sections_.erase(insertion);
         return false;
     }
 
     if (existing != sections_.end()) {
-        if (existing->second.solid_vbo) glDeleteBuffers(1, &existing->second.solid_vbo);
+        if (existing->second.opaque_vbo) glDeleteBuffers(1, &existing->second.opaque_vbo);
+        if (existing->second.cutout_vbo) glDeleteBuffers(1, &existing->second.cutout_vbo);
         if (existing->second.translucent_vbo) glDeleteBuffers(1, &existing->second.translucent_vbo);
         existing->second = std::move(replacement);
     } else {
@@ -1460,8 +1499,9 @@ bool Gles2TerrainRenderer::set_section_solid_ranges(
         std::snprintf(error_, sizeof(error_), "Cannot set solid ranges for a nonresident section");
         return false;
     }
-    if (range_count > std::numeric_limits<std::size_t>::max() / 2 ||
-        range_count > static_cast<std::size_t>(it->second.solid_count) / 3) {
+    if (it->second.cutout_count != 0 ||
+        range_count > std::numeric_limits<std::size_t>::max() / 2 ||
+        range_count > static_cast<std::size_t>(it->second.opaque_count) / 6) {
         std::snprintf(error_, sizeof(error_), "Solid side range count exceeds the resident triangle list or packed-index limit");
         return false;
     }
@@ -1480,8 +1520,8 @@ bool Gles2TerrainRenderer::set_section_solid_ranges(
         const std::uint64_t first = first_count_pairs[i * 2];
         const std::uint64_t count = first_count_pairs[i * 2 + 1];
         const std::uint64_t end = first + count;
-        if (count == 0 || first % 3 != 0 || count % 3 != 0 ||
-            end > static_cast<std::uint64_t>(it->second.solid_count) ||
+        if (count == 0 || first % 6 != 0 || count % 6 != 0 ||
+            end > static_cast<std::uint64_t>(it->second.opaque_count) ||
             end < first || (i != 0 && first < previous_end) ||
             first > static_cast<std::uint64_t>(std::numeric_limits<GLint>::max()) ||
             count > static_cast<std::uint64_t>(std::numeric_limits<GLsizei>::max())) {
@@ -1491,7 +1531,8 @@ bool Gles2TerrainRenderer::set_section_solid_ranges(
         ranges.emplace_back(static_cast<GLint>(first), static_cast<GLsizei>(count));
         previous_end = end;
     }
-    it->second.solid_ranges = std::move(ranges);
+    it->second.opaque_ranges = std::move(ranges);
+    it->second.cutout_ranges.clear();
     it->second.has_solid_ranges = true;
     error_[0] = '\0';
     return true;
@@ -1499,8 +1540,10 @@ bool Gles2TerrainRenderer::set_section_solid_ranges(
 
 
 bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
-                                      const Gles2TerrainVertex* solid,
-                                      std::size_t solid_count,
+                                      const Gles2TerrainVertex* opaque,
+                                      std::size_t opaque_count,
+                                      const Gles2TerrainVertex* cutout,
+                                      std::size_t cutout_count,
                                       const Gles2TerrainVertex* translucent,
                                       std::size_t translucent_count) {
     if (!check_owner_thread("upload_lod")) return false;
@@ -1508,18 +1551,20 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
         std::snprintf(error_, sizeof(error_), "LOD key requires x/z coordinates and a level from 0 to 22");
         return false;
     }
-    if ((solid_count && !solid) || (translucent_count && !translucent) ||
-        solid_count % 3 != 0 || translucent_count % 3 != 0) {
+    if ((opaque_count && !opaque) || (cutout_count && !cutout) ||
+        (translucent_count && !translucent) ||
+        opaque_count % 3 != 0 || cutout_count % 3 != 0 || translucent_count % 3 != 0) {
         std::snprintf(error_, sizeof(error_), "LOD mesh data must contain complete triangles");
         return false;
     }
-    if (!terrain_vertices_are_finite(solid, solid_count) ||
+    if (!terrain_vertices_are_finite(opaque, opaque_count) ||
+        !terrain_vertices_are_finite(cutout, cutout_count) ||
         !terrain_vertices_are_finite(translucent, translucent_count)) {
         std::snprintf(error_, sizeof(error_), "LOD mesh contains non-finite vertex attributes");
         return false;
     }
     const std::array<std::int32_t, 3> lod_key{{key[0], key[1], key[2]}};
-    if (solid_count == 0 && translucent_count == 0) {
+    if (opaque_count == 0 && cutout_count == 0 && translucent_count == 0) {
         remove_lod(key);
         error_[0] = '\0';
         return true;
@@ -1533,18 +1578,21 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
         return false;
     }
     constexpr std::size_t vertex_size = sizeof(Gles2TerrainVertex);
-    if (solid_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
+    if (opaque_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
+        cutout_count > std::numeric_limits<std::size_t>::max() / vertex_size ||
         translucent_count > std::numeric_limits<std::size_t>::max() / vertex_size) {
         std::snprintf(error_, sizeof(error_), "LOD VBO byte count overflow");
         return false;
     }
-    const std::size_t solid_bytes = solid_count * vertex_size;
+    const std::size_t opaque_bytes = opaque_count * vertex_size;
+    const std::size_t cutout_bytes = cutout_count * vertex_size;
     const std::size_t translucent_bytes = translucent_count * vertex_size;
-    if (translucent_bytes > std::numeric_limits<std::size_t>::max() - solid_bytes) {
+    if (cutout_bytes > std::numeric_limits<std::size_t>::max() - opaque_bytes ||
+        translucent_bytes > std::numeric_limits<std::size_t>::max() - opaque_bytes - cutout_bytes) {
         std::snprintf(error_, sizeof(error_), "Combined LOD VBO byte count overflow");
         return false;
     }
-    const std::size_t replacement_bytes = solid_bytes + translucent_bytes;
+    const std::size_t replacement_bytes = opaque_bytes + cutout_bytes + translucent_bytes;
     if (!terrain_vbo_replacement_peak_within_budget(resident_bytes_, replacement_bytes)) {
         std::snprintf(error_, sizeof(error_),
                       "GLES2 LOD VBO replacement peak exceeds the 48 MiB old+new budget: used %zu, new %zu",
@@ -1580,20 +1628,24 @@ bool Gles2TerrainRenderer::upload_lod(const std::int32_t key[3],
     SectionBuffers replacement;
     replacement.byte_size = replacement_bytes;
     replacement.center_y = gles2_terrain_mesh_center_y(
-        solid, solid_count, translucent, translucent_count, 8.0f);
+        opaque, opaque_count, cutout, cutout_count, translucent, translucent_count, 8.0f);
     replacement.bounds = gles2_terrain_mesh_bounds(
-        solid, solid_count, translucent, translucent_count);
+        opaque, opaque_count, cutout, cutout_count, translucent, translucent_count);
+    replacement.partitioned_solid = cutout_count != 0;
     replacement.lod_shown_at = Gles2LodFade::Clock::now();
-    if (!upload_buffer(&replacement.solid_vbo, &replacement.solid_count, solid, solid_count) ||
+    if (!upload_buffer(&replacement.opaque_vbo, &replacement.opaque_count, opaque, opaque_count) ||
+        !upload_buffer(&replacement.cutout_vbo, &replacement.cutout_count, cutout, cutout_count) ||
         !upload_buffer(&replacement.translucent_vbo, &replacement.translucent_count,
                        translucent, translucent_count)) {
-        if (replacement.solid_vbo) glDeleteBuffers(1, &replacement.solid_vbo);
+        if (replacement.opaque_vbo) glDeleteBuffers(1, &replacement.opaque_vbo);
+        if (replacement.cutout_vbo) glDeleteBuffers(1, &replacement.cutout_vbo);
         if (replacement.translucent_vbo) glDeleteBuffers(1, &replacement.translucent_vbo);
         if (insertion != lods_.end()) lods_.erase(insertion);
         return false;
     }
     if (existing != lods_.end()) {
-        if (existing->second.solid_vbo) glDeleteBuffers(1, &existing->second.solid_vbo);
+        if (existing->second.opaque_vbo) glDeleteBuffers(1, &existing->second.opaque_vbo);
+        if (existing->second.cutout_vbo) glDeleteBuffers(1, &existing->second.cutout_vbo);
         if (existing->second.translucent_vbo) glDeleteBuffers(1, &existing->second.translucent_vbo);
         existing->second = std::move(replacement);
     } else {
@@ -1616,7 +1668,8 @@ void Gles2TerrainRenderer::remove_lod(const std::int32_t key[3]) {
 void Gles2TerrainRenderer::clear_lods() {
     if (!check_owner_thread("clear_lods")) return;
     for (auto& entry : lods_) {
-        if (entry.second.solid_vbo) glDeleteBuffers(1, &entry.second.solid_vbo);
+        if (entry.second.opaque_vbo) glDeleteBuffers(1, &entry.second.opaque_vbo);
+        if (entry.second.cutout_vbo) glDeleteBuffers(1, &entry.second.cutout_vbo);
         if (entry.second.translucent_vbo) glDeleteBuffers(1, &entry.second.translucent_vbo);
     }
     for (const auto& entry : lods_) resident_bytes_ -= entry.second.byte_size;
@@ -1629,7 +1682,8 @@ void Gles2TerrainRenderer::remove_section(const std::int32_t key[3]) {
     const std::array<std::int32_t, 3> section_key{{key[0], key[1], key[2]}};
     const auto it = sections_.find(section_key);
     if (it == sections_.end()) return;
-    if (it->second.solid_vbo) glDeleteBuffers(1, &it->second.solid_vbo);
+    if (it->second.opaque_vbo) glDeleteBuffers(1, &it->second.opaque_vbo);
+    if (it->second.cutout_vbo) glDeleteBuffers(1, &it->second.cutout_vbo);
     if (it->second.translucent_vbo) glDeleteBuffers(1, &it->second.translucent_vbo);
     resident_bytes_ -= it->second.byte_size;
     sections_.erase(it);
@@ -1678,7 +1732,8 @@ void Gles2TerrainRenderer::remove_column(std::int32_t section_x, std::int32_t se
     if (!check_owner_thread("remove_column")) return;
     for (auto it = sections_.begin(); it != sections_.end();) {
         if (it->first[0] == section_x && it->first[2] == section_z) {
-            if (it->second.solid_vbo) glDeleteBuffers(1, &it->second.solid_vbo);
+            if (it->second.opaque_vbo) glDeleteBuffers(1, &it->second.opaque_vbo);
+            if (it->second.cutout_vbo) glDeleteBuffers(1, &it->second.cutout_vbo);
             if (it->second.translucent_vbo) glDeleteBuffers(1, &it->second.translucent_vbo);
             resident_bytes_ -= it->second.byte_size;
             it = sections_.erase(it);
@@ -1692,7 +1747,8 @@ void Gles2TerrainRenderer::clear_sections() {
     if (!check_owner_thread("clear_sections")) return;
     lod_cutout_.clear();
     for (auto& entry : sections_) {
-        if (entry.second.solid_vbo) glDeleteBuffers(1, &entry.second.solid_vbo);
+        if (entry.second.opaque_vbo) glDeleteBuffers(1, &entry.second.opaque_vbo);
+        if (entry.second.cutout_vbo) glDeleteBuffers(1, &entry.second.cutout_vbo);
         if (entry.second.translucent_vbo) glDeleteBuffers(1, &entry.second.translucent_vbo);
     }
     sections_.clear();
@@ -1709,7 +1765,7 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     for (int stale_error = 0; stale_error < 16; ++stale_error) {
         if (glGetError() == GL_NO_ERROR) break;
     }
-    if (!solid_program_ || !translucent_program_ || !mvp || !camera_position ||
+    if (!opaque_program_ || !solid_program_ || !translucent_program_ || !mvp || !camera_position ||
         !fog_color || !fog_range) {
         std::snprintf(error_, sizeof(error_), "Terrain renderer or draw parameters are not initialized");
         return;
@@ -1732,7 +1788,8 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     for (auto it = lods_.begin(); it != lods_.end();) {
         if (it->second.lod_dying &&
             Gles2LodFade::progress(it->second.lod_dying_at, lod_now) >= Gles2LodFade::kSteps) {
-            if (it->second.solid_vbo) glDeleteBuffers(1, &it->second.solid_vbo);
+            if (it->second.opaque_vbo) glDeleteBuffers(1, &it->second.opaque_vbo);
+            if (it->second.cutout_vbo) glDeleteBuffers(1, &it->second.cutout_vbo);
             if (it->second.translucent_vbo) glDeleteBuffers(1, &it->second.translucent_vbo);
             resident_bytes_ -= it->second.byte_size;
             it = lods_.erase(it);
@@ -1844,7 +1901,9 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     // active on the same EGL context; terrain must not inherit it.
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthRangef(0.0f, 1.0f);
@@ -1855,19 +1914,63 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     glDisable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     if (draw_solid) {
-        for (const auto& section : visible) {
+        const auto draw_batch = [&](const VisibleSection& section, GLuint program,
+                                    const UniformLocations& uniforms, GLuint vbo,
+                                    GLsizei vertex_count,
+                                    const std::vector<std::pair<GLint, GLsizei>>& ranges) {
             if (section.buffers->has_solid_ranges) {
-                for (const auto& range : section.buffers->solid_ranges) {
-                    draw_section_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                                       range.first, range.second, mvp, section.origin,
-                                       relative_camera, fog_color, fog_range,
+                for (const auto& range : ranges) {
+                    draw_section_range(program, uniforms, vbo, range.first, range.second,
+                                       mvp, section.origin, relative_camera, fog_color, fog_range,
                                        section.fade_code, section.fade_level, section.visibility);
                 }
             } else {
-                draw_section_range(solid_program_, solid_uniforms_, section.buffers->solid_vbo,
-                                   0, section.buffers->solid_count, mvp, section.origin,
-                                   relative_camera, fog_color, fog_range,
+                draw_section_range(program, uniforms, vbo, 0, vertex_count,
+                                   mvp, section.origin, relative_camera, fog_color, fog_range,
                                    section.fade_code, section.fade_level, section.visibility);
+            }
+        };
+        const bool has_visible_lods = std::any_of(
+            visible.begin(), visible.end(), [](const VisibleSection& section) { return section.is_lod; });
+        if (has_visible_lods) {
+            // WGPU disables the split material path while LOD instances are
+            // visible. Keep section ordering (coarse LOD, then near sections)
+            // and submit each section's grouped solid parts together.
+            for (const auto& section : visible) {
+                const auto& buffers = *section.buffers;
+                if (buffers.partitioned_solid) {
+                    draw_batch(section, opaque_program_, opaque_uniforms_, buffers.opaque_vbo,
+                               buffers.opaque_count, buffers.opaque_ranges);
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo,
+                               buffers.cutout_count, buffers.cutout_ranges);
+                } else {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.opaque_vbo,
+                               buffers.opaque_count, buffers.opaque_ranges);
+                }
+            }
+        } else {
+            // Match gfx.rs Part order: all safe opaque ranges, all safe cutout
+            // ranges, then Part::All legacy meshes that cannot be reordered.
+            for (const auto& section : visible) {
+                const auto& buffers = *section.buffers;
+                if (buffers.partitioned_solid) {
+                    draw_batch(section, opaque_program_, opaque_uniforms_, buffers.opaque_vbo,
+                               buffers.opaque_count, buffers.opaque_ranges);
+                }
+            }
+            for (const auto& section : visible) {
+                const auto& buffers = *section.buffers;
+                if (buffers.partitioned_solid) {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo,
+                               buffers.cutout_count, buffers.cutout_ranges);
+                }
+            }
+            for (const auto& section : visible) {
+                const auto& buffers = *section.buffers;
+                if (!buffers.partitioned_solid) {
+                    draw_batch(section, solid_program_, solid_uniforms_, buffers.opaque_vbo,
+                               buffers.opaque_count, buffers.opaque_ranges);
+                }
             }
         }
     }
@@ -1881,8 +1984,10 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
                       return a.key < b.key;
                   });
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                            GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        // Horizon's pinned translucent pipeline retains depth writes.
+        glDepthMask(GL_TRUE);
         for (const auto& section : visible) {
             draw_section_range(translucent_program_, translucent_uniforms_,
                                section.buffers->translucent_vbo, 0,
@@ -2426,10 +2531,12 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     crumbling_stage_count_ = 0;
     std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
     std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
+    opaque_program_ = 0;
     solid_program_ = 0;
     translucent_program_ = 0;
     water_mask_program_ = 0;
     entity_shadow_program_ = 0;
+    opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
@@ -2459,6 +2566,7 @@ void Gles2TerrainRenderer::release() {
     if (lightmap_texture_) glDeleteTextures(1, &lightmap_texture_);
     if (crumbling_framebuffer_) glDeleteFramebuffers(1, &crumbling_framebuffer_);
     if (crumbling_stage_texture_) glDeleteTextures(1, &crumbling_stage_texture_);
+    if (opaque_program_) glDeleteProgram(opaque_program_);
     if (solid_program_) glDeleteProgram(solid_program_);
     if (translucent_program_) glDeleteProgram(translucent_program_);
     if (water_mask_program_) glDeleteProgram(water_mask_program_);
@@ -2481,7 +2589,8 @@ void Gles2TerrainRenderer::release() {
     crumbling_stage_count_ = 0;
     std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
     std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
-    solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
+    opaque_program_ = solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
+    opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};

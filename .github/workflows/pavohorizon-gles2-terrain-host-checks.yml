@@ -1,0 +1,73 @@
+name: PavoHorizon GLES2 terrain partition host checks
+
+on:
+  push:
+    branches:
+      - port/android-5-low-end
+    paths:
+      - "patches/horizon-078/gles2-terrain-adapter.py"
+      - "patches/horizon-078/gles2-native-build.py"
+      - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
+      - "tools/check_gles2_terrain_renderer.py"
+      - "tools/test_gles2_terrain_adapter_patcher.py"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_mesh_bounds.h"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_partition.h"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp"
+      - "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavo-horizon-gles2-terrain-host-checks
+  cancel-in-progress: false
+
+jobs:
+  terrain-host:
+    name: Test GLES2 terrain partition without Android builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check native terrain renderer and shader contracts
+        run: |
+          python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
+          python3 tools/check_gles2_terrain_shaders.py
+          python3 tools/test_gles2_terrain_adapter_patcher.py
+          python3 -m py_compile patches/horizon-078/gles2-terrain-adapter.py patches/horizon-078/gles2-native-build.py tools/check_gles2_terrain_renderer.py tools/test_gles2_terrain_adapter_patcher.py
+
+      - name: Compile the native GLES2 terrain sources for the host
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libegl1-mesa-dev libgles2-mesa-dev libasound2-dev libudev-dev pkg-config
+          g++ -std=c++17 -Wall -Wextra -Werror \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            -c tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
+            -o "$RUNNER_TEMP/gles2_terrain_renderer.o"
+          g++ -std=c++17 -Wall -Wextra -Werror \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            -c tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp \
+            -o "$RUNNER_TEMP/horizon_terrain_adapter.o"
+
+      - name: Install and test the Horizon CPU terrain adapter
+        working-directory: upstream/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/gles2-terrain-adapter.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          cargo test -p horizon-client-render gles2_terrain::tests
+
+      - name: Test native opaque/cutout partition and range remapping
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp \
+            -o "$RUNNER_TEMP/gles2_terrain_partition_test"
+          "$RUNNER_TEMP/gles2_terrain_partition_test"

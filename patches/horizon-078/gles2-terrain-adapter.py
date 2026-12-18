@@ -12,9 +12,9 @@ adapter = root / "crates/horizon-client-render/src/gles2_terrain.rs"
 module = "pub mod gles2_terrain;\n"
 source = lib.read_text(encoding="utf-8")
 if source.count(module) == 0:
-    anchor = "pub mod gles2_hud;\n"
+    anchor = "pub mod hud;\n"
     if source.count(anchor) != 1:
-        raise SystemExit("Could not uniquely locate gles2_hud module declaration")
+        raise SystemExit("Could not uniquely locate horizon-client-render HUD module declaration")
     lib.write_text(source.replace(anchor, anchor + module), encoding="utf-8")
 elif source.count(module) != 1:
     raise SystemExit("Unexpected duplicate gles2_terrain module declaration")
@@ -25,7 +25,7 @@ adapter_source = r'''//! CPU conversion of Horizon section meshes to a GLES2 ver
 //! texture arrays; a GLES2 renderer can sample a 2D atlas using atlas_origin/scale
 //! and Horizon's exact tile_uv formula in its GLSL ES 1.00 fragment shader
 //! (uv - max(ceil(uv) - 1, 0)).
-use crate::mesher::{SectionMesh, Sides, TerrainVertex};
+use crate::mesher::{Part, SectionMesh, Sides, TerrainVertex};
 use crate::sprites::{FrameBlend, SpriteAnimation};
 use std::collections::{HashMap, VecDeque};
 
@@ -433,12 +433,40 @@ pub fn convert_vertex(vertex: &TerrainVertex, atlas: &AtlasGrid) -> Result<Gles2
 
 #[derive(Default)]
 pub struct Gles2TerrainMesh {
+    /// Separate WGPU-equivalent depth-writing opaque batch when the source
+    /// side metadata proves that opaque/cutout reordering is safe.
+    pub opaque: Vec<Gles2TerrainVertex>,
+    /// Alpha-tested solid batch, submitted immediately after `opaque`.
+    pub cutout: Vec<Gles2TerrainVertex>,
+    /// Original ordered solid geometry when the source cannot be partitioned.
     pub solid: Vec<Gles2TerrainVertex>,
-    /// Horizon's solid face buckets, retained in quad units. Convert each
-    /// (first, count) returned by Sides::visible() to triangle vertices by
-    /// multiplying both values by six before drawing this expanded buffer.
+    pub partitioned: bool,
+    /// Horizon's face buckets, retained in quad units. Partitioned meshes emit
+    /// opaque ranges first, then cutout ranges, matching the WGPU draw phases.
     pub sides: Sides,
     pub translucent: Vec<Gles2TerrainVertex>,
+}
+
+/// `Sides::can_partition` means opaque/cutout semantics are safe to separate,
+/// while `grouped` controls whether the vertex array is already opaque-first.
+/// The native upload path needs both properties because it stores two VBOs.
+fn solid_parts_are_grouped(sides: &Sides) -> bool {
+    if !sides.can_partition() {
+        return false;
+    }
+    let mut opaque_end = 0u32;
+    let mut cutout_start = sides.quads();
+    let mut has_opaque = false;
+    let mut has_cutout = false;
+    sides.every(Part::Opaque, |first, count| {
+        has_opaque = true;
+        opaque_end = opaque_end.max(first.saturating_add(count));
+    });
+    sides.every(Part::Cutout, |first, _| {
+        has_cutout = true;
+        cutout_start = cutout_start.min(first);
+    });
+    !has_opaque || !has_cutout || opaque_end <= cutout_start
 }
 
 /// Horizon's mesher emits four vertices per quad; GLES2 renderer draws GL_TRIANGLES.
@@ -478,20 +506,56 @@ pub fn convert_mesh_with_uv_step(
     let translucent_capacity = (mesh.translucent.len() / 4)
         .checked_mul(6)
         .ok_or("expanded Horizon translucent vertex count overflow")?;
-    let mut converted = Gles2TerrainMesh {
-        solid: Vec::new(),
-        sides: if mesh.sides.quads() == (mesh.solid.len() / 4) as u32 {
-            mesh.sides
+    let sides = if mesh.sides.quads() == (mesh.solid.len() / 4) as u32 {
+        mesh.sides
+    } else {
+        Sides::unsorted((mesh.solid.len() / 4) as u32)
+    };
+    let mut opaque_quads = 0usize;
+    let mut seen_cutout = false;
+    let mut source_partitionable = solid_parts_are_grouped(&sides);
+    for quad in mesh.solid.chunks_exact(4) {
+        let opaque = quad[0].layer & OPAQUE_LAYER_BIT != 0;
+        if quad.iter().any(|vertex| (vertex.layer & OPAQUE_LAYER_BIT != 0) != opaque) {
+            return Err("Horizon solid quad has inconsistent opaque-layer markers");
+        }
+        if opaque {
+            if seen_cutout {
+                source_partitionable = false;
+            } else {
+                opaque_quads += 1;
+            }
         } else {
-            Sides::unsorted((mesh.solid.len() / 4) as u32)
-        },
+            seen_cutout = true;
+        }
+    }
+    let partitioned = source_partitionable;
+    let mut converted = Gles2TerrainMesh {
+        opaque: Vec::new(),
+        cutout: Vec::new(),
+        solid: Vec::new(),
+        partitioned,
+        sides,
         translucent: Vec::new(),
     };
-    converted.solid.try_reserve_exact(solid_capacity)
-        .map_err(|_| "not enough memory to allocate converted Horizon solid terrain")?;
+    if partitioned {
+        let opaque_capacity = opaque_quads.checked_mul(6)
+            .ok_or("expanded Horizon opaque vertex count overflow")?;
+        let cutout_capacity = (mesh.solid.len() / 4 - opaque_quads).checked_mul(6)
+            .ok_or("expanded Horizon cutout vertex count overflow")?;
+        converted.opaque.try_reserve_exact(opaque_capacity)
+            .map_err(|_| "not enough memory to allocate converted Horizon opaque terrain")?;
+        converted.cutout.try_reserve_exact(cutout_capacity)
+            .map_err(|_| "not enough memory to allocate converted Horizon cutout terrain")?;
+        append_triangle_list(&mesh.solid[..opaque_quads * 4], &mut converted.opaque, atlas, uv_step)?;
+        append_triangle_list(&mesh.solid[opaque_quads * 4..], &mut converted.cutout, atlas, uv_step)?;
+    } else {
+        converted.solid.try_reserve_exact(solid_capacity)
+            .map_err(|_| "not enough memory to allocate converted Horizon solid terrain")?;
+        append_triangle_list(&mesh.solid, &mut converted.solid, atlas, uv_step)?;
+    }
     converted.translucent.try_reserve_exact(translucent_capacity)
         .map_err(|_| "not enough memory to allocate converted Horizon translucent terrain")?;
-    append_triangle_list(&mesh.solid, &mut converted.solid, atlas, uv_step)?;
     append_triangle_list(&mesh.translucent, &mut converted.translucent, atlas, uv_step)?;
     Ok(converted)
 }
@@ -519,8 +583,10 @@ impl Gles2SectionPayload {
     /// Capacities are used rather than lengths so queue limits include spare Vec
     /// allocations retained by the payload on memory-constrained Android devices.
     pub fn byte_len(&self) -> Result<usize, &'static str> {
-        let vertices = self.geometry.solid.capacity()
-            .checked_add(self.geometry.translucent.capacity())
+        let vertices = self.geometry.opaque.capacity()
+            .checked_add(self.geometry.cutout.capacity())
+            .and_then(|count| count.checked_add(self.geometry.solid.capacity()))
+            .and_then(|count| count.checked_add(self.geometry.translucent.capacity()))
             .and_then(|count| count.checked_mul(std::mem::size_of::<Gles2TerrainVertex>()))
             .ok_or("terrain payload vertex byte count overflow")?;
         let block_entities = self.block_entities.capacity()
@@ -789,32 +855,46 @@ pub fn visible_solid_triangle_ranges(
     ranges.try_reserve(sides.quads() as usize)
         .map_err(|_| "not enough memory to allocate visible Horizon solid ranges")?;
     let mut overflow = false;
-    sides.visible(eye, |first_quad, quad_count| {
+    let mut append = |first_quad, quad_count| {
         match expand_solid_quad_range(first_quad, quad_count) {
             Ok(range) => ranges.push(range),
             Err(_) => overflow = true,
         }
-    });
+    };
+    if solid_parts_are_grouped(sides) {
+        sides.visible_part_from(eye, eye[1], Part::Opaque, &mut append);
+        sides.visible_part_from(eye, eye[1], Part::Cutout, &mut append);
+    } else {
+        sides.visible(eye, &mut append);
+    }
+    drop(append);
     if overflow {
         return Err("visible Horizon solid range exceeds GLES2 triangle-list limits");
     }
     Ok(ranges)
 }
 
-/// Pack visible triangle ranges as [first, count, first, count, ...] for the
-/// native GLES2 upload boundary. Values are in expanded GL_TRIANGLES vertices.
+/// Pack a two-word partition header followed by [first, count, ...] ranges for
+/// the native GLES2 upload boundary. Range values are expanded GL_TRIANGLES
+/// vertices; header flag 1 means the safe opaque-first/cutout-second layout.
 pub fn visible_solid_triangle_ranges_packed(
     sides: &Sides,
     eye: [f32; 3],
 ) -> Result<Vec<u32>, &'static str> {
     let capacity = (sides.quads() as usize)
         .checked_mul(2)
+        .and_then(|count| count.checked_add(2))
         .ok_or("visible Horizon solid range capacity overflow")?;
     let mut packed = Vec::new();
     packed.try_reserve_exact(capacity)
         .map_err(|_| "not enough memory to pack visible Horizon solid ranges")?;
+    // Header carried in the existing range payload: preserve the single-pass
+    // fallback when the pinned mesher's overlap proof forbids reordering.
+    packed.push(u32::MAX);
+    let partitioned = solid_parts_are_grouped(sides);
+    packed.push(u32::from(partitioned));
     let mut overflow = false;
-    sides.visible(eye, |first_quad, quad_count| {
+    let mut append = |first_quad, quad_count| {
         match expand_solid_quad_range(first_quad, quad_count) {
             Ok((first, count)) => {
                 packed.push(first);
@@ -822,7 +902,14 @@ pub fn visible_solid_triangle_ranges_packed(
             }
             Err(_) => overflow = true,
         }
-    });
+    };
+    if partitioned {
+        sides.visible_part_from(eye, eye[1], Part::Opaque, &mut append);
+        sides.visible_part_from(eye, eye[1], Part::Cutout, &mut append);
+    } else {
+        sides.visible(eye, &mut append);
+    }
+    drop(append);
     if overflow {
         return Err("visible Horizon solid range exceeds GLES2 triangle-list limits");
     }
@@ -966,7 +1053,63 @@ mod tests {
     #[test]
     fn packed_solid_ranges_match_native_triangle_vertex_units() {
         let packed = visible_solid_triangle_ranges_packed(&Sides::unsorted(3), [0.0; 3]).unwrap();
-        assert_eq!(packed, vec![0, 18]);
+        assert_eq!(packed, vec![u32::MAX, 0, 0, 18]);
+    }
+
+    struct ResetTerrainGrouping;
+    static TERRAIN_GROUPING_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    impl Drop for ResetTerrainGrouping {
+        fn drop(&mut self) {
+            crate::mesher::group_parts(false);
+        }
+    }
+
+    fn terrain_test_quad(x: f32, layer: u16) -> [TerrainVertex; 4] {
+        [
+            TerrainVertex::new([x, 0.0, 0.0], [0.0, 0.0], layer, u32::MAX, 0),
+            TerrainVertex::new([x + 1.0, 0.0, 0.0], [1.0, 0.0], layer, u32::MAX, 0),
+            TerrainVertex::new([x + 1.0, 1.0, 0.0], [1.0, 1.0], layer, u32::MAX, 0),
+            TerrainVertex::new([x, 1.0, 0.0], [0.0, 1.0], layer, u32::MAX, 0),
+        ]
+    }
+
+    #[test]
+    fn converts_safe_grouped_quads_into_distinct_opaque_and_cutout_batches() {
+        let _lock = TERRAIN_GROUPING_TEST_LOCK.lock().unwrap();
+        crate::mesher::group_parts(true);
+        let _reset_grouping = ResetTerrainGrouping;
+        let mut solid = terrain_test_quad(0.0, 0x8000).to_vec();
+        solid.extend(terrain_test_quad(2.0, 0));
+        let mut mesh = SectionMesh { solid, ..Default::default() };
+        mesh.sort_solid();
+        assert!(mesh.sides.can_partition());
+        assert!(solid_parts_are_grouped(&mesh.sides));
+
+        let converted = convert_mesh(&mesh, &AtlasGrid::new(16, 1, 4096).unwrap()).unwrap();
+        assert!(converted.partitioned);
+        assert_eq!(converted.opaque.len(), 6);
+        assert_eq!(converted.cutout.len(), 6);
+        assert!(converted.solid.is_empty());
+    }
+
+    #[test]
+    fn preserves_legacy_order_when_cutout_overlap_makes_partition_unsafe() {
+        let _lock = TERRAIN_GROUPING_TEST_LOCK.lock().unwrap();
+        crate::mesher::group_parts(true);
+        let _reset_grouping = ResetTerrainGrouping;
+        let mut solid = terrain_test_quad(0.0, 0).to_vec();
+        solid.extend(terrain_test_quad(0.0, 0x8000));
+        let mut mesh = SectionMesh { solid, ..Default::default() };
+        mesh.sort_solid();
+        assert!(!mesh.sides.can_partition());
+
+        let converted = convert_mesh(&mesh, &AtlasGrid::new(16, 1, 4096).unwrap()).unwrap();
+        assert!(!converted.partitioned);
+        assert_eq!(converted.solid.len(), 12);
+        assert_eq!(converted.solid[0].opaque_layer, 0.0);
+        assert_eq!(converted.solid[6].opaque_layer, 1.0);
+        assert!(converted.opaque.is_empty());
+        assert!(converted.cutout.is_empty());
     }
 
     #[test]

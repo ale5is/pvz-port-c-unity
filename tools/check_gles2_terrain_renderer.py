@@ -20,10 +20,15 @@ hud_runs = (root / "gles2_hud_runs.h").read_text(encoding="utf-8")
 repo_root = Path(__file__).resolve().parents[1]
 hud_adapter = (repo_root / "patches/horizon-078/gles2-hud-adapter.py").read_text(encoding="utf-8")
 android_build_patch = (repo_root / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+terrain_adapter_patch = (repo_root / "patches/horizon-078/gles2-terrain-adapter.py").read_text(encoding="utf-8")
 frame_abi_patch = (repo_root / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
 game_backend_patch = (repo_root / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
 glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
 glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
+terrain_partition = (root / "gles2_terrain_partition.h").read_text(encoding="utf-8")
+terrain_partition_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp").read_text(encoding="utf-8")
+pinned_sides = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/mesher/sides.rs").read_text(encoding="utf-8")
+pinned_gfx = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
@@ -209,6 +214,7 @@ required_header = [
     "bool bind_or_check_owner_thread(const char* operation);",
     "bool check_owner_thread(const char* operation);",
     "struct UniformLocations",
+    "UniformLocations opaque_uniforms_",
     "UniformLocations solid_uniforms_",
     "UniformLocations translucent_uniforms_",
     "bool upload_section(",
@@ -217,6 +223,13 @@ required_header = [
     "bool set_section_solid_ranges(",
     "float center_y = 8.0f;",
     "bool has_solid_ranges = false;",
+    "GLuint opaque_vbo = 0;",
+    "GLuint cutout_vbo = 0;",
+    "GLsizei opaque_count = 0;",
+    "GLsizei cutout_count = 0;",
+    "bool partitioned_solid = false;",
+    "std::vector<std::pair<GLint, GLsizei>> opaque_ranges;",
+    "std::vector<std::pair<GLint, GLsizei>> cutout_ranges;",
     "void remove_section(",
     "void remove_column(",
     "void draw_sections(",
@@ -267,6 +280,8 @@ required_source = [
     "glBufferData(GL_ARRAY_BUFFER",
     "class ArrayBufferUploadState",
     "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
+    "glGetIntegerv(GL_FRONT_FACE, &front_face_)",
+    "glFrontFace(static_cast<GLenum>(front_face_))",
     "glActiveTexture(GL_TEXTURE2)",
     "glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture2_)",
     "glActiveTexture(GL_TEXTURE3)",
@@ -370,8 +385,11 @@ required_source = [
     "GLES2 section VBO replacement peak exceeds the 48 MiB old+new budget",
     "temporary plus resident VBO budget exceeded",
     "resident_bytes_ = retained_bytes + replacement_bytes",
-    "Incoming solid side range",
+    "Incoming %s side range",
     "replacement.has_solid_ranges = use_solid_ranges",
+    "replacement.partitioned_solid = partitioned",
+    "replacement.opaque_ranges = std::move(opaque_ranges)",
+    "replacement.cutout_ranges = std::move(cutout_ranges)",
     "resident_bytes_ = retained_bytes + replacement_bytes",
     "resident_bytes_ -= it->second.byte_size",
     "resident_bytes_ = 0",
@@ -502,8 +520,19 @@ if "glPixelStorei(GL_UNPACK_ALIGNMENT, 1);" not in upload_body:
 upload_section_start = source.index("bool Gles2TerrainRenderer::upload_section(")
 upload_section_end = source.index("bool Gles2TerrainRenderer::set_section_solid_ranges(", upload_section_start)
 upload_section_body = source[upload_section_start:upload_section_end]
-if "range_count > std::numeric_limits<std::size_t>::max() / 2" not in upload_section_body:
-    raise SystemExit("FAIL: upload_section must bound packed range indexing before reading pairs")
+for item in [
+    "opaque_count % 3 != 0 || cutout_count % 3 != 0",
+    "opaque_first_count_pairs",
+    "cutout_first_count_pairs",
+    "parse_ranges(opaque_first_count_pairs, opaque_range_count, opaque_count",
+    "parse_ranges(cutout_first_count_pairs, cutout_range_count, cutout_count",
+    "replacement.partitioned_solid = partitioned",
+    "upload_buffer(&replacement.opaque_vbo",
+    "upload_buffer(&replacement.cutout_vbo",
+    "upload_buffer(&replacement.translucent_vbo",
+]:
+    if item not in upload_section_body:
+        raise SystemExit(f"FAIL: upload_section partition contract missing {item}")
 range_start = source.index("bool Gles2TerrainRenderer::set_section_solid_ranges(")
 range_end = source.index("void Gles2TerrainRenderer::remove_section(", range_start)
 range_body = source[range_start:range_end]
@@ -512,26 +541,26 @@ required_range_contract = [
     "sections_.find(section_key)",
     "if (it == sections_.end())",
     "range_count > std::numeric_limits<std::size_t>::max() / 2",
-    "range_count > static_cast<std::size_t>(it->second.solid_count) / 3",
+    "range_count > static_cast<std::size_t>(it->second.opaque_count) / 6",
     "ranges.reserve(range_count)",
     "catch (const std::bad_alloc&)",
     "catch (const std::length_error&)",
     "Not enough memory to allocate solid side ranges",
     "Solid side range count exceeds the vector allocation limit",
-    "first % 3 != 0",
+    "first % 6 != 0",
     "count % 3 != 0",
-    "end > static_cast<std::uint64_t>(it->second.solid_count)",
+    "end > static_cast<std::uint64_t>(it->second.opaque_count)",
     "end < first",
     "first < previous_end",
     "std::numeric_limits<GLint>::max()",
     "std::numeric_limits<GLsizei>::max()",
-    "it->second.solid_ranges = std::move(ranges)",
+    "it->second.opaque_ranges = std::move(ranges)",
     "it->second.has_solid_ranges = true",
 ]
 for item in required_range_contract:
     if item not in range_body:
         raise SystemExit(f"FAIL: renderer solid-range contract missing {item}")
-if range_body.index("it->second.solid_ranges = std::move(ranges)") < range_body.index("for (std::size_t i = 0; i < range_count; ++i)"):
+if range_body.index("it->second.opaque_ranges = std::move(ranges)") < range_body.index("for (std::size_t i = 0; i < range_count; ++i)"):
     raise SystemExit("FAIL: renderer: solid ranges must be committed only after all entries validate")
 print("PASS: solid ranges reject invalid, out-of-bounds, unaligned and overlapping ranges atomically")
 
@@ -551,15 +580,33 @@ initial_lod_sort = sections_body.find("std::sort(visible.begin()")
 solid_loop = sections_body.find("for (const auto& section : visible)", initial_lod_sort)
 translucent_sort = sections_body.find("std::sort(visible.begin()", initial_lod_sort + 1)
 blend_enable = sections_body.find("glEnable(GL_BLEND)", translucent_sort)
-blend_func = sections_body.find("glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)", blend_enable)
-depth_disable = sections_body.find("glDepthMask(GL_FALSE)", blend_enable)
-translucent_loop = sections_body.find("for (const auto& section : visible)", solid_loop + 1)
+blend_func = sections_body.find("glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,", blend_enable)
+depth_enable = sections_body.find("glDepthMask(GL_TRUE)", blend_func)
+translucent_loop = sections_body.find("for (const auto& section : visible)", translucent_sort)
 depth_restore = sections_body.find("glDepthMask(GL_TRUE)", translucent_loop)
 blend_disable = sections_body.find("glDisable(GL_BLEND)", depth_restore)
-if min(initial_lod_sort, solid_loop, translucent_sort, blend_enable, blend_func, depth_disable, translucent_loop, depth_restore, blend_disable) < 0:
+if min(initial_lod_sort, solid_loop, translucent_sort, blend_enable, blend_func, depth_enable, translucent_loop, depth_restore, blend_disable) < 0:
     raise SystemExit("FAIL: renderer: incomplete LOD/opaque/translucent pass state sequence")
-if not (initial_lod_sort < solid_loop < translucent_sort < blend_enable < blend_func < depth_disable < translucent_loop < depth_restore < blend_disable):
-    raise SystemExit("FAIL: renderer: LOD ordering must precede opaque drawing; translucent sections must then be sorted back-to-front, blended without depth writes, and restore depth/blend state")
+if not (initial_lod_sort < solid_loop < translucent_sort < blend_enable < blend_func < depth_enable < translucent_loop < depth_restore < blend_disable):
+    raise SystemExit("FAIL: renderer: LOD ordering must precede opaque/cutout drawing; translucent sections must then be sorted back-to-front, blended with WGPU depth writes, and restore depth/blend state")
+global_phase_marker = sections_body.find("// Match gfx.rs Part order: all safe opaque ranges")
+opaque_global_loop = sections_body.find("for (const auto& section : visible)", global_phase_marker)
+cutout_global_loop = sections_body.find("for (const auto& section : visible)", opaque_global_loop + 1)
+legacy_global_loop = sections_body.find("for (const auto& section : visible)", cutout_global_loop + 1)
+global_translucent_sort = sections_body.find("std::sort(visible.begin()", legacy_global_loop + 1)
+global_translucent_loop = sections_body.find("for (const auto& section : visible)", global_translucent_sort)
+if min(global_phase_marker, opaque_global_loop, cutout_global_loop, legacy_global_loop,
+       global_translucent_sort, global_translucent_loop) < 0:
+    raise SystemExit("FAIL: renderer: missing global opaque/cutout/legacy/translucent pass loops")
+if not (global_phase_marker < opaque_global_loop < cutout_global_loop < legacy_global_loop <
+        global_translucent_sort < global_translucent_loop):
+    raise SystemExit("FAIL: renderer: global terrain passes must be opaque, cutout, legacy Part::All, then sorted translucent")
+if "draw_batch(section, opaque_program_, opaque_uniforms_" not in sections_body[opaque_global_loop:cutout_global_loop]:
+    raise SystemExit("FAIL: renderer: opaque global phase does not submit the opaque VBO")
+if "draw_batch(section, solid_program_, solid_uniforms_, buffers.cutout_vbo" not in sections_body[cutout_global_loop:legacy_global_loop]:
+    raise SystemExit("FAIL: renderer: cutout global phase does not submit the cutout VBO")
+if "if (!buffers.partitioned_solid)" not in sections_body[legacy_global_loop:global_translucent_sort]:
+    raise SystemExit("FAIL: renderer: legacy Part::All fallback must follow the two safe solid phases")
 if "return a.distance_squared > b.distance_squared;" not in sections_body:
     raise SystemExit("FAIL: renderer: translucent sections must be sorted far-to-near")
 if "return a.key < b.key;" not in sections_body:
@@ -623,12 +670,21 @@ required_adapter_source = [
     "input.light >> 8",
     "vertex.opaque_layer",
     "static_cast<float>(input.uv[0]) / uv_steps",
-    "converted_solid.data(), converted_solid.size()",
+    "convert_horizon_solid_batches(",
+    "constexpr std::uint16_t kOpaqueLayerBit = 0x8000u",
+    "inspect_terrain_partition(source, count, 4",
+    "Pinned mesher marked solid terrain partitionable but its opaque/cutout quads are not grouped",
+    "convert_horizon_terrain_vertices(source, opaque_vertices",
+    "Pinned mesher marked solid terrain partitionable but its opaque/cutout quads are not grouped",
+    "converted_opaque.data(), converted_opaque.size()",
+    "converted_cutout.data(), converted_cutout.size()",
     "converted_translucent.data(), converted_translucent.size()",
     "renderer->upload_section(key,",
     "renderer->last_error()",
-    "first_count_pairs, range_count, true",
-    "if (range_count != 0 && !first_count_pairs)",
+    "first_count_pairs[0] != UINT32_MAX",
+    "const bool allow_partition = first_count_pairs[1] == 1u",
+    "source_ranges = first_count_pairs + 2",
+    "pack_partitioned_ranges(source_ranges, source_range_count",
     "renderer->upload_section(key,",
 ]
 required_host = [
@@ -737,6 +793,24 @@ for item in ("entity_vbo_ = 0;", "entity_vbo_capacity_bytes_ = 0;"):
         raise SystemExit(f"FAIL: entity VBO context lifecycle missing {item}")
 if "if (entity_vbo_) glDeleteBuffers(1, &entity_vbo_);" not in release_body:
     raise SystemExit("FAIL: renderer release must delete the retained entity VBO")
+for item in [
+    "opaque_program_ = 0;",
+    "opaque_uniforms_ = {};",
+    "sections_.clear();",
+    "lods_.clear();",
+]:
+    if item not in abandon_body:
+        raise SystemExit(f"FAIL: opaque/cutout renderer context abandonment missing {item}")
+if "if (opaque_program_) glDeleteProgram(opaque_program_);" not in release_body:
+    raise SystemExit("FAIL: renderer release must delete the opaque-only terrain shader")
+for item in [
+    "if (entry.second.opaque_vbo) glDeleteBuffers(1, &entry.second.opaque_vbo);",
+    "if (entry.second.cutout_vbo) glDeleteBuffers(1, &entry.second.cutout_vbo);",
+    "if (it->second.opaque_vbo) glDeleteBuffers(1, &it->second.opaque_vbo);",
+    "if (it->second.cutout_vbo) glDeleteBuffers(1, &it->second.cutout_vbo);",
+]:
+    if item not in source:
+        raise SystemExit(f"FAIL: opaque/cutout VBO lifecycle missing {item}")
 print("PASS: reusable entity VBO growth, orphaned updates, and EGL lifecycle")
 
 if len(re.findall(r"^attribute\s", source, re.MULTILINE)) != 8:
@@ -806,14 +880,16 @@ upload_start = adapter_source.index("bool upload_horizon_section(")
 upload_body = adapter_source[upload_start:adapter_source.index("}  // namespace pavo", upload_start)]
 for item in [
     "if (!renderer || !key)",
-    "convert_horizon_terrain_vertices(solid, solid_count",
+    "convert_horizon_solid_batches(solid, solid_count, atlas, uv_steps, false",
     "convert_horizon_terrain_vertices(translucent, translucent_count",
     "renderer->upload_section(key,",
+    "converted_opaque.data(), converted_opaque.size()",
+    "converted_cutout.data(), converted_cutout.size()",
     "set_error(error, renderer->last_error())",
 ]:
     if item not in upload_body:
         raise SystemExit(f"FAIL: Horizon section upload boundary missing {item}")
-if not (upload_body.index("convert_horizon_terrain_vertices(solid") <
+if not (upload_body.index("convert_horizon_solid_batches(solid") <
         upload_body.index("convert_horizon_terrain_vertices(translucent") <
         upload_body.index("renderer->upload_section(key,")):
     raise SystemExit("FAIL: both section layers must convert before the atomic GPU replacement")
@@ -821,16 +897,22 @@ ranges_start = adapter_source.index("bool upload_horizon_section_with_ranges(")
 ranges_end = adapter_source.index("}  // namespace pavo", ranges_start)
 ranges_body = adapter_source[ranges_start:ranges_end]
 for item in [
-    "if (range_count != 0 && !first_count_pairs)",
-    "convert_horizon_terrain_vertices(solid, solid_count",
+    "first_count_pairs[0] != UINT32_MAX",
+    "first_count_pairs[1] > 1u",
+    "const bool allow_partition = first_count_pairs[1] == 1u",
+    "source_ranges = first_count_pairs + 2",
+    "convert_horizon_solid_batches(solid, solid_count, atlas, uv_steps, allow_partition",
     "convert_horizon_terrain_vertices(translucent, translucent_count",
+    "pack_partitioned_ranges(source_ranges, source_range_count",
     "renderer->upload_section(key,",
-    "first_count_pairs, range_count, true",
+    "opaque_ranges.data(), opaque_ranges.size() / 2",
+    "cutout_ranges.data(), cutout_ranges.size() / 2",
 ]:
     if item not in ranges_body:
         raise SystemExit(f"FAIL: Horizon side-range upload adapter missing {item}")
-if not (ranges_body.index("convert_horizon_terrain_vertices(solid") <
+if not (ranges_body.index("convert_horizon_solid_batches(solid") <
         ranges_body.index("convert_horizon_terrain_vertices(translucent") <
+        ranges_body.index("pack_partitioned_ranges(source_ranges") <
         ranges_body.index("renderer->upload_section(key,")):
     raise SystemExit("FAIL: both Horizon mesh layers must convert before atomic geometry/range upload")
 print("PASS: Horizon CPU vertex conversion is overflow-checked, bounded, allocation-safe and atomic")
@@ -843,11 +925,135 @@ print("PASS: keyed multi-section residency, atomic replacement and bounded 512-s
 print("PASS: 32 MiB resident GPU VBO budget plus 48 MiB old+new replacement peak, with eviction")
 print("PASS: Horizon side-range validation and GLES2 glDrawArrays range culling")
 print("PASS: column/section eviction, distance culling and back-to-front translucent sections")
-print("PASS: opaque depth pass and translucent blend/depth-mask pass")
+print("PASS: opaque/cutout depth passes and translucent alpha-blend/depth-write pass")
 print("PASS: Android NativeActivity executes the GLES2 terrain renderer")
 print("PASS: surface callbacks reject stale windows and restart a finished render thread")
 print("PASS: EGL window setup and dimensions are checked before rendering")
 print("PASS: terrain uploads reject incomplete triangle lists and restore GL bindings")
+
+for item in [
+    "is_opaque(source[first])",
+    "is_opaque(source[first + i]) != opaque",
+    "is_valid(source[first + i])",
+    "inspect_terrain_partition",
+    "vertices_per_quad",
+    "opaque_prefix_vertices",
+    "if (seen_cutout)",
+    "opaque->assign(source, source + count)",
+    "*opaque_prefix_vertices += vertices_per_quad",
+    "cutout->insert(cutout->end(), source + opaque_count, source + count)",
+    "end <= opaque_count",
+    "first >= opaque_count",
+    "return false;",
+]:
+    if item not in terrain_partition:
+        raise SystemExit(f"FAIL: native terrain partition helper missing {item}")
+for item in [
+    "inspect_terrain_partition(horizon_grouped, 8, 4",
+    "horizon_grouped_ok && opaque_prefix == 4",
+    "inspect_terrain_partition(horizon_interleaved, 12, 4",
+    "!horizon_grouped_ok && opaque_prefix == 4",
+    "partition_terrain_solid(grouped, 12",
+    "partition_terrain_ranges(ranges, 2, 12, 6, true",
+    "partition_terrain_ranges(ranges, 2, 12, 12, false",
+    "partition_terrain_ranges(crossing, 1, 12, 6, true",
+    "partition_terrain_ranges(partial_quad, 1, 12, 6, true",
+    "partition_terrain_solid(interleaved, 18",
+    "assert(!partitioned)",
+    "partition_terrain_solid(mixed_quad, 6",
+    "partition_terrain_solid(cutout_only, 6",
+]:
+    if item not in terrain_partition_test:
+        raise SystemExit(f"FAIL: terrain partition regression test missing {item}")
+for item in [
+    "fn solid_parts_are_grouped(sides: &Sides) -> bool",
+    "sides.every(Part::Opaque",
+    "sides.every(Part::Cutout",
+    "packed.push(u32::MAX)",
+    "packed.push(u32::from(partitioned))",
+    "sides.visible_part_from(eye, eye[1], Part::Opaque",
+    "sides.visible_part_from(eye, eye[1], Part::Cutout",
+    "pub opaque: Vec<Gles2TerrainVertex>",
+    "pub cutout: Vec<Gles2TerrainVertex>",
+    "pub partitioned: bool",
+    "fn converts_safe_grouped_quads_into_distinct_opaque_and_cutout_batches()",
+    "fn preserves_legacy_order_when_cutout_overlap_makes_partition_unsafe()",
+]:
+    if item not in terrain_adapter_patch:
+        raise SystemExit(f"FAIL: Horizon CPU terrain partition contract missing {item}")
+if terrain_adapter_patch.count("drop(append);") != 2:
+    raise SystemExit("FAIL: Rust range builders must release their mutable packing closures before checking overflow")
+if ".and_then(|count| count.checked_add(2))" not in android_build_patch:
+    raise SystemExit("FAIL: Rust staging budget must include the two-word terrain partition header")
+frame_distance = "let frame_section_distance = gles2_fog_culled_section_distance("
+solid_frame_draw = "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;"
+translucent_frame_draw = "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;"
+frame_distance_at = android_build_patch.find(frame_distance)
+solid_frame_draw_at = android_build_patch.find(solid_frame_draw)
+translucent_frame_draw_at = android_build_patch.find(translucent_frame_draw)
+if not (0 <= frame_distance_at < solid_frame_draw_at < translucent_frame_draw_at):
+    raise SystemExit("FAIL: Rust frame path must calculate one fog/detail-cull distance and pass it to solid then translucent draws")
+for item in [
+    "first_count_pairs[0] != UINT32_MAX",
+    "const bool allow_partition = first_count_pairs[1] == 1u",
+    "Pinned mesher marked solid terrain partitionable but its opaque/cutout quads are not grouped",
+    "pack_partitioned_ranges(source_ranges, source_range_count",
+]:
+    if item not in adapter_source:
+        raise SystemExit(f"FAIL: native terrain upload partition handshake missing {item}")
+opaque_draw = sections_body.find("draw_batch(section, opaque_program_")
+cutout_draw = sections_body.find("draw_batch(section, solid_program_")
+translucent_draw = sections_body.find("draw_section_range(translucent_program_")
+if not (0 <= opaque_draw < cutout_draw < translucent_draw):
+    raise SystemExit("FAIL: terrain draw dispatch must submit opaque, cutout, then translucent batches")
+for item in [
+    "const bool has_visible_lods = std::any_of(",
+    "if (has_visible_lods)",
+    "// Match gfx.rs Part order: all safe opaque ranges, all safe cutout",
+    "if (!buffers.partitioned_solid)",
+]:
+    if item not in sections_body:
+        raise SystemExit(f"FAIL: native terrain phase fallback missing {item}")
+if "opaque_fragment.erase(cutout_test_at, cutout_test.size())" not in source:
+    raise SystemExit("FAIL: opaque terrain shader must omit the cutout alpha discard")
+for item in [
+    "glEnable(GL_CULL_FACE);",
+    "glCullFace(GL_BACK);",
+    "glFrontFace(GL_CCW);",
+    "glDepthFunc(GL_GEQUAL);",
+    "glDepthMask(GL_TRUE);",
+    "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,",
+]:
+    if item not in sections_body:
+        raise SystemExit(f"FAIL: native terrain pass state missing {item}")
+for item in [
+    "static GROUPED: AtomicBool = AtomicBool::new(cfg!(all(target_os = \"android\", not(test))))",
+    "if !GROUPED.load(Ordering::Relaxed)",
+    "if !partition_safe_with_buckets(solid, &buckets)",
+    "sort_parts_with_buckets(solid, true, buckets)",
+    "true => b + 7 * usize::from(cutout)",
+    "split: true",
+]:
+    if item not in pinned_sides:
+        raise SystemExit(f"FAIL: pinned Horizon mesher grouping contract changed: {item}")
+for item in [
+    '"Terrain opaque"',
+    '"Terrain cutout"',
+    '"fs_opaque"',
+    '"fs_solid"',
+    '"Terrain translucent"',
+    '"fs_translucent"',
+    "Some(wgpu::Face::Back)",
+    "Some(alpha_blend)",
+    "let alpha_blend = wgpu::BlendState::ALPHA_BLENDING;",
+    "visible_lods.is_empty()",
+    "for part in [Part::Opaque, Part::Cutout, Part::All]",
+    "section.sides.can_partition()",
+]:
+    if item not in pinned_gfx:
+        raise SystemExit(f"FAIL: pinned WGPU terrain pipeline reference missing {item}")
+print("PASS: opaque/cutout CPU partition, side-range remapping and unsafe-order fallback")
+print("PASS: native opaque -> cutout -> translucent dispatch matches pinned WGPU cull/depth/blend state")
 
 terrain_patch = Path("patches/horizon-078/gles2-terrain-adapter.py")
 if not terrain_patch.is_file():
@@ -988,6 +1194,8 @@ if "renderer.update_lightmap(lightmap.data(), lightmap.size())" not in native_ho
 print("PASS: lightmap upload clears stale GL errors and native smoke test exercises recovery")
 
 for item in [
+    "self.geometry.opaque.capacity()",
+    "self.geometry.cutout.capacity()",
     "self.geometry.solid.capacity()",
     "self.geometry.translucent.capacity()",
     "self.block_entities.capacity()",
@@ -1046,7 +1254,7 @@ lod_impl = [
     "bool Gles2TerrainRenderer::upload_lod(",
     "kMaximumResidentLods = 256",
     "key[2] > 22",
-    "solid_count % 3 != 0",
+    "opaque_count % 3 != 0 || cutout_count % 3 != 0",
     "translucent_count % 3 != 0",
     "GLES2 temporary plus resident VBO budget exceeded for LOD",
     "GLES2 LOD VBO replacement peak exceeds the 48 MiB old+new budget",

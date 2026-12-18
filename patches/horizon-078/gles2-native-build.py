@@ -3581,10 +3581,11 @@ impl Runtime {
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
-        // The packed range builder reserves `sides.quads() * 2` u32 words,
-        // even though the visible run count is usually much smaller. Budget
-        // that allocation before asking it to reserve the range Vec.
+        // The packed range builder reserves two header words plus
+        // `sides.quads() * 2` range words. Budget the full allocation before
+        // asking it to reserve the range Vec.
         let range_capacity = (mesh.sides.quads() as usize).checked_mul(2)
+            .and_then(|count| count.checked_add(2))
             .ok_or_else(|| "Horizon section visible-range capacity overflow".to_owned())?;
         self.check_section_cache_budget(
             key, mesh.solid.len(), mesh.translucent.len(), range_capacity,

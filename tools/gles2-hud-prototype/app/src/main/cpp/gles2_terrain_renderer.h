@@ -88,12 +88,29 @@ public:
                                  int entity_atlas_height, int sprite_width, int sprite_height,
                                  const Gles2TerrainVertex* vertices, std::size_t vertex_count);
     bool upload_section(const std::int32_t key[3],
+                        const Gles2TerrainVertex* opaque, std::size_t opaque_count,
+                        const Gles2TerrainVertex* cutout, std::size_t cutout_count,
+                        const Gles2TerrainVertex* translucent, std::size_t translucent_count,
+                        const std::uint32_t* opaque_first_count_pairs,
+                        std::size_t opaque_range_count,
+                        const std::uint32_t* cutout_first_count_pairs,
+                        std::size_t cutout_range_count,
+                        bool partitioned, bool use_solid_ranges);
+    // Compatibility path for the standalone native demo, whose input is one
+    // ordered solid batch and has no opaque/cutout side-range metadata.
+    bool upload_section(const std::int32_t key[3],
                         const Gles2TerrainVertex* solid, std::size_t solid_count,
                         const Gles2TerrainVertex* translucent, std::size_t translucent_count,
                         const std::uint32_t* first_count_pairs = nullptr,
-                        std::size_t range_count = 0, bool use_solid_ranges = false);
+                        std::size_t range_count = 0, bool use_solid_ranges = false) {
+        return upload_section(key, solid, solid_count, nullptr, 0,
+                              translucent, translucent_count,
+                              first_count_pairs, range_count, nullptr, 0,
+                              false, use_solid_ranges);
+    }
     bool upload_lod(const std::int32_t key[3],
-                    const Gles2TerrainVertex* solid, std::size_t solid_count,
+                    const Gles2TerrainVertex* opaque, std::size_t opaque_count,
+                    const Gles2TerrainVertex* cutout, std::size_t cutout_count,
                     const Gles2TerrainVertex* translucent, std::size_t translucent_count);
     // Starts a Horizon-length fade-out; clear_lods() remains an immediate teardown.
     void remove_lod(const std::int32_t key[3]);
@@ -139,15 +156,19 @@ public:
 
 private:
     struct SectionBuffers {
-        GLuint solid_vbo = 0;
+        GLuint opaque_vbo = 0;
+        GLuint cutout_vbo = 0;
         GLuint translucent_vbo = 0;
-        GLsizei solid_count = 0;
+        GLsizei opaque_count = 0;
+        GLsizei cutout_count = 0;
         GLsizei translucent_count = 0;
         std::size_t byte_size = 0;
         float center_y = 8.0f;
         Gles2TerrainBounds bounds{};
+        bool partitioned_solid = false;
         bool has_solid_ranges = false;
-        std::vector<std::pair<GLint, GLsizei>> solid_ranges;
+        std::vector<std::pair<GLint, GLsizei>> opaque_ranges;
+        std::vector<std::pair<GLint, GLsizei>> cutout_ranges;
         Gles2LodFade::TimePoint uploaded_at{};
         Gles2LodFade::TimePoint lod_shown_at{};
         Gles2LodFade::TimePoint lod_dying_at{};
@@ -220,10 +241,12 @@ private:
                             std::uint32_t lod_fade_code, std::uint32_t lod_level,
                             float section_visibility);
 
+    GLuint opaque_program_ = 0;
     GLuint solid_program_ = 0;
     GLuint translucent_program_ = 0;
     GLuint water_mask_program_ = 0;
     GLuint entity_shadow_program_ = 0;
+    UniformLocations opaque_uniforms_;
     UniformLocations solid_uniforms_;
     UniformLocations translucent_uniforms_;
     UniformLocations water_mask_uniforms_;

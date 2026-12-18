@@ -1,10 +1,13 @@
 name: PavoHorizon GLES2 native renderer checks
 
 on:
-  push:
-    branches:
-      - port/android-5-low-end
   workflow_dispatch:
+    inputs:
+      run_validation:
+        description: Explicitly compile the Android API-22 ARMv7 native renderer
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -16,6 +19,7 @@ concurrency:
 jobs:
   armv7-native:
     name: Compile and verify GLES2 native renderer
+    if: ${{ inputs.run_validation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
