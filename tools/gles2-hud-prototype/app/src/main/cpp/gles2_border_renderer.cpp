@@ -72,6 +72,7 @@ public:
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_);
         glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &element_buffer_);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment_);
         glGetIntegerv(GL_DEPTH_FUNC, &depth_func_);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_);
         glGetBooleanv(GL_COLOR_WRITEMASK, color_mask_);
@@ -112,6 +113,7 @@ public:
         }
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(array_buffer_));
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(element_buffer_));
+        glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment_);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_));
         glActiveTexture(static_cast<GLenum>(active_texture_));
         glDepthFunc(static_cast<GLenum>(depth_func_)); glDepthMask(depth_mask_);
@@ -131,6 +133,7 @@ public:
 private:
     static void restore(GLenum cap, GLboolean enabled) { if (enabled) glEnable(cap); else glDisable(cap); }
     GLint program_=0, active_texture_=GL_TEXTURE0, texture_=0, array_buffer_=0, element_buffer_=0;
+    GLint unpack_alignment_=4;
     GLint depth_func_=GL_LEQUAL, blend_equation_rgb_=GL_FUNC_ADD, blend_equation_alpha_=GL_FUNC_ADD;
     GLint blend_src_rgb_=GL_ONE, blend_dst_rgb_=GL_ZERO, blend_src_alpha_=GL_ONE, blend_dst_alpha_=GL_ZERO;
     GLfloat depth_range_[2]={0.0f,1.0f};
@@ -240,6 +243,7 @@ bool Gles2BorderRenderer::initialize(const std::uint8_t* mip_chain, std::size_t 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     const std::uint8_t* level_pixels = mip_chain;
     std::uint32_t edge = width;
     for (std::uint32_t level = 0; level < levels; ++level) {

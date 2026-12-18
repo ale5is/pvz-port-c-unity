@@ -2995,10 +2995,16 @@ for marker, description in (
     ("glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)", "full border color write mask"),
     ("glDepthRangef(0.0f, 1.0f)", "WGPU 0..1 depth viewport range"),
     ("glDepthRangef(depth_range_[0], depth_range_[1])", "depth-range state restoration"),
+    ("glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment_)", "pixel unpack state capture"),
+    ("glPixelStorei(GL_UNPACK_ALIGNMENT, 4)", "deterministic RGBA mip upload alignment"),
+    ("glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment_)", "pixel unpack state restoration"),
     ("restore(GL_SAMPLE_ALPHA_TO_COVERAGE, alpha_to_coverage_enabled_)", "sample-alpha-to-coverage state restoration"),
     ("restore(GL_SAMPLE_COVERAGE, sample_coverage_enabled_)", "sample coverage state restoration"),
     ("BorderDrawState state;", "complete GL state save/restore scope"),
     ("Border reinitialize", "safe forcefield resource-pack reload"),
+    ("glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment_)", "pixel unpack alignment capture"),
+    ("glPixelStorei(GL_UNPACK_ALIGNMENT, unpack_alignment_)", "pixel unpack alignment restoration"),
+    ("glPixelStorei(GL_UNPACK_ALIGNMENT, 4)", "RGBA mip upload alignment"),
     ("void Gles2BorderRenderer::abandon_context()", "context-loss name abandonment"),
 ):
     if marker not in border_cpp:

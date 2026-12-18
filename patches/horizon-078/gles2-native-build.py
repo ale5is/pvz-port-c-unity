@@ -2796,6 +2796,8 @@ const MAX_GLES2_PACKED_ATLAS_BYTES: usize = 2 * 1024 * 1024;
 /// lightmap copies, and source + generated/cache/GPU forcefield mip storage.
 /// 68 MiB leaves the 32 MiB recovery cache and 2 MiB packed-atlas ceiling
 /// co-resident; the final 1 KiB is the full 16x16 RGBA lightmap.
+// Keep the established atlas-budget symbol for the existing memory gates;
+// this peak now includes the forcefield source, cached mip chain and GPU copy.
 const MAX_GLES2_ATLAS_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
 
 /// Reserve a monotonically increasing Frame v1 identity without permitting ABA wraparound.
