@@ -420,6 +420,18 @@ replace_once(
 }
 """,
     """pub(crate) fn resample(frame: &[u8], from: u32, to: u32) -> Result<Vec<u8>> {
+    if from == 0 || to == 0 {
+        return Err("sprite frame dimensions must be nonzero".into());
+    }
+    let input_bytes = u64::from(from)
+        .checked_mul(u64::from(from))
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| policy_error("source sprite frame byte count overflow"))?;
+    let input_len = usize::try_from(input_bytes)
+        .map_err(|e| policy_error(format!("source sprite frame does not fit this target: {e}")))?;
+    if frame.len() != input_len {
+        return Err("source sprite frame length does not match its square dimensions".into());
+    }
     let output_bytes = u64::from(to)
         .checked_mul(u64::from(to))
         .and_then(|n| n.checked_mul(4))
@@ -430,9 +442,6 @@ replace_once(
     out.try_reserve_exact(output_len)
         .map_err(|e| policy_error(format!("resampled sprite frame allocation failed: {e}")))?;
     if from == to {
-        if frame.len() != output_len {
-            return Err("native sprite frame length does not match its square dimensions".into());
-        }
         out.extend_from_slice(frame);
         return Ok(out);
     }
@@ -573,6 +582,7 @@ mod tests {
     fn animation_source_chains_reject_invalid_frame_lengths() {
         let invalid = [0u8; 3];
         assert!(source_chains(&[&invalid], 16, &[], 0).is_err());
+        assert!(crate::sprites::resample(&invalid, 32, 16).is_err());
     }
 """,
     "Test that animation source-chain resampling rejects malformed frame payloads",

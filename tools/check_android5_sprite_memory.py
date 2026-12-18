@@ -84,6 +84,8 @@ def main() -> None:
             "resampled frame allocations must be checked and fallible")
     require("out.extend(resample(&pixels, from, pbr_size)?);" in sprites,
             "sprite layout must propagate fallible LabPBR resampling errors")
+    require("source sprite frame length does not match its square dimensions" in sprites,
+            "resampling must reject malformed source lengths before indexing pixel bytes")
     require("-> crate::Result<(Vec<Vec<u8>>, u32)>" in animate
             and "crate::sprites::resample(frame, size, edge)?" in animate,
             "animation mip-chain construction must propagate fallible frame resampling")

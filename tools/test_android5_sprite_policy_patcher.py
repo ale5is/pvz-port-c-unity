@@ -112,6 +112,8 @@ def test_policy_patcher_is_idempotent_and_profile_scoped() -> None:
             raise AssertionError("animation source-chain construction must expose resampling failures")
         if "crate::sprites::resample(frame, size, edge)?" not in animate:
             raise AssertionError("animation source-chain construction must propagate frame resampling failures")
+        if "source sprite frame length does not match its square dimensions" not in sprites:
+            raise AssertionError("resampling must validate source dimensions before indexing pixel bytes")
         if "Err(error)" not in animate or "it stays still" not in animate:
             raise AssertionError("a failed animation resample must leave the sprite static rather than panic")
         if "for sprite in &sprites" not in animate or "sprites.iter().map(|sprite| sprite.animation.layer)" not in animate:
