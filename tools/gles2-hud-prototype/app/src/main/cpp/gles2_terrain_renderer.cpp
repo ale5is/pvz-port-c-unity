@@ -1729,8 +1729,14 @@ bool Gles2TerrainRenderer::set_section_lod_retiring(const std::int32_t key[3], b
         std::snprintf(error_, sizeof(error_), "Cannot retire a nonresident GLES2 section");
         return false;
     }
-    it->second.lod_dying = retiring;
-    it->second.lod_dying_at = retiring ? Gles2LodFade::Clock::now() : Gles2LodFade::TimePoint{};
+    if (retiring) {
+        it->second.lod_dying = true;
+        it->second.lod_dying_at = Gles2LodFade::Clock::now();
+    } else {
+        it->second.lod_dying = false;
+        it->second.lod_dying_at = Gles2LodFade::TimePoint{};
+        it->second.lod_shown_at = Gles2LodFade::Clock::now();
+    }
     error_[0] = '\0';
     return true;
 }

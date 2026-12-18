@@ -67,6 +67,7 @@ require("native_cpp", [
     "bool Gles2TerrainRenderer::set_section_lod_retiring(",
     "if (!check_owner_thread(\"set_section_lod_retiring\")) return false;",
     "if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;",
+    "it->second.lod_shown_at = Gles2LodFade::Clock::now();",
     "Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now)",
     "Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)",
 ], "Native cutout visibility and section fade")

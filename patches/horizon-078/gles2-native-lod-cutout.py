@@ -200,14 +200,34 @@ if "bool Gles2TerrainRenderer::set_lod_cutout(" not in sources["native_cpp"]:
     "        std::snprintf(error_, sizeof(error_), \"Cannot retire a nonresident GLES2 section\");\n"
     "        return false;\n"
     "    }\n"
-    "    it->second.lod_dying = retiring;\n"
-    "    it->second.lod_dying_at = retiring ? Gles2LodFade::Clock::now() : Gles2LodFade::TimePoint{};\n"
+    "    if (retiring) {\n"
+    "        it->second.lod_dying = true;\n"
+    "        it->second.lod_dying_at = Gles2LodFade::Clock::now();\n"
+    "    } else {\n"
+    "        it->second.lod_dying = false;\n"
+    "        it->second.lod_dying_at = Gles2LodFade::TimePoint{};\n"
+    "        it->second.lod_shown_at = Gles2LodFade::Clock::now();\n"
+    "    }\n"
     "    error_[0] = '\\0';\n"
     "    return true;\n"
     "}\n\n"
     "void Gles2TerrainRenderer::remove_column(std::int32_t section_x, std::int32_t section_z) {\n",
         "native cutout methods implementation",
     )
+replace_once(
+    "native_cpp",
+    "    it->second.lod_dying = retiring;\n"
+    "    it->second.lod_dying_at = retiring ? Gles2LodFade::Clock::now() : Gles2LodFade::TimePoint{};\n",
+    "    if (retiring) {\n"
+    "        it->second.lod_dying = true;\n"
+    "        it->second.lod_dying_at = Gles2LodFade::Clock::now();\n"
+    "    } else {\n"
+    "        it->second.lod_dying = false;\n"
+    "        it->second.lod_dying_at = Gles2LodFade::TimePoint{};\n"
+    "        it->second.lod_shown_at = Gles2LodFade::Clock::now();\n"
+    "    }\n",
+    "near-section fade-in state",
+)
 replace_once(
     "native_cpp",
     "    for (const auto& entry : sections_) {\n"
@@ -218,21 +238,37 @@ replace_once(
     "hide full-detail sections covered by LOD",
 )
 native_cpp = sources["native_cpp"]
-if "entry.first, fade_code, 0u, visibility, false});" not in native_cpp:
-    replace_once(
-        "native_cpp",
-        "        visible.push_back({distance_squared, &entry.second,\n"
-        "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-        "                           entry.first, 0u, 0u, visibility, false});\n",
-        "        const std::uint32_t fade_code = entry.second.lod_dying\n"
-        "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;\n"
-        "        visible.push_back({distance_squared, &entry.second,\n"
-        "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-        "                           entry.first, fade_code, 0u, visibility, false});\n",
-        "fade retiring near sections",
-    )
-elif "Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)" not in native_cpp:
-    raise SystemExit("Native section fade code exists but does not preserve Horizon's fade-in state")
+near_fade_old = (
+    "        const std::uint32_t fade_code = entry.second.lod_dying\n"
+    "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;\n"
+    "        visible.push_back({distance_squared, &entry.second,\n"
+    "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
+    "                           entry.first, fade_code, 0u, visibility, false});\n"
+)
+near_fade_new = (
+    "        const std::uint32_t fade_code = entry.second.lod_dying\n"
+    "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now)\n"
+    "            : (entry.second.lod_shown_at != Gles2LodFade::TimePoint{}\n"
+    "                ? Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now) : 0u);\n"
+    "        visible.push_back({distance_squared, &entry.second,\n"
+    "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
+    "                           entry.first, fade_code, 0u, visibility, false});\n"
+)
+near_fade_original = (
+    "        visible.push_back({distance_squared, &entry.second,\n"
+    "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
+    "                           entry.first, 0u, 0u, visibility, false});\n"
+)
+if near_fade_new not in native_cpp:
+    if near_fade_old in native_cpp:
+        replace_once("native_cpp", near_fade_old, near_fade_new, "near-section fade-in/fade-out transition")
+    elif near_fade_original in native_cpp:
+        replace_once("native_cpp", near_fade_original, near_fade_new, "near-section fade-in/fade-out transition")
+    else:
+        raise SystemExit("Could not locate near-section fade transition in native_cpp")
+native_cpp = sources["native_cpp"]
+if near_fade_new not in native_cpp:
+    raise SystemExit("Native near sections do not preserve both Horizon fade-in and fade-out states")
 
 # C ABI bridge.
 if "int pavo_gles2_set_lod_cutout(" not in sources["bridge_h"]:
