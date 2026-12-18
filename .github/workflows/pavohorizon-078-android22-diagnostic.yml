@@ -18,6 +18,7 @@ on:
       - "tools/test_android5_*.py"
       - "tools/check_gles2_*.py"
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
+      - "tools/gles2-hud-prototype/app/src/test/cpp/**"
       - "!patches/horizon-078/gles2-terrain-adapter.py"
       - "!patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
       - "!.github/workflows/pavohorizon-078-android22-diagnostic.yml"

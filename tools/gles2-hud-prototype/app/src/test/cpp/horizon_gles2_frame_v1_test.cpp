@@ -719,12 +719,12 @@ int main() {
     fields[28].payload.data = nullptr;
     // Field 58 is an optional composite arena: the fixed 364-byte header is
     // followed by an aligned, bounded list of at most four unique side IDs.
-    std::array<std::uint8_t, 372> border_arena{};
+    std::array<std::uint8_t, 372> border_arena_fixture{};
     const std::uint32_t border_offset = 368u, border_count = 1u, border_side = 3u;
-    std::memcpy(border_arena.data() + 356u, &border_offset, sizeof(border_offset));
-    std::memcpy(border_arena.data() + 360u, &border_count, sizeof(border_count));
-    std::memcpy(border_arena.data() + 368u, &border_side, sizeof(border_side));
-    assert(validate_border_arena(border_arena.data(), static_cast<std::uint32_t>(border_arena.size())));
+    std::memcpy(border_arena_fixture.data() + 356u, &border_offset, sizeof(border_offset));
+    std::memcpy(border_arena_fixture.data() + 360u, &border_count, sizeof(border_count));
+    std::memcpy(border_arena_fixture.data() + 368u, &border_side, sizeof(border_side));
+    assert(validate_border_arena(border_arena_fixture.data(), static_cast<std::uint32_t>(border_arena_fixture.size())));
     const std::uint32_t duplicate_sides[2] = {2u, 2u};
     std::array<std::uint8_t, 376> duplicate_border{};
     const std::uint32_t duplicate_offset = 368u, duplicate_count = 2u;
@@ -745,7 +745,7 @@ int main() {
     std::memcpy(noncanonical_gap.data() + 360u, &border_count, sizeof(border_count));
     std::memcpy(noncanonical_gap.data() + 376u, &one_side, sizeof(one_side));
     assert(!validate_border_arena(noncanonical_gap.data(), static_cast<std::uint32_t>(noncanonical_gap.size())));
-    auto dirty_border_padding = border_arena;
+    auto dirty_border_padding = border_arena_fixture;
     dirty_border_padding[364] = 1u;
     assert(!validate_border_arena(dirty_border_padding.data(), static_cast<std::uint32_t>(dirty_border_padding.size())));
 
