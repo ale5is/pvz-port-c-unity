@@ -57,6 +57,12 @@ transaction before it clears or presents the surface:
   fade-in transition. The native terrain path has distant-LOD fade support, but
   that is not equivalent to Horizon's independently configured section fade.
 
+The native fog/section-distance helper now receives `Frame::title` through
+Frame v1 field 20 (`BOOL32`) rather than reading the original Rust `Frame`
+inside the render transaction. This is ABI consumption only: title panorama
+frames remain rejected by preflight until their panorama/background pass is
+implemented.
+
 These guards are safety checks, not implementations. They must be removed only
 after the matching native passes consume the real frame data and have regression
 coverage.

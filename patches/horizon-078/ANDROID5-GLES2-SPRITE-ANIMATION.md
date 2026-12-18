@@ -1,4 +1,4 @@
-# Android GLES2 terrain sprite animation+ßuÁ‚ùÁT Frame v1 field 63
+# Android GLES2 terrain sprite animation ‚Äî Frame v1 field 63
 
 The GLES2 terrain atlas animation clock is owned by Runtime, not by
 Gles2GameBackend. Game::frame places the vanilla Game::ticks value in Frame v1

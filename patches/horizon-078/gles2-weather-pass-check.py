@@ -239,8 +239,16 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     cloud_prepare_start = rust.find("let cloud_draw = if let Some(clouds)", render_method)
     cloud_end = rust.find("if has_crumbling", cloud_prepare_start)
     cloud_prepare = rust[render_method:cloud_end] if render_method >= 0 and cloud_end > cloud_prepare_start else ""
-    _need(errors, "self.ensure_context_current()?;\n        self.renderer.ensure_hud_initialized(hud)?;" in cloud_prepare,
-          "EGL context must be checked immediately before cloud/HUD GPU preparation")
+    preparation_boundary = cloud_prepare.find(
+        "// Detect and restore a lost EGL context before deciding whether the\n"
+        "        // unchanged cloud key still has a resident VBO."
+    )
+    context_check = cloud_prepare.find("self.ensure_context_current()?;", preparation_boundary)
+    animation_update = cloud_prepare.find("self.update_sprite_animations(frame_ticks)?;")
+    hud_prepare = cloud_prepare.find("self.renderer.ensure_hud_initialized(hud)?;")
+    _need(errors, preparation_boundary >= 0 and context_check > preparation_boundary and hud_prepare > context_check
+          and (animation_update < 0 or context_check < animation_update < hud_prepare),
+          "EGL context must be checked before sprite-animation and cloud/HUD GPU preparation")
     _ordered(errors, cloud_prepare, (
         "self.ensure_context_current()?;", "self.renderer.ensure_hud_initialized(hud)?;",
         "let cloud_draw = if let Some(clouds)", "self.cloud_mesh.prepare(&input)?",

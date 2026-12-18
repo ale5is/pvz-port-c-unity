@@ -415,6 +415,7 @@ def main() -> None:
         "decode_frame_v1_f32_array::<16>(native_frame_fields.field(9)?, 9)",
         "decode_frame_v1_f32(native_frame_fields.field(14)?, 14)",
         "decode_frame_v1_f32(native_frame_fields.field(16)?, 16)",
+        "decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)",
         "horizon_client_render::gfx::View::screen(",
         "frame_view.view_proj(frame_bob * frame_spin)",
         "frame_sky.fog_color, frame_distance,",

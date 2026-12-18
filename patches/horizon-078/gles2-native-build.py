@@ -4182,6 +4182,7 @@ impl Runtime {
         let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
         let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
         let frame_distant_terrain = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(15)?, 15)?;
+        let frame_title = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)?;
         let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
         let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
         let frame_hand_fov_degrees = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(55)?, 55)?;
@@ -4320,7 +4321,7 @@ impl Runtime {
             frame_nether_lighting, frame_underwater, frame_sky_blocked,
             frame_skybox, frame_end_sky, frame_distant_terrain,
             !self.cached_lods.is_empty() || !self.retiring_lods.is_empty(),
-            frame.title, frame_camera[1], max_vertical_section_distance,
+            frame_title, frame_camera[1], max_vertical_section_distance,
         );
         let native_fog_range = resolved_frame_fog.range;
         let native_fog_color = resolved_frame_fog.color;
