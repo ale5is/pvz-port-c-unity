@@ -6880,7 +6880,7 @@ constructors, the eight-read total, and fails when either cursor constructor is
 regressed.
 No workflow, Frame, Cloud or APK/ARM build is part of this block.
 
-## 100. Frame v1 world-border composite decoding (2026-12-18)
+## 100. Frame v1 world-border composite decoding — initial state (2026-12-18)
 
 Frame field 58 is now decoded from the exact native Frame v1 field view before
 the partial GLES2 transaction can proceed. The decoder preserves the 16
@@ -6892,13 +6892,50 @@ offset; and an exact arena tail with no ignored trailing bytes. The Rust ABI
 validator and native C++ validator enforce the same side-count, alignment,
 uniqueness and exact-tail rules.
 
-The live Runtime now consumes field 58 after native descriptor validation. A
-present border is still rejected before any GL upload or framebuffer clear:
-the forcefield texture/mip lifecycle, dedicated border shader/pipeline,
-depth/blend state and side-indexed draw calls have not yet been ported. The
-Loading-to-Game guard therefore remains unchanged. Rust decoder fixtures cover
-round-trip values, side ordering, canonical absence and malformed metadata,
-non-finite values, duplicate/out-of-range sides, unaligned offsets and trailing
-bytes. The existing C++ fixtures cover valid and invalid side arenas. These
-source changes do not establish a Rust compile, ARMv7/API-22 build, APK or
-Mali-450 visual result; those remain separate validations.
+The initial decoder-only state described above was superseded by section 101.
+
+## 101. Frame v1 vanilla GLES2 world-border pass (2026-12-18)
+
+Field 58 is now connected from the validated Frame v1 view through Runtime and
+the native GLES2 owner. `Gles2GameBackend::initialize_world_assets` passes the
+original `PackResources.forcefield` RGBA pixels and dimensions into Runtime.
+Runtime validates the square power-of-two texture and exact byte length, builds
+the exact `gfx::PreparedTextures` mip chain through the shared vanilla
+`mipmap::generate` implementation (including transparent-pixel and linear-light
+handling), retains that chain in `CachedAssets` under the texture recovery
+budget, and recreates every native forcefield mip after EGL context loss. Both the
+in-place context-generation recovery path and the surface-resume recovery path
+restore the forcefield before committing the new context generation.
+
+The dedicated `Gles2BorderRenderer` owns its GLSL ES 1.00 program, 16-vertex
+dynamic VBO, static 24-index side EBO and forcefield texture. The texture uses
+repeat wrapping, linear mipmapped minification and nearest magnification; each
+level is uploaded from the exact precomputed vanilla mip chain rather than
+driver-generated `glGenerateMipmap`. Border UVs span the full depth range, so
+the shaders use matching fragment/vertex `highp` varyings; initialization queries
+`GL_FRAGMENT_SHADER/GL_HIGH_FLOAT` and requires at least 20 precision bits and
+the needed exponent range, failing closed when the driver cannot preserve the
+repeat fraction at vanilla UV magnitudes. `prepare` uploads vertices
+when Frame says `rebuilt` or when native VBO residency was lost. The draw uses camera-relative model offset,
+the shared view-projection matrix and the animated texture offset. It applies
+the pinned WGPU border state: reversed-Z `GEQUAL`, depth writes, no culling,
+polygon offset 3/3, color blend `SRC_ALPHA, ONE`, alpha blend `ONE, ZERO`, and
+all color channels writable. Each requested side is drawn in the exact Frame
+side order. Native GL state is restored after the pass.
+
+Runtime prepares the border VBO before `begin_frame` clears the surface and
+draws it after rain/snow weather and before the see-through text pass. The
+existing Game backend rejects OIT and HDR settings before entering Runtime, so
+the border path cannot be submitted under unsupported OIT/HDR render targets.
+The field58 unsupported gate has been removed only after texture initialization,
+context recovery, pre-clear VBO preparation and ordered draw dispatch were
+connected. Loading-to-Game remains guarded by the other outstanding Frame and
+Game ownership prerequisites.
+
+The ABI checker and live integration checker now assert the resource handoff,
+vanilla mip generation, recovery path, GL owner/state restoration, build source
+inclusion and pass order. The diagnostic workflow runs the generated Frame v1
+Rust host tests, compiles both embedded border shaders with glslang, compiles the
+border renderer as host C++ against GLES2 headers, and builds/runs the C++ Frame
+validator fixtures. These checks are source/host validation only; they do not
+establish an ARMv7/API-22 Rust build, APK, or Mali-450 visual result.

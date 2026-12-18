@@ -739,6 +739,15 @@ int main() {
     std::memcpy(duplicate_border.data() + 356u, &unaligned_offset, sizeof(unaligned_offset));
     std::memcpy(duplicate_border.data() + 360u, &duplicate_count, sizeof(duplicate_count));
     assert(!validate_border_arena(duplicate_border.data(), static_cast<std::uint32_t>(duplicate_border.size())));
+    std::array<std::uint8_t, 380> noncanonical_gap{};
+    const std::uint32_t gap_offset = 376u, one_side = 1u;
+    std::memcpy(noncanonical_gap.data() + 356u, &gap_offset, sizeof(gap_offset));
+    std::memcpy(noncanonical_gap.data() + 360u, &border_count, sizeof(border_count));
+    std::memcpy(noncanonical_gap.data() + 376u, &one_side, sizeof(one_side));
+    assert(!validate_border_arena(noncanonical_gap.data(), static_cast<std::uint32_t>(noncanonical_gap.size())));
+    auto dirty_border_padding = border_arena;
+    dirty_border_padding[364] = 1u;
+    assert(!validate_border_arena(dirty_border_padding.data(), static_cast<std::uint32_t>(dirty_border_padding.size())));
 
     return 0;
 }

@@ -5,7 +5,7 @@ Status: **partial; Game's section-upload policy is extracted, but the native Run
 ## Explicitly not done
 
 - The complete Frame v1 camera/projection decoder and canonical shared view construction are not connected to the live Game frame. The current Runtime still receives some camera/projection inputs from its caller.
-- The full vanilla pass graph is not implemented: water/underwater, complete entity and hand material parity, world border, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear. Frame field 58 now has a bounded Rust decoder and is consumed after native descriptor validation, but a present border is still rejected before GL mutation because the forcefield texture/mip lifecycle and dedicated draw pipeline are not implemented. Vanilla lightning now has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
+- The full vanilla pass graph is not implemented: water/underwater, complete entity and hand material parity, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear. Frame field 58 now has a dedicated GLES2 border owner with PackResources forcefield handoff, context-loss restoration, pre-clear VBO preparation and ordered draw after weather/before see-through. Vanilla lightning has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
 - The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
 - The native C++ GLES2 renderer and embedded GLSL ES 1.00 compile for the ARMv7/API-22 target passed in CI at `89273a1f` (run `49599127166`); this is not the full Rust Android client/cdylib build. The first full Game consumer Rust compile exposed that replacing `Game.renderer` with a trait object was premature; the patcher now retains the concrete WGPU owner until its direct service consumers are migrated. The corrected Game consumer compile and full Rust ARMv7/API-22 client library build are still pending. No APK packaging or Android 5.1 Mali-450 device validation has been performed.
 - The current static checks validate generated source contracts and patcher fixtures only; they do not prove a working renderer or runtime compatibility on hardware.
@@ -432,3 +432,33 @@ library build, APK, Loading-to-Game GLES2 handoff, or device gameplay test.
 
 The next push requests the explicit ARMv7/API-22 native-library cross-compile;
 the workflow still runs every source gate first and builds no APK.
+
+## Frame v1 field 58 world-border ownership (2026-12-18)
+
+The Game adapter now forwards `PackResources.forcefield` pixels, width and
+height from `initialize_world_assets` into Runtime. Runtime builds the exact
+vanilla `mipmap::generate` chain (including transparent-pixel and linear-light
+handling) and retains a bounded CPU recovery copy in `CachedAssets`; both EGL
+context-loss recovery and resumed surface recovery recreate every border GL
+mip level before the generation is committed. The native handle owns `Gles2BorderRenderer`, and its release and
+abandon operations follow the same EGL owner-thread lifecycle as terrain,
+weather and HUD resources.
+
+The renderer owns a GLSL ES 1.00 program, 16-vertex VBO, static side-index EBO
+and repeating forcefield texture populated from the exact precomputed vanilla
+mip chain (not driver-generated `glGenerateMipmap`). Frame `rebuilt` and lost VBO
+residency both trigger upload. Runtime prepares this buffer before the frame
+clear, then draws requested sides after weather and before see-through text.
+The GLSL shaders preserve the full vanilla border UV range with matching highp
+varyings; initialization requires at least 20 fragment highp precision bits
+and sufficient exponent range, failing closed if the device cannot retain the
+repeat fraction.
+The GL state mirrors the pinned WGPU world-border pipeline, including additive
+color blending, alpha replacement, reversed-Z depth writes, no culling and
+polygon offset. The adapter rejects OIT and HDR before entering Runtime.
+
+This closes the field58 pass itself. It does not change the overall adapter
+status: Game still owns the concrete WGPU renderer for remaining direct service
+consumers, other Frame passes remain unsupported, and Loading-to-Game remains
+fail-closed. Host Rust/C++ checks are wired into the diagnostic workflow; an
+ARMv7/API-22 Rust library build and physical Mali-450 validation remain separate.

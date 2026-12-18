@@ -12,6 +12,7 @@ CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_
 CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
 FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 UPSTREAM_GFX = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
+UPSTREAM_FRAME = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/frame.rs"
 UPSTREAM_PACK_UNIFORMS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/pack_uniforms.rs"
 UPSTREAM_HUD_OVERLAYS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/hud_overlays.rs"
 UPSTREAM_GAME = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
@@ -47,6 +48,7 @@ def main() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     header = HEADER.read_text(encoding="utf-8")
     upstream_gfx = UPSTREAM_GFX.read_text(encoding="utf-8")
+    upstream_frame = UPSTREAM_FRAME.read_text(encoding="utf-8") if UPSTREAM_FRAME.is_file() else ""
     upstream_pack_uniforms = UPSTREAM_PACK_UNIFORMS.read_text(encoding="utf-8")
     upstream_hud_overlays = UPSTREAM_HUD_OVERLAYS.read_text(encoding="utf-8")
     upstream_game = UPSTREAM_GAME.read_text(encoding="utf-8")
@@ -300,6 +302,8 @@ def main() -> None:
         "nested_span(payload, sizeof(payload), 8u, 0u, 4u",
         "nested_span(payload, sizeof(payload), 4u, 1u, 4u",
         "nested_span(payload, sizeof(payload), 8u, 1u, 4u",
+        "noncanonical_gap",
+        "dirty_border_padding",
     ):
         if marker not in cpp_test:
             raise SystemExit(f"native C++ Frame v1 regression coverage is missing {marker}")
@@ -323,13 +327,29 @@ def main() -> None:
         if marker not in native_build:
             raise SystemExit(f"Native Frame v1 lightning consumer is missing {marker}")
     for marker in (
+        "pub fn decode_border_draw(",
+        "typed_border_decoder_preserves_vertex_transforms_and_ordered_sides",
+        "if offset != 368 || (offset & 7) != 0",
+        "bytes[364..368].iter().any(|byte| *byte != 0)",
+    ):
+        if marker not in rust_patcher:
+            raise SystemExit(f"Host-testable typed Frame v1 border decoder is missing {marker}")
+    for marker in ("if (offset != 368u || (offset & 7u))", "if (b[364] || b[365] || b[366] || b[367])"):
+        if marker not in header:
+            raise SystemExit(f"Native C++ Frame v1 border validator is missing {marker}")
+    for marker in (
         "pub(crate) struct FrameV1Border",
         "pub(crate) fn decode_frame_v1_border(",
+        "gles2_frame_v1::decode_border_draw(bytes, field.element_count)",
         "border_decoder_preserves_vertices_transforms_and_unique_side_order",
         "border_decoder_accepts_canonical_empty_sides_and_absent_field",
         "border_decoder_rejects_bad_metadata_non_finite_values_and_noncanonical_sides",
         "native_frame_fields.field(58)?",
-        "GLES2 partial frame cannot render world-border geometry yet",
+        "self.renderer.prepare_border(&border.vertices, border.rebuilt)?;",
+        "self.renderer.draw_border(",
+        "horizon_client_render::gles2_frame_v1::decode_border_draw(bytes, field.element_count)",
+        "field.payload_bytes > 384",
+        "forcefield_mip_chain_tests",
     ):
         if marker not in native_build:
             raise SystemExit(f"Native Frame v1 border decoder/consumer is missing {marker}")
@@ -443,7 +463,7 @@ def main() -> None:
         if marker not in native_build:
             raise SystemExit(f"Frame v1 player-camera regression coverage is missing {marker}")
     for source, markers, label in (
-        (upstream_gfx, ("pub eye: DVec3", "pub eye_rotation: [f32; 2]", "pub first_person: bool"), "pinned Frame camera fields"),
+        (upstream_gfx + "\n" + upstream_frame, ("pub eye: DVec3", "pub eye_rotation: [f32; 2]", "pub first_person: bool"), "pinned Frame camera fields"),
         (upstream_pack_uniforms, ("let [yaw, pitch] = frame.eye_rotation.map(f32::to_radians)", '"eyePosition" => v3(frame.eye.as_vec3())', '"relativeEyePosition" => v3((frame.camera - frame.eye).as_vec3())', '"firstPersonCamera" => Value::i(&[i32::from(frame.first_person)])'), "pinned shader-pack camera uniforms"),
         (upstream_hud_overlays, ("if i.first_person {", "out.extend(spyglass(w, h, *scope_scale));"), "pinned first-person camera overlays"),
         (upstream_game, ("|| !self.camera_type.first_person()", "self.hand_geometry(camera_alpha)", "self.item_activation_geometry(camera_alpha as f32, view, aspect, &mut hand)"), "pinned Game hand batch construction"),
@@ -469,7 +489,7 @@ def main() -> None:
     for marker in (
         "let cave_culling = self.settings.horizon.cave_culling",
         "&& !self",
-        "renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)",
+        "renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)",
         "cave_culling,",
     ):
         if marker not in upstream_game:

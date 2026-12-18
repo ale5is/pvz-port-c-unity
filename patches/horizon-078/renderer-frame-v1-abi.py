@@ -463,7 +463,8 @@ fn validate_border_arena(bytes: &[u8]) -> Result<(), FrameError> {{
         if offset != 0 || bytes.len() != 364 {{ return Err(FrameError::InvalidCount); }}
         return Ok(());
     }}
-    if offset < 368 || (offset & 7) != 0 {{ return Err(FrameError::InvalidStride); }}
+    if offset != 368 || (offset & 7) != 0 {{ return Err(FrameError::InvalidStride); }}
+    if bytes[364..368].iter().any(|byte| *byte != 0) {{ return Err(FrameError::InvalidStride); }}
     let sides = nested_bytes(bytes, offset, count, 4)?;
     let end = offset.checked_add(count.checked_mul(4).ok_or(FrameError::InvalidCount)?)
         .ok_or(FrameError::InvalidCount)?;
@@ -477,6 +478,46 @@ fn validate_border_arena(bytes: &[u8]) -> Result<(), FrameError> {{
         seen |= 1u32 << value;
     }}
     Ok(())
+}}
+
+/// Decode the optional field-58 wire arena into the exact typed border draw
+/// record plus its ordered side IDs. The caller validates field metadata.
+pub fn decode_border_draw(
+    bytes: &[u8], element_count: u32,
+) -> Result<Option<(BorderDrawV1, Vec<u32>)>, FrameError> {{
+    if element_count == 0 {{
+        return if bytes.is_empty() {{ Ok(None) }} else {{ Err(FrameError::InvalidCount) }};
+    }}
+    if element_count != 1 {{ return Err(FrameError::InvalidCount); }}
+    validate_border_arena(bytes)?;
+    let mut vertices = [[0.0f32; 5]; 16];
+    for (vertex_index, vertex) in vertices.iter_mut().enumerate() {{
+        for (component_index, value) in vertex.iter_mut().enumerate() {{
+            let offset = vertex_index.checked_mul(20).and_then(|base| component_index.checked_mul(4).and_then(|part| base.checked_add(part)))
+                .ok_or(FrameError::InvalidStride)?;
+            *value = f32::from_bits(read_u32_le(bytes, offset)?);
+        }}
+    }}
+    let rebuilt = read_u32_le(bytes, 320)?;
+    let mut color = [0.0f32; 4];
+    let mut model_offset = [0.0f32; 3];
+    for (index, value) in color.iter_mut().enumerate() {{
+        *value = f32::from_bits(read_u32_le(bytes, 324 + index * 4)?);
+    }}
+    for (index, value) in model_offset.iter_mut().enumerate() {{
+        *value = f32::from_bits(read_u32_le(bytes, 340 + index * 4)?);
+    }}
+    let texture_offset = f32::from_bits(read_u32_le(bytes, 352)?);
+    let (offset, count) = nested_ref(bytes, 356)?;
+    let side_bytes = nested_bytes(bytes, offset, count, 4)?;
+    let mut sides = Vec::new();
+    sides.try_reserve_exact(count as usize).map_err(|_| FrameError::FieldTooLarge)?;
+    for side in side_bytes.chunks_exact(4) {{ sides.push(read_u32_le(side, 0)?); }}
+    Ok(Some((BorderDrawV1 {{
+        vertices, rebuilt,
+        transforms: BorderTransformsV1 {{ color, model_offset, texture_offset }},
+        sides: NestedSliceRefV1 {{ offset, element_count: count }},
+    }}, sides)))
 }}
 
 fn validate_post_arena(bytes: &[u8]) -> Result<(), FrameError> {{
@@ -2269,6 +2310,15 @@ mod tests {{
         too_many_sides[356..360].copy_from_slice(&368u32.to_le_bytes());
         too_many_sides[360..364].copy_from_slice(&5u32.to_le_bytes());
         assert_eq!(validate_border_arena(&too_many_sides), Err(FrameError::InvalidCount));
+        let mut noncanonical_gap = vec![0u8; 380];
+        noncanonical_gap[356..360].copy_from_slice(&376u32.to_le_bytes());
+        noncanonical_gap[360..364].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(validate_border_arena(&noncanonical_gap), Err(FrameError::InvalidStride));
+        let mut dirty_padding = vec![0u8; 372];
+        dirty_padding[356..360].copy_from_slice(&368u32.to_le_bytes());
+        dirty_padding[360..364].copy_from_slice(&1u32.to_le_bytes());
+        dirty_padding[364] = 1;
+        assert_eq!(validate_border_arena(&dirty_padding), Err(FrameError::InvalidStride));
 
         let mut post = vec![0u8; 67];
         post[0..4].copy_from_slice(&56u32.to_le_bytes());
@@ -2281,6 +2331,40 @@ mod tests {{
         let mut screen = vec![0u8; 200];
         screen[192..196].copy_from_slice(&2u32.to_le_bytes());
         assert_eq!(validate_screen_quads(&screen), Err(FrameError::InvalidCount));
+    }}
+
+    #[test]
+    fn typed_border_decoder_preserves_vertex_transforms_and_ordered_sides() {{
+        let mut bytes = vec![0u8; 380];
+        for index in 0..(16 * 5) {{
+            let value = (index as f32) * 0.125;
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }}
+        bytes[320..324].copy_from_slice(&1u32.to_le_bytes());
+        for (index, value) in [0.25f32, 0.5, 0.75, 1.0].into_iter().enumerate() {{
+            bytes[324 + index * 4..328 + index * 4].copy_from_slice(&value.to_le_bytes());
+        }}
+        for (index, value) in [12.0f32, -3.5, 8.25].into_iter().enumerate() {{
+            bytes[340 + index * 4..344 + index * 4].copy_from_slice(&value.to_le_bytes());
+        }}
+        bytes[352..356].copy_from_slice(&0.125f32.to_le_bytes());
+        bytes[356..360].copy_from_slice(&368u32.to_le_bytes());
+        bytes[360..364].copy_from_slice(&3u32.to_le_bytes());
+        bytes[368..372].copy_from_slice(&3u32.to_le_bytes());
+        bytes[372..376].copy_from_slice(&1u32.to_le_bytes());
+        bytes[376..380].copy_from_slice(&0u32.to_le_bytes());
+
+        let (draw, sides) = decode_border_draw(&bytes, 1).unwrap().unwrap();
+        assert_eq!(draw.vertices[0], [0.0, 0.125, 0.25, 0.375, 0.5]);
+        assert_eq!(draw.vertices[15][4], 9.875);
+        assert_eq!(draw.rebuilt, 1);
+        assert_eq!(draw.transforms.color, [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(draw.transforms.model_offset, [12.0, -3.5, 8.25]);
+        assert_eq!(draw.transforms.texture_offset, 0.125);
+        assert_eq!(draw.sides, NestedSliceRefV1 {{ offset: 368, element_count: 3 }});
+        assert_eq!(sides, vec![3, 1, 0]);
+        assert!(decode_border_draw(&[], 0).unwrap().is_none());
+        assert!(matches!(decode_border_draw(&bytes, 2), Err(FrameError::InvalidCount)));
     }}
 
     #[test]

@@ -1490,6 +1490,10 @@ for marker in (
         blockers.append("GLES2 Game adapter checker/fixture is missing " + marker)
 
 workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
+if "check_gles2_border_shaders.py" not in workflow or "glslang-tools" not in workflow:
+    blockers.append("Android5 diagnostic workflow must compile both world-border GLSL ES 1.00 shaders")
+if "prepared_texture_uploads_preserve_layer_order_and_settings" not in workflow:
+    blockers.append("Android5 diagnostic workflow must run the vanilla PreparedTextures mip-chain regression")
 for marker in (
     "pub trait NativeTerrainStreamBackend<Mesh>",
     "pub trait NativeLodStreamBackend<Mesh>",
@@ -2299,8 +2303,8 @@ else:
         "frame.water_plane.is_some()",
         "!frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty()",
         "let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;",
-        "if frame_border.is_some()",
-        "GLES2 partial frame cannot render world-border geometry yet",
+        "self.renderer.prepare_border(&border.vertices, border.rebuilt)?;",
+        "self.renderer.draw_border(",
         "if let Some(pass) = unsupported",
         "return Err(format!(\"GLES2 partial frame cannot render {pass} yet\"))",
     )
@@ -2924,6 +2928,106 @@ if not (0 <= cloud_prepare_at < cloud_clear_at < cloud_draw_at < weather_draw_at
     blockers.append("Cloud geometry must be prepared before clear and drawn after translucent terrain before weather")
 if '.file(native.join("gles2_weather_renderer.cpp"))' not in build_rs:
     blockers.append("Android native build does not compile the GLES2 cloud/weather renderer")
+
+# Field 58 owns its original PackResources forcefield pixels, GL texture and
+# border vertex residency across the same EGL context generations as terrain.
+border_cpp = read("crates/horizon-android/gles2-native/gles2_border_renderer.cpp")
+border_header = read("crates/horizon-android/gles2-native/gles2_border_renderer.h")
+border_shader_checker = read_repo("tools/check_gles2_border_shaders.py")
+border_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+border_bridge_header = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+border_native_rs = read("crates/horizon-android/gles2_native.rs")
+border_runtime = read("crates/horizon-client/src/android/gles2_egl.rs")
+border_game_backend = read("crates/horizon-client/src/android/gles2_game_backend.rs")
+for marker in (
+    "if self.improved_transparency",
+    "Native GLES2 does not support Improved Transparency (OIT)",
+    "if self.hdr_enabled",
+    "Native GLES2 currently supports SDR only",
+):
+    if marker not in border_game_backend:
+        blockers.append("World-border OIT/HDR pre-clear rejection is missing " + marker)
+for marker, description in (
+    ("&pack.forcefield.2", "PackResources forcefield RGBA handoff"),
+    ("pack.forcefield.0", "PackResources forcefield width handoff"),
+    ("pack.forcefield.1", "PackResources forcefield height handoff"),
+):
+    if marker not in border_game_backend:
+        blockers.append("Frame 58 source resource handoff is missing " + description)
+for marker, description in (
+    ("forcefield_mips: Arc<[u8]>", "retained vanilla mip-chain recovery pixels"),
+    ("fn forcefield_mip_chain(", "vanilla forcefield mip generation"),
+    ("horizon_client_render::mipmap::generate(", "shared linear-light/alpha mip generator"),
+    ("forcefield_mip_chain_tests", "forcefield mip-chain regression tests"),
+    ("forcefield_chain_matches_the_vanilla_linear_light_and_alpha_generator", "exact vanilla mip output fixture"),
+    ("initialize_border(", "initial and context-restored texture upload"),
+    ("&assets.forcefield_mips, assets.forcefield_width, assets.forcefield_height,", "EGL recovery texture source"),
+    ("assets.forcefield_levels", "EGL recovery mip-level count"),
+    ("assets.forcefield_mips.len()", "bounded mip-chain recovery accounting"),
+    ("forcefield_pixels.len().checked_add(forcefield_mips.len().checked_mul(3)?)", "raw, CPU-cache and GPU forcefield peak accounting"),
+    ("MAX_GLES2_ASSET_PEAK_BYTES", "bounded complete GLES2 texture peak"),
+):
+    if marker not in border_runtime and marker not in border_native_rs:
+        blockers.append("Frame 58 Runtime resource lifecycle is missing " + description)
+for marker, description in (
+    ("kBorderVertexShader", "dedicated border vertex shader"),
+    ("kBorderFragmentShader", "dedicated border fragment shader"),
+    ("varying highp vec2 v_uv;", "full-precision vanilla border UV varying"),
+    ("glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT", "fragment highp capability preflight"),
+    ("highp_precision < 20", "fail-closed border precision capability guard"),
+    ("highp_range[1] < 10", "border UV exponent range capability guard"),
+    ("GL_REPEAT", "repeating forcefield sampler"),
+    ("GL_LINEAR_MIPMAP_LINEAR", "linear mipmapped minification"),
+    ("GL_NEAREST", "nearest magnification"),
+    ("glTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level)", "exact precomputed forcefield mip levels"),
+    ("glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW)", "static side index buffer"),
+    ("glBufferSubData(GL_ARRAY_BUFFER, 0, 16 * 5 * sizeof(float), vertices)", "16-vertex border VBO upload"),
+    ("glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO)", "vanilla additive border blend"),
+    ("glDepthFunc(GL_GEQUAL)", "reversed-Z GEQUAL depth"),
+    ("glDepthMask(GL_TRUE)", "border depth writes"),
+    ("glDisable(GL_CULL_FACE)", "no-cull border rasterization"),
+    ("glPolygonOffset(3.0f, 3.0f)", "vanilla border polygon bias"),
+    ("glDisable(GL_SCISSOR_TEST)", "full-target border viewport state"),
+    ("glDisable(GL_STENCIL_TEST)", "default WGPU stencil state"),
+    ("glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE)", "single-sample WGPU multisample state"),
+    ("glDisable(GL_SAMPLE_COVERAGE)", "full WGPU sample mask"),
+    ("glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)", "full border color write mask"),
+    ("glDepthRangef(0.0f, 1.0f)", "WGPU 0..1 depth viewport range"),
+    ("glDepthRangef(depth_range_[0], depth_range_[1])", "depth-range state restoration"),
+    ("restore(GL_SAMPLE_ALPHA_TO_COVERAGE, alpha_to_coverage_enabled_)", "sample-alpha-to-coverage state restoration"),
+    ("restore(GL_SAMPLE_COVERAGE, sample_coverage_enabled_)", "sample coverage state restoration"),
+    ("BorderDrawState state;", "complete GL state save/restore scope"),
+    ("Border reinitialize", "safe forcefield resource-pack reload"),
+    ("void Gles2BorderRenderer::abandon_context()", "context-loss name abandonment"),
+):
+    if marker not in border_cpp:
+        blockers.append("GLES2 world-border renderer is missing " + description)
+for marker in ("kBorderVertexShader", "kBorderFragmentShader", "glslangValidator", "clip.z = 2.0 * clip.z - clip.w;"):
+    if marker not in border_shader_checker:
+        blockers.append("GLES2 world-border shader checker is missing " + marker)
+if "varying mediump vec2 v_uv;" in border_cpp or "glGenerateMipmap(GL_TEXTURE_2D)" in border_cpp:
+    blockers.append("World-border shader must be GLES2 fragment-highp-safe and use the exact vanilla mip chain")
+for marker in (
+    "pavo_gles2_initialize_border", "pavo_gles2_prepare_border", "pavo_gles2_draw_border",
+    "handle->border_renderer.release()", "handle->border_renderer.abandon_context()",
+):
+    if marker not in border_bridge:
+        blockers.append("Native field58 bridge is missing " + marker)
+for marker in ("Gles2BorderRenderer", "pavo_gles2_initialize_border", "pavo_gles2_prepare_border", "pavo_gles2_draw_border"):
+    if marker not in border_bridge_header and marker not in border_header:
+        blockers.append("Native field58 declarations are missing " + marker)
+for marker in ("pavo_gles2_initialize_border", "pavo_gles2_prepare_border", "pavo_gles2_draw_border", "pub(crate) fn initialize_border", "pub(crate) fn prepare_border", "pub(crate) fn draw_border"):
+    if marker not in border_native_rs:
+        blockers.append("Rust field58 FFI adapter is missing " + marker)
+border_prepare_at = border_runtime.find("self.renderer.prepare_border(")
+border_clear_at = border_runtime.find("self.begin_frame(generation, frame_clear)?")
+border_weather_at = border_runtime.find("self.renderer.draw_weather(")
+border_draw_at = border_runtime.find("self.renderer.draw_border(")
+border_see_through_at = border_runtime.find("&frame_see_through", border_draw_at)
+if not (0 <= border_prepare_at < border_clear_at < border_weather_at < border_draw_at < border_see_through_at):
+    blockers.append("World border must upload before clear and draw after weather but before see-through text")
+if '.file(native.join("gles2_border_renderer.cpp"))' not in build_rs:
+    blockers.append("Android native build does not compile the GLES2 world-border renderer")
 
 if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")

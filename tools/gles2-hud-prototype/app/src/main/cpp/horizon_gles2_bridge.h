@@ -5,6 +5,7 @@
 #include "horizon_terrain_adapter.h"
 #include "gles2_hud_renderer.h"
 #include "gles2_weather_renderer.h"
+#include "gles2_border_renderer.h"
 #include "gles2-line-renderer.h"
 #include "horizon_gles2_frame_v1.h"
 
@@ -63,6 +64,12 @@ int pavo_gles2_initialize(
     int lightmap_width,
     int lightmap_height,
     float uv_steps);
+int pavo_gles2_initialize_border(PavoGles2Handle* handle,
+    const std::uint8_t* forcefield_mips, std::size_t mip_bytes,
+    std::uint32_t width, std::uint32_t height, std::uint32_t levels);
+int pavo_gles2_prepare_border(PavoGles2Handle* handle, const float* vertices, int rebuilt);
+int pavo_gles2_draw_border(PavoGles2Handle* handle, const float* mvp,
+    const pavo::Gles2BorderTransforms* transforms, const std::uint32_t* sides, std::size_t side_count);
 
 int pavo_gles2_upload_section(
     PavoGles2Handle* handle,

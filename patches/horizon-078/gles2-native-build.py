@@ -23,6 +23,8 @@ for name in (
     "gles2_hud_runs.h",
     "gles2_weather_renderer.h",
     "gles2_weather_renderer.cpp",
+    "gles2_border_renderer.h",
+    "gles2_border_renderer.cpp",
     "gles2-line-renderer.h",
     "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
@@ -198,6 +200,8 @@ fn main() {
         "gles2_hud_runs.h",
         "gles2_weather_renderer.h",
         "gles2_weather_renderer.cpp",
+        "gles2_border_renderer.h",
+        "gles2_border_renderer.cpp",
         "gles2-line-renderer.h",
         "gles2-line-renderer.cpp",
         "horizon_terrain_adapter.h",
@@ -218,6 +222,7 @@ fn main() {
         .file(native.join("gles2_terrain_renderer.cpp"))
         .file(native.join("gles2_hud_renderer.cpp"))
         .file(native.join("gles2_weather_renderer.cpp"))
+        .file(native.join("gles2_border_renderer.cpp"))
         .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
@@ -272,6 +277,24 @@ if build_rs.exists():
             existing_build = existing_build.replace(anchor, anchor + hud_runs_marker, 1)
         if existing_build.count(hud_runs_marker) != 1:
             raise SystemExit("HUD run header appears more than once in Cargo rerun tracking")
+        for marker, anchor, label in (
+            ('        "gles2_border_renderer.h",\n', '        "gles2_weather_renderer.cpp",\n', "border renderer header"),
+            ('        "gles2_border_renderer.cpp",\n', '        "gles2_border_renderer.h",\n', "border renderer source"),
+        ):
+            if marker not in existing_build:
+                if existing_build.count(anchor) != 1:
+                    raise SystemExit(f"Could not uniquely add {label} to the Cargo rerun list")
+                existing_build = existing_build.replace(anchor, anchor + marker, 1)
+            if existing_build.count(marker) != 1:
+                raise SystemExit(f"Border renderer {label} appears more than once in Cargo rerun tracking")
+        border_source = '.file(native.join("gles2_border_renderer.cpp"))'
+        if border_source not in existing_build:
+            anchor = '.file(native.join("gles2_weather_renderer.cpp"))'
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add border renderer translation unit to the Android build")
+            existing_build = existing_build.replace(anchor, anchor + "\n        " + border_source, 1)
+        if existing_build.count(border_source) != 1:
+            raise SystemExit("Border renderer translation unit appears more than once in the Android build")
         build_rs.write_text(existing_build, encoding="utf-8")
 else:
     build_rs.write_text(build_source, encoding="utf-8")
@@ -928,56 +951,18 @@ pub(crate) fn decode_frame_v1_border(field: &NativeFrameFieldViewV1) -> Result<O
         return Ok(None);
     }
     if field.element_count != 1 || field.payload_bytes < 364 || field.data.is_null()
-        || field.payload_bytes > 8 * 1024 * 1024 {
+        || field.payload_bytes > 384 {
         return Err("Frame v1 border field has an invalid count, pointer, or arena size".to_owned());
     }
     let bytes = unsafe { std::slice::from_raw_parts(field.data, field.payload_bytes as usize) };
-    let read_u32 = |offset: usize| -> Result<u32, String> {
-        let end = offset.checked_add(4).ok_or_else(|| "border u32 offset overflow".to_owned())?;
-        let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "border u32 outside arena".to_owned())?
-            .try_into().map_err(|_| "border u32 width invalid".to_owned())?;
-        Ok(u32::from_le_bytes(raw))
-    };
-    let read_f32 = |offset: usize| -> Result<f32, String> { Ok(f32::from_bits(read_u32(offset)?)) };
-    let mut vertices = [[0.0f32; 5]; 16];
-    for (index, vertex) in vertices.iter_mut().enumerate() {
-        for (component, value) in vertex.iter_mut().enumerate() { *value = read_f32(index * 20 + component * 4)?; }
-    }
-    let rebuilt = read_u32(320)?;
-    let mut color = [0.0f32; 4];
-    let mut model_offset = [0.0f32; 3];
-    for (index, value) in color.iter_mut().enumerate() { *value = read_f32(324 + index * 4)?; }
-    for (index, value) in model_offset.iter_mut().enumerate() { *value = read_f32(340 + index * 4)?; }
-    let texture_offset = read_f32(352)?;
-    let offset = read_u32(356)? as usize;
-    let count = read_u32(360)? as usize;
-    if rebuilt > 1 || count > 4 || vertices.iter().flatten().chain(color.iter())
-        .chain(model_offset.iter()).chain(std::iter::once(&texture_offset)).any(|value| !value.is_finite()) {
-        return Err("Frame v1 border contains non-finite values or invalid flags/count".to_owned());
-    }
-    if count == 0 {
-        if offset != 0 || bytes.len() != 364 {
-            return Err("Frame v1 empty border sides are not canonically encoded".to_owned());
-        }
-    } else {
-        let side_bytes = count.checked_mul(4).ok_or_else(|| "border side byte count overflow".to_owned())?;
-        let end = offset.checked_add(side_bytes).ok_or_else(|| "border side range overflow".to_owned())?;
-        if offset < 368 || (offset & 7) != 0 || end != bytes.len() {
-            return Err("Frame v1 border side reference is unaligned or outside its arena".to_owned());
-        }
-    }
-    let mut sides = Vec::new();
-    sides.try_reserve_exact(count).map_err(|_| "Not enough memory for Frame v1 border sides".to_owned())?;
-    let mut seen = 0u32;
-    for index in 0..count {
-        let side = read_u32(offset + index * 4)?;
-        if side >= 4 || (seen & (1 << side)) != 0 {
-            return Err("Frame v1 border sides must be unique values in 0..4".to_owned());
-        }
-        seen |= 1 << side;
-        sides.push(side);
-    }
-    Ok(Some(FrameV1Border { vertices, rebuilt: rebuilt != 0, color, model_offset, texture_offset, sides }))
+    let (draw, sides) = horizon_client_render::gles2_frame_v1::decode_border_draw(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 border field 58 decode failed: {error:?}"))?
+        .ok_or_else(|| "Frame v1 present border unexpectedly decoded as absent".to_owned())?;
+    Ok(Some(FrameV1Border {
+        vertices: draw.vertices, rebuilt: draw.rebuilt != 0,
+        color: draw.transforms.color, model_offset: draw.transforms.model_offset,
+        texture_offset: draw.transforms.texture_offset, sides,
+    }))
 }
 
 pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
@@ -1794,7 +1779,7 @@ mod border_frame_v1_tests {
         bytes[320..324].copy_from_slice(&1u32.to_le_bytes());
         let decoded = decode_frame_v1_border(&field(&bytes)).unwrap().unwrap();
         assert_eq!(decoded.vertices[0], [0.0, 0.125, 0.25, 0.375, 0.5]);
-        assert_eq!(decoded.vertices[15][4], 9.375);
+        assert_eq!(decoded.vertices[15][4], 9.875);
         assert!(decoded.rebuilt);
         assert_eq!(decoded.color, [0.25, 0.5, 0.75, 1.0]);
         assert_eq!(decoded.model_offset, [12.0, -3.5, 8.25]);
@@ -1843,6 +1828,13 @@ mod border_frame_v1_tests {
         assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
         duplicate = payload(&[1]);
         duplicate[356..360].copy_from_slice(&369u32.to_le_bytes());
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[1]);
+        duplicate[356..360].copy_from_slice(&376u32.to_le_bytes());
+        duplicate.extend_from_slice(&[0; 8]);
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[1]);
+        duplicate[364] = 1;
         assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
         duplicate = payload(&[1]);
         duplicate.push(0);
@@ -1896,6 +1888,13 @@ pub(crate) struct NativeFrameFieldViewV1 {
     data: *const u8,
 }
 
+#[repr(C)]
+pub(crate) struct Gles2BorderTransforms {
+    color: [f32; 4],
+    model_offset: [f32; 3],
+    texture_offset: f32,
+}
+
 const _: () = assert!(std::mem::offset_of!(NativeFrameFieldViewV1, data) == 24);
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 28);
@@ -1930,6 +1929,15 @@ unsafe extern "C" {
         handle: *mut c_void, sprite_pixels: *const u8, sprite_bytes: usize,
         layers: usize, sprite_size: i32, lightmap: *const u8,
         lightmap_width: i32, lightmap_height: i32, uv_steps: f32,
+    ) -> i32;
+    fn pavo_gles2_initialize_border(
+        handle: *mut c_void, mips: *const u8, mip_bytes: usize,
+        width: u32, height: u32, levels: u32,
+    ) -> i32;
+    fn pavo_gles2_prepare_border(handle: *mut c_void, vertices: *const f32, rebuilt: i32) -> i32;
+    fn pavo_gles2_draw_border(
+        handle: *mut c_void, mvp: *const f32, transforms: *const Gles2BorderTransforms,
+        sides: *const u32, side_count: usize,
     ) -> i32;
     fn pavo_gles2_upload_section(
         handle: *mut c_void, key: *const i32,
@@ -2200,6 +2208,41 @@ impl Backend {
         } else {
             Err(self.native_error())
         }
+    }
+
+    pub(crate) fn initialize_border(
+        &mut self, mips: &[u8], width: u32, height: u32, levels: u32,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        if width == 0 || width != height || !width.is_power_of_two()
+            || levels != width.trailing_zeros() + 1 {
+            return Err("Forcefield mip chain requires every square power-of-two level".to_owned());
+        }
+        let expected = (0..levels).try_fold(0usize, |total, level| {
+            let edge = (width >> level).max(1) as usize;
+            edge.checked_mul(edge)?.checked_mul(4)?.checked_add(total)
+        }).ok_or_else(|| "Forcefield mip-chain dimensions overflow".to_owned())?;
+        if mips.len() != expected || expected > 16 * 1024 * 1024 {
+            return Err("Forcefield mip chain has an invalid byte length or exceeds 16 MiB".to_owned());
+        }
+        let ok = unsafe { pavo_gles2_initialize_border(handle, mips.as_ptr(), mips.len(), width, height, levels) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn prepare_border(&mut self, vertices: &[[f32; 5]; 16], rebuilt: bool) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_prepare_border(handle, vertices.as_ptr().cast::<f32>(), i32::from(rebuilt)) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_border(
+        &mut self, mvp: &[f32; 16], color: [f32; 4], model_offset: [f32; 3],
+        texture_offset: f32, sides: &[u32],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let transforms = Gles2BorderTransforms { color, model_offset, texture_offset };
+        let ok = unsafe { pavo_gles2_draw_border(handle, mvp.as_ptr(), &transforms, sides.as_ptr(), sides.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
     pub(crate) fn upload_section(
@@ -2544,14 +2587,27 @@ if rust_module.exists():
     if existing_rust != rust_source:
         recognized = (
             "pub(crate) fn initialize(",
-            "pub(crate) fn validate_frame_v1(",
+            "pub(crate) fn validate_frame_v1",
             "fn pavo_gles2_frame_v1_read_fields(",
             "pub(crate) fn upload_section(",
-            "pub(crate) fn present(",
-            "pub(crate) fn check_owner(",
+            "fn check_owner(",
+            "fn native_error(",
         )
         if not all(marker in existing_rust for marker in recognized):
             raise SystemExit("Existing gles2_native.rs is not the recognized generated Runtime; refusing to overwrite")
+        # Later native patchers extend this generated module. Preserve those
+        # additions and replace only the field-58 decoder with the host-tested
+        # Frame API decoder, keeping the native metadata/lifetime checks here.
+        decoder_start_marker = "pub(crate) fn decode_frame_v1_border("
+        decoder_end_marker = "pub(crate) fn decode_frame_v1_f32x2("
+        new_decoder_start = rust_source.find(decoder_start_marker)
+        new_decoder_end = rust_source.find(decoder_end_marker, new_decoder_start)
+        old_decoder_start = existing_rust.find(decoder_start_marker)
+        old_decoder_end = existing_rust.find(decoder_end_marker, old_decoder_start)
+        if min(new_decoder_start, new_decoder_end, old_decoder_start, old_decoder_end) < 0:
+            raise SystemExit("Could not isolate the generated Frame v1 border decoder for safe replacement")
+        new_decoder = rust_source[new_decoder_start:new_decoder_end]
+        existing_rust = existing_rust[:old_decoder_start] + new_decoder + existing_rust[old_decoder_end:]
         if "fn pavo_gles2_atlas_preflight(" not in existing_rust:
             anchor = "    fn pavo_gles2_abandon(handle: *mut c_void);\n"
             addition = (
@@ -2736,11 +2792,11 @@ const MAX_ASSET_RECOVERY_CACHE_BYTES: usize = 32 * 1024 * 1024;
 /// 2 MiB preserves that atlas with modest layout/count headroom without allowing
 /// the raw 32 MiB ceiling to expand into a 40+ MiB packed atlas.
 const MAX_GLES2_PACKED_ATLAS_BYTES: usize = 2 * 1024 * 1024;
-/// Peak per atlas: raw source + raw recovery copy + packed CPU + GPU atlas,
-/// plus the original, recovery and GPU copies of the 16x16 lightmap.
-/// 68 MiB leaves the existing 32 MiB raw/cache ceiling and 2 MiB packed/GPU
-/// ceiling co-resident; the final 1 KiB is the full 16x16 RGBA lightmap.
-const MAX_GLES2_ATLAS_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
+/// Peak for the native texture set: raw/recovery/packed/GPU atlas, three
+/// lightmap copies, and source + generated/cache/GPU forcefield mip storage.
+/// 68 MiB leaves the 32 MiB recovery cache and 2 MiB packed-atlas ceiling
+/// co-resident; the final 1 KiB is the full 16x16 RGBA lightmap.
+const MAX_GLES2_ASSET_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
 
 /// Reserve a monotonically increasing Frame v1 identity without permitting ABA wraparound.
 fn next_frame_sequence(current: u64) -> Result<u64, String> {
@@ -2970,9 +3026,113 @@ mod distant_terrain_fog_culling_tests {
 
 fn asset_recovery_bytes(assets: &CachedAssets) -> Option<usize> {
     assets.animated_layers.values().try_fold(
-        assets.sprite_pixels.len().checked_add(assets.lightmap.len())?,
+        assets.sprite_pixels.len()
+            .checked_add(assets.lightmap.len())?
+            .checked_add(assets.forcefield_mips.len())?,
         |total, pixels| total.checked_add(pixels.len()),
     )
+}
+
+/// Build the exact resource-pack mip chain used by gfx::PreparedTextures for
+/// misc/forcefield.png. GL_GENERATE_MIPMAP is not equivalent: Horizon's mip
+/// generator applies the same linear-light and transparent-pixel treatment.
+fn forcefield_mip_chain(pixels: &[u8], width: u32, height: u32) -> Result<(Vec<u8>, u32), String> {
+    if width == 0 || width != height || !width.is_power_of_two() {
+        return Err("Forcefield mip generation requires a square power-of-two image".to_owned());
+    }
+    let pixel_count = (width as usize).checked_mul(height as usize)
+        .ok_or_else(|| "Forcefield pixel count overflow".to_owned())?;
+    let expected_bytes = pixel_count.checked_mul(4)
+        .ok_or_else(|| "Forcefield byte count overflow".to_owned())?;
+    if pixels.len() != expected_bytes {
+        return Err("Forcefield RGBA byte count does not match its dimensions".to_owned());
+    }
+    let levels = width.trailing_zeros() + 1;
+    let expected_mip_bytes = (0..levels).try_fold(0usize, |total, level| {
+        let edge = (width >> level).max(1) as usize;
+        edge.checked_mul(edge)?.checked_mul(4)?.checked_add(total)
+    }).ok_or_else(|| "Forcefield mip-chain size overflow".to_owned())?;
+    if expected_mip_bytes > 16 * 1024 * 1024 {
+        return Err("Forcefield mip chain exceeds the 16 MiB GLES2 budget".to_owned());
+    }
+    let mut base_pixels = Vec::new();
+    base_pixels.try_reserve_exact(pixel_count)
+        .map_err(|_| "Not enough memory to decode forcefield mip input".to_owned())?;
+    for rgba in pixels.chunks_exact(4) {
+        base_pixels.push([rgba[0], rgba[1], rgba[2], rgba[3]]);
+    }
+    let has_transparent = base_pixels.iter().any(|pixel| pixel[3] == 0);
+    let images = horizon_client_render::mipmap::generate(
+        horizon_client_render::mipmap::Image { width, height, pixels: base_pixels },
+        levels - 1,
+        horizon_client_render::mipmap::Settings { has_transparent, ..Default::default() },
+    );
+    if images.len() != levels as usize {
+        return Err("Horizon forcefield mip generator returned an unexpected level count".to_owned());
+    }
+    let mut total_bytes = 0usize;
+    for (level, image) in images.iter().enumerate() {
+        let edge = (width >> level).max(1) as usize;
+        if image.width as usize != edge || image.height as usize != edge {
+            return Err("Horizon forcefield mip generator returned an invalid level size".to_owned());
+        }
+        total_bytes = total_bytes.checked_add(edge.checked_mul(edge).and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| "Forcefield mip level size overflow".to_owned())?)
+            .ok_or_else(|| "Forcefield mip-chain size overflow".to_owned())?;
+    }
+    if total_bytes != expected_mip_bytes {
+        return Err("Horizon forcefield mip chain has an inconsistent total size".to_owned());
+    }
+    let mut chain = Vec::new();
+    chain.try_reserve_exact(total_bytes)
+        .map_err(|_| "Not enough memory to retain the forcefield mip chain".to_owned())?;
+    for image in images {
+        chain.extend(image.pixels.iter().flatten().copied());
+    }
+    if chain.len() != total_bytes {
+        return Err("Horizon forcefield mip chain has an inconsistent byte count".to_owned());
+    }
+    Ok((chain, levels))
+}
+
+#[cfg(test)]
+mod forcefield_mip_chain_tests {
+    use super::forcefield_mip_chain;
+
+    #[test]
+    fn forcefield_chain_matches_the_vanilla_linear_light_and_alpha_generator() {
+        let width = 4u32;
+        let mut rgba = Vec::new();
+        for index in 0..16u8 {
+            rgba.extend_from_slice(&[
+                index.wrapping_mul(13), index.wrapping_mul(7),
+                255u8.wrapping_sub(index.wrapping_mul(9)),
+                if index == 0 || index == 5 { 0 } else { 255 },
+            ]);
+        }
+        let base: Vec<[u8; 4]> = rgba.chunks_exact(4)
+            .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+            .collect();
+        let expected_images = horizon_client_render::mipmap::generate(
+            horizon_client_render::mipmap::Image { width, height: width, pixels: base },
+            2,
+            horizon_client_render::mipmap::Settings { has_transparent: true, ..Default::default() },
+        );
+        let expected: Vec<u8> = expected_images.into_iter()
+            .flat_map(|image| image.pixels.into_iter().flatten())
+            .collect();
+        let (actual, levels) = forcefield_mip_chain(&rgba, width, width).unwrap();
+        assert_eq!(levels, 3);
+        assert_eq!(actual.len(), 84);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn forcefield_chain_rejects_bad_dimensions_and_pixel_lengths() {
+        assert!(forcefield_mip_chain(&[0; 16], 2, 4).is_err());
+        assert!(forcefield_mip_chain(&[0; 15], 2, 2).is_err());
+        assert!(forcefield_mip_chain(&[0; 16], 3, 3).is_err());
+    }
 }
 
 fn section_recovery_size(
@@ -3127,6 +3287,11 @@ struct CachedAssets {
     sprite_pixels: Arc<[u8]>,
     /// Pack-owned terrain animations survive independently of the Game backend.
     sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,
+    /// Exact Horizon forcefield mip chain; the GL texture is rebuilt after EGL loss.
+    forcefield_mips: Arc<[u8]>,
+    forcefield_width: u32,
+    forcefield_height: u32,
+    forcefield_levels: u32,
 
     layers: usize,
     sprite_size: i32,
@@ -3409,6 +3574,10 @@ impl Runtime {
                     self.window_generation.active(), &assets.sprite_pixels, assets.layers, assets.sprite_size,
                     &assets.lightmap, assets.lightmap_width, assets.lightmap_height, assets.uv_steps,
                 )?;
+                self.renderer.initialize_border(
+                    &assets.forcefield_mips, assets.forcefield_width, assets.forcefield_height,
+                    assets.forcefield_levels,
+                )?;
                 for (layer, pixels) in &assets.animated_layers {
                     self.renderer.update_atlas_layer(*layer, pixels)?;
                 }
@@ -3445,6 +3614,7 @@ impl Runtime {
     pub(crate) fn initialize(
         &mut self, generation: WindowGeneration, sprite_pixels: &[u8], layers: usize, sprite_size: i32,
         sprite_animations: &[horizon_client_render::sprites::SpriteAnimation],
+        forcefield_pixels: &[u8], forcefield_width: u32, forcefield_height: u32,
         lightmap: &[u8], lightmap_width: i32, lightmap_height: i32, uv_steps: f32,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
@@ -3468,6 +3638,14 @@ impl Runtime {
             || lightmap.len() != expected_lightmap_bytes
         {
             return Err("GLES2 atlas dimensions must match its pixels and the lightmap must be exactly 16×16 RGBA".to_owned());
+        }
+        let forcefield_bytes = (forcefield_width as usize).checked_mul(forcefield_height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Forcefield texture dimensions overflow".to_owned())?;
+        if forcefield_width == 0 || forcefield_width != forcefield_height
+            || !forcefield_width.is_power_of_two() || forcefield_pixels.len() != forcefield_bytes
+            || forcefield_bytes > 16 * 1024 * 1024 {
+            return Err("PackResources.forcefield must be a square power-of-two RGBA texture within 16 MiB".to_owned());
         }
         let mut seen_animation_layers = std::collections::HashSet::new();
         seen_animation_layers.try_reserve(sprite_animations.len())
@@ -3505,7 +3683,11 @@ impl Runtime {
                 MAX_GLES2_PACKED_ATLAS_BYTES / (1024 * 1024),
             ));
         }
+        let (forcefield_mips, forcefield_levels) = forcefield_mip_chain(
+            forcefield_pixels, forcefield_width, forcefield_height,
+        )?;
         let initial_asset_bytes = sprite_pixels.len().checked_add(lightmap.len())
+            .and_then(|bytes| bytes.checked_add(forcefield_mips.len()))
             .ok_or_else(|| "GLES2 asset recovery-cache size overflow".to_owned())?;
         if initial_asset_bytes > MAX_ASSET_RECOVERY_CACHE_BYTES {
             return Err(format!(
@@ -3519,12 +3701,15 @@ impl Runtime {
                 .and_then(|packed_copies| raw_copies.checked_add(packed_copies)))
             .and_then(|atlas_bytes| lightmap.len().checked_mul(3)
                 .and_then(|lightmap_copies| atlas_bytes.checked_add(lightmap_copies)))
+            .and_then(|atlas_bytes| forcefield_pixels.len()
+                .checked_add(forcefield_mips.len().checked_mul(3)?)
+                .and_then(|forcefield_peak| atlas_bytes.checked_add(forcefield_peak)))
             .ok_or_else(|| "GLES2 raw + packed CPU/GPU atlas peak size overflow".to_owned())?;
-        if peak_atlas_bytes > MAX_GLES2_ATLAS_PEAK_BYTES {
+        if peak_atlas_bytes > MAX_GLES2_ASSET_PEAK_BYTES {
             return Err(format!(
-                "GLES2 atlas materialization peak requires {} MiB; 1 GiB profile limit is {} MiB",
+                "GLES2 texture materialization peak requires {} MiB; 1 GiB profile limit is {} MiB",
                 peak_atlas_bytes / (1024 * 1024),
-                MAX_GLES2_ATLAS_PEAK_BYTES / (1024 * 1024),
+                MAX_GLES2_ASSET_PEAK_BYTES / (1024 * 1024),
             ));
         }
         let mut cached_sprites = Vec::new();
@@ -3539,9 +3724,15 @@ impl Runtime {
         cached_animations.try_reserve_exact(sprite_animations.len())
             .map_err(|_| "Not enough memory to retain GLES2 sprite animations".to_owned())?;
         cached_animations.extend_from_slice(sprite_animations);
+        let mut cached_forcefield_mips = Vec::new();
+        cached_forcefield_mips.try_reserve_exact(forcefield_mips.len())
+            .map_err(|_| "Not enough memory to retain the forcefield mip chain for EGL recovery".to_owned())?;
+        cached_forcefield_mips.extend_from_slice(&forcefield_mips);
         let cached_assets = CachedAssets {
             sprite_pixels: Arc::from(cached_sprites),
             sprite_animations: cached_animations,
+            forcefield_mips: Arc::from(cached_forcefield_mips),
+            forcefield_width, forcefield_height, forcefield_levels,
             layers, sprite_size,
             lightmap: Arc::from(cached_lightmap), lightmap_width, lightmap_height, uv_steps,
             animated_layers: std::collections::HashMap::new(),
@@ -3551,6 +3742,14 @@ impl Runtime {
         self.cloud_texture = (0, 0, Vec::new());
         self.renderer.initialize(generation, sprite_pixels, layers, sprite_size,
             lightmap, lightmap_width, lightmap_height, uv_steps)?;
+        if let Err(error) = self.renderer.initialize_border(
+            &forcefield_mips, forcefield_width, forcefield_height, forcefield_levels,
+        ) {
+            self.renderer.abandon();
+            self.renderer = super::gles2_native::Backend::new()
+                .map_err(|reset| format!("{error}; additionally failed to reset GLES2 backend: {reset}"))?;
+            return Err(error);
+        }
         self.cached_assets = Some(cached_assets);
         // A successful atlas installation is a new resource-pack/layout identity.
         // Reset only the animation clock; animated pixel recovery data remains cached.
@@ -3606,6 +3805,10 @@ impl Runtime {
                 self.renderer.initialize(
                     self.window_generation.active(), &assets.sprite_pixels, assets.layers, assets.sprite_size,
                     &assets.lightmap, assets.lightmap_width, assets.lightmap_height, assets.uv_steps,
+                )?;
+                self.renderer.initialize_border(
+                    &assets.forcefield_mips, assets.forcefield_width, assets.forcefield_height,
+                    assets.forcefield_levels,
                 )?;
                 for (layer, pixels) in &assets.animated_layers {
                     self.renderer.update_atlas_layer(*layer, pixels)?;
@@ -4340,12 +4543,8 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
-        // Consume and validate the complete optional field-58 composite before
-        // rejecting its still-unimplemented GLES2 texture/shader draw pass.
+        // Decode the complete optional border arena while the FrameArena borrow is live.
         let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;
-        if frame_border.is_some() {
-            return Err("GLES2 partial frame cannot render world-border geometry yet".to_owned());
-        }
         let frame_ticks = super::gles2_native::decode_frame_v1_u64(native_frame_fields.field(63)?, 63)?;
         let frame_camera = super::gles2_native::decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)?;
         let frame_player_camera = super::gles2_native::decode_frame_v1_player_camera(
@@ -4629,6 +4828,11 @@ impl Runtime {
         }
         // Allocate/compile/upload the complete weather batch before begin_frame clears.
         self.renderer.prepare_weather(&self.weather_scratch)?;
+        // Prepare the border VBO before clear. `rebuilt` requests an upload;
+        // native residency also forces an upload after EGL context recreation.
+        if let Some(border) = frame_border.as_ref() {
+            self.renderer.prepare_border(&border.vertices, border.rebuilt)?;
+        }
         // Upload the frame's existing lightmap before clear as weather samples it
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
@@ -4804,6 +5008,16 @@ impl Runtime {
         }
         if !self.weather_scratch.is_empty() {
             self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;
+        }
+        // LevelRenderer renders the vanilla world border after weather and
+        // immediately before the see-through text layer.
+        if let Some(border) = frame_border.as_ref() {
+            if !border.sides.is_empty() {
+                self.renderer.draw_border(
+                    &native_mvp, border.color, border.model_offset,
+                    border.texture_offset, &border.sides,
+                )?;
+            }
         }
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
@@ -5045,7 +5259,16 @@ impl Drop for Runtime {
 }
 '''
 if egl_module.exists() and egl_module.read_text(encoding="utf-8") != egl_source:
-    raise SystemExit("Existing android/gles2_egl.rs differs; refusing to overwrite")
+    existing_egl = egl_module.read_text(encoding="utf-8")
+    required_border_runtime = (
+        "fn forcefield_mip_chain(",
+        "forcefield_mips: Arc<[u8]>",
+        "self.renderer.initialize_border(",
+        "self.renderer.prepare_border(&border.vertices, border.rebuilt)?;",
+        "self.renderer.draw_border(",
+    )
+    if not all(marker in existing_egl for marker in required_border_runtime):
+        raise SystemExit("Existing android/gles2_egl.rs does not contain the complete field-58 resource/draw path; refusing to overwrite")
 if not egl_module.exists():
     egl_module.write_text(egl_source, encoding="utf-8")
 

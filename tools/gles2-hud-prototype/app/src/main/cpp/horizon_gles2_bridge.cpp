@@ -18,6 +18,7 @@ struct PavoGles2Handle {
     pavo::Gles2HudRenderer hud_renderer;
     pavo::Gles2LineRenderer line_renderer;
     pavo::Gles2WeatherRenderer weather_renderer;
+    pavo::Gles2BorderRenderer border_renderer;
     pavo::Gles2CloudRenderer cloud_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
@@ -108,6 +109,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     handle->hud_renderer.release();
     handle->line_renderer.release();
     handle->weather_renderer.release();
+    handle->border_renderer.release();
     handle->cloud_renderer.release();
     delete handle;
 }
@@ -118,6 +120,7 @@ extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     handle->hud_renderer.abandon_context();
     handle->line_renderer.abandon_context();
     handle->weather_renderer.abandon_context();
+    handle->border_renderer.abandon_context();
     handle->cloud_renderer.abandon_context();
     handle->initialized = false;
     // Keep the opaque handle alive. Rust still owns it and will call
@@ -200,6 +203,52 @@ extern "C" int pavo_gles2_initialize(
     }
     handle->uv_steps = uv_steps;
     handle->initialized = true;
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_initialize_border(
+    PavoGles2Handle* handle, const std::uint8_t* forcefield_mips,
+    std::size_t mip_bytes, std::uint32_t width, std::uint32_t height,
+    std::uint32_t levels) {
+    if (!handle || !handle->initialized || !forcefield_mips) {
+        set_error(handle, "Border initialization requires an initialized world and forcefield mip chain");
+        return 0;
+    }
+    if (!handle->border_renderer.initialize(forcefield_mips, mip_bytes, width, height, levels)) {
+        set_error(handle, handle->border_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_prepare_border(
+    PavoGles2Handle* handle, const float* vertices, int rebuilt) {
+    if (!handle || !handle->initialized || !vertices) {
+        set_error(handle, "Border preparation requires an initialized world and 16 vertices");
+        return 0;
+    }
+    if (!handle->border_renderer.prepare(vertices, rebuilt != 0)) {
+        set_error(handle, handle->border_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_border(
+    PavoGles2Handle* handle, const float* mvp,
+    const pavo::Gles2BorderTransforms* transforms,
+    const std::uint32_t* sides, std::size_t side_count) {
+    if (!handle || !handle->initialized || !mvp || !transforms || (side_count && !sides)) {
+        set_error(handle, "Border draw received invalid frame transforms or side data");
+        return 0;
+    }
+    if (!handle->border_renderer.draw(mvp, *transforms, sides, side_count)) {
+        set_error(handle, handle->border_renderer.last_error());
+        return 0;
+    }
     handle->error.clear();
     return 1;
 }

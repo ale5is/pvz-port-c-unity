@@ -16,6 +16,8 @@ required = (
     "gles2_hud_renderer.cpp",
     "gles2_weather_renderer.h",
     "gles2_weather_renderer.cpp",
+    "gles2_border_renderer.h",
+    "gles2_border_renderer.cpp",
     "gles2-stars-renderer.h",
     "gles2-stars-renderer.cpp",
     "gles2-line-renderer.h",
@@ -96,6 +98,7 @@ for marker in (
     '.file(native.join("horizon_egl_owner.cpp"))',
     '.file(native.join("gles2_hud_renderer.cpp"))',
     '.file(native.join("gles2_weather_renderer.cpp"))',
+    '.file(native.join("gles2_border_renderer.cpp"))',
     '.file(native.join("horizon_terrain_adapter.cpp"))',
     '.file(native.join("gles2-stars-renderer.cpp"))',
     '.file(native.join("gles2-line-renderer.cpp"))',
@@ -104,9 +107,11 @@ for marker in (
     if marker not in text:
         raise SystemExit(f"FAIL: Android native build is missing {marker}")
     print(f"PASS: {marker}")
-if 'for file in [' not in text or 'native.join(file)' not in text or '"horizon_gles2_frame_v1.h",' not in text:
-    raise SystemExit("FAIL: Frame v1 ABI header must trigger an incremental native C++ rebuild")
-print("PASS: Frame v1 ABI header participates in Cargo native rebuild tracking")
+if ('for file in [' not in text or 'native.join(file)' not in text
+        or '"horizon_gles2_frame_v1.h",' not in text
+        or '"gles2_border_renderer.h",' not in text):
+    raise SystemExit("FAIL: Frame v1 and border headers must trigger incremental native C++ rebuilds")
+print("PASS: Frame v1 and world-border headers participate in Cargo native rebuild tracking")
 
 cargo = (root / "crates/horizon-android/Cargo.toml").read_text(encoding="utf-8")
 if '[build-dependencies]' not in cargo or 'cc = "1.2"' not in cargo:
@@ -117,7 +122,7 @@ cmake = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if "gles2-line-renderer.cpp" not in cmake:
     raise SystemExit("FAIL: GLES2 prototype CMake target omits the outline/debug renderer")
 print("PASS: GLES2 prototype CMake target includes the outline/debug renderer")
-for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp", "gles2-stars-renderer.cpp"):
+for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp", "gles2_border_renderer.cpp", "gles2-stars-renderer.cpp"):
     if source not in cmake:
         raise SystemExit(f"FAIL: GLES2 prototype CMake target omits {source}")
     print(f"PASS: GLES2 prototype CMake target includes {source}")
@@ -127,6 +132,13 @@ if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
 for marker in (
+    "fn pavo_gles2_initialize_border(",
+    "mips.as_ptr(), mips.len(), width, height, levels",
+    "fn pavo_gles2_prepare_border(",
+    "fn pavo_gles2_draw_border(",
+    "pub(crate) fn initialize_border(",
+    "pub(crate) fn prepare_border(",
+    "pub(crate) fn draw_border(",
     "fn pavo_gles2_prepare_crumbling_atlas(",
     "pub(crate) fn prepare_crumbling_atlas(",
     "pavo_gles2_prepare_crumbling_atlas(handle, vertices.as_ptr(), vertices.len(), sprite_size.as_ptr())",
@@ -227,7 +239,7 @@ if "cached_solid.extend_from_slice(solid)" in egl_text or "cached_translucent.ex
     raise SystemExit("FAIL: terrain recovery cache duplicates staging buffers")
 print("PASS: terrain staging buffers move into recovery cache without duplicate allocations")
 
-for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "let keys: Vec<_> = self.cached_sections.keys()", "for key in keys { self.cached_sections.remove(&key); }", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
+for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: GLES2 Runtime CPU cache lifecycle is incomplete: {marker}")
     print(f"PASS: context recovery cache {marker}")

@@ -455,7 +455,8 @@ inline bool validate_border_arena(const std::uint8_t* b, std::uint32_t n) noexce
     const auto offset = read_u32_le(b, 356);
     if (count > 4u) return false;
     if (!count) return offset == 0u && n == 364u;
-    if (offset < 368u || (offset & 7u)) return false;
+    if (offset != 368u || (offset & 7u)) return false;
+    if (b[364] || b[365] || b[366] || b[367]) return false;
     const std::uint8_t* sides = nullptr; std::uint32_t side_bytes = 0;
     if (!nested_span(b, n, offset, count, 4, &sides, &side_bytes) ||
         static_cast<std::uint64_t>(offset) + side_bytes != n) return false;
