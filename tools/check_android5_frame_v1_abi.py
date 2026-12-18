@@ -489,11 +489,19 @@ def main() -> None:
     for marker in (
         "let cave_culling = self.settings.horizon.cave_culling",
         "&& !self",
-        "renderer.update_occlusion([camera.x, camera.y, camera.z], (self.streaming.radius * 16) as f32)",
         "cave_culling,",
     ):
         if marker not in upstream_game:
             raise SystemExit(f"Game::frame cave-culling construction is missing {marker}")
+    game_object_patcher = (ROOT / "patches/horizon-078/renderer-game-object.py").read_text(encoding="utf-8")
+    for marker in (
+        "GameRendererBackend::update_occlusion(",
+        "camera.to_array(),",
+        "(self.streaming.radius * 16) as f32,",
+        "Game cave-occlusion backend dispatch",
+    ):
+        if marker not in game_object_patcher:
+            raise SystemExit(f"Game cave-culling backend migration is missing {marker}")
     for marker in (
         "self.occlusion.set(key, mesh.visibility)",
         "let culling = !frame.title && frame.cave_culling",
