@@ -429,6 +429,27 @@ jobs:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client-render gles2_lightning::tests
 
+      - name: Verify and host-test the Frame v1 field58 world-border pass
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CXX: g++
+        run: |
+          python3 "$GITHUB_WORKSPACE/tools/check_android5_field58_border.py" "$RUNNER_TEMP/horizon-078"
+          sudo apt-get update
+          sudo apt-get install -y libgles2-mesa-dev glslang-tools
+          python3 "$GITHUB_WORKSPACE/tools/check_gles2_border_shaders.py" \
+            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp/gles2_border_renderer.cpp" \
+            glslangValidator
+          cargo test -p horizon-client-render --lib gles2_frame_v1::tests
+          cargo test -p horizon-client-render --lib prepared_texture_uploads_preserve_layer_order_and_settings
+          NATIVE="crates/horizon-android/gles2-native"
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
+            -fsyntax-only "$NATIVE/gles2_border_renderer.cpp"
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
+            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp" \
+            -o "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+          "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+
       - name: Install the event-thread GLES2 Game backend adapter
         run: |
           python3 tools/test_android5_gles2_game_backend_patcher.py
@@ -454,26 +475,6 @@ jobs:
 
       - name: Verify the fully generated native GLES2 library and Runtime adapters
         run: python3 tools/check_android5_native_gles2_link.py "$RUNNER_TEMP/horizon-078"
-
-      - name: Host-test the Frame v1 composite ABI and compile the GLES2 border owner
-        working-directory: ${{ runner.temp }}/horizon-078
-        env:
-          CXX: g++
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgles2-mesa-dev glslang-tools
-          python3 "$GITHUB_WORKSPACE/tools/check_gles2_border_shaders.py" \
-            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp/gles2_border_renderer.cpp" \
-            glslangValidator
-          cargo test -p horizon-client-render --lib gles2_frame_v1::tests
-          cargo test -p horizon-client-render --lib prepared_texture_uploads_preserve_layer_order_and_settings
-          NATIVE="crates/horizon-android/gles2-native"
-          "$CXX" -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
-            -fsyntax-only "$NATIVE/gles2_border_renderer.cpp"
-          "$CXX" -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
-            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp" \
-            -o "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
-          "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
 
       - name: Close Android API 22 input, permission and haptics compatibility
         run: |
