@@ -548,14 +548,14 @@ else:
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
         "&frame_additive, &frame_dynamic_lights",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
         "self.renderer.draw_clouds(",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
@@ -793,8 +793,8 @@ else:
         "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
         "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
         "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;",
-        "frame_detail_distance, chunk_fade_ms, true, false",
-        "frame_detail_distance, chunk_fade_ms, false, true",
+        "frame_section_distance, chunk_fade_ms, true, false",
+        "frame_section_distance, chunk_fade_ms, false, true",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
         "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10))",
@@ -837,7 +837,7 @@ else:
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity preflight regression coverage is missing: " + marker)
-    opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;")
+    opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;")
     entity_stage = runtime_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
     text_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
     text_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
@@ -848,7 +848,7 @@ else:
     water_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     water_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
     additive_stage = runtime_frame.find("&frame_additive, &frame_dynamic_lights")
-    translucent_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;")
+    translucent_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;")
     particle_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
     particle_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
     see_through_stage = runtime_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
@@ -2366,11 +2366,11 @@ else:
         if symbol not in line_bridge_header or f'extern "C" int {symbol}' not in line_bridge:
             blockers.append("Native GLES2 outline/debug C ABI is missing " + symbol)
     line_draw_order = (
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, true, false)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;",
         "if !frame_outline_after_terrain && !outline_primary.is_empty()",
         "&frame_debug_lines, &native_mvp",
         "&frame_debug_lines_on_top, &native_mvp",
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
         "// Match LevelRenderer.executeSeeThrough",
@@ -2474,7 +2474,7 @@ else:
     if any(position < 0 for position in opaque_crumbling_positions) or opaque_crumbling_positions != sorted(opaque_crumbling_positions):
         blockers.append("Opaque breaking cracks must draw after translucent items and before entity shadows/water mask")
     translucent_crumbling_order = (
-        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, chunk_fade_ms, false, true)?;",
+        "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
         "if has_translucent_crumbling {",
         "if !self.weather_scratch.is_empty()",
@@ -2792,7 +2792,7 @@ for marker, description in (
         blockers.append("GLES2 terrain renderer is missing " + description)
 if "std::uint64_t chunk_fade_ms" not in terrain_header or "std::uint64_t chunk_fade_ms" not in bridge_header or "std::uint64_t chunk_fade_ms" not in bridge_cpp:
     blockers.append("Chunk fade duration is not carried through the GLES2 terrain draw ABI")
-if "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;" not in native_build or "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;" not in native_build or "frame_detail_distance, chunk_fade_ms, true, false" not in native_build or "frame_detail_distance, chunk_fade_ms, false, true" not in native_build:
+if "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;" not in native_build or "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;" not in native_build or "frame_section_distance, chunk_fade_ms, true, false" not in native_build or "frame_section_distance, chunk_fade_ms, false, true" not in native_build:
     blockers.append("Runtime does not pass the current Frame chunk-fade duration to both terrain passes")
 
 clouds_api = read("crates/horizon-client-render/src/clouds.rs")

@@ -483,6 +483,14 @@ jobs:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client-render --lib android5_
 
+      - name: Run Frame v1 player-camera and distant-terrain fog regressions
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          cargo test -p horizon-client-render --lib frame_v1_player_camera_tests
+          cargo test -p horizon-client-render --lib distant_terrain_fog_culling_tests
+
       - name: Fail closed unless the complete live GLES2 integration is present
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 

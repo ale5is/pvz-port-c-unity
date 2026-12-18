@@ -79,11 +79,16 @@ for marker in (
     "deferred_retries_deduplicate_and_discard_unloaded_keys",
     "unloaded_deferred_keys_are_pruned_while_upload_queue_is_busy",
     "deferred_retry_storage_is_bounded_and_reports_overflow",
+    "let mut pending: Vec<_> = (0..512).map(|id| ((id, 0, 0), id as u16)).collect();",
+    "let mut deferred: Vec<SectionKey> = (0..MAX_DEFERRED_SECTION_RETRIES)",
+    "|_, _| -> Result<(), &'static str>",
 ):
     if marker not in helper:
         raise SystemExit(f"BLOCKED: backend-neutral upload helper is missing {marker}")
 if "wgpu::" in helper or "winit::" in helper or "gles2_" in helper or "Runtime" in helper:
     raise SystemExit("BLOCKED: CPU upload policy acquired a graphics backend dependency")
+if "largest_pending" in helper:
+    raise SystemExit("BLOCKED: section upload peak accounting retains an unused stale largest_pending tracker")
 if game.count("stream_upload::drain(") != 1:
     raise SystemExit("BLOCKED: Game must have exactly one section upload drain call")
 retry_at = game.find("stream_upload::retry_deferred(")

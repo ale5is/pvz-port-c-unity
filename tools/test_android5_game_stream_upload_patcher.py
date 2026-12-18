@@ -131,11 +131,16 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         "deferred_retries_deduplicate_and_discard_unloaded_keys",
         "unloaded_deferred_keys_are_pruned_while_upload_queue_is_busy",
         "deferred_retry_storage_is_bounded_and_reports_overflow",
+        "let mut pending: Vec<_> = (0..512).map(|id| ((id, 0, 0), id as u16)).collect();",
+        "let mut deferred: Vec<SectionKey> = (0..MAX_DEFERRED_SECTION_RETRIES)",
+        "|_, _| -> Result<(), &'static str>",
     ):
         if marker not in helper:
             raise SystemExit(f"Section upload queue memory contract is missing {marker}")
     if "let budget = budget.expect(" not in helper or "let mut budget = budget.expect(" in helper:
         raise SystemExit("UploadBudget's borrowed mutable reference should not require a mutable binding")
+    if "largest_pending" in helper:
+        raise SystemExit("Upload queue retains a stale unused largest_pending tracker")
     if "renderer.upload_section(key, mesh, eye_in_section)" not in game:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
     if "stream_upload::section_mesh_capacity_bytes(mesh)" not in game or "outcome.queue_full" not in game:
