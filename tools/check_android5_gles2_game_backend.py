@@ -79,18 +79,19 @@ required = (
     (backend, "pack.render.texture_layers", "live block atlas layer count"),
     (backend, "&INITIAL_LIGHTMAP,", "initial lightmap for pre-frame Runtime setup"),
     (backend, "32768.0,", "native terrain UV fixed-point scale"),
-    (backend, "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,", "retained block sprite animation metadata"),
-    (backend, "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>", "committed block animation states"),
-    (backend, "self.sprite_animations.clone_from(&pack.render.animations);", "loaded resource-pack animation handoff"),
-    (backend, "self.runtime.active_animated_layers()", "active terrain/LOD animation filtering"),
-    (backend, "animation.blend(tick)", "upstream sprite animation clock"),
-    (backend, "animation.resized_pixels(blend.frame, sprite_size, sprite_size)", "native sprite frame resampling"),
-    (backend, ".update_atlas_layer(generation, animation.layer, &pixels)", "owner-thread animated atlas upload"),
-    (backend, "active_layers.binary_search(&animation.layer)", "resident-layer animation filtering"),
-    (backend, "u32::from(*current) * (1000 - blend.millis)", "vanilla integer interpolation weight"),
-    (backend, "u32::from(next) * blend.millis + 500) / 1000", "vanilla rounded sprite interpolation"),
-    (backend, "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }", "live animated-texture setting dispatch"),
+    (backend, "&pack.render.animations,", "resource-pack animation metadata handoff to Runtime"),
     (backend, ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,", "native Game frame dispatch"),
+    (egl, "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,", "CachedAssets animation metadata ownership"),
+    (egl, "sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker,", "Runtime animation tracker ownership"),
+    (egl, "sprite_animation_updates: Vec<horizon_client_render::gles2_terrain::AnimatedSpriteUpdate>,", "reusable animation update staging"),
+    (egl, "cached_animations.extend_from_slice(sprite_animations);", "resource-pack animation definitions copied into recovery-owned assets"),
+    (egl, "sprite_animations: cached_animations,", "cached animation definitions installed with the atlas"),
+    (egl, "decode_frame_v1_u64(native_frame_fields.field(63)?, 63)", "validated full-width Frame v1 tick decode"),
+    (egl, "self.sprite_animation_tracker.collect_updates(", "vanilla tick animation evaluation"),
+    (egl, "self.update_atlas_layer(generation, update.layer, &update.pixels)", "owner-thread animated atlas upload"),
+    (egl, "self.sprite_animation_tracker.abort_updates();", "failed upload retry semantics"),
+    (egl, "self.sprite_animation_tracker.commit_updates();", "successful batch acknowledgement"),
+    (egl, "if animated_textures {\n            self.update_sprite_animations(frame_ticks)?;\n        }", "live animated-texture setting and Frame tick dispatch"),
     (runtime_adapter, "horizon_client_render::hud::HudBatch", "correct HUD batch type"),
     (runtime_adapter, "gamma: f32,", "live gamma argument"),
     (runtime_adapter, "fullbright: bool,", "live fullbright argument"),
@@ -118,6 +119,18 @@ if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native LOD operations")
+terrain_api = (root / "crates/horizon-client-render/src/gles2_terrain.rs").read_text(encoding="utf-8")
+for marker in (
+    "pub struct AnimatedSpriteUpdate {",
+    "pub struct Gles2SpriteAnimationTracker {",
+    "let blend = animation.blend(tick);",
+    "active_layers.binary_search(&animation.layer).is_ok()",
+    "pub fn commit_updates(&mut self)",
+    "pub fn abort_updates(&mut self)",
+    "blend_animation_rgba_into(&mut update.pixels, current, next, blend.millis)?;",
+):
+    if marker not in terrain_api:
+        raise SystemExit("GLES2 terrain animation CPU adapter is missing: " + marker)
 for marker in (
     "pub(crate) fn active_animated_layers(&self) -> Vec<u32>",
     "fn window_generation(&self) -> WindowGeneration",
