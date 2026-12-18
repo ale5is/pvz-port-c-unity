@@ -217,18 +217,22 @@ replace_once(
     "        // Keep world coordinates in double until after subtracting the f64 Frame camera.\n",
     "hide full-detail sections covered by LOD",
 )
-replace_once(
-    "native_cpp",
-    "        visible.push_back({distance_squared, &entry.second,\n"
-    "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-    "                           entry.first, 0u, 0u, visibility, false});\n",
-    "        const std::uint32_t fade_code = entry.second.lod_dying\n"
-    "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;\n"
-    "        visible.push_back({distance_squared, &entry.second,\n"
-    "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
-    "                           entry.first, fade_code, 0u, visibility, false});\n",
-    "fade retiring near sections",
-)
+native_cpp = sources["native_cpp"]
+if "entry.first, fade_code, 0u, visibility, false});" not in native_cpp:
+    replace_once(
+        "native_cpp",
+        "        visible.push_back({distance_squared, &entry.second,\n"
+        "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
+        "                           entry.first, 0u, 0u, visibility, false});\n",
+        "        const std::uint32_t fade_code = entry.second.lod_dying\n"
+        "            ? Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now) : 0u;\n"
+        "        visible.push_back({distance_squared, &entry.second,\n"
+        "                           {relative_origin[0], relative_origin[1], relative_origin[2]},\n"
+        "                           entry.first, fade_code, 0u, visibility, false});\n",
+        "fade retiring near sections",
+    )
+elif "Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)" not in native_cpp:
+    raise SystemExit("Native section fade code exists but does not preserve Horizon's fade-in state")
 
 # C ABI bridge.
 if "int pavo_gles2_set_lod_cutout(" not in sources["bridge_h"]:

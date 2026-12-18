@@ -68,6 +68,7 @@ require("native_cpp", [
     "if (!check_owner_thread(\"set_section_lod_retiring\")) return false;",
     "if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;",
     "Gles2LodFade::fade_out(entry.second.lod_dying_at, 0u, lod_now)",
+    "Gles2LodFade::fade_in(entry.second.lod_shown_at, 0u, lod_now)",
 ], "Native cutout visibility and section fade")
 require("bridge_h", [
     "pavo_gles2_set_lod_cutout(",
