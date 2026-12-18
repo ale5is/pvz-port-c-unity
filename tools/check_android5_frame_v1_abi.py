@@ -123,6 +123,7 @@ def main() -> None:
     for marker in (
         "class FrameViewV1", "FrameValidation bind(", "read_scalar(",
         "read_optional_value_typed(", "read_optional_composite(", "struct FogDataV1",
+        "value->payload.payload_bytes != sizeof(T)",
         "sizeof(FogDataV1) == 40", "offsetof(FogDataV1, environmental_start) == 16",
         "kExpectedValueTypes[expected_id] == 6u",
         "FrameError::InvalidFrameFlags", "frame->frame_flags != 0u",
@@ -261,6 +262,8 @@ def main() -> None:
             raise SystemExit(f"Frame v1 cross-language test is not connected to host CI: {marker}")
     for marker in (
         "frame.frame_flags = 1u;",
+        "fields[1].payload.payload_bytes += sizeof(std::uint32_t)",
+        "fields[17].payload.payload_bytes += sizeof(std::uint32_t)",
         "const std::array<std::uint32_t, 14> boolean_fields",
         "invalid_bool = 2u",
         "FrameError::InvalidFrameFlags",

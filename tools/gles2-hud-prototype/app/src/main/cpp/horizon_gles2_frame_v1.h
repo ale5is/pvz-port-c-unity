@@ -777,7 +777,7 @@ public:
         if (!value || numeric_id == 0u || value->value_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
             value->payload.element_count != 1u ||
-            value->payload.element_stride != sizeof(T) || value->payload.payload_bytes < sizeof(T) || !value->payload.data) return false;
+            value->payload.element_stride != sizeof(T) || value->payload.payload_bytes != sizeof(T) || !value->payload.data) return false;
         std::memcpy(output, value->payload.data, sizeof(T));
         return true;
     }

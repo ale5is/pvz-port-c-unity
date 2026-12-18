@@ -409,6 +409,14 @@ int main() {
     float decoded_yaw = 0.0f;
     assert(view.read_scalar(FrameFieldId::Yaw, &decoded_yaw));
     assert(decoded_yaw == expected_yaw);
+    // Fixed-size scalar readers must reject trailing bytes even if a caller
+    // mutates a descriptor after bind(). Composite arenas have separate readers.
+    fields[1].payload.payload_bytes += sizeof(std::uint32_t);
+    float trailing_yaw = 0.0f;
+    assert(!view.read_scalar_typed(
+        FrameFieldId::Yaw, kExpectedValueTypes[2], &trailing_yaw));
+    assert(!view.read_scalar(FrameFieldId::Yaw, &trailing_yaw));
+    fields[1].payload.payload_bytes -= sizeof(std::uint32_t);
 
     // Optional scalar decoding distinguishes a legal absent value from a
     // malformed descriptor and clears stale outputs on every failed read.
@@ -428,6 +436,16 @@ int main() {
         FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
         &water_plane_present));
     assert(water_plane_present && water_plane == expected_water_plane);
+    // Optional fixed-size scalars already require exact payload length; pin
+    // that contract against trailing bytes and stale output reuse.
+    fields[17].payload.payload_bytes += sizeof(std::uint32_t);
+    water_plane = 88.0f;
+    water_plane_present = true;
+    assert(!view.read_optional_value_typed(
+        FrameFieldId::WaterPlane, kExpectedValueTypes[18], &water_plane,
+        &water_plane_present));
+    assert(!water_plane_present && water_plane == 0.0f);
+    fields[17].payload.payload_bytes -= sizeof(std::uint32_t);
 
     // Fixed-size optional records use the same typed path as scalar options.
     const std::array<float, 4> expected_end_sky{{1.0f, 2.0f, 3.0f, 4.0f}};
