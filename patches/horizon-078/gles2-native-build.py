@@ -696,6 +696,11 @@ pub(crate) fn decode_frame_v1_f32(field: &NativeFrameFieldViewV1, expected_id: u
         .map_err(|error| format!("Frame v1 scalar field {expected_id} decode failed: {error:?}"))
 }}
 
+pub(crate) fn decode_frame_v1_u64(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<u64, String> {{
+    let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
+    horizon_client_render::gles2_terrain::decode_frame_v1_u64(bytes, field.element_count)
+        .map_err(|error| format!("Frame v1 U64 field {expected_id} decode failed: {error}"))
+}}
 pub(crate) fn decode_frame_v1_bool32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<bool, String> {{
     let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
     horizon_client_render::gles2_frame_v1::decode_bool32(bytes, field.element_count)
@@ -2947,6 +2952,8 @@ mod terrain_recovery_cache_tests {
 
 struct CachedAssets {
     sprite_pixels: Arc<[u8]>,
+    /// Pack-owned terrain animations survive independently of the Game backend.
+    sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,
 
     layers: usize,
     sprite_size: i32,
@@ -2955,6 +2962,7 @@ struct CachedAssets {
     lightmap_width: i32,
     lightmap_height: i32,
     uv_steps: f32,
+    /// Last successfully uploaded animation pixels are replayed after EGL loss.
     animated_layers: std::collections::HashMap<u32, Arc<[u8]>>,
 }
 
@@ -2976,6 +2984,10 @@ pub(crate) struct Runtime {
     hud_ready: bool,
     /// Last successfully uploaded atlas animation state, in atlas animation order.
     hud_animation_states: Vec<(usize, usize, u32)>,
+    /// Transactional terrain sprite-animation state, committed only after every GL upload.
+    sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker,
+    /// Reused staging for changed terrain atlas layers.
+    sprite_animation_updates: Vec<horizon_client_render::gles2_terrain::AnimatedSpriteUpdate>,
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
@@ -3017,6 +3029,8 @@ impl Runtime {
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
             hud_animation_states: Vec::new(),
+            sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker::default(),
+            sprite_animation_updates: Vec::new(),
             cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
@@ -3257,6 +3271,7 @@ impl Runtime {
 
     pub(crate) fn initialize(
         &mut self, generation: WindowGeneration, sprite_pixels: &[u8], layers: usize, sprite_size: i32,
+        sprite_animations: &[horizon_client_render::sprites::SpriteAnimation],
         lightmap: &[u8], lightmap_width: i32, lightmap_height: i32, uv_steps: f32,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
@@ -3281,10 +3296,29 @@ impl Runtime {
         {
             return Err("GLES2 atlas dimensions must match its pixels and the lightmap must be exactly 16×16 RGBA".to_owned());
         }
+        let mut seen_animation_layers = std::collections::HashSet::new();
+        seen_animation_layers.try_reserve(sprite_animations.len())
+            .map_err(|_| "Not enough memory to validate GLES2 sprite-animation layers".to_owned())?;
+        for animation in sprite_animations {
+            if animation.layer as usize >= layers {
+                return Err(format!("GLES2 sprite animation layer {} is outside the {}-layer atlas", animation.layer, layers));
+            }
+            if !seen_animation_layers.insert(animation.layer) {
+                return Err(format!("GLES2 sprite animation layer {} is duplicated", animation.layer));
+            }
+            if animation.frame_count() == 0 {
+                return Err(format!("GLES2 sprite animation layer {} has no frames", animation.layer));
+            }
+        }
         // This backend has no transactional PackResources atlas-replacement
         // path. Refuse a second generation rather than overlap old and new
         // raw/packed/GPU atlas allocations on a 1 GiB device.
         if self.initialized || self.cached_assets.is_some() {
+            // A resource-pack/layout replacement invalidates acknowledged blend
+            // identities even though this backend still rejects the replacement
+            // itself until it has a bounded transactional atlas-swap path.
+            self.sprite_animation_tracker.reset();
+            self.sprite_animation_updates.clear();
             return Err("GLES2 atlas replacement is unsupported; refusing overlapping PackResources generations".to_owned());
         }
         self.ensure_context_current()?;
@@ -3328,8 +3362,14 @@ impl Runtime {
         cached_lightmap.try_reserve_exact(lightmap.len())
             .map_err(|_| "Not enough memory to retain GLES2 lightmap for context recovery".to_owned())?;
         cached_lightmap.extend_from_slice(lightmap);
+        let mut cached_animations = Vec::new();
+        cached_animations.try_reserve_exact(sprite_animations.len())
+            .map_err(|_| "Not enough memory to retain GLES2 sprite animations".to_owned())?;
+        cached_animations.extend_from_slice(sprite_animations);
         let cached_assets = CachedAssets {
-            sprite_pixels: Arc::from(cached_sprites), layers, sprite_size,
+            sprite_pixels: Arc::from(cached_sprites),
+            sprite_animations: cached_animations,
+            layers, sprite_size,
             lightmap: Arc::from(cached_lightmap), lightmap_width, lightmap_height, uv_steps,
             animated_layers: std::collections::HashMap::new(),
         };
@@ -3339,6 +3379,9 @@ impl Runtime {
         self.renderer.initialize(generation, sprite_pixels, layers, sprite_size,
             lightmap, lightmap_width, lightmap_height, uv_steps)?;
         self.cached_assets = Some(cached_assets);
+        // A successful atlas installation is a new resource-pack/layout identity.
+        // Reset only the animation clock; animated pixel recovery data remains cached.
+        self.sprite_animation_tracker.reset();
         self.initialized = true;
         Ok(())
     }
@@ -4126,6 +4169,7 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        let frame_ticks = super::gles2_native::decode_frame_v1_u64(native_frame_fields.field(63)?, 63)?;
         let frame_camera = super::gles2_native::decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)?;
         let frame_player_camera = super::gles2_native::decode_frame_v1_player_camera(
             native_frame_fields.field(5)?, native_frame_fields.field(6)?, native_frame_fields.field(7)?,
@@ -4370,6 +4414,9 @@ impl Runtime {
         // Detect and restore a lost EGL context before deciding whether the
         // unchanged cloud key still has a resident VBO.
         self.ensure_context_current()?;
+        if animated_textures {
+            self.update_sprite_animations(frame_ticks)?;
+        }
         self.renderer.ensure_hud_initialized(hud)?;
         // Build/upload the exact upstream cloud mesh before begin_frame. The
         // cached Mesh only rebuilds when its camera/range/texture key changes.
@@ -4685,6 +4732,45 @@ impl Runtime {
         if let Some(assets) = self.cached_assets.as_mut() {
             assets.lightmap = replacement;
         }
+        Ok(())
+    }
+
+    /// Collect and upload the visible terrain animation layers as one transaction.
+    /// Any failed layer aborts the whole tracker batch; successful earlier uploads
+    /// remain in the CPU recovery cache and are safely resent on the next frame.
+    fn update_sprite_animations(&mut self, tick: u64) -> Result<(), String> {
+        let active_layers = self.active_animated_layers();
+        let collect = {
+            let assets = self.cached_assets.as_ref()
+                .ok_or_else(|| "GLES2 sprite animation definitions are unavailable".to_owned())?;
+            self.sprite_animation_tracker.collect_updates(
+                &assets.sprite_animations,
+                tick,
+                &active_layers,
+                &mut self.sprite_animation_updates,
+            )
+        };
+        if let Err(error) = collect {
+            self.sprite_animation_tracker.abort_updates();
+            return Err(error.to_owned());
+        }
+
+        // Move the reusable batch out so Runtime::update_atlas_layer can retain
+        // its full checked &mut self path without aliasing the staging borrow.
+        let mut updates = std::mem::take(&mut self.sprite_animation_updates);
+        let generation = self.window_generation.active();
+        for update in &updates {
+            if let Err(error) = self.update_atlas_layer(generation, update.layer, &update.pixels) {
+                self.sprite_animation_tracker.abort_updates();
+                self.sprite_animation_updates = updates;
+                return Err(error);
+            }
+        }
+        self.sprite_animation_tracker.commit_updates();
+        // Keep the outer Vec allocation for reuse, but release per-layer pixel
+        // buffers after upload; CachedAssets.animated_layers is the recovery copy.
+        updates.clear();
+        self.sprite_animation_updates = updates;
         Ok(())
     }
 

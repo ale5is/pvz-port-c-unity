@@ -150,6 +150,7 @@ jobs:
             tools/test_android5_gles2_game_backend_patcher.py \
             tools/test_android5_gles2_cloud_mesh.py \
             tools/check_android5_gles2_atlas_memory.py \
+            tools/check_android5_gles2_terrain_sprite_animation.py \
             tools/test_android5_gles2_atlas_memory.py \
             patches/horizon-078/android5-sprite-policy.py \
             tools/check_android5_sprite_memory.py \
@@ -297,6 +298,13 @@ jobs:
         run: python3 patches/horizon-078/gles2-terrain-adapter.py "$RUNNER_TEMP/horizon-078"
       - name: Verify reusable GLES2 terrain animation buffers
         run: python3 tools/check_android5_terrain_animation_buffers.py
+      - name: Verify Frame v1 field63 GLES2 terrain sprite-animation transaction
+        run: python3 tools/check_android5_gles2_terrain_sprite_animation.py
+      - name: Run GLES2 terrain sprite-animation tracker Rust tests
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo test -p horizon-client-render --lib gles2_terrain::tests
 
       - name: Encapsulate renderer HUD backend setup
         run: python3 patches/horizon-078/renderer-hud-boundary.py "$RUNNER_TEMP/horizon-078"

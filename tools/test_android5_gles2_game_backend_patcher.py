@@ -256,21 +256,17 @@ impl GameRendererBackend for Gles2GameBackend {
             "&pack.render.pixels,",
             "&INITIAL_LIGHTMAP,",
             "32768.0,",
-            "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
-            "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>",
-            "self.sprite_animations.clone_from(&pack.render.animations);",
-            "self.runtime.active_animated_layers()",
-            "animation.blend(tick)",
-            "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
-            ".update_atlas_layer(generation, animation.layer, &pixels)",
-            "active_layers.binary_search(&animation.layer)",
-            "u32::from(*current) * (1000 - blend.millis)",
-            "u32::from(next) * blend.millis + 500) / 1000",
-            "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
+            "&pack.render.animations,",
             "drawn_sections: None,",
             "last_encode_ns: 0,",
         ):
             require(marker in backend, "GLES2 Game adapter template missing " + marker)
+        require(
+            all(marker not in backend for marker in (
+                "sprite_animation_states", "animate_block_textures", "frame.ticks",
+            )),
+            "Terrain sprite animation must be owned by Runtime and consume Frame v1 field63",
+        )
         for marker in (
             "pub(crate) fn is_suspended(&self)",
             "pub(crate) fn render_game_frame(",

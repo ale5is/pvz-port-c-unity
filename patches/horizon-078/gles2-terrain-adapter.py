@@ -110,6 +110,17 @@ pub fn animation_blend_changed(last: Option<&FrameBlend>, current: &FrameBlend) 
     last != Some(current)
 }
 
+/// Decode the Frame v1 scalar tick after the native field-view layer has
+/// validated field ID, U64 stride, payload size and non-null storage.
+pub fn decode_frame_v1_u64(bytes: &[u8], element_count: u32) -> Result<u64, &'static str> {
+    if element_count != 1 {
+        return Err("Frame v1 U64 tick must contain exactly one scalar");
+    }
+    let scalar: [u8; 8] = bytes.try_into()
+        .map_err(|_| "Frame v1 U64 tick must contain exactly eight bytes")?;
+    Ok(u64::from_le_bytes(scalar))
+}
+
 #[derive(Default)]
 pub struct Gles2SpriteAnimationTracker {
     last_blends: HashMap<u32, FrameBlend>,
@@ -129,21 +140,28 @@ impl Gles2SpriteAnimationTracker {
         &mut self,
         animations: &[SpriteAnimation],
         tick: u64,
+        active_layers: &[u32],
         output: &mut Vec<AnimatedSpriteUpdate>,
     ) -> Result<(), &'static str> {
         if self.pending_commit {
             return Err("previous GLES2 animation updates must be committed or aborted first");
         }
         self.pending_blends.clear();
-        self.pending_blends.try_reserve(animations.len())
+        let active_count = animations.iter()
+            .filter(|animation| active_layers.binary_search(&animation.layer).is_ok())
+            .count();
+        self.pending_blends.try_reserve(active_count)
             .map_err(|_| "not enough memory to track GLES2 sprite animation frames")?;
-        output.try_reserve(animations.len().saturating_sub(output.len()))
+        output.try_reserve(active_count.saturating_sub(output.len()))
             .map_err(|_| "not enough memory to collect GLES2 sprite animation updates")?;
-        self.last_blends.try_reserve(animations.len())
+        self.last_blends.try_reserve(active_count)
             .map_err(|_| "not enough memory to retain GLES2 sprite animation state")?;
 
         let mut changed_count = 0usize;
         for animation in animations {
+            if active_layers.binary_search(&animation.layer).is_err() {
+                continue;
+            }
             let blend = animation.blend(tick);
             self.pending_blends.push((animation.layer, blend));
             if animation_blend_changed(self.last_blends.get(&animation.layer), &blend) {
@@ -167,7 +185,9 @@ impl Gles2SpriteAnimationTracker {
         if !self.pending_commit {
             return;
         }
-        self.last_blends.clear();
+        // Only active layers are included in this transaction. Preserve the
+        // acknowledged blend for temporarily inactive layers so they need not
+        // be re-uploaded when they become visible again unless their blend changed.
         for (layer, blend) in self.pending_blends.drain(..) {
             self.last_blends.insert(layer, blend);
         }
@@ -180,8 +200,8 @@ impl Gles2SpriteAnimationTracker {
         self.pending_commit = false;
     }
 
-    /// Force the next collection to resend every animation layer, for example
-    /// after EGL context loss or atlas recreation.
+    /// Force the next collection to resend every animation layer after a
+    /// resource-pack atlas/layout replacement.
     pub fn reset(&mut self) {
         self.last_blends.clear();
         self.abort_updates();
@@ -969,6 +989,20 @@ mod tests {
 
 
     #[test]
+    fn frame_v1_u64_tick_decoder_preserves_full_width_values() {
+        for tick in [0, u32::MAX as u64 + 1, u64::MAX] {
+            assert_eq!(decode_frame_v1_u64(&tick.to_le_bytes(), 1).unwrap(), tick);
+        }
+    }
+
+    #[test]
+    fn frame_v1_u64_tick_decoder_rejects_invalid_count_and_payload_size() {
+        assert!(decode_frame_v1_u64(&[], 0).is_err());
+        assert!(decode_frame_v1_u64(&42u64.to_le_bytes(), 2).is_err());
+        assert!(decode_frame_v1_u64(&[0; 7], 1).is_err());
+        assert!(decode_frame_v1_u64(&[0; 16], 1).is_err());
+    }
+    #[test]
     fn animation_blend_output_reuses_capacity_and_preserves_rounding() {
         let current = [0u8, 10, 100, 255];
         let next = [255u8, 110, 0, 0];
@@ -1050,6 +1084,98 @@ mod tests {
         assert!(!tracker.pending_commit);
     }
 
+    #[test]
+    fn animation_tracker_uploads_first_blend_skips_unchanged_and_tracks_interpolation() {
+        let animation = crate::sprites::test_animation(2, 7);
+        let interpolated = crate::sprites::test_clip(
+            2, 7, r#"{"frametime":4,"interpolate":true,"frames":[0,1]}"#,
+        );
+        let active = [7];
+        let mut tracker = Gles2SpriteAnimationTracker::default();
+        let mut updates = Vec::new();
+
+        tracker.collect_updates(std::slice::from_ref(&animation), 0, &active, &mut updates).unwrap();
+        assert_eq!(updates.len(), 1, "first visible frame must be uploaded");
+        assert_eq!(updates[0].layer, 7);
+        tracker.commit_updates();
+
+        tracker.collect_updates(std::slice::from_ref(&animation), 0, &active, &mut updates).unwrap();
+        assert!(updates.is_empty(), "unchanged blend must not upload again");
+        tracker.commit_updates();
+
+        tracker.collect_updates(std::slice::from_ref(&interpolated), 1, &active, &mut updates).unwrap();
+        assert_eq!(updates.len(), 1, "interpolation progress changes the atlas pixels");
+        assert_eq!(interpolated.blend(1).millis, 250);
+        tracker.commit_updates();
+
+        tracker.collect_updates(std::slice::from_ref(&interpolated), 1, &active, &mut updates).unwrap();
+        assert!(updates.is_empty(), "committed interpolation blend is stable");
+        tracker.commit_updates();
+    }
+
+    #[test]
+    fn animation_tracker_aborts_whole_batch_and_retries_every_layer_after_upload_failure() {
+        let animations = [
+            crate::sprites::test_animation(2, 3),
+            crate::sprites::test_animation(2, 7),
+        ];
+        let active = [3, 7];
+        let mut tracker = Gles2SpriteAnimationTracker::default();
+        let mut updates = Vec::new();
+
+        tracker.collect_updates(&animations, 0, &active, &mut updates).unwrap();
+        assert_eq!(updates.iter().map(|update| update.layer).collect::<Vec<_>>(), vec![3, 7]);
+        // Simulate the checked GL path accepting layer 3 and failing layer 7.
+        let upload = updates.iter().try_for_each(|update| {
+            if update.layer == 7 { Err("simulated GLES2 atlas upload failure") } else { Ok(()) }
+        });
+        assert_eq!(upload, Err("simulated GLES2 atlas upload failure"));
+        tracker.abort_updates();
+
+        tracker.collect_updates(&animations, 0, &active, &mut updates).unwrap();
+        assert_eq!(updates.len(), 2, "all uncommitted layers must be retried");
+        assert_eq!(updates.iter().map(|update| update.layer).collect::<Vec<_>>(), vec![3, 7]);
+        tracker.commit_updates();
+
+        tracker.collect_updates(&animations, 0, &active, &mut updates).unwrap();
+        assert!(updates.is_empty(), "the complete successful retry is acknowledged");
+        tracker.commit_updates();
+    }
+
+    #[test]
+    fn animation_tracker_reset_after_resource_pack_layout_replacement_forces_first_upload() {
+        let animation = crate::sprites::test_animation(2, 7);
+        let active = [7];
+        let mut tracker = Gles2SpriteAnimationTracker::default();
+        let mut updates = Vec::new();
+
+        tracker.collect_updates(std::slice::from_ref(&animation), 0, &active, &mut updates).unwrap();
+        tracker.commit_updates();
+        tracker.collect_updates(std::slice::from_ref(&animation), 0, &active, &mut updates).unwrap();
+        assert!(updates.is_empty());
+        tracker.commit_updates();
+
+        tracker.reset();
+        tracker.collect_updates(std::slice::from_ref(&animation), 0, &active, &mut updates).unwrap();
+        assert_eq!(updates.len(), 1, "new atlas layout must upload the initial animation blend");
+        tracker.commit_updates();
+    }
+
+    #[test]
+    fn animation_tracker_does_not_acknowledge_inactive_layers() {
+        let animations = [
+            crate::sprites::test_animation(2, 3),
+            crate::sprites::test_animation(2, 7),
+        ];
+        let active = [7];
+        let mut tracker = Gles2SpriteAnimationTracker::default();
+        let mut updates = Vec::new();
+        tracker.collect_updates(&animations, 0, &active, &mut updates).unwrap();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].layer, 7);
+        tracker.commit_updates();
+        assert_eq!(tracker.tracked_layers(), 1);
+    }
     #[test]
     fn packed_solid_ranges_match_native_triangle_vertex_units() {
         let packed = visible_solid_triangle_ranges_packed(&Sides::unsorted(3), [0.0; 3]).unwrap();

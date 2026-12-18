@@ -627,17 +627,7 @@ for marker in (
     "&pack.render.pixels,",
     "&INITIAL_LIGHTMAP,",
     "32768.0,",
-    "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
-    "sprite_animation_states: Vec<Option<horizon_client_render::sprites::FrameBlend>>",
-    "self.sprite_animations.clone_from(&pack.render.animations);",
-    "self.runtime.active_animated_layers()",
-    "animation.blend(tick)",
-    "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
-    ".update_atlas_layer(generation, animation.layer, &pixels)",
-    "active_layers.binary_search(&animation.layer)",
-    "u32::from(*current) * (1000 - blend.millis)",
-    "u32::from(next) * blend.millis + 500) / 1000",
-    "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
+    "&pack.render.animations",
     "gamma: f32,",
     "fullbright: bool,",
     "animated_textures: bool,",
@@ -656,6 +646,12 @@ for marker in (
 ):
     if marker not in runtime_adapter:
         raise SystemExit("GLES2 Runtime frame adapter is missing " + marker)
+if any(marker in backend_source for marker in (
+    "sprite_animation_states", "animate_block_textures", "frame.ticks",
+)):
+    raise SystemExit("Terrain sprite-animation ownership must live in Runtime and consume validated Frame v1 field 63")
+if "self.runtime.update_sprite_animations" in backend_source:
+    raise SystemExit("Game backend must not duplicate Runtime terrain sprite-animation scheduling")
 if "frame.gamma" in runtime_adapter or "frame.fullbright" in runtime_adapter:
     raise SystemExit("GLES2 Runtime frame adapter must use live Game settings, not nonexistent Frame fields")
 
