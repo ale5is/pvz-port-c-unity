@@ -2964,7 +2964,8 @@ for marker, description in (
     ("&assets.forcefield_mips, assets.forcefield_width, assets.forcefield_height,", "EGL recovery texture source"),
     ("assets.forcefield_levels", "EGL recovery mip-level count"),
     ("assets.forcefield_mips.len()", "bounded mip-chain recovery accounting"),
-    ("forcefield_pixels.len().checked_add(forcefield_mips.len().checked_mul(3)?)", "raw, CPU-cache and GPU forcefield peak accounting"),
+    ("forcefield_pixels.len()", "raw source forcefield peak accounting"),
+    ("forcefield_mips.len().checked_mul(3)?", "CPU-cache and GPU forcefield peak accounting"),
     ("MAX_GLES2_ASSET_PEAK_BYTES", "bounded complete GLES2 texture peak"),
 ):
     if marker not in border_runtime and marker not in border_native_rs:
