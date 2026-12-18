@@ -239,10 +239,24 @@ if "cached_solid.extend_from_slice(solid)" in egl_text or "cached_translucent.ex
     raise SystemExit("FAIL: terrain recovery cache duplicates staging buffers")
 print("PASS: terrain staging buffers move into recovery cache without duplicate allocations")
 
-for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
+for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "let keys: Vec<_> = self.cached_sections.keys()", ".filter(|key| key[0] == x && key[2] == z).copied().collect();", "for key in keys { self.cached_sections.remove(&key); }", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: GLES2 Runtime CPU cache lifecycle is incomplete: {marker}")
     print(f"PASS: context recovery cache {marker}")
+
+remove_column_body = egl_text.split("pub(crate) fn remove_column", 1)[1].split("pub(crate) fn clear_sections", 1)[0]
+for marker in (
+    "let retain_for_cutout = self.lod_cutout.contains(&(x, z));",
+    "let fade_for_lod = !retain_for_cutout",
+    "self.lod_retiring_sections.extend(keys);",
+    "self.renderer.set_section_lod_retiring(key, true)?;",
+    "self.renderer.remove_column(x, z)?;",
+    "for key in keys { self.cached_sections.remove(&key); }",
+    "self.recovery_cache_bytes = remaining_bytes;",
+):
+    if marker not in remove_column_body:
+        raise SystemExit(f"FAIL: GLES2 column eviction does not preserve LOD/cache ownership: {marker}")
+    print(f"PASS: column eviction preserves LOD/cache ownership {marker}")
 
 resume_positions = [runtime_resume.find(marker) for marker in resume_order]
 if any(position < 0 for position in resume_positions) or resume_positions != sorted(resume_positions):
