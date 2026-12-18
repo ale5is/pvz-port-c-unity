@@ -474,10 +474,8 @@ def main() -> None:
             if marker not in source:
                 raise SystemExit(f"{label} no longer contains {marker}")
 
-    # Field 19 is only the user/runtime toggle. The exact per-section VisGraph
-    # metadata exists on SectionMesh but is currently discarded by the GLES2
-    # recovery cache; do not remove the fail-closed preflight until the same
-    # graph and key-based visible-set filter reach the native draw consumer.
+    # Field 19 must reuse Horizon's exact SectionOcclusionGraph and carry the
+    # same SectionKey visibility set through the native GLES2 draw path.
     cave_field = next((field for field in fields if field["id"] == 19), None)
     if cave_field is None or cave_field["name"] != "cave_culling" or cave_field["value_type"] != "BOOL32":
         raise SystemExit("Frame v1 field 19 must remain the cave_culling BOOL32 toggle")
@@ -527,22 +525,108 @@ def main() -> None:
         if marker not in upstream_occlusion:
             raise SystemExit(f"upstream cave-occlusion traversal contract is missing {marker}")
 
+    game_backend_patcher = (ROOT / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
+    stream_adapter_patcher = (ROOT / "patches/horizon-078/gles2-native-stream-adapter.py").read_text(encoding="utf-8")
+    lod_cutout_patcher = (ROOT / "patches/horizon-078/gles2-native-lod-cutout.py").read_text(encoding="utf-8")
+    native_renderer_header = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h").read_text(encoding="utf-8")
+    visibility_header = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_section_visibility.h").read_text(encoding="utf-8")
+    for marker in (
+        "visibility: u64,",
+        "horizon_client_render::gfx::occlusion::Occlusion",
+        "occlusion: Option<horizon_client_render::gfx::occlusion::Occlusion>",
+        "Occlusion::new(\n                min_y, sections as i32,",
+        "occlusion.set((key[0], key[1], key[2]), replacement.visibility);",
+        "occlusion.update(glam::DVec3::from_array(camera), (distance / 16.0) as i32 + 2);",
+        "if occlusion.contains((key[0], key[1], key[2]))",
+        "let y = i64::from(key[1]);",
+        "let offset = i64::from(key[1]);",
+        "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;",
+        "self.prepare_visible_sections(frame_cave_culling)?;",
+        "visible_keys_ptr, visible_keys.len(), i32::from(apply_visibility)",
+        "&self.visible_section_keys, self.apply_occlusion,",
+        "world_min_y: i32,",
+        "self.detail_min_y,",
+        "world_min_y,",
+        "checked_add(std::mem::size_of::<u64>())",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"GLES2 Runtime cave-occlusion handoff is missing {marker}")
     cached_section = re.search(r"struct CachedSection\s*\{(.*?)\n\}", native_build, re.S)
     upload_mesh = re.search(
         r"pub\(crate\) fn upload_horizon_section\(.*?\n    \}\n",
         native_build,
         re.S,
     )
-    if not cached_section or "visibility" in cached_section.group(1):
-        raise SystemExit("GLES2 CachedSection visibility metadata changed; audit cave-culling fail-closed gate")
-    if not upload_mesh or "mesh.visibility" in upload_mesh.group(0):
-        raise SystemExit("GLES2 section upload now forwards VisGraph metadata; revisit cave-culling integration")
-    cave_rejection = native_build.find('Some("the chunk visibility graph and cave-occlusion traversal")')
-    cave_gate = native_build.find("else if frame.cave_culling {")
-    clear_before_gate = native_build.find("self.begin_frame(generation, frame_clear)?", cave_gate)
-    if cave_gate < 0 or cave_rejection < cave_gate or clear_before_gate < 0:
-        raise SystemExit("GLES2 must keep cave_culling fail-closed before framebuffer clear until native visible-set culling exists")
+    if not cached_section or "visibility: u64" not in cached_section.group(1):
+        raise SystemExit("GLES2 CachedSection must retain the exact SectionMesh VisGraph mask")
+    if not upload_mesh or "mesh.visibility" not in upload_mesh.group(0):
+        raise SystemExit("GLES2 section upload must forward SectionMesh.visibility into the recovery cache")
+    if 'Some("the chunk visibility graph and cave-occlusion traversal")' in native_build or "else if frame.cave_culling {" in native_build:
+        raise SystemExit("GLES2 field19 must no longer be rejected by the preflight gate")
     render_start = native_build.index("pub(crate) fn render_terrain_and_hud(")
+    prepare_position = native_build.find("self.prepare_visible_sections(frame_cave_culling)?;", render_start)
+    clear_position = native_build.find("self.begin_frame(generation, frame_clear)?;", render_start)
+    if prepare_position < 0 or clear_position < 0 or prepare_position > clear_position:
+        raise SystemExit("GLES2 cave-occlusion visible set must be prepared before framebuffer clear")
+
+    for marker in (
+        '"pub mod occlusion;\\n"',
+        "Expose Horizon's exact cave-occlusion graph to the native Runtime",
+    ):
+        if marker not in game_backend_patcher:
+            raise SystemExit(f"native backend must expose and reuse upstream Occlusion: {marker}")
+    for marker in (
+        "fn update_native_occlusion(",
+        "self.update_occlusion(generation, camera, distance)",
+        "block-space minimum Y and section count",
+        "zero-based section index from this minimum",
+    ):
+        if marker not in stream_adapter_patcher:
+            raise SystemExit(f"native terrain adapter does not forward cave-occlusion updates: {marker}")
+    for marker in (
+        "occlusion.remove_column(x, z);",
+        "occlusion.clear();",
+        "horizon_client_render::mesher::ALL_VISIBLE",
+    ):
+        if marker not in lod_cutout_patcher:
+            raise SystemExit(f"LOD retirement must keep the vanilla cave graph synchronized: {marker}")
+    for marker in (
+        "const std::int32_t (*visible_keys)[3]",
+        "std::size_t visible_key_count",
+        "bool apply_visibility",
+        "std::int32_t world_min_y",
+    ):
+        if marker not in native_renderer_header or marker not in native_renderer_cpp:
+            raise SystemExit(f"native GLES2 draw contract is missing visible-key filtering: {marker}")
+    for marker in (
+        "pavo::section_key_is_visible(",
+        "if (!section_is_visible(entry.first)) continue;",
+        "static_cast<double>(world_min_y) + static_cast<double>(entry.first[1]) * kSectionSize",
+    ):
+        if marker not in native_renderer_cpp:
+            raise SystemExit(f"native GLES2 terrain loop is not applying the vanilla visible set: {marker}")
+    for marker in (
+        "inline bool section_key_is_visible(",
+        "while (low < high)",
+        "candidate[0] == key[0] && candidate[1] == key[1] && candidate[2] == key[2]",
+    ):
+        if marker not in visibility_header:
+            raise SystemExit(f"native sorted visible-key lookup is incomplete: {marker}")
+    for marker in (
+        "section_key_is_visible(visible_sections, 3u, visible_first)",
+        "section_key_is_visible(visible_sections, 3u, hidden_section)",
+        "section_key_is_visible(nullptr, 0u, visible_first)",
+    ):
+        if marker not in CPP_ABI_TEST.read_text(encoding="utf-8"):
+            raise SystemExit(f"native visible-key regression test is missing {marker}")
+
+    game_backend_template = (ROOT / "patches/horizon-078/game/gles2_game_backend.rs").read_text(encoding="utf-8")
+    if "layout.min_y(), layout.sections() as u32" not in game_backend_template:
+        raise SystemExit("GLES2 Game backend must use the public ColumnLayout min_y()/sections() accessors")
+    native_game_backend_patcher = (ROOT / "patches/horizon-078/renderer-native-game-backend.py").read_text(encoding="utf-8")
+    if "backend, generation, -64, 24," not in native_game_backend_patcher:
+        raise SystemExit("native world-layout contract test must use block-space min_y and 24 section slots")
+
     render_end = native_build.index("/// Rebuild the same lightmap", render_start)
     render_method = native_build[render_start:render_end]
     for duplicate_input in (
@@ -704,7 +788,7 @@ def main() -> None:
 
         "else if frame.hud.blur_at != 0",
         'Some("HUD background blur boundary")',
-        "else if hud.has_custom_text_shader",
+        "else if frame_hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
         "else if frame.pack.biome != 0 || frame.pack.biome_known",
         'Some("active shader-pack uniforms and custom render stages")',
@@ -748,7 +832,7 @@ def main() -> None:
     capacity_helper_at = native_build.find("pub(crate) fn entity_scratch_capacity_for_batches(")
     capacity_test_at = native_build.find("fn entity_scratch_capacity_is_checked_before_frame_clear()")
     capacity_reserve_at = native_build.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
-    hud_init_at = native_build.find("self.renderer.ensure_hud_initialized(hud)?", unsupported_at)
+    hud_init_at = native_build.find("self.renderer.ensure_hud_initialized(&frame_hud)?", unsupported_at)
     if min(capacity_helper_at, capacity_test_at, capacity_reserve_at, hud_init_at, clear_at) < 0:
         raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
     if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
@@ -776,7 +860,7 @@ def main() -> None:
     hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)
     hand_clear_at = native_build.find("self.renderer.clear_depth_for_hand()?;", hand_draw_at)
     hand_mvp_at = native_build.find("&self.entity_scratch, &hand_mvp", hand_clear_at)
-    hud_draw_at = native_build.find("self.draw_hud(generation, hud, framebuffer_size)?", hand_mvp_at)
+    hud_draw_at = native_build.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?", hand_mvp_at)
     if min(see_through_copy_at, see_through_draw_at, hand_draw_at, hand_clear_at, hand_mvp_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hand_draw_at < hand_clear_at < hand_mvp_at < hud_draw_at:
         raise SystemExit("GLES2 must draw validated see-through text, the supported hand pass, and HUD in vanilla order")
 

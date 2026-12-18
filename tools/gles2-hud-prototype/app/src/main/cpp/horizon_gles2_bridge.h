@@ -99,6 +99,9 @@ int pavo_gles2_draw_sections(
     const float fog_color[4],
     const float fog_range[4],
     float max_section_distance, std::uint64_t chunk_fade_ms,
+    std::int32_t world_min_y,
+    const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
+    int apply_visibility,
     int draw_solid, int draw_translucent);
 int pavo_gles2_initialize_lines(PavoGles2Handle* handle);
 int pavo_gles2_reserve_lines(PavoGles2Handle* handle, std::size_t line_count);

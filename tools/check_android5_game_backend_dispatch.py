@@ -40,13 +40,13 @@ for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"
     if stale in game:
         raise SystemExit(f"FAIL: concrete Game frame submission remains: {stale}")
 owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
-if not owner or "renderer: Option<Renderer>" not in owner.group(2):
-    raise SystemExit("FAIL: Game must retain its concrete WGPU owner until all direct service consumers are migrated")
-if "game.renderer = Some(renderer);" not in game or "game.renderer = Some(Box::new(renderer));" in game:
-    raise SystemExit("FAIL: WGPU fallback handoff must remain concrete until the native owner is actually installed")
+if not owner or "renderer: Option<Box<dyn GameRendererBackend>>" not in owner.group(2):
+    raise SystemExit("FAIL: Game must own the object-safe renderer backend")
+if "game.renderer = Some(renderer);" not in game:
+    raise SystemExit("FAIL: boxed backend handoff from Loading to Game is missing")
 loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", game)
 if not loading_owner or "renderer: Option<Renderer>" not in loading_owner.group(2):
     raise SystemExit("FAIL: Loading must retain its concrete WGPU fallback until event-thread handoff")
 print("PASS: both ordinary frames use RenderBackend and all 5 Game loading frames carry their HUD through GameRendererBackend.")
-print("PASS: Game retains its concrete WGPU owner while all normal/loading frame calls use backend contracts.")
+print("PASS: Game owns the object-safe renderer backend while Loading retains its concrete WGPU fallback.")
 print("LIMITATION: native Runtime ownership transfer and the complete Horizon Frame graph remain separate requirements.")

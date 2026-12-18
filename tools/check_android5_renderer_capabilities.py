@@ -27,10 +27,10 @@ if metrics_api.count("pub last_encode_ns: u64,") != 1:
     raise SystemExit("FAIL: RendererMetrics must declare last_encode_ns exactly once")
 if metrics_api.count("pub integrated_gpu: bool,") != 1:
     raise SystemExit("FAIL: RendererMetrics must declare integrated_gpu exactly once")
-for marker in ("pub fn metrics(&self)","fn backend_info(&self) -> horizon_render_api::BackendInfo","pub fn lod_distance_capped(&self",
+for marker in ("pub fn metrics(&self)","fn backend_info(&self) -> horizon_render_api::BackendInfo","fn lod_distance_capped(&self, distance: u32)",
                "pub fn take_latest_gpu_time(&mut self)","pub fn take_gpu_times(&mut self)",
-               "pub fn last_wait_duration(&self)","pub fn last_encode_duration(&self)",
-               "pub fn adapter_name(&self)","pub fn backend_name(&self)","pub fn is_gl_backend(&self)"):
+               "fn adapter_name(&self) -> &str", "fn backend_name(&self) -> String",
+               "fn is_gl_backend(&self) -> bool", "fn is_vulkan_backend(&self) -> bool"):
     if marker not in gfx:
         raise SystemExit(f"FAIL: renderer adapter missing {marker}")
 metrics_start = gfx.find("pub fn metrics(&self) -> horizon_render_api::RendererMetrics")
@@ -42,10 +42,13 @@ if metrics_impl.count("integrated_gpu: self.info.device_type == wgpu::DeviceType
     raise SystemExit("FAIL: WGPU RendererMetrics must initialize integrated_gpu exactly once")
 if metrics_impl.count("last_encode_ns: self.last_encode.as_nanos()") != 1:
     raise SystemExit("FAIL: WGPU RendererMetrics must initialize last_encode_ns exactly once")
-for marker in ("renderer.lod_distance_capped(distance)","renderer.lod_distance_capped(far_distance)",
-               "r.adapter_name()","r.backend_name()","previous.is_gl_backend()",
-               "previous.is_vulkan_backend()","r.is_gl_backend()","horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
-               "horizon_render_api::RenderBackend::take_gpu_times(r)","horizon_render_api::RenderBackend::request_screenshot(","RenderBackend::metrics(r).last_wait_ns","RenderBackend::metrics(r).last_encode_ns"):
+for marker in ("horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",
+               "horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance)",
+               "horizon_render_api::RenderBackend::backend_info(previous).is_gles",
+               "horizon_render_api::RenderBackend::backend_info(previous).is_vulkan",
+               "horizon_render_api::RenderBackend::take_gpu_times(r)",
+               "horizon_render_api::RenderBackend::request_screenshot(",
+               "RenderBackend::metrics(r).last_wait_ns","RenderBackend::metrics(r).last_encode_ns"):
     if marker not in game:
         raise SystemExit(f"FAIL: Game boundary missing {marker}")
 if any(marker in game for marker in (

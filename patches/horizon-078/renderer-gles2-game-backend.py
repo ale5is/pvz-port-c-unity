@@ -39,11 +39,21 @@ def install_template(
 
 game = ROOT / "crates/horizon-client/src/game.rs"
 egl = ROOT / "crates/horizon-client/src/android/gles2_egl.rs"
+runtime_adapter = ROOT / "crates/horizon-client/src/android/gles2_game_runtime_adapter.rs"
 gfx = ROOT / "crates/horizon-client-render/src/gfx.rs"
 clouds = ROOT / "crates/horizon-client-render/src/clouds.rs"
 native_rs = ROOT / "crates/horizon-android/gles2_native.rs"
 if not game.is_file() or not egl.is_file() or not gfx.is_file() or not clouds.is_file() or not native_rs.is_file():
     raise SystemExit("Game/Runtime sources are missing; run renderer-game-object.py and GLES2 native build first")
+
+gfx_source = gfx.read_text(encoding="utf-8")
+gfx_source = once(
+    gfx_source,
+    "mod occlusion;\n",
+    "pub mod occlusion;\n",
+    "Expose Horizon's exact cave-occlusion graph to the native Runtime",
+)
+gfx.write_text(gfx_source, encoding="utf-8")
 
 install_template(
     HERE / "game/gles2_game_backend.rs",
@@ -121,7 +131,6 @@ for marker in (
     "retiring_lods.values()",
     "fn window_generation(&self) -> WindowGeneration",
     "self.renderer.draw_hud(frame, framebuffer_size)?;",
-    "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
     "chunk_fade_ms: u64,",
     "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
     "let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;",
@@ -149,6 +158,15 @@ for marker in (
 ):
     if marker not in egl_source:
         raise SystemExit("GLES2 Runtime sprite-animation residency support is missing " + marker)
+runtime_adapter_source = runtime_adapter.read_text(encoding="utf-8")
+for marker in (
+    "let animated_hud_ticks = if animated_textures { frame.ticks } else { 0 };",
+    "animated_hud_ticks,",
+    "self.render_terrain_and_hud(",
+    "animated_textures: bool,",
+):
+    if marker not in runtime_adapter_source:
+        raise SystemExit("GLES2 Runtime adapter animation/frame handoff is missing " + marker)
 egl_source = once(
     egl_source,
     "impl Drop for Runtime {",
@@ -655,4 +673,4 @@ if "self.runtime.update_sprite_animations" in backend_source:
 if "frame.gamma" in runtime_adapter or "frame.fullbright" in runtime_adapter:
     raise SystemExit("GLES2 Runtime frame adapter must use live Game settings, not nonexistent Frame fields")
 
-print("Installed event-thread GLES2 RenderBackend/GameRendererBackend adapter; Loading::finish remains guarded.")
+print("Installed event-thread GLES2 RenderBackend/GameRendererBackend adapter; native and WGPU Loading handoffs are validated separately.")

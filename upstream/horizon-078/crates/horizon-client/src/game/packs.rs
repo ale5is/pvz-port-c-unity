@@ -372,6 +372,7 @@ impl Game<'_> {
         self.clear_lod();
         self.streaming.reload_resources(&mut self.world, context);
         self.pending_uploads.clear();
+        self.deferred_upload_retries.clear();
         // New GPU textures: a renderer built from the reloaded resources; the
         // sections are uploaded again as they are meshed.
         if let Some(mut renderer) = renderer {

@@ -23,9 +23,10 @@ impl Runtime {
                 (usize::MAX, usize::MAX, u32::MAX),
             );
         }
+        let animated_hud_ticks = if animated_textures { frame.ticks } else { 0 };
         let hud_frame = horizon_client_render::gles2_hud::prepare_frame_v1_template(
             atlas,
-            if animated_textures { frame.ticks } else { 0 },
+            animated_hud_ticks,
             &self.hud_animation_states,
             hud.patches.len(),
         )?;
@@ -49,6 +50,7 @@ impl Runtime {
             frame,
             gamma,
             fullbright,
+            animated_textures,
             &hud_frame,
         )?;
         Ok(true)

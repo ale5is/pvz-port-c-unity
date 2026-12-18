@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install backend-neutral Game renderer operations without prematurely replacing its WGPU owner."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -581,11 +582,9 @@ if game_start < 0 or game_end < 0:
     raise SystemExit("Could not isolate Game renderer owner")
 owner = source[game_start:game_end]
 concrete = "    renderer: Option<Renderer>,"
-boxed = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
-if boxed in owner:
-    owner = once(owner, boxed, concrete, "restore concrete Game WGPU owner until service migration")
-elif owner.count(concrete) != 1:
-    raise SystemExit("Game renderer field is neither concrete WGPU nor the known premature trait object")
+boxed = "    renderer: Option<Box<dyn GameRendererBackend>>,"
+if owner.count(concrete) + owner.count(boxed) != 1:
+    raise SystemExit("Game must own exactly one concrete or object-safe renderer field")
 source = source[:game_start] + owner + source[game_end:]
 
 loading_start = source.find("struct Loading {")
@@ -608,7 +607,15 @@ renderer_none = """            gui,
             rendering_api(&self.settings),"""
 renderer_previous_count = renderer_for.count(renderer_previous)
 renderer_none_count = renderer_for.count(renderer_none)
-if (renderer_previous_count, renderer_none_count) == (0, 1):
+object_owner = "renderer: Option<Box<dyn GameRendererBackend>>" in source
+if object_owner:
+    if (renderer_previous_count, renderer_none_count) == (0, 1):
+        pass
+    elif (renderer_previous_count, renderer_none_count) == (1, 0):
+        renderer_for = once(renderer_for, renderer_previous, renderer_none, "keep trait-object recreation backend-neutral")
+    else:
+        raise SystemExit("Game::renderer_for must not pass a trait object to concrete build_renderer")
+elif (renderer_previous_count, renderer_none_count) == (0, 1):
     renderer_for = once(renderer_for, renderer_none, renderer_previous, "restore concrete WGPU renderer reuse")
 elif (renderer_previous_count, renderer_none_count) != (1, 0):
     raise SystemExit(
@@ -622,20 +629,22 @@ finish_end = source.find("\n/// The application:", finish_start)
 if finish_start < 0 or finish_end < 0:
     raise SystemExit("Could not isolate Loading::finish concrete WGPU renderer reuse")
 finish_scope = source[finish_start:finish_end]
-previous_renderer = """                &gui,
-                self.renderer.as_ref(),
-                loaded.renderer_cpu,
-                rendering_api(&self.settings),"""
-previous_none = """                &gui,
-                None,
-                loaded.renderer_cpu,
-                rendering_api(&self.settings),"""
-previous_renderer_count = finish_scope.count(previous_renderer)
-previous_none_count = finish_scope.count(previous_none)
+previous_renderer_pattern = re.compile(
+    r"(?m)^\s*&gui,\s*\n\s*self\.renderer\.as_ref\(\),\s*\n"
+    r"\s*loaded\.renderer_cpu,\s*\n\s*rendering_api\(&self\.settings\),"
+)
+previous_none_pattern = re.compile(
+    r"(?m)^(\s*&gui,\s*\n\s*)None(,\s*\n\s*loaded\.renderer_cpu,\s*\n"
+    r"\s*rendering_api\(&self\.settings\),)"
+)
+previous_renderer_count = len(list(previous_renderer_pattern.finditer(finish_scope)))
+previous_none_count = len(list(previous_none_pattern.finditer(finish_scope)))
 if (previous_renderer_count, previous_none_count) == (1, 0):
     pass
 elif (previous_renderer_count, previous_none_count) == (0, 1):
-    finish_scope = once(finish_scope, previous_none, previous_renderer, "restore concrete WGPU renderer reuse in Loading::finish")
+    finish_scope, replaced = previous_none_pattern.subn(r"\1self.renderer.as_ref()\2", finish_scope, count=1)
+    if replaced != 1:
+        raise SystemExit("Could not restore concrete WGPU renderer reuse in Loading::finish")
 else:
     raise SystemExit(
         "Loading::finish renderer recreation is neither pristine nor the known temporary no-reuse form: "
@@ -691,10 +700,13 @@ elif source.count(handoff) != 1:
 
 matches_layout_old = ".filter(|r| r.matches_sprite_layout(loaded.pack.render.texture_layers))"
 matches_layout_new = ".filter(|r| GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers))"
-source = migrate_options(
-    source, matches_layout_old, matches_layout_new,
-    "Loading::finish backend sprite-layout capability",
-)
+if "GameRendererBackend::matches_sprite_layout(\n                        renderer,\n                        loaded.pack.render.texture_layers," in source:
+    pass
+else:
+    source = migrate_options(
+        source, matches_layout_old, matches_layout_new,
+        "Loading::finish backend sprite-layout capability",
+    )
 
 world_assets_old = """            let assets = &loaded.pack.render;
             renderer.set_world_assets(
@@ -708,10 +720,13 @@ world_assets_old = """            let assets = &loaded.pack.render;
                 loaded.renderer_cpu,
             )?;"""
 world_assets_new = "            GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;"
-source = migrate_options(
-    source, world_assets_old, world_assets_new,
-    "Loading::finish backend world-assets capability",
-)
+if "GameRendererBackend::set_world_assets(\n                        &mut renderer,\n                        &loaded.pack,\n                        loaded.renderer_cpu," in source:
+    pass
+else:
+    source = migrate_options(
+        source, world_assets_old, world_assets_new,
+        "Loading::finish backend world-assets capability",
+    )
 
 source = migrate_options(
     source,
@@ -735,29 +750,58 @@ source = migrate_options(
 # HUD atlas upload and text-shader installation are renderer capabilities, not
 # Game's permission to reach into Renderer::hud or Renderer::device. The native
 # GLES2 adapter consumes the borrowed atlas with each frame and intentionally
-# implements configure_hud as a no-op.
-build_hud_old = "    renderer.configure_hud(atlas);"
-build_hud_new = "    GameRendererBackend::configure_hud(&mut renderer, atlas);"
-source = migrate_options(
-    source, build_hud_old, build_hud_new,
-    "build_renderer/loading_renderer HUD backend configuration", expected=2,
-)
-
-finish_hud_old = "            renderer.configure_hud(&gui.atlas);"
+# implements configure_hud as a no-op. Migrate the actual pinned atlas setup,
+# rather than relying on the obsolete configure_hud call sites from an earlier
+# Horizon snapshot.
+build_hud_old = """    renderer.hud.sprite_animations = atlas
+        .sprite_animations
+        .iter()
+        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+        .collect();
+    renderer
+        .hud
+        .set_text_shader(&renderer.device, atlas.text_shader.as_deref());"""
+build_hud_new = "\n    GameRendererBackend::configure_hud(&mut renderer, atlas);"
+loading_hud_old = """    if let Some(atlas) = atlas {
+        renderer.hud.sprite_animations = atlas
+            .sprite_animations
+            .iter()
+            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+            .collect();
+    }"""
+loading_hud_new = "    if let Some(atlas) = atlas {\n        GameRendererBackend::configure_hud(&mut renderer, atlas);\n    }"
+finish_hud_old = """            renderer.hud.sprite_animations = gui
+                .atlas
+                .sprite_animations
+                .iter()
+                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+                .collect();
+            renderer
+                .hud
+                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());"""
 finish_hud_new = "            GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);"
-source = migrate_options(
-    source, finish_hud_old, finish_hud_new,
-    "Loading::finish HUD backend configuration", expected=2,
-)
+for old, new, label, expected in (
+    (build_hud_old, build_hud_new, "build_renderer HUD backend configuration", 1),
+    (loading_hud_old, loading_hud_new, "loading_renderer HUD backend configuration", 1),
+    (finish_hud_old, finish_hud_new, "Loading::finish HUD backend configuration",
+     3 if "renderer: Option<Box<dyn GameRendererBackend>>" in source else 2),
+):
+    source = migrate_options(source, old, new, label, expected=expected)
 
 # Game's loading overlays need only physical framebuffer dimensions. Do not
 # expose the concrete WGPU SurfaceConfiguration through the Game owner.
 source = migrate_options(
     source,
-    "HudBatch::new(renderer.screen_size())",
+    "HudBatch::new([renderer.metrics().width, renderer.metrics().height])",
     "HudBatch::new(GameRendererBackend::screen_size(renderer))",
     "Game loading-overlay framebuffer dimensions",
     expected=4,
+)
+source = migrate_options(
+    source,
+    ".map(|renderer| renderer.screen_size())",
+    ".map(|renderer| GameRendererBackend::screen_size(renderer))",
+    "Game loading-window framebuffer dimensions",
 )
 
 # Far-terrain policy is already a backend-neutral RenderBackend capability;
@@ -911,11 +955,14 @@ if source.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?
     raise SystemExit("World/dimension section-clear failures must propagate; stale previous-dimension meshes must never be rendered")
 if "renderer.hud" in source or "renderer.device" in source:
     raise SystemExit("Game still reaches into WGPU HUD/device state instead of GameRendererBackend::configure_hud")
-if source.count("GameRendererBackend::configure_hud(&mut renderer,") != 4:
-    raise SystemExit("All four build/loading/world-handoff HUD configurations must use GameRendererBackend")
-if source.count("GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)") != 1:
+expected_hud_configs = 5 if "renderer: Option<Box<dyn GameRendererBackend>>" in source else 4
+if source.count("GameRendererBackend::configure_hud(&mut renderer,") != expected_hud_configs:
+    raise SystemExit("All build/loading/world-handoff HUD configurations must use GameRendererBackend")
+if (source.count("GameRendererBackend::matches_sprite_layout(r, loaded.pack.render.texture_layers)")
+        + source.count("GameRendererBackend::matches_sprite_layout(\n                        renderer,\n                        loaded.pack.render.texture_layers,")) != 1:
     raise SystemExit("Loading::finish must query sprite-layout compatibility through GameRendererBackend")
-if source.count("GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;") != 1:
+if (source.count("GameRendererBackend::set_world_assets(&mut renderer, &loaded.pack, loaded.renderer_cpu)?;")
+        + source.count("GameRendererBackend::set_world_assets(\n                        &mut renderer,\n                        &loaded.pack,\n                        loaded.renderer_cpu,")) != 1:
     raise SystemExit("Loading::finish must install CPU world assets through GameRendererBackend")
 if "renderer.set_world_assets(" in source or "r.matches_sprite_layout(" in source:
     raise SystemExit("Game retains a direct WGPU world-assets or sprite-layout method call")

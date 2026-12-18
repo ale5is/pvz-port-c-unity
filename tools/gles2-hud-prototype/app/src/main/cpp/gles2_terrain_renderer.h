@@ -128,6 +128,9 @@ public:
     void draw_sections(const float* mvp, const double camera_position[3],
                        const float fog_color[4], const float fog_range[4],
                        float max_section_distance, std::uint64_t chunk_fade_ms,
+                       std::int32_t world_min_y,
+                       const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
+                       bool apply_visibility,
                        bool draw_solid, bool draw_translucent);
     // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
     // to zero across the full drawable while preserving the caller's GL state.

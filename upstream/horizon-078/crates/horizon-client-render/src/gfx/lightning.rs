@@ -4,21 +4,8 @@ use glam::DVec3;
 use horizon_core::random::{LegacyRandom, RandomSource};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
+pub use crate::frame::{LightningBolt as Bolt, LightningInput as Input};
 
-/// A bolt's render state. Simulation lifetime and flashes stay in the game.
-#[derive(Clone, Copy)]
-pub struct Bolt {
-    pub at: [f64; 3],
-    pub seed: i64,
-}
-
-#[derive(Default)]
-pub struct Input<'a> {
-    pub bolts: &'a [Bolt],
-    /// Current atlas white texel ([`white_uv`]); a changed rect invalidates
-    /// retained vertices.
-    pub uv: [f32; 2],
-}
 
 /// The atlas point an untextured quad (`RenderTypes.lightning` has no
 /// texture) samples: the middle of the white sprite. Its corner (`u0`, `v0`)

@@ -263,18 +263,30 @@ else:
 source = source[:draw_start] + draw_section + source[draw_end:]
 
 
-source = once(source,
-    "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();",
-    """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
-        // Do not consume options, GUI assets, or the prepared renderer until
-        // Game has a real GLES2 frame backend. This keeps Loading recoverable
-        // and prevents a failed handoff from falling through to WGPU.
-        #[cfg(target_os = "android")]
+finish_start = source.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
+finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
+if finish_start < 0 or finish_end < 0:
+    raise SystemExit("Could not isolate Loading::finish native handoff guard")
+finish_scope = source[finish_start:finish_end]
+guard_code = """        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
-        let handoff_at = Instant::now();""",
-    "Preflight native Game backend before consuming Loading state")
+"""
+if guard_code not in finish_scope:
+    pristine = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();"
+    installed = """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
+        // Keep Loading recoverable until the complete native Frame pass graph
+        // and every Game/launcher consumer are implemented and verified.
+""" + guard_code + "        let handoff_at = Instant::now();"
+    if source.count(pristine) != 1:
+        raise SystemExit("Preflight native Game backend before consuming Loading state: guard is neither installed nor has a pristine anchor")
+    source = source.replace(pristine, installed, 1)
+    finish_start = source.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
+    finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
+    finish_scope = source[finish_start:finish_end]
+if finish_scope.find(guard_code) < 0 or finish_scope.find(guard_code) > finish_scope.find("self.options.take()"):
+    raise SystemExit("Native GLES2 guard must precede Loading state consumption")
 late_guard = """        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
             return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
@@ -534,7 +546,12 @@ pub(crate) trait GameRendererBackend:
 
 impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, atlas: &HudAtlas) {
-        Renderer::configure_hud(self, atlas);
+        self.hud.sprite_animations = atlas
+            .sprite_animations
+            .iter()
+            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+            .collect();
+        self.hud.set_text_shader(&self.device, atlas.text_shader.as_deref());
     }
 
     fn visible_block_entities(
@@ -588,6 +605,7 @@ backend_field = (
     "'static, horizon_client_render::gfx::HorizonFrameFamily, horizon_client::mesher::SectionMesh>>>,"
 )
 boxed_field = "    renderer: Option<Box<dyn GameRendererBackend + 'a>>,"
+object_field = "    renderer: Option<Box<dyn GameRendererBackend>>,"
 game_owner_start = source.find("struct Game<'a> {")
 game_owner_end = source.find("\n}", game_owner_start)
 if game_owner_start < 0 or game_owner_end < 0:
@@ -598,9 +616,11 @@ if game_owner.count(game_field) == 1:
 elif game_owner.count(backend_field) == 1:
     game_owner = game_owner.replace(backend_field, game_field, 1)
 elif game_owner.count(boxed_field) == 1:
-    game_owner = game_owner.replace(boxed_field, game_field, 1)
+    game_owner = game_owner.replace(boxed_field, object_field, 1)
+elif game_owner.count(object_field) == 1:
+    pass
 else:
-    raise SystemExit("Game renderer field is not the concrete WGPU fallback or a recognized legacy backend wrapper")
+    raise SystemExit("Game renderer field is not a recognized concrete or object-safe backend owner")
 source = source[:game_owner_start] + game_owner + source[game_owner_end:]
 loading_start = source.find("struct Loading {")
 loading_end = source.find("\n}", loading_start)
@@ -659,8 +679,8 @@ for marker in (
 game_owner_start = source.find("struct Game<'a> {")
 game_owner_end = source.find("\n}", game_owner_start)
 game_owner = source[game_owner_start:game_owner_end] if game_owner_start >= 0 and game_owner_end > game_owner_start else ""
-if game_field not in game_owner or boxed_field in game_owner:
-    raise SystemExit("Game must retain its concrete WGPU renderer owner until all service consumers are migrated")
+if game_field not in game_owner and object_field not in game_owner:
+    raise SystemExit("Game must retain one valid renderer owner while Loading keeps its WGPU fallback")
 if game_scope.count(plain_assignment) != 1 or boxed_assignment in game_scope:
     raise SystemExit("Game must retain exactly one concrete WGPU renderer construction site")
 loading_impl_start = source.find("impl Loading {")
@@ -671,7 +691,7 @@ loading_impl = source[loading_impl_start:loading_impl_end]
 if loading_impl.count(plain_assignment) != 1 or boxed_assignment in loading_impl:
     raise SystemExit("Loading must retain exactly one concrete WGPU renderer construction")
 if source.count(plain_handoff) != 1 or boxed_handoff in source:
-    raise SystemExit("Loading-to-Game WGPU fallback handoff must remain concrete")
+    raise SystemExit("Loading-to-Game backend handoff must assign the already-boxed renderer")
 
 if source != source_original:
     game.write_text(source, encoding="utf-8")

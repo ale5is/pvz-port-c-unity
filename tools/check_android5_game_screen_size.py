@@ -44,7 +44,11 @@ def function_body(text: str, anchor: str, label: str) -> str:
 
 
 game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
-require(game, "|r| GameRendererBackend::screen_size(r),", "Game::capture")
+require(
+    function_body(game, "fn capture(", "Game::capture"),
+    "|r| GameRendererBackend::screen_size(r),",
+    "Game::capture",
+)
 require(game, "GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height)", "Android touch viewport")
 require(game, "HudBatch::new(GameRendererBackend::screen_size(renderer))", "loading overlays", 4)
 draw_body = function_body(game, "fn draw(&mut self)", "Game::draw")

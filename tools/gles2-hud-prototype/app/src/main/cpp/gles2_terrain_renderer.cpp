@@ -1,5 +1,6 @@
 #include "gles2_terrain_renderer.h"
 #include "gles2_glint_phase.h"
+#include "gles2_section_visibility.h"
 #include "gles2_lightning_batch_contract.h"
 #include "gles2_terrain_partition.h"
 
@@ -1772,6 +1773,9 @@ void Gles2TerrainRenderer::clear_sections() {
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
                                          float max_section_distance, std::uint64_t chunk_fade_ms,
+                                         std::int32_t world_min_y,
+                                         const std::int32_t (*visible_keys)[3],
+                                         std::size_t visible_key_count, bool apply_visibility,
                                          bool draw_solid, bool draw_translucent) {
     if (!check_owner_thread("draw_sections")) return;
     error_[0] = '\0';
@@ -1781,6 +1785,10 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     if (!opaque_program_ || !solid_program_ || !translucent_program_ || !mvp || !camera_position ||
         !fog_color || !fog_range) {
         std::snprintf(error_, sizeof(error_), "Terrain renderer or draw parameters are not initialized");
+        return;
+    }
+    if (visible_key_count > 0 && !visible_keys) {
+        std::snprintf(error_, sizeof(error_), "Cave-occlusion visible-section keys are inconsistent");
         return;
     }
     const auto finite_floats = [](const float* values, std::size_t count) {
@@ -1830,12 +1838,17 @@ void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_p
     const double max_section_distance_squared = max_cull_distance * max_cull_distance;
     constexpr double kSectionSize = 16.0;
     const float relative_camera[3] = {0.0f, 0.0f, 0.0f};
+    const auto section_is_visible = [&](const std::array<std::int32_t, 3>& key) {
+        return !apply_visibility || pavo::section_key_is_visible(
+            visible_keys, visible_key_count, key.data());
+    };
     for (const auto& entry : sections_) {
+        if (!section_is_visible(entry.first)) continue;
         if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;
         // Keep world coordinates in double until after subtracting the f64 Frame camera.
         const double world_origin[3] = {
             static_cast<double>(entry.first[0]) * kSectionSize,
-            static_cast<double>(entry.first[1]) * kSectionSize,
+            static_cast<double>(world_min_y) + static_cast<double>(entry.first[1]) * kSectionSize,
             static_cast<double>(entry.first[2]) * kSectionSize
         };
         const double dx = world_origin[0] + 8.0 - camera_position[0];

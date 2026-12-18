@@ -107,6 +107,7 @@ horizon_render_api::RenderBackend::request_screenshot(
 r.take_screenshot_result()
 r.wait_idle()
 r.is_suspended()
+previous.wait_idle()
 previous.restore_after_renderer_handoff()
 RenderBackend::metrics(renderer).drawn_sections
 RenderBackend::metrics(renderer).screenshot_pending

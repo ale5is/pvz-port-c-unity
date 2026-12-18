@@ -115,7 +115,12 @@ renderer_pair = "[renderer.config.width, renderer.config.height]"
 # object-safe GameRendererBackend accessor without changing fallback behavior.
 game = in_function_one_of(
     game, "fn capture(",
-    ("|r| " + pair + ",", "|r| r.screen_size(),", "|r| GameRendererBackend::screen_size(r),"),
+    (
+        "|r| " + pair + ",",
+        "|r| r.screen_size(),",
+        "|r| GameRendererBackend::screen_size(r),",
+        "|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height],",
+    ),
     "|r| GameRendererBackend::screen_size(r),", 1, "Game::capture viewport",
 )
 game = in_function_one_of(
@@ -123,6 +128,7 @@ game = in_function_one_of(
     (
         "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)",
         "winit::dpi::PhysicalSize::new(r.screen_size()[0], r.screen_size()[1])",
+        "winit::dpi::PhysicalSize::new(horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height)",
         "{ let [width, height] = GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }",
     ),
     "{ let [width, height] = GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }",
@@ -134,6 +140,7 @@ game = in_function_one_of(
         ".map(|r| [r.config.width, r.config.height])",
         ".map(|r| r.screen_size())",
         ".map(|r| GameRendererBackend::screen_size(r))",
+        ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])",
     ),
     ".map(|r| GameRendererBackend::screen_size(r))", 1, "Game render touch viewport",
 )
@@ -143,9 +150,14 @@ game = in_function_zero_or_expected(
     "self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),",
     6, "Game render_game_frame framebuffer arguments",
 )
-game = in_function(
+game = in_function_one_of(
     game, "fn render(&mut self) -> Result<bool>",
-    "HudBatch::new(" + renderer_pair + ")",
+    (
+        "HudBatch::new(" + renderer_pair + ")",
+        "HudBatch::new(renderer.screen_size())",
+        "HudBatch::new(GameRendererBackend::screen_size(renderer))",
+        "HudBatch::new([horizon_render_api::RenderBackend::metrics(renderer).width, horizon_render_api::RenderBackend::metrics(renderer).height])",
+    ),
     "HudBatch::new(GameRendererBackend::screen_size(renderer))",
     4, "Game loading overlays",
 )
@@ -155,39 +167,46 @@ game = in_function(
 for function, old, new, count, label, intermediates in (
     ("fn search_tab_hotbar_key(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative search hotkey viewport",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn inventory_hotkey(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory hotkey viewport",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn inventory_pick_key(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory pick viewport",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn inventory_drag_move(", "HudBatch::new([r.config.width, r.config.height])",
      "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory drag viewport",
-     ("HudBatch::new(r.screen_size())",)),
+     ("HudBatch::new(r.screen_size())", "HudBatch::new([horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn inventory_target(", "HudBatch::new([r.config.width, r.config.height])",
      "HudBatch::new(GameRendererBackend::screen_size(r))", 1, "inventory target viewport",
-     ("HudBatch::new(r.screen_size())",)),
+     ("HudBatch::new(r.screen_size())", "HudBatch::new([horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn click_inventory(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 1, "inventory click viewport",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn click_creative(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 1, "creative click viewport",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn handle_window_event(", "HudBatch::new([r.config.width, r.config.height])",
      "HudBatch::new(GameRendererBackend::screen_size(r))", 2, "window-event cursor viewports",
-     ("HudBatch::new(r.screen_size())",)),
+     ("HudBatch::new(r.screen_size())", "HudBatch::new([horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn handle_window_event(", ".map(|r| [r.config.width, r.config.height])",
      ".map(|r| GameRendererBackend::screen_size(r))", 3, "title/book/sign click viewports",
-     (".map(|r| r.screen_size())",)),
+     (".map(|r| r.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn handle_window_event(", ".map_or([1, 1], |r| [r.config.width, r.config.height])",
      ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))", 2, "advancement/stats click viewports",
-     (".map_or([1, 1], |r| r.screen_size())",)),
+     (".map_or([1, 1], |r| r.screen_size())", ".map_or([1, 1], |r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
     ("fn draw(&mut self)", ".map(|r| [r.config.width, r.config.height])",
      ".map(|renderer| GameRendererBackend::screen_size(renderer))", 1, "Game draw viewport",
-     (".map(|renderer| renderer.screen_size())",)),
+     (".map(|renderer| renderer.screen_size())", ".map(|r| [horizon_render_api::RenderBackend::metrics(r).width, horizon_render_api::RenderBackend::metrics(r).height])")),
 ):
-    game = in_function(game, function, old, new, count, label, intermediates)
+    if function == "fn draw(&mut self)":
+        game = in_function_one_of(
+            game, function,
+            (old, *intermediates, ".map(|renderer| [renderer.config.width, renderer.config.height])", ".map(|renderer| GameRendererBackend::screen_size(renderer))"),
+            new, count, label,
+        )
+    else:
+        game = in_function(game, function, old, new, count, label, intermediates)
 
 # Each count is an audited operation in the named Game child module. The
 # already-neutralized native_hooks/saving sites are accepted on replay.
@@ -218,7 +237,10 @@ for name, count in counts.items():
     elif name == "saving":
         old = "[renderer.config.width, renderer.config.height]"
         new = "super::GameRendererBackend::screen_size(renderer)"
-        source = replace_exact(source, old, new, 1, "saving render_closing_save")
+        if source.count(old) == 1:
+            source = replace_exact(source, old, new, 1, "saving render_closing_save")
+        elif source.count(new) != 1:
+            raise SystemExit("saving render_closing_save: expected one pristine or migrated framebuffer query")
     elif name == "options":
         # renderer-game-object.py runs first and may already have converted all
         # five options queries (gui_size plus four input framebuffer casts) to
@@ -263,7 +285,10 @@ for name, count in counts.items():
     if name == "native_hooks":
         old = "[renderer.config.width, renderer.config.height]"
         new = "super::GameRendererBackend::screen_size(renderer)"
-        source = replace_exact(source, old, new, 1, "native_hooks screen_view_now")
+        if source.count(old) == 1:
+            source = replace_exact(source, old, new, 1, "native_hooks screen_view_now")
+        elif source.count(new) != 1:
+            raise SystemExit("native_hooks screen_view_now: expected one pristine or migrated framebuffer query")
     sources[name] = source
 
 # Startup-menu interactions still belong to Game and must use its backend

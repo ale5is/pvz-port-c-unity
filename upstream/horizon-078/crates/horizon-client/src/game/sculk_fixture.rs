@@ -308,6 +308,7 @@ impl Game<'_> {
 
     fn sculk_fixture_reset(&mut self, s: &Scenario) -> Result<()> {
         self.world = World::new(self.res.facts().air, 0);
+        self.deferred_upload_retries.clear();
         let plains = u32::from(world_biomes!(self).id("minecraft:plains"));
         let layers = [
             self.fixture_state("minecraft:bedrock")?,

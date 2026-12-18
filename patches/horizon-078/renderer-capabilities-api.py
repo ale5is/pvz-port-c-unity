@@ -55,6 +55,7 @@ if "pub backend_name: String" not in a:
     pub backend_name: String,
     pub integrated_gpu: bool,
     pub is_gles: bool,
+    pub is_vulkan: bool,
     pub suspended: bool,
 }"""
     if a.count(old)!=1:
@@ -67,6 +68,7 @@ test_new="""            name: "OpenGL ES 2.0".to_owned(),
             backend_name: "EGL/GLES2".to_owned(),
             integrated_gpu: true,
             is_gles: true,
+            is_vulkan: false,
             suspended: false,"""
 if 'backend_name: "EGL/GLES2"' not in a:
     if a.count(test_old)!=1:
@@ -104,23 +106,87 @@ if "fn sprite_layout_matches(&self, layers: u32) -> bool {" not in g:
         1,
     )
 
+if "fn lod_distance_capped(&self, distance: u32) -> u32 {" not in g:
+    marker = "    fn backend_info(&self) -> horizon_render_api::BackendInfo {"
+    if g.count(marker) != 1:
+        raise SystemExit("Could not uniquely locate WGPU backend info method for LOD capability")
+    g = g.replace(
+        marker,
+        "    fn lod_distance_capped(&self, distance: u32) -> u32 {\n        crate::graphics::lod_distance_capped(distance, &self.info)\n    }\n\n" + marker,
+        1,
+    )
+
 impl_marker="impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {"
 backend_method="""impl Renderer {
     /// Backend-neutral adapter identity and coarse capabilities for diagnostics.
     pub fn backend_info(&self) -> horizon_render_api::BackendInfo {
         horizon_render_api::BackendInfo {
             kind: horizon_render_api::BackendKind::Wgpu,
-            name: self.adapter_name().to_owned(),
-            backend_name: self.backend_name(),
+            name: self.info.name.clone(),
+            backend_name: format!("{:?}", self.info.backend),
             integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu
                 && !self.info.name.starts_with("Apple"),
-            is_gles: self.is_gl_backend(),
-            suspended: self.is_suspended(),
+            is_gles: self.info.backend == wgpu::Backend::Gl,
+            is_vulkan: self.info.backend == wgpu::Backend::Vulkan,
+            suspended: self.suspended,
         }
     }
 }
 
 """
+inherent_helpers = """    /// Queue a screenshot without exposing the WGPU request slot to Game.
+    pub fn request_screenshot(&mut self, request: ScreenshotRequest) -> bool {
+        if self.screenshot.is_some() { return false; }
+        self.screenshot = Some(request);
+        true
+    }
+
+    pub fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+        self.screenshot_result.take()
+    }
+
+    pub fn take_latest_gpu_time(&mut self) -> Option<f32> { self.gpu_times.pop() }
+    pub fn take_gpu_times(&mut self) -> Vec<f32> { std::mem::take(&mut self.gpu_times) }
+    pub fn lod_distance_capped(&self, distance: u32) -> u32 {
+        crate::graphics::lod_distance_capped(distance, &self.info)
+    }
+    pub fn adapter_name(&self) -> &str { &self.info.name }
+    pub fn backend_name(&self) -> String { format!("{:?}", self.info.backend) }
+    pub fn is_gl_backend(&self) -> bool { self.info.backend == wgpu::Backend::Gl }
+    pub fn is_vulkan_backend(&self) -> bool { self.info.backend == wgpu::Backend::Vulkan }
+    pub fn is_suspended(&self) -> bool { self.suspended }
+    pub fn wait_idle(&self) { let _ = self.device.poll(wgpu::PollType::wait_indefinitely()); }
+    pub fn restore_after_renderer_handoff(&mut self) { self.suspended = false; }
+
+"""
+if "pub fn request_screenshot(&mut self, request: ScreenshotRequest)" not in g:
+    marker = "    /// Backend-neutral adapter identity and coarse capabilities for diagnostics."
+    if g.count(marker) == 1:
+        g = g.replace(marker, inherent_helpers + marker, 1)
+    else:
+        # The focused patcher fixture intentionally omits the production doc
+        # comment. Insert into the inherent impl that owns adapter_name rather
+        # than depending on unrelated formatting or a particular comment.
+        adapter_marker = "    pub fn adapter_name(&self) -> &str"
+        adapter_at = g.find(adapter_marker)
+        impl_start = g.rfind("impl Renderer {", 0, adapter_at)
+        impl_end = g.find("\n}", impl_start)
+        if adapter_at < 0 or impl_start < 0 or impl_end < 0:
+            raise SystemExit("Could not isolate Renderer inherent capability insertion point")
+        g = g[:adapter_at] + inherent_helpers + g[adapter_at:]
+
+duplicate_trait_helpers = """    fn adapter_name(&self) -> &str { &self.info.name }
+
+    fn backend_name(&self) -> String { format!("{:?}", self.info.backend) }
+
+    fn is_gl_backend(&self) -> bool { self.info.backend == wgpu::Backend::Gl }
+
+    fn is_vulkan_backend(&self) -> bool { self.info.backend == wgpu::Backend::Vulkan }
+
+    fn is_suspended(&self) -> bool { self.suspended }
+
+"""
+g = g.replace(duplicate_trait_helpers, "")
 if "pub fn backend_info(&self)" not in g:
     if g.count(impl_marker)!=1:
         raise SystemExit("Could not locate renderer backend trait implementation")
@@ -172,31 +238,203 @@ screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_s
             Some([64, 64]),
             false,
         );"""
+screenshot_dispatched = """        horizon_render_api::RenderBackend::request_screenshot(
+            renderer,
+            path,
+            Some([64, 64]),
+            false,
+        );"""
 if screenshot_old in m:
     m = m.replace(screenshot_old, screenshot_new, 1)
 elif screenshot_hud_boundary_old in m:
     m = m.replace(screenshot_hud_boundary_old, screenshot_new, 1)
+elif screenshot_dispatched in m:
+    pass
 elif screenshot_new not in m:
     raise SystemExit("Could not migrate world-icon screenshot request to RenderBackend")
 
+# Game's remaining diagnostics, frame statistics and world-selection decisions
+# must consume the neutral API. The previous patcher revision expected these
+# call sites to have been migrated elsewhere, but that ordering left the
+# concrete WGPU fields in Game and made the workflow non-runnable.
+for old, new in (
+    ("previous.is_gl_backend()",
+     "horizon_render_api::RenderBackend::backend_info(previous).is_gles"),
+    ("previous.is_vulkan_backend()",
+     "horizon_render_api::RenderBackend::backend_info(previous).is_vulkan"),
+    ("r.is_gl_backend()", "horizon_render_api::RenderBackend::backend_info(r).is_gles"),
+    ("r.is_vulkan_backend()", "horizon_render_api::RenderBackend::backend_info(r).is_vulkan"),
+    ("renderer.lod_distance_capped(distance)",
+     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)"),
+    ("renderer.lod_distance_capped(far_distance)",
+     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance)"),
+    ("horizon_client::graphics::lod_distance_capped(distance, &renderer.info)",
+     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)"),
+    ("horizon_client::graphics::lod_distance_capped(far_distance, &renderer.info)",
+     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance)"),
+    ("previous.info.backend == wgpu::Backend::Gl",
+     "horizon_render_api::RenderBackend::backend_info(previous).is_gles"),
+    ("previous.info.backend != wgpu::Backend::Vulkan",
+     "!horizon_render_api::RenderBackend::backend_info(previous).is_vulkan"),
+    ("r.info.backend == wgpu::Backend::Gl",
+     "horizon_render_api::RenderBackend::backend_info(r).is_gles"),
+    ("&r.info.name", "horizon_render_api::RenderBackend::backend_info(r).name"),
+    ("format!(\"{:?}\",r.info.backend)",
+     "horizon_render_api::RenderBackend::backend_info(r).backend_name"),
+    ("previous.device.poll(wgpu::PollType::wait_indefinitely())",
+     "horizon_render_api::RenderBackend::wait_idle(previous)"),
+    ("r.device.poll(wgpu::PollType::wait_indefinitely())",
+     "horizon_render_api::RenderBackend::wait_idle(r)"),
+    ("previous.wait_idle()", "horizon_render_api::RenderBackend::wait_idle(previous)"),
+    ("r.wait_idle()", "horizon_render_api::RenderBackend::wait_idle(r)"),
+    ("previous.suspended = false;",
+     "horizon_render_api::RenderBackend::restore_after_renderer_handoff(previous);"),
+    ("previous.restore_after_renderer_handoff()",
+     "horizon_render_api::RenderBackend::restore_after_renderer_handoff(previous)"),
+    ("r.is_suspended()", "horizon_render_api::RenderBackend::is_suspended(r)"),
+    ("renderer.metrics()", "horizon_render_api::RenderBackend::metrics(renderer)"),
+    ("r.metrics()", "horizon_render_api::RenderBackend::metrics(r)"),
+    ("renderer.screen_size()", "horizon_render_api::RenderBackend::metrics(renderer).width_height()"),
+    ("renderer.screenshot_result.take()",
+     "horizon_render_api::RenderBackend::take_screenshot_result(renderer)"),
+    ("r.take_screenshot_result()",
+     "horizon_render_api::RenderBackend::take_screenshot_result(r)"),
+    (".and_then(|r| r.screenshot_result.take())",
+     ".and_then(|r| horizon_render_api::RenderBackend::take_screenshot_result(r))"),
+):
+    m = m.replace(old, new)
+
+# The neutral metrics snapshot carries dimensions as separate scalar fields;
+# use the existing GameRendererBackend helper for a single [width, height].
+m = m.replace(
+    "horizon_render_api::RenderBackend::metrics(renderer).width_height()",
+    "GameRendererBackend::screen_size(renderer)",
+)
+m = m.replace(
+    "HudBatch::new([horizon_render_api::RenderBackend::metrics(renderer).width, horizon_render_api::RenderBackend::metrics(renderer).height])",
+    "HudBatch::new(GameRendererBackend::screen_size(renderer))",
+)
+m, loading_hud_metrics = re.subn(
+    r"HudBatch::new\(\[horizon_render_api::RenderBackend::metrics\(renderer\)\.width,\s*"
+    r"horizon_render_api::RenderBackend::metrics\(renderer\)\.height\]\)",
+    "HudBatch::new(GameRendererBackend::screen_size(renderer))",
+    m,
+)
+m = m.replace(
+    "renderehorizon_render_api::RenderBackend::metrics(r)",
+    "horizon_render_api::RenderBackend::metrics(renderer)",
+)
+m = re.sub(r"(?<!horizon_render_api::)RenderBackend::metrics\(r\)",
+           "horizon_render_api::RenderBackend::metrics(r)", m)
+m = re.sub(r"(?<!horizon_render_api::)RenderBackend::metrics\(renderer\)",
+           "horizon_render_api::RenderBackend::metrics(renderer)", m)
+
+build_hud_old = """    renderer.hud.sprite_animations = atlas
+        .sprite_animations
+        .iter()
+        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+        .collect();
+    renderer
+        .hud
+        .set_text_shader(&renderer.device, atlas.text_shader.as_deref());"""
+loading_hud_old = """    if let Some(atlas) = atlas {
+        renderer.hud.sprite_animations = atlas
+            .sprite_animations
+            .iter()
+            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+            .collect();
+    }"""
+finish_hud_old = """            renderer.hud.sprite_animations = gui
+                .atlas
+                .sprite_animations
+                .iter()
+                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+                .collect();
+            renderer
+                .hud
+                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());"""
+for old, new, expected in (
+    (build_hud_old, "    GameRendererBackend::configure_hud(&mut renderer, atlas);", 1),
+    (loading_hud_old, "    if let Some(atlas) = atlas {\n        GameRendererBackend::configure_hud(&mut renderer, atlas);\n    }", 1),
+    (finish_hud_old, "            GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);", 2),
+):
+    count = m.count(old)
+    if count == expected:
+        m = m.replace(old, new)
+    elif count != 0 and count != expected:
+        raise SystemExit(f"HUD backend migration expected {expected} pristine anchors, found {count}")
+
+m = m.replace(
+    "if horizon_render_api::RenderBackend::metrics(renderer).drawn_sections <= 10 {",
+    "if !horizon_render_api::RenderBackend::metrics(renderer).drawn_sections.is_some_and(|drawn| drawn > 10) {",
+)
+
+# Drain timing samples into a local Vec before using them in the frame graph;
+# this preserves the old consume-and-clear semantics without exposing the
+# concrete Renderer::gpu_times allocation.
+main_sample_anchor = """                    if let Some(r) = self.renderer.as_mut() {
+                        let cpu = now.elapsed().saturating_sub(r.last_wait);"""
+main_sample_new = """                    if let Some(r) = self.renderer.as_mut() {
+                        let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(r);
+                        let cpu = now.elapsed().saturating_sub(std::time::Duration::from_nanos(
+                            horizon_render_api::RenderBackend::metrics(r).last_wait_ns,
+                        ));"""
+if main_sample_anchor in m:
+    m = m.replace(main_sample_anchor, main_sample_new, 1)
+m = m.replace("renderer.gpu_times.last().copied()", "gpu_times.last().copied()")
+m = m.replace("renderer.gpu_times.clear();", "")
+m = m.replace("r.gpu_times.last().copied()", "gpu_times.last().copied()")
+m = m.replace("if let Some(&gpu) = r.gpu_times.last()", "if let Some(&gpu) = gpu_times.last()")
+m = m.replace("let render = r.last_encode;", "let render = std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_encode_ns);")
+m = m.replace("r.last_wait + render", "std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_wait_ns) + render")
+m = m.replace("&r.gpu_times,", "&gpu_times,")
+m = m.replace("self.frame_stats.record_gpu(&r.gpu_times);", "self.frame_stats.record_gpu(&gpu_times);")
+m = m.replace("                        r.gpu_times.clear();\n", "")
+m = m.replace(
+    "now.elapsed().saturating_sub(r.last_wait).as_secs_f32()",
+    "now.elapsed().saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_wait_ns)).as_secs_f32()",
+)
+m = m.replace(
+    ".saturating_sub(renderer.last_wait)",
+    ".saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
+)
+
+loading_sample_anchor = """        if let Some(renderer) = &mut self.renderer {
+            match renderer.render(&frame) {"""
+loading_sample_new = """        if let Some(renderer) = &mut self.renderer {
+            match renderer.render(&frame) {"""
+if loading_sample_anchor in m:
+    # The GPU sample drain belongs after the render call and before frame stats.
+    pass
+m = m.replace(
+    "        if let Some(frame_ms) = frame_ms {\n            let cpu = now.elapsed()\n                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
+    "        let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n        if let Some(frame_ms) = frame_ms {\n            let cpu = now.elapsed()\n                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
+    1,
+)
+m = m.replace("renderegpu_times.last().copied()", "gpu_times.last().copied()")
+m = m.replace("                renderer.gpu_times.clear();\n", "")
+m = m.replace(
+    "            if let Some(frame_ms) = frame_ms {\n                let cpu = now.elapsed()\n",
+    "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n            if let Some(frame_ms) = frame_ms {\n                let cpu = now.elapsed()\n",
+    1,
+)
+m = m.replace(
+    "            if let Some(frame_ms) = frame_ms {\n                let cpu = now\n",
+    "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n            if let Some(frame_ms) = frame_ms {\n                let cpu = now\n",
+    1,
+)
+
 required_game_calls=(
-    "renderer.lod_distance_capped(distance)",
-    "renderer.lod_distance_capped(far_distance)",
-    "r.adapter_name()",
-    "r.backend_name()",
-    "previous.is_gl_backend()",
-    "previous.is_vulkan_backend()",
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance)",
+    "horizon_render_api::RenderBackend::backend_info(previous).is_gles",
+    "horizon_render_api::RenderBackend::backend_info(previous).is_vulkan",
     "horizon_render_api::RenderBackend::sprite_layout_matches(previous, loaded.pack.render.texture_layers)",
-    "r.is_gl_backend()",
-    "RenderBackend::metrics(r).last_wait_ns",
-    "RenderBackend::metrics(r).last_encode_ns",
-    "horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)",
+    "horizon_render_api::RenderBackend::metrics(r).last_wait_ns",
+    "horizon_render_api::RenderBackend::metrics(r).last_encode_ns",
     "horizon_render_api::RenderBackend::take_gpu_times(r)",
-    "horizon_render_api::RenderBackend::request_screenshot(\n            renderer,\n            path,\n            Some([64, 64]),\n            false,\n        )",
-    "r.take_screenshot_result()",
-    "r.wait_idle()",
-    "r.is_suspended()",
-    "previous.restore_after_renderer_handoff()",
+    "horizon_render_api::RenderBackend::take_screenshot_result(r)",
+    "horizon_render_api::RenderBackend::wait_idle(previous)",
 )
 for marker in required_game_calls:
     if marker not in m:

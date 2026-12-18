@@ -272,7 +272,7 @@ if "native_game_backend_is_object_safe_without_send_bounds" not in source:
             backend, generation, [0.0; 3], 128.0,
         );
         let _ = super::NativeTerrainStreamBackend::set_native_world_layout(
-            backend, generation, -4, 24,
+            backend, generation, -64, 24,
         );
         let revision = super::NativeTerrainStreamBackend::native_lod_detail_revision(backend);
         let _ = super::NativeTerrainStreamBackend::native_lod_detail_columns(backend);

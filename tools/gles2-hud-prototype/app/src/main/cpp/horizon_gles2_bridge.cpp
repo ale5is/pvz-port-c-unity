@@ -364,14 +364,20 @@ extern "C" int pavo_gles2_draw_sections(
     const float fog_color[4],
     const float fog_range[4],
     float max_section_distance, std::uint64_t chunk_fade_ms,
+    std::int32_t world_min_y,
+    const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
+    int apply_visibility,
     int draw_solid, int draw_translucent) {
     if (!handle || !handle->initialized || !mvp || !camera_position ||
-        !fog_color || !fog_range || !std::isfinite(max_section_distance)) {
+        !fog_color || !fog_range || !std::isfinite(max_section_distance) ||
+        (visible_key_count && !visible_keys) || (apply_visibility != 0 && apply_visibility != 1)) {
         set_error(handle, "Invalid or uninitialized GLES2 terrain draw");
         return 0;
     }
     handle->renderer.draw_sections(mvp, camera_position, fog_color, fog_range,
                                    max_section_distance, chunk_fade_ms,
+                                   world_min_y,
+                                   visible_keys, visible_key_count, apply_visibility != 0,
                                    draw_solid != 0, draw_translucent != 0);
     const char* error = handle->renderer.last_error();
     if (error && error[0]) {

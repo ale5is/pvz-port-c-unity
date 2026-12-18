@@ -236,7 +236,7 @@ for source, markers, label in (
     (terrain_stream_patcher, ("renderer.upload(*key, mesh);", "renderer.upload(key, &mesh);", "renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));", "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))", "self.pending_column_evictions.clear()"), "terrain streaming"),
     (lod_stream_patcher, ("GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)", "GameRendererBackend::clear_lods(renderer)", "GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))", "GameRendererBackend::lod_detail_columns(renderer)", "pending_lod_queue: Option<GameLodQueueFailure>", "pending_lod_queue: None,", "pending_lod_clear: bool", "pending_lod_clear: false,", "if self.pending_lod_clear", "if !self.pending_lod_clear", "self.pending_lod_clear = true;", "pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>", "pending_column_evictions: Default::default(),", "if let Some(pending) = self.pending_lod_queue.take()", "pending.meshes", "pending.removed", "self.pending_lod_queue = Some(failure)", "self.pending_lod_queue = None;\n        self.pending_lod_clear = true;\n        if let Some(renderer) = &mut self.renderer"), "LOD streaming"),
     (metrics_patcher, ("renderer.last_wait,",), "renderer wait metrics"),
-    (capabilities_patcher, ("horizon_render_api::RenderBackend::take_latest_gpu_time(renderer)", "horizon_render_api::RenderBackend::take_gpu_times(r)", "horizon_render_api::RenderBackend::request_screenshot(", "RenderBackend::metrics(r).last_wait_ns", "RenderBackend::metrics(r).last_encode_ns"), "backend-neutral GPU timing, screenshot and sample capabilities"),
+    (capabilities_patcher, ("for owner, method in ((\"renderer\", \"take_latest_gpu_time\"), (\"r\", \"take_gpu_times\")):", "horizon_render_api::RenderBackend::{method}({owner})", "horizon_render_api::RenderBackend::take_gpu_times(r)", "horizon_render_api::RenderBackend::request_screenshot(", "RenderBackend::metrics(r).last_wait_ns", "RenderBackend::metrics(r).last_encode_ns"), "backend-neutral GPU timing, screenshot and sample capabilities"),
     (remote_clear_patcher, ("super::GameRendererBackend::clear_sections(r, self.world.layout())?;", "super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;", "self.pending_column_evictions.clear();", "fn enter_remote_dimension(", ") -> Result<()> {", "self.enter_remote_dimension(&p.spawn, true, reason)?;", "GameRendererBackend::screen_size(renderer)", "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)", "GameRendererBackend::update_occlusion(", "horizon_render_api::RenderBackend::take_gpu_times(r)", "request_screenshot(renderer, path.clone(), None, true)", "renderer does not support screenshots"), "remote and Game view-state backend dispatch"),
 ):
     for marker in markers:
@@ -513,6 +513,11 @@ else:
     render_consumer = native_build[render_consumer_start:render_consumer_end]
     if re.search(r"\bframe\.[A-Za-z_][A-Za-z0-9_]*", render_consumer):
         blockers.append("Native render transaction still reads fields directly from the original Frame instead of Frame v1 views")
+    cave_decode = "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;"
+    cave_prepare = "self.prepare_visible_sections(frame_cave_culling)?;"
+    if (render_consumer.count(cave_decode) != 1 or render_consumer.count(cave_prepare) != 1
+            or render_consumer.find(cave_decode) > render_consumer.find(cave_prepare)):
+        blockers.append("Native cave visibility must consume validated Frame v1 bool field 19 before section preparation")
 validate_start = native_build.find("pub(crate) fn validate_frame_v1")
 validate_end = native_build.find("\n    pub(crate) fn initialize(", validate_start)
 if validate_start < 0 or validate_end < 0:
@@ -785,12 +790,10 @@ else:
         "let unsupported = if frame.title",
         "else if frame.hud.blur_at != 0",
         'Some("HUD background blur boundary")',
-        "else if hud.has_custom_text_shader",
+        "else if frame_hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
         "else if frame.pack.biome != 0 || frame.pack.biome_known",
         'Some("active shader-pack uniforms and custom render stages")',
-        "else if frame.cave_culling",
-        "Some(\"the chunk visibility graph and cave-occlusion traversal\")",
         "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
         "let frame_title = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)?;",
         "frame_title, frame_camera[1], max_vertical_section_distance,",
@@ -831,6 +834,16 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
+    for marker in (
+        "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;",
+        "self.prepare_visible_sections(frame_cave_culling)?;",
+        "fn prepare_visible_sections(&mut self, cave_culling: bool) -> Result<(), String>",
+        "self.apply_occlusion = cave_culling && self.occlusion_update_valid && self.occlusion.is_some();",
+        "if occlusion.contains((key[0], key[1], key[2]))",
+        "self.visible_section_keys.sort_unstable();",
+    ):
+        if marker not in egl:
+            blockers.append("Frame v1 cave-occlusion migration is incomplete: " + marker)
     for marker in (
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
@@ -1361,20 +1374,61 @@ lod_backend_checker = read_repo("tools/check_android5_lod_backend.py")
 cutout_patcher = read_repo("patches/horizon-078/gles2-native-lod-cutout.py")
 cutout_checker = read_repo("tools/check_android5_gles2_lod_cutout.py")
 game_backend_template = read_repo("patches/horizon-078/game/gles2_game_backend.rs")
+game_runtime_adapter_template = read_repo("patches/horizon-078/game/gles2_game_runtime_adapter.rs")
+terrain_animation_adapter = read_repo("patches/horizon-078/gles2-terrain-adapter.py")
+game_backend_patcher = read_repo("patches/horizon-078/renderer-gles2-game-backend.py")
+# Terrain animation state belongs to the EGL-owned Runtime, not Gles2GameBackend.
+# The Game backend supplies pack definitions and the user setting; Runtime reads
+# the validated Frame v1 U64 tick, collects active atlas-layer blends, and commits
+# only after every GLES2 upload succeeds.
 for marker in (
     "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,",
-    "self.sprite_animations.clone_from(&pack.render.animations);",
-    "self.runtime.active_animated_layers()",
-    "animation.blend(tick)",
-    "animation.resized_pixels(blend.frame, sprite_size, sprite_size)",
-    ".update_atlas_layer(generation, animation.layer, &pixels)",
-    "active_layers.binary_search(&animation.layer)",
-    "u32::from(*current) * (1000 - blend.millis)",
-    "u32::from(next) * blend.millis + 500) / 1000",
-    "if self.animated_textures {\n            self.animate_block_textures(frame.ticks)?;\n        }",
+    "sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker,",
+    "sprite_animation_updates: Vec<horizon_client_render::gles2_terrain::AnimatedSpriteUpdate>,",
+    "decode_frame_v1_u64(native_frame_fields.field(63)?, 63)?",
+    "self.update_sprite_animations(frame_ticks)?;",
+    "fn update_sprite_animations(&mut self, tick: u64)",
+    "self.sprite_animation_tracker.collect_updates(",
+    "self.update_atlas_layer(generation, update.layer, &update.pixels)",
+    "self.sprite_animation_tracker.commit_updates();",
+    "self.sprite_animation_tracker.abort_updates();",
+    "self.active_animated_layers()",
+    "assets.animated_layers.insert(layer, replacement)",
+):
+    if marker not in native_build_lifecycle:
+        blockers.append("GLES2 Runtime is missing Frame v1-driven block-sprite animation support: " + marker)
+for marker in (
+    "let blend = animation.blend(tick);",
+    "let current = animation.pixels(blend.frame);",
+    "let next = animation.pixels(blend.next);",
+    "active_layers.binary_search(&animation.layer).is_err()",
+    "u32::from(a) * (1000 - interpolation_millis)",
+    "u32::from(b) * interpolation_millis + 500) / 1000",
+):
+    if marker not in terrain_animation_adapter:
+        blockers.append("GLES2 terrain animation adapter is missing vanilla SpriteAnimation behavior: " + marker)
+for marker in (
+    "&pack.render.animations,",
+    "self.animated_textures,",
 ):
     if marker not in game_backend_template:
-        blockers.append("GLES2 Game backend is missing block-sprite animation support: " + marker)
+        blockers.append("GLES2 Game backend does not hand pack animation definitions/settings to Runtime: " + marker)
+for forbidden in ("sprite_animation_states", "animate_block_textures", "frame.ticks"):
+    if forbidden in game_backend_template:
+        blockers.append("GLES2 Game backend must not duplicate Runtime-owned terrain animation state: " + forbidden)
+for marker in (
+    "let animated_hud_ticks = if animated_textures { frame.ticks } else { 0 };",
+    "animated_textures,",
+):
+    if marker not in game_runtime_adapter_template:
+        blockers.append("GLES2 Runtime adapter does not preserve the animation setting/tick handoff: " + marker)
+for marker in (
+    "Terrain sprite-animation ownership must live in Runtime and consume validated Frame v1 field 63",
+    "sprite_animation_states",
+    "animate_block_textures",
+):
+    if marker not in game_backend_patcher:
+        blockers.append("GLES2 Game backend patcher must enforce single-owner Runtime sprite animation: " + marker)
 for marker in (
     "fn queue_native_lods(",
     "Native LOD backend must preserve cutout-column residency",
@@ -2044,10 +2098,10 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Renderer>" not in game_struct:
-        blockers.append("Game must retain its concrete WGPU owner until all WGPU-only Game service consumers are migrated")
-    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_struct or "GameBackendHandle<" in game_struct:
-        blockers.append("Game renderer was prematurely replaced by an object handle while direct WGPU service consumers remain")
+    if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
+        blockers.append("Game has not adopted the object-safe renderer backend after migrating direct WGPU consumers")
+    if "renderer: Option<Renderer>" in game_struct or "GameBackendHandle<" in game_struct:
+        blockers.append("Game renderer still owns a concrete WGPU implementation instead of the backend contract")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
 game_backend_trait_start = game.find("trait GameRendererBackend:")
@@ -2094,7 +2148,7 @@ else:
         "visible_solid_ranges(&mesh.sides, eye_in_section)?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
-        "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)",
+        "self.upload_section(\n            generation, key, solid, translucent, ranges, sprite_layers, block_entities,\n            mesh.visibility,\n        )",
         "sprite_layers.try_reserve_exact(mesh.sprite_layers.len())",
         "mesh.block_entities.len()",
         "block_entities.try_reserve_exact(mesh.block_entities.len())",
@@ -2242,8 +2296,8 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Renderer>" not in game_owner.group(2):
-    blockers.append("Game must retain its concrete WGPU renderer while direct service consumers remain")
+elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner.group(2):
+    blockers.append("Game must own the object-safe renderer backend after direct service migration")
 if "game.renderer = Some(renderer);" not in game:
     blockers.append("The concrete WGPU fallback handoff is missing")
 if "render_terrain_and_hud(" in game:
@@ -2264,7 +2318,7 @@ if "NativeTerrainStreamBackend::upload_native_section(" not in read_repo("patche
 if "fn visible_block_entities(" not in read_repo("patches/horizon-078/renderer-game-object.py") or "Renderer::visible_block_entities(self, fade_seconds)" not in read_repo("patches/horizon-078/renderer-game-object.py"):
     blockers.append("WGPU GameRendererBackend adapter does not expose the object-safe block-entity iterator")
 dispatch_source = read_repo("patches/horizon-078/renderer-game-dispatch.py")
-if dispatch_source.count("renderer.screen_size()") < 2 or "game_normal_new" not in dispatch_source or "loading_new" not in dispatch_source:
+if dispatch_source.count("GameRendererBackend::screen_size(renderer)") < 2 or "game_normal_new" not in dispatch_source or "loading_new" not in dispatch_source:
     blockers.append("Game/Loading frame dispatch must pass physical framebuffer size rather than the view origin")
 if not re.search(r"\.\s*draw_pages\s*\(", launcher_pages_code):
     blockers.append("Launcher page builder does not submit HUD through the selected backend")
@@ -2439,7 +2493,7 @@ else:
     if missing_hand:
         blockers.append("First-person hand Frame v1 consumer is incomplete: " + ", ".join(missing_hand))
     if "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()" not in partial_frame:
-        blockers.append("Screen/post-effect passes must remain fail-closed until their complete GLES2 pipeline exists")
+        blockers.append("Screen/post-effect passes must remain fail-closed until their complete Frame v1 pipeline exists")
     hand_order = (
         "// Match LevelRenderer.executeSeeThrough",
         "if !frame_hand.is_empty()",

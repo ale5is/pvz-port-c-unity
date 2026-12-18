@@ -8,6 +8,7 @@ if len(sys.argv) != 2:
 root = Path(sys.argv[1]).resolve()
 api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 gfx = (root / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+frame = (root / "crates/horizon-client-render/src/frame.rs").read_text(encoding="utf-8")
 
 required_api = (
     "pub trait RenderBackend<Frame>",
@@ -41,12 +42,17 @@ if missing:
 required_wgpu = (
     "impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer",
     "impl horizon_render_api::TerrainStreamBackend<SectionMesh> for Renderer",
-    "pub struct HorizonFrameFamily;",
-    "type Frame<'frame> = Frame<'frame>;",
+    "pub use crate::frame::HorizonFrameFamily;",
     "pub fn as_game_backend_handle<'a>(",
     "horizon_render_api::GameBackendHandle<'a, HorizonFrameFamily, SectionMesh>",
 )
 missing = [item for item in required_wgpu if item not in gfx]
+required_frame_family = (
+    "pub struct HorizonFrameFamily;",
+    "impl horizon_render_api::FrameFamily for HorizonFrameFamily",
+    "type Frame<'frame> = Frame<'frame>;",
+)
+missing.extend(item for item in required_frame_family if item not in frame)
 if missing:
     raise SystemExit(f"FAIL: wgpu adapter does not satisfy both backend contracts: {missing}")
 

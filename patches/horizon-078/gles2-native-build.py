@@ -15,6 +15,7 @@ destination.mkdir(parents=True, exist_ok=True)
 for name in (
     "gles2_mesh_bounds.h",
     "gles2_lod_fade.h",
+    "gles2_section_visibility.h",
     "gles2_glint_phase.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
@@ -192,6 +193,7 @@ fn main() {
     for file in [
         "gles2_mesh_bounds.h",
         "gles2_lod_fade.h",
+        "gles2_section_visibility.h",
         "gles2_glint_phase.h",
         "gles2_terrain_renderer.h",
         "gles2_terrain_renderer.cpp",
@@ -278,6 +280,7 @@ if build_rs.exists():
         if existing_build.count(hud_runs_marker) != 1:
             raise SystemExit("HUD run header appears more than once in Cargo rerun tracking")
         for marker, anchor, label in (
+            ('        "gles2_section_visibility.h",\n', '        "gles2_terrain_renderer.h",\n', "section visibility header"),
             ('        "gles2_border_renderer.h",\n', '        "gles2_weather_renderer.cpp",\n', "border renderer header"),
             ('        "gles2_border_renderer.cpp",\n', '        "gles2_border_renderer.h",\n', "border renderer source"),
         ):
@@ -1958,6 +1961,8 @@ unsafe extern "C" {
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
         chunk_fade_ms: u64,
+        world_min_y: i32,
+        visible_keys: *const [i32; 3], visible_key_count: usize, apply_visibility: i32,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;
     fn pavo_gles2_initialize_lines(handle: *mut c_void) -> i32;
@@ -2307,13 +2312,18 @@ impl Backend {
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
         chunk_fade_ms: u64,
+        world_min_y: i32,
+        visible_keys: &[[i32; 3]], apply_visibility: bool,
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
+        let visible_keys_ptr = if visible_keys.is_empty() { std::ptr::null() } else { visible_keys.as_ptr() };
         let ok = unsafe {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
                 fog_range.as_ptr(), max_section_distance, chunk_fade_ms,
+                world_min_y,
+                visible_keys_ptr, visible_keys.len(), i32::from(apply_visibility),
                 i32::from(draw_solid),
                 i32::from(draw_translucent),
             )
@@ -2773,6 +2783,8 @@ struct CachedSection {
     ranges: Vec<u32>,
     sprite_layers: Vec<u16>,
     block_entities: Vec<([i32; 3], u32)>,
+    /// Exact upstream VisGraph connectivity, retained for cave-occlusion updates.
+    visibility: u64,
     uploaded_at: std::time::Instant,
 }
 
@@ -3144,7 +3156,8 @@ fn section_recovery_size(
         .checked_mul(std::mem::size_of::<super::gles2_native::HorizonTerrainVertex>())?
         .checked_add(ranges.checked_mul(std::mem::size_of::<u32>())?)?
         .checked_add(sprite_layers.checked_mul(std::mem::size_of::<u16>())?)?
-        .checked_add(block_entities.checked_mul(std::mem::size_of::<([i32; 3], u32)>())?)
+        .checked_add(block_entities.checked_mul(std::mem::size_of::<([i32; 3], u32)>())?)?
+        .checked_add(std::mem::size_of::<u64>())
 }
 
 fn section_recovery_bytes(section: &CachedSection) -> Option<usize> {
@@ -3345,6 +3358,13 @@ pub(crate) struct Runtime {
     /// CPU terrain retained for EGL recovery is capped independently of GPU memory.
     recovery_cache_bytes: usize,
     cached_sections: std::collections::HashMap<[i32; 3], CachedSection>,
+    /// The exact upstream SectionOcclusionGraph, shared with the WGPU renderer implementation.
+    occlusion: Option<horizon_client_render::gfx::occlusion::Occlusion>,
+    /// Failed/missing graph updates fall back to drawing every resident section.
+    occlusion_update_valid: bool,
+    /// Reused, sorted native section keys; one identical set is used by both terrain passes.
+    visible_section_keys: Vec<[i32; 3]>,
+    apply_occlusion: bool,
     /// Changes whenever resident block-entity positions or states change.
     block_entity_revision: u64,
     /// Active dimension layout and exact section coverage used by far-terrain LOD.
@@ -3378,6 +3398,8 @@ impl Runtime {
             end_sky_cache: None,
             recovery_cache_bytes: 0,
             cached_sections: std::collections::HashMap::new(),
+            occlusion: None, occlusion_update_valid: false,
+            visible_section_keys: Vec::new(), apply_occlusion: false,
             block_entity_revision: 0,
             detail_min_y: 0, detail_sections: 0,
             detail_columns: std::collections::HashMap::new(), detail_revision: 0,
@@ -3408,14 +3430,16 @@ impl Runtime {
         }
         let mut next = std::collections::HashMap::<(i32, i32), std::collections::HashSet<i32>>::new();
         for key in self.cached_sections.keys() {
-            let y = i64::from(key[1]) - i64::from(min_y);
+            // SectionKey.y is the dimension-relative section index shared
+            // with Horizon's WGPU SectionMap and Occlusion graph.
+            let y = i64::from(key[1]);
             if (0..i64::from(sections)).contains(&y) {
                 next.entry((key[0], key[2])).or_default().insert(key[1]);
             }
         }
         let layout_changed = self.detail_min_y != min_y || self.detail_sections != sections;
         let old_complete = self.complete_detail_columns();
-        let next_complete = Self::complete_detail_columns_for(&next, min_y, sections);
+        let next_complete = Self::complete_detail_columns_for(&next, sections);
         // A dimension/layout transition invalidates far-tile coverage even if
         // the same x/z columns happen to be complete in both vertical ranges.
         let coverage_changed = layout_changed || old_complete != next_complete;
@@ -3447,20 +3471,71 @@ impl Runtime {
         self.detail_sections = sections;
         self.detail_columns = next;
         self.detail_revision = next_revision;
+        if layout_changed || self.occlusion.is_none() {
+            let mut occlusion = horizon_client_render::gfx::occlusion::Occlusion::new(
+                min_y, sections as i32,
+            );
+            for (key, section) in &self.cached_sections {
+                occlusion.set((key[0], key[1], key[2]), section.visibility);
+            }
+            self.occlusion = Some(occlusion);
+            self.occlusion_update_valid = false;
+        }
+        Ok(())
+    }
+
+    /// Schedule the same asynchronous vanilla cave-occlusion search as WGPU.
+    pub(crate) fn update_occlusion(
+        &mut self, generation: WindowGeneration, camera: [f64; 3], distance: f32,
+    ) -> Result<(), String> {
+        self.ensure_window_generation(generation)?;
+        if !camera.iter().all(|value| value.is_finite()) || !distance.is_finite() || distance < 0.0 {
+            self.occlusion_update_valid = false;
+            return Err("Horizon cave-occlusion camera/distance is not finite and non-negative".to_owned());
+        }
+        let Some(occlusion) = self.occlusion.as_mut() else {
+            self.occlusion_update_valid = false;
+            return Ok(());
+        };
+        occlusion.update(glam::DVec3::from_array(camera), (distance / 16.0) as i32 + 2);
+        self.occlusion_update_valid = true;
+        Ok(())
+    }
+
+    /// Build one stable, sorted visible-section set before the framebuffer is cleared.
+    fn prepare_visible_sections(&mut self, cave_culling: bool) -> Result<(), String> {
+        self.visible_section_keys.clear();
+        self.apply_occlusion = cave_culling && self.occlusion_update_valid && self.occlusion.is_some();
+        if !self.apply_occlusion {
+            return Ok(());
+        }
+        let required = self.cached_sections.len();
+        if self.visible_section_keys.capacity() < required {
+            self.visible_section_keys.try_reserve_exact(required - self.visible_section_keys.len())
+                .map_err(|_| "Not enough memory to reserve cave-occlusion visible-section keys before frame clear".to_owned())?;
+        }
+        let Some(occlusion) = self.occlusion.as_ref() else {
+            self.apply_occlusion = false;
+            return Ok(());
+        };
+        for key in self.cached_sections.keys() {
+            if occlusion.contains((key[0], key[1], key[2])) {
+                self.visible_section_keys.push(*key);
+            }
+        }
+        self.visible_section_keys.sort_unstable();
         Ok(())
     }
 
     fn complete_detail_columns_for(
         columns: &std::collections::HashMap<(i32, i32), std::collections::HashSet<i32>>,
-        min_y: i32, sections: u32,
+        sections: u32,
     ) -> Vec<(i32, i32)> {
-        let end = i64::from(min_y) + i64::from(sections);
         let mut complete: Vec<_> = columns.iter()
             .filter_map(|(&(x, z), ys)| {
                 (ys.len() == sections as usize
                     && (0..sections).all(|offset| {
-                        let y = i64::from(min_y) + i64::from(offset);
-                        y < end && ys.contains(&(y as i32))
+                        ys.contains(&(offset as i32))
                     }))
                     .then_some((x, z))
             })
@@ -3470,14 +3545,12 @@ impl Runtime {
     }
 
     pub(crate) fn complete_detail_columns(&self) -> Vec<(i32, i32)> {
-        Self::complete_detail_columns_for(
-            &self.detail_columns, self.detail_min_y, self.detail_sections,
-        )
+        Self::complete_detail_columns_for(&self.detail_columns, self.detail_sections)
     }
 
     fn validate_detail_section_upload(&self, key: [i32; 3]) -> Result<(), String> {
         if self.detail_sections == 0 { return Ok(()); }
-        let offset = i64::from(key[1]) - i64::from(self.detail_min_y);
+        let offset = i64::from(key[1]);
         if !(0..i64::from(self.detail_sections)).contains(&offset) {
             return Err("GLES2 section key is outside the active world layout".to_owned());
         }
@@ -3494,7 +3567,7 @@ impl Runtime {
 
     fn set_detail_section(&mut self, key: [i32; 3], meshed: bool) -> Result<(), String> {
         if self.detail_sections == 0 { return Ok(()); }
-        let offset = i64::from(key[1]) - i64::from(self.detail_min_y);
+        let offset = i64::from(key[1]);
         if !(0..i64::from(self.detail_sections)).contains(&offset) {
             return Err("GLES2 section key is outside the active world layout".to_owned());
         }
@@ -4023,7 +4096,10 @@ impl Runtime {
         block_entities.try_reserve_exact(mesh.block_entities.len())
             .map_err(|_| "Not enough memory to retain section block-entity metadata".to_owned())?;
         block_entities.extend_from_slice(&mesh.block_entities);
-        self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)
+        self.upload_section(
+            generation, key, solid, translucent, ranges, sprite_layers, block_entities,
+            mesh.visibility,
+        )
     }
 
     /// Upload owned CPU staging buffers and retain those same allocations for
@@ -4036,12 +4112,13 @@ impl Runtime {
         ranges: Vec<u32>,
         sprite_layers: Vec<u16>,
         block_entities: Vec<([i32; 3], u32)>,
+        visibility: u64,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         if !self.initialized { return Err("GLES2 assets must be reinitialized after EGL context loss".to_owned()); }
         let replacement = CachedSection {
-            solid, translucent, ranges, sprite_layers, block_entities,
+            solid, translucent, ranges, sprite_layers, block_entities, visibility,
             uploaded_at: std::time::Instant::now(),
         };
         let next_block_entity_revision = next_block_entity_revision(self.block_entity_revision)?;
@@ -4072,6 +4149,9 @@ impl Runtime {
         self.ensure_context_current()?;
         self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;
         self.set_detail_section(key, true)?;
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.set((key[0], key[1], key[2]), replacement.visibility);
+        }
         self.cached_sections.insert(key, replacement);
         self.recovery_cache_bytes = next_bytes;
         self.block_entity_revision = next_block_entity_revision;
@@ -4215,6 +4295,9 @@ impl Runtime {
                 .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
         } else { self.detail_revision };
         self.renderer.remove_column(x, z)?;
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.remove_column(x, z);
+        }
         self.cached_sections.retain(|key, _| key[0] != x || key[2] != z);
         self.detail_columns.remove(&(x, z));
         self.detail_revision = next_revision;
@@ -4248,6 +4331,12 @@ impl Runtime {
                 .ok_or_else(|| "GLES2 LOD detail revision exhausted".to_owned())?
         } else { self.detail_revision };
         self.renderer.clear_sections()?;
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.clear();
+        }
+        self.occlusion_update_valid = false;
+        self.visible_section_keys.clear();
+        self.apply_occlusion = false;
         self.cached_sections.clear();
         self.detail_columns.clear();
         self.detail_revision = next_revision;
@@ -4278,6 +4367,8 @@ impl Runtime {
             .ok_or_else(|| "Horizon LOD recovery-cache accounting underflow".to_owned())?;
         self.renderer.draw_sections(
             mvp, camera, fog_color, fog_range, max_section_distance, chunk_fade_ms,
+            self.detail_min_y,
+            &self.visible_section_keys, self.apply_occlusion,
             draw_solid, draw_translucent,
         )?;
         self.retiring_lods.retain(|_, (_, retired_at)| {
@@ -4454,7 +4545,8 @@ impl Runtime {
         frame: &horizon_client_render::gfx::Frame<'_>,
         gamma: f32,
         fullbright: bool,
-        hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
+        animated_textures: bool,
+        frame_hud: &horizon_client_render::gles2_hud::Gles2HudFrame<'_>,
     ) -> Result<(), String> {
         // NOT a complete Horizon Frame renderer: this path intentionally omits
         // unsupported Horizon passes and must remain fail-closed until Game uses
@@ -4467,7 +4559,7 @@ impl Runtime {
             Some("HUD inline player-profile resolution")
         } else if frame.hud.blur_at != 0 {
             Some("HUD background blur boundary")
-        } else if hud.has_custom_text_shader {
+        } else if frame_hud.has_custom_text_shader {
             Some("resource-pack core/text shader")
         } else if frame.pack.biome != 0 || frame.pack.biome_known {
             // Game::shader_pack_inputs returns PackInputs::default only when no pack is picked;
@@ -4479,8 +4571,6 @@ impl Runtime {
             Some("End flash geometry without the resident End sky sprite")
         } else if frame.dark_disc {
             Some("the dark disc")
-        } else if frame.cave_culling {
-            Some("the chunk visibility graph and cave-occlusion traversal")
         } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
@@ -4560,6 +4650,7 @@ impl Runtime {
         let frame_depth_far = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(16)?, 16)?;
         let frame_detail_distance = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(14)?, 14)?;
         let frame_distant_terrain = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(15)?, 15)?;
+        let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;
         let frame_title = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)?;
         let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;
         let chunk_fade_ms = (f64::from(frame_chunk_fade) * 1000.0).floor().max(0.0) as u64;
@@ -4623,17 +4714,17 @@ impl Runtime {
             return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
         }
         if native_frame_fields.field(42)?.element_count != 0 {
-            let expected_atlas_bytes = (hud.atlas_width as usize)
-                .checked_mul(hud.atlas_height as usize)
+            let expected_atlas_bytes = (frame_hud.atlas_width as usize)
+                .checked_mul(frame_hud.atlas_height as usize)
                 .and_then(|pixels| pixels.checked_mul(4))
                 .ok_or_else(|| "Shared entity atlas byte size overflow for weather".to_owned())?;
-            if hud.atlas_width == 0 || hud.atlas_height == 0 || hud.atlas_rgba.len() != expected_atlas_bytes {
+            if frame_hud.atlas_width == 0 || frame_hud.atlas_height == 0 || frame_hud.atlas_rgba.len() != expected_atlas_bytes {
                 return Err("Frame v1 weather requires the live shared entity atlas RGBA pixels and dimensions".to_owned());
             }
         }
         super::gles2_native::decode_frame_v1_weather_vertices_into(
             native_frame_fields.field(42)?, native_frame_fields.field(43)?,
-            &frame_dynamic_lights, hud.atlas_width, hud.atlas_height, &mut self.weather_scratch,
+                &frame_dynamic_lights, frame_hud.atlas_width, frame_hud.atlas_height, &mut self.weather_scratch,
         )?;
         let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(36)?, 36)?;
         let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(37)?, 37)?;
@@ -4796,7 +4887,7 @@ impl Runtime {
         if animated_textures {
             self.update_sprite_animations(frame_ticks)?;
         }
-        self.renderer.ensure_hud_initialized(hud)?;
+        self.renderer.ensure_hud_initialized(&frame_hud)?;
         // Build/upload the exact upstream cloud mesh before begin_frame. The
         // cached Mesh only rebuilds when its camera/range/texture key changes.
         let cloud_draw = if let Some(clouds) = frame_clouds.as_ref() {
@@ -4838,6 +4929,7 @@ impl Runtime {
         // Upload the frame's existing lightmap before clear as weather samples it
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
+        self.prepare_visible_sections(frame_cave_culling)?;
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         let relative_origin = [0.0f32; 3];
@@ -5051,7 +5143,7 @@ impl Runtime {
             framebuffer_size[0] as f32, framebuffer_size[1] as f32,
             1.0, false, false, false, false,
         )?;
-        self.draw_hud(generation, hud, framebuffer_size)?;
+        self.draw_hud(generation, &frame_hud, framebuffer_size)?;
         self.present(generation)?;
         // Keep the exact decoded player-eye snapshot paired with the last frame
         // actually presented. Upstream camera overlays are already baked into
@@ -5227,11 +5319,11 @@ mod detail_coverage_tests {
     #[test]
     fn only_columns_with_every_dimension_section_are_complete() {
         let mut columns = HashMap::<(i32, i32), HashSet<i32>>::new();
-        columns.insert((4, 8), [-4, -3, -2].into_iter().collect());
-        columns.insert((5, 8), [-4, -3].into_iter().collect());
-        columns.insert((6, 8), [-4, -3, -2, -1].into_iter().collect());
+        columns.insert((4, 8), [0, 1, 2].into_iter().collect());
+        columns.insert((5, 8), [0, 1].into_iter().collect());
+        columns.insert((6, 8), [0, 1, 2, 3].into_iter().collect());
         assert_eq!(
-            Runtime::complete_detail_columns_for(&columns, -4, 3),
+            Runtime::complete_detail_columns_for(&columns, 3),
             vec![(4, 8)],
         );
     }
@@ -5242,7 +5334,7 @@ mod detail_coverage_tests {
         columns.insert((9, -2), [0, 1].into_iter().collect());
         columns.insert((-3, 7), [0, 1].into_iter().collect());
         assert_eq!(
-            Runtime::complete_detail_columns_for(&columns, 0, 2),
+            Runtime::complete_detail_columns_for(&columns, 2),
             vec![(-3, 7), (9, -2)],
         );
     }
@@ -5271,7 +5363,13 @@ if egl_module.exists() and egl_module.read_text(encoding="utf-8") != egl_source:
     )
     if not all(marker in existing_egl for marker in required_border_runtime):
         raise SystemExit("Existing android/gles2_egl.rs does not contain the complete field-58 resource/draw path; refusing to overwrite")
-if not egl_module.exists():
+    # The checked-in runtime template is the canonical source for Frame v1,
+    # CachedSection recovery and cave-occlusion state. Older generated files
+    # can contain the field-58 border path yet predate those additions. Keep
+    # the border guard above, then regenerate this one generated Rust module;
+    # downstream sky/stars/Game/LOD patchers are replayed in workflow order.
+    egl_module.write_text(egl_source, encoding="utf-8")
+elif not egl_module.exists():
     egl_module.write_text(egl_source, encoding="utf-8")
 
 render_lib = root / "crates/horizon-client/src/android_main.rs"

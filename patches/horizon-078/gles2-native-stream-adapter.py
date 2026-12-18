@@ -39,8 +39,8 @@ pub trait NativeTerrainStreamBackend<Mesh> {
         columns: &[(i32, i32)],
     ) -> Result<(), RenderBackendError>;
 
-    /// Update optional camera-driven occlusion; GLES2 defaults to no-op until
-    /// its full occlusion worker is migrated.
+    /// Update camera-driven occlusion. Backends without a native graph may
+    /// keep the no-op default; GLES2 forwards to Horizon's shared Occlusion.
     fn update_native_occlusion(
         &mut self,
         _generation: WindowGeneration,
@@ -50,8 +50,9 @@ pub trait NativeTerrainStreamBackend<Mesh> {
         Ok(())
     }
 
-    /// Supply the active dimension's vertical section layout. LOD coverage is
-    /// valid only when every Y section in this layout has a resident mesh.
+    /// Supply the active dimension's block-space minimum Y and section count.
+    /// SectionKey.y remains the zero-based section index from this minimum,
+    /// matching Horizon's WGPU SectionMap and cave-occlusion graph.
     fn set_native_world_layout(
         &mut self,
         generation: WindowGeneration,
@@ -135,6 +136,16 @@ impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::Sect
                 }
                 Ok(())
             })
+            .map_err(horizon_render_api::RenderBackendError::new)
+    }
+
+    fn update_native_occlusion(
+        &mut self,
+        generation: WindowGeneration,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        self.update_occlusion(generation, camera, distance)
             .map_err(horizon_render_api::RenderBackendError::new)
     }
 

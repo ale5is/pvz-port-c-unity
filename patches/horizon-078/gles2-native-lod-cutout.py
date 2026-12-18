@@ -88,6 +88,7 @@ for declaration in (
     keep_first_line("native_rs", declaration)
 
 
+
 keep_first_function(
     "native_cpp",
     "bool Gles2TerrainRenderer::set_lod_cutout(const std::int32_t* columns, std::size_t count) {\n",
@@ -133,6 +134,63 @@ def replace_once(name, old, new, label):
     elif new not in source:
         raise SystemExit(f"Could not locate {label} anchor in {name}")
 
+
+# The Rust FFI must mirror the C++ draw signature exactly. Frame visibility is
+# precomputed on the EGL owner thread and passed as a sorted borrowed slice.
+replace_once(
+    "native_rs",
+    """    fn pavo_gles2_draw_sections(
+        handle: *mut c_void, mvp: *const f32, camera: *const f64,
+        fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
+        chunk_fade_ms: u64,
+        draw_solid: i32, draw_translucent: i32,
+    ) -> i32;""",
+    """    fn pavo_gles2_draw_sections(
+        handle: *mut c_void, mvp: *const f32, camera: *const f64,
+        fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
+        chunk_fade_ms: u64, world_min_y: i32,
+        visible_keys: *const [i32; 3], visible_key_count: usize, apply_visibility: i32,
+        draw_solid: i32, draw_translucent: i32,
+    ) -> i32;""",
+    "native Rust FFI section-visibility descriptor",
+)
+
+replace_once(
+    "native_rs",
+    """    pub(crate) fn draw_sections(
+        &mut self, mvp: &[f32; 16], camera: &[f64; 3],
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
+        chunk_fade_ms: u64,
+        draw_solid: bool, draw_translucent: bool,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_sections(
+                handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
+                fog_range.as_ptr(), max_section_distance, chunk_fade_ms,
+                i32::from(draw_solid),
+                i32::from(draw_translucent),
+            )
+        };""",
+    """    pub(crate) fn draw_sections(
+        &mut self, mvp: &[f32; 16], camera: &[f64; 3],
+        fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
+        chunk_fade_ms: u64, world_min_y: i32,
+        visible_keys: &[[i32; 3]], apply_visibility: bool,
+        draw_solid: bool, draw_translucent: bool,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_sections(
+                handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
+                fog_range.as_ptr(), max_section_distance, chunk_fade_ms, world_min_y,
+                visible_keys.as_ptr(), visible_keys.len(), i32::from(apply_visibility),
+                i32::from(draw_solid),
+                i32::from(draw_translucent),
+            )
+        };""",
+    "native Rust FFI cave-visibility handoff",
+)
 
 # Native renderer state: active cutout columns hide full-detail sections. A
 # retained section is dither-faded only after its column leaves the cutout.
@@ -228,15 +286,26 @@ replace_once(
     "    }\n",
     "near-section fade-in state",
 )
-replace_once(
-    "native_cpp",
-    "    for (const auto& entry : sections_) {\n"
-    "        // Keep world coordinates in double until after subtracting the f64 Frame camera.\n",
-    "    for (const auto& entry : sections_) {\n"
-    "        if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;\n"
-    "        // Keep world coordinates in double until after subtracting the f64 Frame camera.\n",
-    "hide full-detail sections covered by LOD",
-)
+native_cpp = sources["native_cpp"]
+cutout_gate = "        if (lod_cutout_.find({entry.first[0], entry.first[2]}) != lod_cutout_.end()) continue;\n"
+if native_cpp.count(cutout_gate) == 0:
+    loop_anchor = "    for (const auto& entry : sections_) {\n"
+    visibility_gate = "        if (!section_is_visible(entry.first)) continue;\n"
+    if native_cpp.count(loop_anchor) != 1:
+        raise SystemExit("Could not uniquely locate full-detail section loop for LOD cutout")
+    loop_start = native_cpp.index(loop_anchor)
+    visibility_at = native_cpp.find(visibility_gate, loop_start)
+    if visibility_at < 0:
+        comment = "        // Keep world coordinates in double until after subtracting the f64 Frame camera.\n"
+        if native_cpp.count(comment) != 1:
+            raise SystemExit("Could not locate full-detail section visibility/camera anchor")
+        native_cpp = native_cpp.replace(comment, cutout_gate + comment, 1)
+    else:
+        insert_at = visibility_at + len(visibility_gate)
+        native_cpp = native_cpp[:insert_at] + cutout_gate + native_cpp[insert_at:]
+    sources["native_cpp"] = native_cpp
+elif native_cpp.count(cutout_gate) != 1:
+    raise SystemExit("Duplicate LOD cutout visibility gate in native renderer")
 native_cpp = sources["native_cpp"]
 near_fade_old = (
     "        const std::uint32_t fade_code = entry.second.lod_dying\n"
@@ -488,6 +557,9 @@ methods = '''    fn apply_pending_lod_cutout(&mut self, generation: WindowGenera
                 .ok_or_else(|| "GLES2 section recovery-cache accounting underflow".to_owned())?;
             for key in &release {
                 self.renderer.remove_section(*key)?;
+                if let Some(occlusion) = self.occlusion.as_mut() {
+                    occlusion.set((key[0], key[1], key[2]), horizon_client_render::mesher::ALL_VISIBLE);
+                }
                 self.cached_sections.remove(key);
             }
             self.recovery_cache_bytes = remaining;
@@ -515,6 +587,9 @@ methods = '''    fn apply_pending_lod_cutout(&mut self, generation: WindowGenera
             .ok_or_else(|| "GLES2 section recovery-cache accounting underflow".to_owned())?;
         for key in expired {
             self.renderer.remove_section(key)?;
+            if let Some(occlusion) = self.occlusion.as_mut() {
+                occlusion.set((key[0], key[1], key[2]), horizon_client_render::mesher::ALL_VISIBLE);
+            }
             self.cached_sections.remove(&key);
             self.fading_sections.remove(&key);
         }
@@ -588,6 +663,10 @@ replacement = '''    pub(crate) fn remove_column(&mut self, generation: WindowGe
         } else { self.detail_revision };
         let retain_for_cutout = self.lod_cutout.contains(&(x, z));
         let fade_for_lod = !retain_for_cutout && (!self.cached_lods.is_empty() || !self.retiring_lods.is_empty());
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.remove_column(x, z);
+        }
+        self.visible_section_keys.retain(|key| key[0] != x || key[2] != z);
         if retain_for_cutout {
             self.lod_retiring_sections.extend(keys);
         } else if fade_for_lod {
@@ -625,9 +704,9 @@ sources["runtime"] = runtime[:start] + replacement + runtime[end:]
 # Clear all cutout/retirement state together with the section cache.
 replace_once(
     "runtime",
-    "        self.renderer.clear_sections()?;\n"
+    "        self.apply_occlusion = false;\n"
     "        self.cached_sections.clear();\n",
-    "        self.renderer.clear_sections()?;\n"
+    "        self.apply_occlusion = false;\n"
     "        self.cached_sections.clear();\n"
     "        self.lod_cutout.clear();\n"
     "        self.lod_retiring_sections.clear();\n"
@@ -635,6 +714,19 @@ replace_once(
     "        self.pending_lod_cutout = None;\n",
     "clear section cutout bookkeeping",
 )
+
+# The vanilla cave graph must be reset with the native section cache when a
+# world/dimension is cleared; otherwise stale visibility bits can hide the new
+# world's resident sections.
+clear_sections_start = sources["runtime"].find(
+    "pub(crate) fn clear_sections(&mut self, generation: WindowGeneration) -> Result<(), String> {"
+)
+clear_sections_end = sources["runtime"].find("\n    pub(crate) fn draw_sections(", clear_sections_start)
+if clear_sections_start < 0 or clear_sections_end < 0:
+    raise SystemExit("Could not isolate Runtime::clear_sections cave-graph reset")
+clear_sections_body = sources["runtime"][clear_sections_start:clear_sections_end]
+if "if let Some(occlusion) = self.occlusion.as_mut()" not in clear_sections_body or "occlusion.clear();" not in clear_sections_body:
+    raise SystemExit("Runtime::clear_sections must clear the vanilla cave-occlusion graph")
 
 # Section retirement expiry is owner-thread work and runs before drawing.
 replace_once(
@@ -692,7 +784,13 @@ clear_lods = '''    pub(crate) fn clear_lods(&mut self, generation: WindowGenera
             .ok_or_else(|| "GLES2 section recovery-cache accounting underflow".to_owned())?;
         self.renderer.clear_lods()?;
         self.renderer.set_lod_cutout(&[])?;
-        for key in &retired { self.renderer.remove_section(*key)?; self.cached_sections.remove(key); }
+        for key in &retired {
+            self.renderer.remove_section(*key)?;
+            if let Some(occlusion) = self.occlusion.as_mut() {
+                occlusion.set((key[0], key[1], key[2]), horizon_client_render::mesher::ALL_VISIBLE);
+            }
+            self.cached_sections.remove(key);
+        }
         self.lod_cutout.clear();
         self.lod_retiring_sections.clear();
         self.fading_sections.clear();

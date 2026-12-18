@@ -10,6 +10,7 @@ native = root / "crates/horizon-android/gles2-native"
 required = (
     "gles2_mesh_bounds.h",
     "gles2_lod_fade.h",
+    "gles2_section_visibility.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
     "gles2_hud_renderer.h",
@@ -36,7 +37,11 @@ for name in required:
     if not (native / name).is_file():
         raise SystemExit(f"FAIL: missing linked native source {name}")
     prototype_source = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp" / name)
-    if name not in {"horizon_gles2_bridge.h", "horizon_gles2_bridge.cpp"} and prototype_source.is_file() and (native / name).read_bytes() != prototype_source.read_bytes():
+    # Patcher writes may normalize CRLF to LF on Windows. Compare source text,
+    # not transport-level line endings, so the check detects stale code only.
+    if (name not in {"horizon_gles2_bridge.h", "horizon_gles2_bridge.cpp"}
+            and prototype_source.is_file()
+            and (native / name).read_text(encoding="utf-8") != prototype_source.read_text(encoding="utf-8")):
         raise SystemExit(f"FAIL: generated native source {name} is stale versus the reviewed GLES2 source")
     print(f"PASS: native source {name}")
 
@@ -93,6 +98,7 @@ for marker in (
     '.cpp(true)',
     '.file(native.join("horizon_gles2_bridge.cpp"))',
     '"horizon_gles2_frame_v1.h",',
+    '"gles2_section_visibility.h",',
     'cargo:rustc-link-lib=EGL',
     'cargo:rustc-link-lib=GLESv2',
     '.file(native.join("horizon_egl_owner.cpp"))',
@@ -231,7 +237,7 @@ for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", 
 runtime_impl = egl_text.split("impl Runtime {", 1)[1]
 runtime_resume = runtime_impl.split("pub(crate) fn resume", 1)[1].split("pub(crate) fn is_initialized", 1)[0]
 resume_order = ("let generation = self.egl.resume(window)?;", "let context_changed = generation != self.context_generation;", "if context_changed {", "self.renderer = super::gles2_native::Backend::new()?;", "self.initialized = false;", "if self.initialized {", "return Ok(context_changed);", "let restore = (|| -> Result<(), String> {", "if let Err(error) = restore {", "return Err(error);", "self.initialized = true;", "self.context_generation = generation;")
-if ("let replacement = CachedSection {\n            solid, translucent, ranges, sprite_layers, block_entities,\n            uploaded_at: std::time::Instant::now(),\n        };" not in egl_text
+if ("let replacement = CachedSection {\n            solid, translucent, ranges, sprite_layers, block_entities, visibility,\n            uploaded_at: std::time::Instant::now(),\n        };" not in egl_text
         or "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;" not in egl_text
         or "self.cached_sections.insert(key, replacement);" not in egl_text):
     raise SystemExit("FAIL: terrain staging allocations are not moved into the recovery cache after successful upload")
@@ -239,7 +245,7 @@ if "cached_solid.extend_from_slice(solid)" in egl_text or "cached_translucent.ex
     raise SystemExit("FAIL: terrain recovery cache duplicates staging buffers")
 print("PASS: terrain staging buffers move into recovery cache without duplicate allocations")
 
-for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "let keys: Vec<_> = self.cached_sections.keys()", ".filter(|key| key[0] == x && key[2] == z).copied().collect();", "for key in keys { self.cached_sections.remove(&key); }", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
+for marker in ("cached_assets: Option<CachedAssets>", "cached_sections: std::collections::HashMap", "visibility: u64,", "occlusion: Option<horizon_client_render::gfx::occlusion::Occlusion>", "occlusion_update_valid: bool", "visible_section_keys: Vec<[i32; 3]>", "block_entity_revision: u64,", "block_entity_revision: 0,", "fn next_block_entity_revision(current: u64) -> Result<u64, String>", "fn visit_cached_block_entities<'a>(", "pub(crate) fn block_entity_revision(&self) -> u64", "pub(crate) fn visit_block_entities(", "visit_cached_block_entities(self.cached_sections.values(), visitor);", "self.block_entity_revision = next_block_entity_revision;", "self.block_entity_revision = revision;", "animated_layers: std::collections::HashMap", "sprite_pixels: Arc<[u8]>", "solid: Vec<super::gles2_native::HorizonTerrainVertex>", "translucent: Vec<super::gles2_native::HorizonTerrainVertex>", "ranges: Vec<u32>", "sprite_pixels: Arc::from(cached_sprites)", "let keys: Vec<_> = self.cached_sections.keys()", ".filter(|key| key[0] == x && key[2] == z).copied().collect();", "occlusion.remove_column(x, z);", "for key in keys { self.cached_sections.remove(&key); }", "for (key, section) in &self.cached_sections", "for (layer, pixels) in &assets.animated_layers", "assets.lightmap = replacement", "assets.animated_layers.insert(layer, replacement)", "self.initialized = true;"):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: GLES2 Runtime CPU cache lifecycle is incomplete: {marker}")
     print(f"PASS: context recovery cache {marker}")
@@ -251,12 +257,75 @@ for marker in (
     "self.lod_retiring_sections.extend(keys);",
     "self.renderer.set_section_lod_retiring(key, true)?;",
     "self.renderer.remove_column(x, z)?;",
+    "occlusion.remove_column(x, z);",
+    "self.visible_section_keys.retain(|key| key[0] != x || key[2] != z);",
     "for key in keys { self.cached_sections.remove(&key); }",
     "self.recovery_cache_bytes = remaining_bytes;",
 ):
     if marker not in remove_column_body:
         raise SystemExit(f"FAIL: GLES2 column eviction does not preserve LOD/cache ownership: {marker}")
     print(f"PASS: column eviction preserves LOD/cache ownership {marker}")
+
+clear_sections_body = egl_text.split("pub(crate) fn clear_sections", 1)[1].split("pub(crate) fn draw_sections", 1)[0]
+for marker in (
+    "occlusion.clear();",
+    "self.occlusion_update_valid = false;",
+    "self.visible_section_keys.clear();",
+    "self.apply_occlusion = false;",
+):
+    if marker not in clear_sections_body:
+        raise SystemExit(f"FAIL: GLES2 clear_sections leaves stale cave-occlusion state: {marker}")
+
+for marker in (
+    "decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?",
+    "self.prepare_visible_sections(frame_cave_culling)?;",
+    "pub(crate) fn update_occlusion(",
+    "occlusion.update(glam::DVec3::from_array(camera), (distance / 16.0) as i32 + 2);",
+    "if occlusion.contains((key[0], key[1], key[2]))",
+    "self.detail_min_y,",
+    "visibility: u64,",
+    "occlusion.set((key[0], key[1], key[2]), replacement.visibility);",
+):
+    if marker not in egl_text:
+        raise SystemExit(f"FAIL: GLES2 native cave-culling handoff is incomplete: {marker}")
+
+for marker in (
+    "world_min_y: i32,",
+    "visible_keys: *const [i32; 3]",
+    "visible_key_count: usize",
+    "apply_visibility: i32",
+    "visible_keys: &[[i32; 3]], apply_visibility: bool,",
+    "visible_keys.as_ptr(), visible_keys.len(), i32::from(apply_visibility)",
+):
+    if marker not in ffi_text:
+        raise SystemExit(f"FAIL: Rust GLES2 FFI cave-culling handoff is incomplete: {marker}")
+
+if 'Some("the chunk visibility graph and cave-occlusion traversal")' in egl_text:
+    raise SystemExit("FAIL: field19 is implemented but the old cave-culling preflight rejection remains")
+for marker in (
+    "fn update_native_occlusion(",
+    "self.update_occlusion(generation, camera, distance)",
+):
+    if marker not in egl_text:
+        raise SystemExit(f"FAIL: NativeTerrainStreamBackend does not forward cave-occlusion updates: {marker}")
+
+for marker in (
+    "const std::int32_t (*visible_keys)[3]",
+    "std::size_t visible_key_count",
+    "bool apply_visibility",
+    "std::int32_t world_min_y",
+    "pavo::section_key_is_visible(",
+    "static_cast<double>(world_min_y) + static_cast<double>(entry.first[1]) * kSectionSize",
+):
+    if marker not in native_terrain:
+        raise SystemExit(f"FAIL: native GLES2 section visibility filter is missing {marker}")
+visibility_header = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_section_visibility.h").read_text(encoding="utf-8")
+for marker in ("inline bool section_key_is_visible(", "while (low < high)", "candidate[0] == key[0] && candidate[1] == key[1] && candidate[2] == key[2]"):
+    if marker not in visibility_header:
+        raise SystemExit(f"FAIL: native visible-key binary search is incomplete: {marker}")
+for marker in ("pavo_gles2_draw_sections(", "const std::int32_t (*visible_keys)[3]", "visible_key_count", "apply_visibility", "world_min_y"):
+    if marker not in bridge_header or marker not in bridge_cpp:
+        raise SystemExit(f"FAIL: cave-occlusion visible-key C ABI is incomplete: {marker}")
 
 resume_positions = [runtime_resume.find(marker) for marker in resume_order]
 if any(position < 0 for position in resume_positions) or resume_positions != sorted(resume_positions):
@@ -280,9 +349,12 @@ bridge_cpp = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/a
 if "int pavo_gles2_draw_sections(" not in bridge_header or "return 1;" not in bridge_cpp:
     raise SystemExit("FAIL: GLES2 terrain draw status is not propagated through the native bridge")
 rust_native_text = (root / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
-draw_ffi = rust_native_text.split("fn pavo_gles2_draw_sections", 1)[1].split(";", 1)[0]
+draw_ffi = rust_native_text.split("fn pavo_gles2_draw_sections", 1)[1].split(") -> i32;", 1)[0] + ") -> i32;"
 if "-> i32" not in draw_ffi:
     raise SystemExit("FAIL: Rust GLES2 FFI does not receive native draw status")
+for marker in ("world_min_y: i32", "visible_keys: *const [i32; 3]", "visible_key_count: usize", "apply_visibility: i32"):
+    if marker not in draw_ffi:
+        raise SystemExit(f"FAIL: Rust GLES2 draw FFI is missing cave-culling argument {marker}")
 if "if ok == 1 { Ok(()) } else { Err(self.native_error()) }" not in rust_native_text:
     raise SystemExit("FAIL: Rust terrain draw wrapper discards native draw errors")
 print("PASS: terrain draw status crosses C++ and Rust FFI")

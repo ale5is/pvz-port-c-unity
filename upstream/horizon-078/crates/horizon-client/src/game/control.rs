@@ -783,11 +783,14 @@ impl Game<'_> {
                 arg(1)?;
                 // The rest of the line: a path may hold spaces.
                 let path = line.trim_start().strip_prefix("screenshot").unwrap_or("");
-                renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {
-                    path: path.trim().into(),
-                    size: None,
-                    scaled: false,
-                });
+                if !horizon_render_api::RenderBackend::request_screenshot(
+                    renderer,
+                    path.trim().into(),
+                    None,
+                    false,
+                ) {
+                    return Err("renderer does not support screenshots".into());
+                }
                 self.pending_screenshot = Some(reply.clone());
                 Ok(None)
             }
@@ -1189,7 +1192,7 @@ impl Game<'_> {
                 },
                 "backend": format!("{:?}", r.info.backend),
                 "world_render_size": r.world_render_size(),
-                "size": [r.config.width, r.config.height],
+                "size": super::GameRendererBackend::screen_size(r),
                 "present_mode": format!("{:?}", r.config.present_mode),
                 "drawn_sections": r.drawn_sections,
                 "section_draws": r.section_draws,

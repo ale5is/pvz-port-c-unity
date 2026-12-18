@@ -21,7 +21,7 @@ normal = "renderer.render(&frame)"
 normal_new = "horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"
 game_normal_new = """renderer.render_game_frame(
                     &frame, &hud, &self.gui.atlas, self.settings.gamma,
-                    self.settings.extras.fullbright, renderer.screen_size(),
+                    self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
                 )
                     .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)"""
 game_normal_previous = """renderer.render_game_frame(
@@ -32,7 +32,7 @@ game_normal_previous = """renderer.render_game_frame(
 loading = "return renderer.render(&loading_frame(&hud));"
 loading_new = """return renderer.render_game_frame(
                         &loading_frame(&hud), &hud, &self.gui.atlas,
-                        self.settings.gamma, self.settings.extras.fullbright, renderer.screen_size(),
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
                     ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"""
 loading_previous_backend = "return horizon_render_api::RenderBackend::render_frame(renderer, &loading_frame(&hud)).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);"
 normal_count = game_text.count(normal)
@@ -45,7 +45,7 @@ if normal_count == 2:
 elif normal_count == 0:
     if game_text.count(game_normal_previous) == 1:
         game_text = game_text.replace(game_normal_previous, game_normal_new, 1)
-    if game_text.count(game_normal_new) != 1 or game_text.count(normal_new) != 1:
+    if game_text.count(game_normal_new) != 1 or game_text.count(normal_new) not in (0, 1):
         raise SystemExit("Normal Game and Loading frame calls are neither pristine nor fully migrated")
 else:
     raise SystemExit("Unexpected split between live Game and Loading frame submissions")
@@ -67,6 +67,11 @@ screenshot_old = """renderer.request_screenshot(horizon_client::gfx::ScreenshotR
             size: Some([64, 64]),
             scaled: false,
         });"""
+screenshot_metrics_old = """renderer.set_screenshot_request(horizon_client::gfx::ScreenshotRequest {
+            path,
+            size: Some([64, 64]),
+            scaled: false,
+        });"""
 screenshot_new = """horizon_render_api::RenderBackend::request_screenshot(
             renderer,
             path,
@@ -77,18 +82,23 @@ if screenshot_old in game_text:
     if game_text.count(screenshot_old) != 1:
         raise SystemExit("Game screenshot request is ambiguous")
     game_text = game_text.replace(screenshot_old, screenshot_new, 1)
+elif screenshot_metrics_old in game_text:
+    if game_text.count(screenshot_metrics_old) != 1:
+        raise SystemExit("Game metrics-boundary screenshot request is ambiguous")
+    game_text = game_text.replace(screenshot_metrics_old, screenshot_new, 1)
 elif game_text.count(screenshot_new) != 1:
     raise SystemExit("Game screenshot request is neither pristine nor backend-dispatched")
 
-# Keep the existing WGPU Renderer concrete while Game still has direct consumers
-# of renderer-owned state. The native Runtime remains separate until every
-# gameplay, shader-pack, diagnostics and agent consumer has a real API.
+# Game may be at either side of the object-safe owner migration; all frame
+# submissions in both states must already use the backend contract.
 game_struct = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game_text)
 if not game_struct:
     raise SystemExit("Could not isolate the lifetime-parameterized Game owner")
 game_fields = game_struct.group(2)
-if game_fields.count("    renderer: Option<Renderer>,") != 1:
-    raise SystemExit("Game must retain its concrete WGPU renderer until all direct consumers are migrated")
+concrete_owner = game_fields.count("    renderer: Option<Renderer>,")
+object_owner = game_fields.count("    renderer: Option<Box<dyn GameRendererBackend>>,")
+if concrete_owner + object_owner != 1:
+    raise SystemExit("Game must own exactly one concrete or object-safe renderer field")
 handoff = "game.renderer = Some(renderer);"
 boxed_handoff = "game.renderer = Some(Box::new(renderer));"
 if boxed_handoff in game_text:

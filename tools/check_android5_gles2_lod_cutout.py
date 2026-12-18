@@ -39,9 +39,18 @@ require("runtime", [
     "self.renderer.set_lod_cutout(&columns)",
     "fn expire_fading_sections(&mut self) -> Result<(), String>",
     "self.lod_cutout.contains(&(x, z))",
+    "occlusion.remove_column(x, z);",
+    "self.visible_section_keys.retain(|key| key[0] != x || key[2] != z);",
+    "occlusion.set((key[0], key[1], key[2]), horizon_client_render::mesher::ALL_VISIBLE);",
     "self.renderer.set_section_lod_retiring(key, true)?;",
     "self.renderer.set_lod_cutout(&cutout)?;",
 ], "Runtime cutout/retirement state")
+require("runtime", [
+    "occlusion.clear();",
+    "self.occlusion_update_valid = false;",
+    "self.visible_section_keys.clear();",
+    "self.apply_occlusion = false;",
+], "Runtime cave-occlusion reset on section clear")
 require("runtime", [
     "fn supports_cutout_columns(&self) -> bool { true }",
     "fn set_native_cutout_columns(",

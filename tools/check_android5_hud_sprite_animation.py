@@ -21,7 +21,7 @@ checks = {
     "Atlas replacement resets cached animation states": "self.hud_animation_states.clear();" in native[native.find("pub(crate) fn invalidate_hud(&mut self, generation: WindowGeneration)"):native.find("pub(crate) fn draw_pages(")],
     "EGL context recovery resets cached animation states": native.count("self.hud_animation_states.clear();") >= 3,
     "Loading uses a monotonic 20-tick-per-second animation clock": "self.started.elapsed().as_millis() / 50" in loading and "renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)" in loading,
-    "Native HUD applies patches before drawing atlas-backed vertices": "for (std::size_t i = 0; i < frame.patch_count; ++i)" in hud_cpp and "glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height" in hud_cpp,
+    "Native HUD validates and uploads shared atlas patches before drawing vertices": "if (!upload_patches(frame.patches, frame.patch_count)) return false;" in hud_cpp and "bool Gles2HudRenderer::upload_patches(const Gles2HudPatch* patches, std::size_t patch_count)" in hud_cpp and hud_cpp.count("for (std::size_t i = 0; i < patch_count; ++i)") >= 2 and "glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(patch.x), static_cast<GLint>(patch.y)" in hud_cpp,
 }
 failed = [name for name, passed in checks.items() if not passed]
 for name, passed in checks.items():

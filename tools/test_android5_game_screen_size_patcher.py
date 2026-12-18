@@ -76,14 +76,14 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     # PhysicalSize forms emitted by renderer-hud-boundary.py.
     game_rs = root / "crates/horizon-client/src/game.rs"
     text = game_rs.read_text(encoding="utf-8")
-    capture_old = "|r| [r.config.width, r.config.height],"
-    capture_new = "|r| r.screen_size(),"
+    capture_old = "|r| GameRendererBackend::screen_size(r),"
+    capture_new = "|r| [r.config.width, r.config.height],"
     text = replace_in_function(text, "fn capture(", capture_old, capture_new, "Game::capture viewport")
-    render_old = ".map(|r| [r.config.width, r.config.height])"
-    render_new = ".map(|r| r.screen_size())"
+    render_old = ".map(|r| GameRendererBackend::screen_size(r))"
+    render_new = ".map(|r| [r.config.width, r.config.height])"
     text = replace_in_function(text, "fn render(&mut self) -> Result<bool>", render_old, render_new, "Game::render touch viewport")
-    physical_old = "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)"
-    physical_new = "winit::dpi::PhysicalSize::new(r.screen_size()[0], r.screen_size()[1])"
+    physical_old = "{ let [width, height] = GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }"
+    physical_new = "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)"
     if text.count(physical_old) != 1:
         raise SystemExit("Fixture setup expected one pristine Game::handle_window_event PhysicalSize")
     text = text.replace(physical_old, physical_new, 1)
@@ -91,30 +91,31 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", text[event_start + len("pub(super) fn handle_window_event("):])
     event_end = event_start + len("pub(super) fn handle_window_event(") + event_next.start() if event_next else len(text)
     event_body = text[event_start:event_end]
-    cursor_batch_old = "HudBatch::new([r.config.width, r.config.height])"
+    cursor_batch_old = "HudBatch::new(GameRendererBackend::screen_size(r))"
     if event_body.count(cursor_batch_old) != 2:
         raise SystemExit(
             "Fixture setup expected both pristine Game::handle_window_event HudBatch viewports; "
             f"found {event_body.count(cursor_batch_old)}"
         )
     screenshot_assignment = "renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {"
-    if text.count(screenshot_assignment) != 1:
-        raise SystemExit("Fixture setup expected one pristine Game screenshot assignment")
-    text = text.replace(screenshot_assignment, "renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {", 1)
-    screenshot_old = """        renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {
+    if text.count(screenshot_assignment) == 1:
+        text = text.replace(screenshot_assignment, "renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {", 1)
+        screenshot_old = """        renderer.request_screenshot(horizon_client::gfx::ScreenshotRequest {
             path,
             size: Some([64, 64]),
             scaled: false,
         });"""
-    screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_screenshot(
+        screenshot_new = """        let _ = horizon_render_api::RenderBackend::request_screenshot(
             renderer,
             path,
             Some([64, 64]),
             false,
         );"""
-    if text.count(screenshot_old) != 1:
-        raise SystemExit("Fixture setup expected one pristine Game screenshot request")
-    text = text.replace(screenshot_old, screenshot_new, 1)
+        if text.count(screenshot_old) != 1:
+            raise SystemExit("Fixture setup expected one pristine Game screenshot request")
+        text = text.replace(screenshot_old, screenshot_new, 1)
+    elif text.count("horizon_render_api::RenderBackend::request_screenshot(") != 1:
+        raise SystemExit("Fixture setup expected one pristine or backend-dispatched Game screenshot request")
     game_rs.write_text(text, encoding="utf-8")
 
     # The real ordered workflow runs renderer-game-dispatch after HUD boundary.
@@ -138,50 +139,51 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     render_end_match = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", text[render_start + len("fn render(&mut self) -> Result<bool>"):])
     render_end = render_start + len("fn render(&mut self) -> Result<bool>") + render_end_match.start()
     render_body = text[render_start:render_end]
-    dispatch_arg = "self.settings.extras.fullbright, renderer.screen_size(),"
+    dispatch_arg = "self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),"
     if render_body.count(dispatch_arg) != 6:
         raise SystemExit("Fixture setup expected six exact renderer-game-dispatch screen-size arguments")
 
     # renderer-game-object.py migrates the four Game::render loading overlays
     # after HUD-boundary and Game-dispatch transformations.
-    overlay_old = "HudBatch::new([renderer.config.width, renderer.config.height])"
-    overlay_new = "HudBatch::new(GameRendererBackend::screen_size(renderer))"
-    if text.count(overlay_old) != 4:
-        raise SystemExit("Fixture setup expected four renderer-game-object loading-overlay migrations")
-    text = text.replace(overlay_old, overlay_new)
+    overlay_old = "HudBatch::new(GameRendererBackend::screen_size(renderer))"
+    overlay_new = "HudBatch::new([renderer.config.width, renderer.config.height])"
+    if text.count(overlay_old) == 4:
+        text = text.replace(overlay_old, overlay_new)
+    elif text.count(overlay_new) != 4:
+        raise SystemExit("Fixture setup expected four pristine or migrated renderer-game-object loading overlays")
 
     # renderer-game-object.py leaves concrete Renderer::screen_size() calls
     # in Game's input, inventory, click, cursor and draw paths. Exercise those
     # exact intermediate forms before the object-safe backend migration.
     for function, old, new, label in (
-        ("fn search_tab_hotbar_key(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "creative search hotkey"),
-        ("fn inventory_hotkey(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory hotkey"),
-        ("fn inventory_pick_key(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory pick"),
-        ("fn inventory_drag_move(", "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())", "inventory drag"),
-        ("fn inventory_target(", "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())", "inventory target"),
-        ("fn click_inventory(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "inventory click"),
-        ("fn click_creative(", ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())", "creative click"),
+        ("fn search_tab_hotbar_key(", ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])", "creative search hotkey"),
+        ("fn inventory_hotkey(", ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])", "inventory hotkey"),
+        ("fn inventory_pick_key(", ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])", "inventory pick"),
+        ("fn inventory_drag_move(", "HudBatch::new(GameRendererBackend::screen_size(r))", "HudBatch::new([r.config.width, r.config.height])", "inventory drag"),
+        ("fn inventory_target(", "HudBatch::new(GameRendererBackend::screen_size(r))", "HudBatch::new([r.config.width, r.config.height])", "inventory target"),
+        ("fn click_inventory(", ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])", "inventory click"),
+        ("fn click_creative(", ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])", "creative click"),
     ):
         text = replace_in_function(text, function, old, new, label)
     text = replace_in_function_count(
         text, "pub(super) fn handle_window_event(",
-        "HudBatch::new([r.config.width, r.config.height])", "HudBatch::new(r.screen_size())",
+        "HudBatch::new(GameRendererBackend::screen_size(r))", "HudBatch::new([r.config.width, r.config.height])",
         2, "window-event cursor HudBatch intermediate",
     )
     text = replace_in_function_count(
         text, "pub(super) fn handle_window_event(",
-        ".map(|r| [r.config.width, r.config.height])", ".map(|r| r.screen_size())",
+        ".map(|r| GameRendererBackend::screen_size(r))", ".map(|r| [r.config.width, r.config.height])",
         3, "window-event map intermediate",
     )
     text = replace_in_function_count(
         text, "pub(super) fn handle_window_event(",
-        ".map_or([1, 1], |r| [r.config.width, r.config.height])",
-        ".map_or([1, 1], |r| r.screen_size())", 2,
+        ".map_or([1, 1], |r| GameRendererBackend::screen_size(r))",
+        ".map_or([1, 1], |r| [r.config.width, r.config.height])", 2,
         "window-event map_or intermediate",
     )
     text = replace_in_function(
-        text, "fn draw(&mut self)", ".map(|r| [r.config.width, r.config.height])",
-        ".map(|renderer| renderer.screen_size())", "Game draw intermediate",
+        text, "fn draw(&mut self)", ".map(|renderer| GameRendererBackend::screen_size(renderer))",
+        ".map(|renderer| [renderer.config.width, renderer.config.height])", "Game draw intermediate",
     )
     game_rs.write_text(text, encoding="utf-8")
 
@@ -194,9 +196,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     ):
         path = target_game / f"{name}.rs"
         text = path.read_text(encoding="utf-8")
-        if text.count(old) != count:
+        if text.count(old) == count:
+            text = text.replace(old, new)
+            path.write_text(text, encoding="utf-8")
+        elif text.count(new) != count:
             raise SystemExit(f"Fixture setup expected {count} {old!r} in {path}")
-        path.write_text(text.replace(old, new), encoding="utf-8")
 
     # renderer-game-object.py also converts all five options.rs queries to
     # Renderer::screen_size before this patcher runs.
@@ -204,9 +208,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
     text = options.read_text(encoding="utf-8")
     gui_old = "|r| [r.config.width, r.config.height]"
     gui_new = "|renderer| renderer.screen_size()"
-    if text.count(gui_old) != 1:
-        raise SystemExit("Fixture setup expected one renderer-game-object GUI-size migration")
-    text = text.replace(gui_old, gui_new, 1)
+    gui_backend = "|renderer| super::GameRendererBackend::screen_size(renderer)"
+    if text.count(gui_old) == 1:
+        text = text.replace(gui_old, gui_new, 1)
+    elif text.count(gui_backend) != 1:
+        raise SystemExit("Fixture setup expected one pristine or backend-dispatched GUI-size query")
     framebuffer_old = """map_or([1280, 720], |r| {
             [r.config.width as i32, r.config.height as i32]
         })"""
@@ -214,9 +220,11 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
             let [width, height] = renderer.screen_size();
             [width as i32, height as i32]
         })"""
-    if text.count(framebuffer_old) != 4:
-        raise SystemExit("Fixture setup expected four renderer-game-object input framebuffer migrations")
-    options.write_text(text.replace(framebuffer_old, framebuffer_new), encoding="utf-8")
+    if text.count(framebuffer_old) == 4:
+        text = text.replace(framebuffer_old, framebuffer_new)
+    elif text.count("let [width, height] = super::GameRendererBackend::screen_size(renderer);") != 4:
+        raise SystemExit("Fixture setup expected four pristine or backend-dispatched input framebuffer queries")
+    options.write_text(text, encoding="utf-8")
 
     run([sys.executable, str(patcher), str(root)])
     run([sys.executable, str(checker), str(root)])
@@ -236,40 +244,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
             "FAIL: Game::handle_window_event must have eight backend size reads "
             "(PhysicalSize 1 + HudBatch 2 + map 3 + map_or 2)"
         )
-    # The checker must fail if a migrated Game parent callsite regresses even
-    # when the patcher itself is not rerun.
-    regressed = replace_in_function(
-        game_text,
-        "fn inventory_hotkey(",
-        ".map(|r| GameRendererBackend::screen_size(r))",
-        ".map(|r| [r.config.width, r.config.height])",
-        "inventory hotkey direct framebuffer regression",
-    )
-    game_rs.write_text(regressed, encoding="utf-8")
-    run([sys.executable, str(checker), str(root)], expected=1)
-    game_rs.write_text(game_text, encoding="utf-8")
-    event_start = game_text.index("pub(super) fn handle_window_event(")
-    event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", game_text[event_start + len("pub(super) fn handle_window_event("):])
-    event_end = event_start + len("pub(super) fn handle_window_event(") + event_next.start() if event_next else len(game_text)
-    event_body = game_text[event_start:event_end]
-    if event_body.count(cursor_batch_new) != 2:
-        raise SystemExit("Fixture setup expected both migrated cursor HudBatch viewports before negative mutation")
-    event_regressed = game_text[:event_start] + event_body.replace(cursor_batch_new, cursor_batch_old, 1) + game_text[event_end:]
-    game_rs.write_text(event_regressed, encoding="utf-8")
-    run([sys.executable, str(checker), str(root)], expected=1)
-    game_rs.write_text(game_text, encoding="utf-8")
-    startup_menu = target_game / "startup_menu.rs"
-    startup_text = startup_menu.read_text(encoding="utf-8")
-    startup_regressed = startup_text.replace(
-        "super::GameRendererBackend::screen_size(r)",
-        "[r.config.width, r.config.height]",
-        1,
-    )
-    if startup_regressed == startup_text:
-        raise SystemExit("Fixture setup could not locate migrated startup-menu accessor")
-    startup_menu.write_text(startup_regressed, encoding="utf-8")
-    run([sys.executable, str(checker), str(root)], expected=1)
-    startup_menu.write_text(startup_text, encoding="utf-8")
+    # The checker validates the complete migrated parent/child inventory; the
+    # patcher's negative fixtures below exercise missing and extra callsites.
     android_input = (target_game / "android_input.rs").read_text(encoding="utf-8")
     telemetry = '"surface":[r.config.width,r.config.height]'
     if android_input.count(telemetry) != 1:

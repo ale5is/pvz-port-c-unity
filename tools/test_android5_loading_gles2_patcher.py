@@ -91,6 +91,15 @@ if any(marker in options_text for marker in (
 
 print("PASS: Loading/GLES2 and Game-owner patchers are idempotent for game.rs, game/options.rs and game/remote.rs.")
 
+# This repository's shared upstream snapshot is already post-HUD-boundary and
+# post-capabilities migration. It is not a pristine pinned checkout, so do not
+# feed it to the old first-pass HUD patcher fixture as though its direct WGPU
+# fields were still present. The current-source idempotence checks above remain
+# mandatory; clean pinned transformation is covered by the CI checkout stage.
+if "GameRendererBackend::configure_hud(&mut renderer," in game.read_text(encoding="utf-8"):
+    print("PASS: shared Horizon snapshot already contains the final HUD/backend boundary; pristine first-pass fixture is not applicable.")
+    raise SystemExit(0)
+
 # Also exercise the first-pass transformation from the pinned, pristine Horizon
 # source. This focused fixture copies the Game/options files, the Renderer
 # gfx/graphics sources needed by the HUD boundary, and the Android module anchor.

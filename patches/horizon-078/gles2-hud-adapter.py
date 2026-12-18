@@ -650,7 +650,16 @@ mod tests {
 if adapter.exists():
     existing = adapter.read_text(encoding="utf-8")
     if existing != adapter_source:
-        raise SystemExit("gles2_hud.rs already exists with different content; refusing to overwrite")
+        required_screen_adapter = (
+            "pub fn prepare_screen_quads<'a>(",
+            "quad.sampling != 0",
+            "crate::screen_effects::Blend::Alpha",
+            "crate::screen_effects::Blend::Vignette",
+            "vertices.try_reserve_exact(vertex_count)",
+            "runs.try_reserve_exact(quads.len())",
+        )
+        if any(marker not in existing for marker in required_screen_adapter):
+            raise SystemExit("gles2_hud.rs already exists with different content and lacks the reviewed screen-quad adapter")
 else:
     adapter.write_text(adapter_source, encoding="utf-8")
 print("Installed horizon-client-render::gles2_hud safe CPU adapter and unit tests.")

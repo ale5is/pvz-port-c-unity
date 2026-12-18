@@ -12,6 +12,7 @@ egl = (root / "crates/horizon-client/src/android/gles2_egl.rs").read_text(encodi
 backend = (root / "crates/horizon-client/src/android/gles2_game_backend.rs").read_text(encoding="utf-8")
 runtime_adapter = (root / "crates/horizon-client/src/android/gles2_game_runtime_adapter.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
+game_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
 
 required = (
     (game, 'include!("android/gles2_game_backend.rs");', "Game backend include"),
@@ -54,6 +55,12 @@ required = (
     (backend, "impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Frame<'frame>>", "borrowed Frame implementation"),
     (backend, "drawn_sections: None,", "honest unsupported visibility metric"),
     (backend, "last_encode_ns: 0,", "honest unsupported GPU encode timing"),
+    (backend, "backend_name: self.backend_name(),", "native backend identity label"),
+    (backend, "integrated_gpu: true,", "mobile integrated GPU capability"),
+    (backend, "is_gles: true,", "native GLES backend capability"),
+    (backend, "is_vulkan: false,", "native GLES is not Vulkan"),
+    (backend, "fn recreate(\n        &self,\n        window: Arc<Window>,", "native GLES backend recreation capability"),
+    (backend, "super::gles2_egl::Runtime::new(&window)", "native EGL context recreation"),
     (backend, "fn display_changed(&mut self) -> bool", "native display-change implementation"),
     (backend, "fn wants_water_plane(&self) -> bool", "native water-plane capability"),
     (backend, "fn set_pass_timing(&mut self, _on: bool)", "native timing implementation"),
@@ -80,6 +87,7 @@ required = (
     (backend, "&INITIAL_LIGHTMAP,", "initial lightmap for pre-frame Runtime setup"),
     (backend, "32768.0,", "native terrain UV fixed-point scale"),
     (backend, "&pack.render.animations,", "resource-pack animation metadata handoff to Runtime"),
+    (backend, "layout.min_y(), layout.sections() as u32", "public ColumnLayout accessors for native world layout"),
     (backend, ".render_game_frame(\n                frame,\n                hud,\n                atlas,\n                gamma,\n                fullbright,\n                self.animated_textures,\n                framebuffer_size,", "native Game frame dispatch"),
     (egl, "sprite_animations: Vec<horizon_client_render::sprites::SpriteAnimation>,", "CachedAssets animation metadata ownership"),
     (egl, "sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker,", "Runtime animation tracker ownership"),
@@ -106,6 +114,8 @@ required = (
 missing = [label for source, marker, label in required if marker not in source]
 if missing:
     raise SystemExit("GLES2 Game backend contract is incomplete: " + ", ".join(missing))
+if '"pub mod occlusion;\\n"' not in game_patcher or "Expose Horizon's exact cave-occlusion graph to the native Runtime" not in game_patcher:
+    raise SystemExit("GLES2 Game backend patcher must expose the exact upstream Occlusion implementation")
 
 if "frame.gamma" in runtime_adapter or "frame.fullbright" in runtime_adapter:
     raise SystemExit("Runtime frame adapter reads gamma/fullbright from nonexistent Frame fields")
@@ -113,8 +123,13 @@ if "Send" in backend or "Sync" in backend:
     raise SystemExit("GLES2 Game backend must remain event-thread-owned without Send/Sync bounds")
 if "fn lod_distance_capped(&self, distance: u32)" in backend:
     raise SystemExit("GLES2 Game backend must inherit LOD policy from RenderBackend, not implement a duplicate GameRendererBackend method")
-if "Android GLES2 world startup is blocked" not in game:
-    raise SystemExit("Loading::finish guard was removed before the complete Frame graph is ready")
+finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
+finish_end = game.find("enum App {", finish_start)
+finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end > finish_start else ""
+guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+consume = finish.find("self.options.take()")
+if guard < 0 or consume < 0 or guard > consume or "let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());" not in finish:
+    raise SystemExit("Loading::finish must fail closed before consuming Loading state or handing off WGPU")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
@@ -210,4 +225,4 @@ for marker in (
     if marker not in clouds_api:
         raise SystemExit("Native GLES2 cloud mesh API is missing " + marker)
 
-print("Android 5 GLES2 Game backend adapter contract: OK (handoff remains fail-closed)")
+print("Android 5 GLES2 Game backend adapter contract: OK (native Loading-to-Game transfer remains fail-closed)")

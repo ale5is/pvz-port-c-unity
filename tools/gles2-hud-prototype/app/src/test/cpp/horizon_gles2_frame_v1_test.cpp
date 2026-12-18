@@ -1,4 +1,5 @@
 #include "horizon_gles2_frame_v1.h"
+#include "gles2_section_visibility.h"
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -18,6 +19,20 @@ struct HudVertexWireFixture {
 static_assert(sizeof(HudVertexWireFixture) == 36);
 
 int main() {
+    const std::int32_t visible_sections[][3] = {
+        {-2, 0, 5}, {0, 1, 2}, {3, 7, -4},
+    };
+    const std::int32_t visible_first[3] = {-2, 0, 5};
+    const std::int32_t visible_middle[3] = {0, 1, 2};
+    const std::int32_t hidden_section[3] = {0, 1, 3};
+    const std::int32_t after_last[3] = {9, 9, 9};
+    assert(pavo::section_key_is_visible(visible_sections, 3u, visible_first));
+    assert(pavo::section_key_is_visible(visible_sections, 3u, visible_middle));
+    assert(!pavo::section_key_is_visible(visible_sections, 3u, hidden_section));
+    assert(!pavo::section_key_is_visible(visible_sections, 3u, after_last));
+    assert(!pavo::section_key_is_visible(nullptr, 0u, visible_first));
+    assert(!pavo::section_key_is_visible(nullptr, 1u, visible_first));
+
     alignas(8) static std::uint8_t payload[512] = {0};
     alignas(8) static std::uint8_t camera_payload[24] = {0};
     alignas(8) static std::uint8_t hud_payload[256] = {0};

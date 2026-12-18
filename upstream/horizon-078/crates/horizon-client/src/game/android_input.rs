@@ -682,7 +682,7 @@ impl Game<'_> {
             return Ok(true);
         }
         let size = if let Some(r) = self.renderer.as_ref() {
-            winit::dpi::PhysicalSize::new(r.config.width, r.config.height)
+            { let [width, height] = super::GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }
         } else if let Some(window) = self.window.as_ref() {
             window.inner_size()
         } else {

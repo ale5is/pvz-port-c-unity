@@ -101,7 +101,7 @@ impl Game<'_> {
         let size = self
             .renderer
             .as_ref()
-            .map_or([1280, 720], |r| [r.config.width, r.config.height]);
+            .map_or([1280, 720], |renderer| super::GameRendererBackend::screen_size(renderer));
         let b = HudBatch::new(size);
         (b.width, b.height)
     }
@@ -183,13 +183,10 @@ impl Game<'_> {
             .then(|| self.ui.options.calibration_picture(h))
             .flatten();
         if let Some(r) = self.renderer.as_mut() {
-            r.set_hdr_calibration(picture.map(|(step, nits, band)| {
-                horizon_client::gfx::HdrCalibration {
-                    step: step.number(),
-                    nits,
-                    band,
-                }
-            }));
+            super::GameRendererBackend::set_hdr_calibration(
+                r,
+                picture.map(|(step, nits, band)| (step.number(), nits, band)),
+            );
         }
         let Some(window) = &self.window else {
             return;
@@ -224,8 +221,9 @@ impl Game<'_> {
             self.dragging = true;
         }
         let size = self.gui_size();
-        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
-            [r.config.width as i32, r.config.height as i32]
+        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = super::GameRendererBackend::screen_size(renderer);
+            [width as i32, height as i32]
         });
         let mut ui = std::mem::take(&mut self.ui.options);
         ui.shift = self.modifiers.shift_key();
@@ -244,8 +242,9 @@ impl Game<'_> {
     }
     pub(super) fn options_drag(&mut self) -> Result<()> {
         let size = self.gui_size();
-        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
-            [r.config.width as i32, r.config.height as i32]
+        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = super::GameRendererBackend::screen_size(renderer);
+            [width as i32, height as i32]
         });
         let mut ui = std::mem::take(&mut self.ui.options);
         let events = ui.click(
@@ -264,8 +263,9 @@ impl Game<'_> {
     pub(super) fn options_key(&mut self, key: KeyCode, text: Option<&str>) -> Result<()> {
         let size = self.gui_size();
         let shift = self.has_shift_down();
-        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
-            [r.config.width as i32, r.config.height as i32]
+        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = super::GameRendererBackend::screen_size(renderer);
+            [width as i32, height as i32]
         });
         self.ui.options.size = size;
         self.ui.options.framebuffer = framebuffer;
@@ -284,8 +284,9 @@ impl Game<'_> {
             .shortcut(&self.gui.atlas, shortcut, &mut self.clipboard)
     }
     pub(super) fn options_scroll(&mut self, amount: f32) -> Result<()> {
-        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |r| {
-            [r.config.width as i32, r.config.height as i32]
+        let framebuffer = self.renderer.as_ref().map_or([1280, 720], |renderer| {
+            let [width, height] = super::GameRendererBackend::screen_size(renderer);
+            [width as i32, height as i32]
         });
         if self.ui.options.page() == Page::Video && self.has_control_down() {
             // VideoSettingsScreen.mouseScrolled: Ctrl with the wheel steps the GUI scale.
@@ -465,33 +466,10 @@ impl Game<'_> {
         }
         self.apply_fullscreen();
         let s = &self.settings;
-        if let Some(r) = self.renderer.as_mut() {
-            r.gamma = s.gamma;
-            r.fullbright = s.extras.fullbright;
-            r.improved_transparency = s.improved_transparency;
-            r.set_present_mode(s.vsync, s.horizon.present_mode);
-            r.animated_textures = s.horizon.animated_textures
-                && !horizon_client::ui_theme::motion::game_animations_disabled();
-            r.screenshot_quality = s.horizon.screenshot_quality;
-            r.set_mipmap_levels(s.mipmap_levels.max(0) as u32);
-            r.set_texture_filtering(
-                s.file.int("textureFiltering"),
-                s.file.int("maxAnisotropyBit"),
-            );
-            r.set_world_post(
-                s.horizon.resolution_scale as f32 / 100.0,
-                s.horizon.fxaa,
-                s.horizon.taa,
-                s.horizon.upscaling.ratio(),
-            );
-            r.set_hdr(
-                s.horizon.hdr,
-                s.horizon.paper_white_nits() as f32,
-                s.horizon.peak_nits() as f32,
-                s.horizon.hdr_black_level as f32 / 100.0,
-                s.horizon.hdr_ui_brightness as f32 / 100.0,
-                &Self::options_path().with_file_name(horizon_client::graphics::HDR_MARKER),
-            );
+        let hdr_marker = Self::options_path()
+            .with_file_name(horizon_client::graphics::HDR_MARKER);
+        if let Some(renderer) = self.renderer.as_mut() {
+            super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);
         }
         let mut volumes = s.volumes;
         volumes[0] = 1.0;

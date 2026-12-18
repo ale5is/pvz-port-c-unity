@@ -27,6 +27,8 @@ def check_sources(upstream):
     wgsl = (upstream / "crates/horizon-client-render/src/terrain.wgsl").read_text(encoding="utf-8")
     fan = (upstream / "crates/horizon-client-render/src/gfx/sunrise_fan.rs").read_text(encoding="utf-8")
     gfx = (upstream / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+    frame = (upstream / "crates/horizon-client-render/src/frame.rs").read_text(encoding="utf-8")
+    render_types = (upstream / "crates/horizon-render-types/src/lib.rs").read_text(encoding="utf-8")
     environment = (upstream / "crates/horizon-client-render/src/environment.rs").read_text(encoding="utf-8")
     shader = (HERE / "gles2-sky-background.cpp").read_text(encoding="utf-8")
     helper = (HERE / "gles2-sky-fan-helper.rs").read_text(encoding="utf-8")
@@ -48,9 +50,11 @@ def check_sources(upstream):
                    "frame.fog.map_or(2048.0, |f| f.cloud_end)"):
         require(marker in gfx, "upstream sky/cloud fog end mapping changed: " + marker)
     for marker in ("pub sky_blocked: bool", "pub skybox: bool", "pub dark_disc: bool", "pub fog: Option<crate::fog::FogData>"):
-        require(marker in gfx, "upstream Frame input changed: " + marker)
+        require(marker in frame, "upstream Frame input changed: " + marker)
     for marker in ("pub sky_color: [f32; 3]", "pub sun_angle: f32", "pub sunrise_color: [f32; 4]"):
-        require(marker in environment, "upstream Sky input changed: " + marker)
+        require(marker in render_types, "upstream Sky input changed: " + marker)
+    require("pub use horizon_render_types::Sky;" in environment,
+            "environment module no longer re-exports the backend-neutral Sky value")
     require("fn sky_visible(frame: &Frame) -> bool {\n    !frame.title && frame.skybox && sky_open(frame)" in gfx,
             "upstream sky visibility gate changed")
     sky_draw = gfx.index("if !late_sky && (frame.title || (sky_visible && (frame.skybox || frame.end_sky)))")

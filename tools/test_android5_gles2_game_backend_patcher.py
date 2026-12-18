@@ -172,7 +172,7 @@ fn visit_cached_block_entities<'a>(sections: impl Iterator<Item = &'a CachedSect
     for section in sections { for (position, state) in &section.block_entities { visitor(position, *state); } }
 }
 """, encoding="utf-8")
-        gfx.write_text("/// Vanilla's `Projection`:\n", encoding="utf-8")
+        gfx.write_text("mod occlusion;\n/// Vanilla's `Projection`:\n", encoding="utf-8")
         clouds.write_text("""pub(crate) struct Uniform {
     offset: [f32; 4],
     colors: [[f32; 4]; 4],
@@ -225,6 +225,8 @@ impl GameRendererBackend for Gles2GameBackend {
                 "Game backend include was not installed exactly once")
         require(egl_text.count('include!("gles2_game_runtime_adapter.rs");') == 1,
                 "Runtime helper include was not installed exactly once")
+        require("pub mod occlusion;" in gfx.read_text(encoding="utf-8"),
+                "Horizon's exact cave-occlusion graph was not exposed to the native Runtime")
         require("cloud_vertices" not in egl_text,
                 "GLES2 Runtime must not retain a duplicate expanded cloud staging vector")
         for marker in (
@@ -257,8 +259,14 @@ impl GameRendererBackend for Gles2GameBackend {
             "&INITIAL_LIGHTMAP,",
             "32768.0,",
             "&pack.render.animations,",
+            "layout.min_y(), layout.sections() as u32",
+            "NativeTerrainStreamBackend::update_native_occlusion(",
             "drawn_sections: None,",
             "last_encode_ns: 0,",
+            "backend_name: self.backend_name(),",
+            "integrated_gpu: true,",
+            "is_gles: true,",
+            "is_vulkan: false,",
         ):
             require(marker in backend, "GLES2 Game adapter template missing " + marker)
         require(

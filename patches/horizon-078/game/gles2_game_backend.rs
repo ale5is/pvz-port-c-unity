@@ -131,7 +131,11 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
     fn backend_info(&self) -> horizon_render_api::BackendInfo {
         horizon_render_api::BackendInfo {
             kind: horizon_render_api::BackendKind::NativeGles2,
-            name: self.backend_name(),
+            name: self.adapter_name().to_owned(),
+            backend_name: self.backend_name(),
+            integrated_gpu: true,
+            is_gles: true,
+            is_vulkan: false,
             suspended: self.is_suspended(),
         }
     }
@@ -147,6 +151,7 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
             last_wait_ns: 0,
             last_encode_ns: 0,
             pending_gpu_time_samples: 0,
+            integrated_gpu: true,
         }
     }
 }
@@ -368,6 +373,26 @@ impl GameRendererBackend for Gles2GameBackend {
         [size.width.max(1), size.height.max(1)]
     }
 
+    fn recreate(
+        &self,
+        window: Arc<Window>,
+        offscreen: bool,
+        pack: &PackResources,
+        gui: &UiResources,
+        _api: horizon_client::graphics::GraphicsApi,
+    ) -> Result<Box<dyn GameRendererBackend>> {
+        if offscreen {
+            return Err(std::io::Error::other("native GLES2 cannot recreate an offscreen renderer").into());
+        }
+        let runtime = super::gles2_egl::Runtime::new(&window)
+            .map_err(std::io::Error::other)?;
+        let mut renderer = Gles2GameBackend::new(runtime, window);
+        GameRendererBackend::set_world_assets(&mut renderer, pack, None)?;
+        GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);
+        Ok(Box::new(renderer))
+    }
+
+
     fn display_changed(&mut self) -> bool {
         let size = self.screen_size();
         if size == self.last_size {
@@ -408,7 +433,7 @@ impl GameRendererBackend for Gles2GameBackend {
     ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         self.runtime
-            .set_world_layout(generation, layout.min_y, layout.section_count() as u32)
+            .set_world_layout(generation, layout.min_y(), layout.sections() as u32)
             .map_err(horizon_render_api::RenderBackendError::new)?;
         self.runtime
             .clear_sections(generation)
