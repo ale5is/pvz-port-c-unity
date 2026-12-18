@@ -2966,7 +2966,7 @@ for marker, description in (
     ("assets.forcefield_mips.len()", "bounded mip-chain recovery accounting"),
     ("forcefield_pixels.len()", "raw source forcefield peak accounting"),
     ("forcefield_mips.len().checked_mul(3)?", "CPU-cache and GPU forcefield peak accounting"),
-    ("MAX_GLES2_ASSET_PEAK_BYTES", "bounded complete GLES2 texture peak"),
+    ("MAX_GLES2_ATLAS_PEAK_BYTES", "bounded complete GLES2 texture peak"),
 ):
     if marker not in border_runtime and marker not in border_native_rs:
         blockers.append("Frame 58 Runtime resource lifecycle is missing " + description)

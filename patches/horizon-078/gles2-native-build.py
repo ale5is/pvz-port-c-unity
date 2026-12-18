@@ -2796,7 +2796,7 @@ const MAX_GLES2_PACKED_ATLAS_BYTES: usize = 2 * 1024 * 1024;
 /// lightmap copies, and source + generated/cache/GPU forcefield mip storage.
 /// 68 MiB leaves the 32 MiB recovery cache and 2 MiB packed-atlas ceiling
 /// co-resident; the final 1 KiB is the full 16x16 RGBA lightmap.
-const MAX_GLES2_ASSET_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
+const MAX_GLES2_ATLAS_PEAK_BYTES: usize = 68 * 1024 * 1024 + 1024;
 
 /// Reserve a monotonically increasing Frame v1 identity without permitting ABA wraparound.
 fn next_frame_sequence(current: u64) -> Result<u64, String> {
@@ -3705,11 +3705,11 @@ impl Runtime {
                 .checked_add(forcefield_mips.len().checked_mul(3)?)
                 .and_then(|forcefield_peak| atlas_bytes.checked_add(forcefield_peak)))
             .ok_or_else(|| "GLES2 raw + packed CPU/GPU atlas peak size overflow".to_owned())?;
-        if peak_atlas_bytes > MAX_GLES2_ASSET_PEAK_BYTES {
+        if peak_atlas_bytes > MAX_GLES2_ATLAS_PEAK_BYTES {
             return Err(format!(
                 "GLES2 texture materialization peak requires {} MiB; 1 GiB profile limit is {} MiB",
                 peak_atlas_bytes / (1024 * 1024),
-                MAX_GLES2_ASSET_PEAK_BYTES / (1024 * 1024),
+                MAX_GLES2_ATLAS_PEAK_BYTES / (1024 * 1024),
             ));
         }
         let mut cached_sprites = Vec::new();
