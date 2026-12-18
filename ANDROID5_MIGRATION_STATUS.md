@@ -25,6 +25,13 @@
 
 The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Remaining work includes the full screen/post-effect and water passes, glowing/entity outline behavior, unsupported entity and hand material cases, shader-pack/colored-light paths, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
 
+### Screen pass audit (Frame v1 field 56)
+
+- Field 56 is a stream of 200-byte `ScreenQuadV1` records: four 48-byte vertices followed by a blend tag (`0 = alpha`, `1 = vignette`) and sampling flags (`bit 0 = linear`, `bit 1 = clamp`). The serializer and validator already agree on this layout.
+- Upstream `screen.wgsl` treats vertex positions as clip-space directly. `gfx.rs` draws one indexed quad per record after the first-person hand and before the debug crosshair/HUD, selecting one of eight blend/sampling pipeline variants.
+- The existing native HUD renderer is not a drop-in consumer: its vertex shader converts pixel-space GUI coordinates, and its draw-run ABI does not carry per-quad sampling. Reusing it without a dedicated conversion/pass would change screen-effect placement or filtering.
+- The next implementation should add a dedicated GLES2 screen pass using the shared entity atlas, preserve per-quad alpha/vignette blending and nearest/linear + repeat/clamp sampling, and match the upstream pass order. `post_effects` and menu blur remain independently fail-closed until their own pipeline exists.
+
 Next work should audit each remaining Frame v1 field against its producer, decoder, native consumer, and pass order; add one complete pass at a time; and keep unsupported content fail-closed until parity is implemented. Remove the Loading guard only after the complete Frame graph and all Game/launcher consumers are migrated.
 
 ## Validation boundary
