@@ -541,7 +541,7 @@ else:
         "self.renderer.ensure_hud_initialized(&frame_hud)?",
         "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
         "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)",
-        "})?;",
+        "Some((uniform, clouds.uv))",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",

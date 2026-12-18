@@ -145,10 +145,11 @@ The backend checks intentionally preserve the existing policy: OpenGL renderers 
 
 ## Live-renderer gate: recovery and queue accounting
 
-The 2026-12-17 static integration run reached the fail-closed gate after the sprite policy, native EGL lifecycle, HUD/terrain adapters and CPU lightning tests had passed. The gate exposed three stale assertions in its checker rather than missing implementations:
+The 2026-12-18 static integration run reached the fail-closed gate after the sprite policy, native EGL lifecycle, HUD/terrain adapters and CPU lightning tests had passed. The gate exposed stale assertions in its checker rather than missing implementations:
 
 - Cloud context recovery retains the CPU `Gles2Mesh` and source texture, and calls `CloudVboResidency::abandon_context()` so the VBO is uploaded again for the new EGL generation. Clearing the CPU mesh is unnecessary and would discard valid reusable geometry.
 - LOD queue byte accounting measures actual queued capacities, the largest pending mesh and in-flight source/staging duplication through `lod_queue_peak_with_largest_pending`; upload subtraction uses the checked `operation_bytes` value. The old checker expected earlier expressions that the stronger accounting implementation replaced.
 - Section staging computes `sides.quads() * 2` with checked arithmetic and preflights that capacity before allocating visible ranges or duplicate vertex buffers. The budget must use the reserved range capacity, not the eventual `ranges.len()`.
+- The ordered-frame checker identifies the completed cloud preparation by its returned draw payload (`Some((uniform, clouds.uv))`), not by the generic Rust closure terminator `})?;`, which can occur in unrelated stages and produce a false duplicate-stage failure.
 
 The gate checker now tests those actual invariants and reports missing, duplicated or out-of-order frame transaction stages separately. This is a correction to validation logic, not evidence that the complete renderer is playable. The next CI run must still identify any genuine missing transaction stage; Loading → Game remains fail-closed, and no ARMv7 cross-compile, APK or device test is implied by host/static success.
