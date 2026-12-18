@@ -102,11 +102,13 @@ if resume_start < 0 or resume_end < 0:
 else:
     resume_code = native_build_lifecycle[resume_start:resume_end]
     context_changed_at = resume_code.find("if context_changed {")
-    cloud_mesh_reset_at = resume_code.find("self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();", context_changed_at)
-    if context_changed_at < 0 or cloud_mesh_reset_at < 0:
-        blockers.append("EGL context recreation must invalidate the CPU cloud-mesh cache so its lost VBO is uploaded again")
-    elif "self.cloud_texture = (0, 0, Vec::new());" in resume_code[context_changed_at:cloud_mesh_reset_at]:
-        blockers.append("EGL resume must retain the CPU cloud texture while invalidating only the context-owned cloud mesh")
+    cloud_vbo_reset_at = resume_code.find("self.cloud_vbo.abandon_context();", context_changed_at)
+    if context_changed_at < 0 or cloud_vbo_reset_at < 0:
+        blockers.append("EGL context recreation must invalidate cloud VBO residency so the retained CPU mesh is uploaded again")
+    elif "self.cloud_mesh = horizon_client_render::clouds::Gles2Mesh::default();" in resume_code[context_changed_at:cloud_vbo_reset_at]:
+        blockers.append("EGL resume must retain the CPU cloud mesh and invalidate only context-owned VBO residency")
+    elif "self.cloud_texture = (0, 0, Vec::new());" in resume_code[context_changed_at:cloud_vbo_reset_at]:
+        blockers.append("EGL resume must retain the CPU cloud texture while invalidating context-owned VBO residency")
 frame_consumer_name = "pavo_gles2_frame_v1_read_fields"
 frame_consumer_start = native_bridge_cpp.find('extern "C" int ' + frame_consumer_name + "(")
 frame_consumer_end = native_bridge_cpp.find('extern "C" PavoGles2Handle* pavo_gles2_create()', frame_consumer_start)
@@ -564,8 +566,14 @@ else:
     )
     positions = [runtime_frame.find(marker) for marker in ordered_calls]
     counts = [runtime_frame.count(marker) for marker in ordered_calls]
-    if any(position < 0 for position in positions) or positions != sorted(positions) or counts != [1] * len(ordered_calls):
-        blockers.append("Native GLES2 terrain/HUD frame transaction must execute each stage exactly once and present exactly once")
+    missing_transaction_calls = [marker for marker, count in zip(ordered_calls, counts) if count == 0]
+    duplicated_transaction_calls = [marker for marker, count in zip(ordered_calls, counts) if count > 1]
+    if missing_transaction_calls:
+        blockers.append("Native GLES2 frame transaction is missing stage(s): " + "; ".join(missing_transaction_calls))
+    if duplicated_transaction_calls:
+        blockers.append("Native GLES2 frame transaction repeats stage(s): " + "; ".join(duplicated_transaction_calls))
+    if not missing_transaction_calls and not duplicated_transaction_calls and positions != sorted(positions):
+        blockers.append("Native GLES2 frame transaction stages are not in the required render/present order")
 
     # The base Runtime source is rewritten by the HUD Frame v1 patcher. Verify
     # the final draw source is the decoded batch, not the separately prepared
@@ -1663,13 +1671,13 @@ for marker in (
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "measured != self.pending_lod_bytes",
-    "measured > MAX_PENDING_LOD_BYTES",
+    "lod_queue_peak_with_largest_pending(measured, largest_pending, self.in_flight_lod_bytes)",
     "self.pending_lod_queue_accounting()?",
     "PendingLodOperation::Upload { mesh, bytes, .. }",
     "Self::pending_lod_mesh_bytes(mesh)?",
     "Pending GLES2 LOD mesh capacity changed while queued",
     "queued_bytes.checked_sub(replaced_bytes)",
-    "self.pending_lod_bytes.checked_sub(*bytes)",
+    "self.pending_lod_bytes.checked_sub(operation_bytes)",
     "Pending GLES2 LOD queue byte accounting underflow before upload",
 ):
     if marker not in native_lod_queue:
@@ -2070,8 +2078,9 @@ else:
     for marker in (
         "self.ensure_window_generation(generation)?",
         "self.ensure_surface_attached()?",
+        "let range_capacity = (mesh.sides.quads() as usize).checked_mul(2)",
+        "self.check_section_cache_budget(\n            key, mesh.solid.len(), mesh.translucent.len(), range_capacity,\n            mesh.sprite_layers.len(), mesh.block_entities.len(),\n        )?",
         "visible_solid_ranges(&mesh.sides, eye_in_section)?",
-        "self.check_section_cache_budget(\n            key, mesh.solid.len(), mesh.translucent.len(), ranges.len(),\n            mesh.sprite_layers.len(), mesh.block_entities.len(),\n        )?",
         "copy_section_vertices(&mesh.solid)?",
         "copy_section_vertices(&mesh.translucent)?",
         "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)",
@@ -2084,8 +2093,9 @@ else:
         if marker not in section_upload:
             blockers.append("Horizon section staging is missing " + marker)
     preflight = section_upload.find("self.check_section_cache_budget(")
+    range_build = section_upload.find("visible_solid_ranges(")
     first_copy = section_upload.find("copy_section_vertices(")
-    if preflight < 0 or first_copy < 0 or preflight > first_copy:
+    if preflight < 0 or range_build < 0 or first_copy < 0 or not preflight < range_build < first_copy:
         blockers.append("Horizon section staging allocates duplicate vertices before checking the recovery-cache budget")
 lod_upload_start = egl.find("pub(crate) fn upload_lod_mesh(")
 lod_upload_end = egl.find("pub(crate) fn upload_lod(", lod_upload_start)
