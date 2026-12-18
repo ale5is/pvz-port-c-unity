@@ -15,6 +15,7 @@ def require(condition: bool, message: str) -> None:
 
 def main() -> None:
     sprites = (SOURCE / "crates/horizon-client-render/src/sprites.rs").read_text(encoding="utf-8")
+    animate = (SOURCE / "crates/horizon-client-render/src/gfx/animate.rs").read_text(encoding="utf-8")
     assets = (SOURCE / "crates/horizon-client-render/src/assets.rs").read_text(encoding="utf-8")
     game = (SOURCE / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
     packs = (SOURCE / "crates/horizon-client/src/game/packs.rs").read_text(encoding="utf-8")
@@ -81,6 +82,18 @@ def main() -> None:
     require("pub(crate) fn resample(frame: &[u8], from: u32, to: u32) -> Result<Vec<u8>>" in sprites
             and "out.try_reserve_exact(output_len)" in sprites,
             "resampled frame allocations must be checked and fallible")
+    require("out.extend(resample(&pixels, from, pbr_size)?);" in sprites,
+            "sprite layout must propagate fallible LabPBR resampling errors")
+    require("-> crate::Result<(Vec<Vec<u8>>, u32)>" in animate
+            and "crate::sprites::resample(frame, size, edge)?" in animate,
+            "animation mip-chain construction must propagate fallible frame resampling")
+    require("Err(error)" in animate and "it stays still" in animate,
+            "a failed animation resample must leave its sprite static rather than abort resource loading")
+    require("for sprite in &sprites" in animate
+            and "sprites.iter().map(|sprite| sprite.animation.layer)" in animate,
+            "only successfully constructed animation chains may be exposed as animated layers")
+    require("animation_source_chains_reject_invalid_frame_lengths" in animate,
+            "animation resampling must have a malformed-frame regression test")
     layout = sprites[sprites.index("fn lay_out("):sprites.index("fn insert(")]
     require("fn preflight_resampled_frame_bytes(" in sprites
             and "preflight_resampled_frame_bytes(" in layout
@@ -214,6 +227,7 @@ def main() -> None:
     docs = (ROOT / "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md").read_text(encoding="utf-8")
     require("8 MiB cumulative normalized-frame limits" in docs
             and "4 MiB resampled-frame cap" in docs
+            and "leaves only" in docs and "successfully constructed" in docs
             and "decoder output bytes plus expanded RGBA bytes" in docs
             and "68 MiB + 1 KiB" in docs
             and "2 MiB packed-atlas" in docs

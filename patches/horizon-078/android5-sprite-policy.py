@@ -18,7 +18,21 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
         raise SystemExit(f"{label}: expected one pristine or migrated anchor, found old={old_count}, new={new_count}")
 
 
+def replace_many(path: Path, old: str, new: str, expected: int, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    old_count, new_count = source.count(old), source.count(new)
+    if old_count == expected and new_count == 0:
+        path.write_text(source.replace(old, new), encoding="utf-8")
+    elif old_count == 0 and new_count == expected:
+        return
+    else:
+        raise SystemExit(
+            f"{label}: expected {expected} pristine or migrated anchors, found old={old_count}, new={new_count}"
+        )
+
+
 render = ROOT / "crates/horizon-client-render/src/sprites.rs"
+animate = ROOT / "crates/horizon-client-render/src/gfx/animate.rs"
 replace_once(
     render,
     """/// The budget in bytes the next resource load keeps to (`set_texture_budget`).
@@ -439,9 +453,129 @@ replace_once(
     render,
     """                            out.extend(resample(&pixels, from, pbr_size));
 """,
-    """                            out.extend(resample(&pixels, from, pbr_size).ok()?);
+    """                            out.extend(resample(&pixels, from, pbr_size)?);
 """,
-    "Adapt optional modern LabPBR path to the fallible resampler",
+    "Propagate fallible resampling errors through the sprite layout result",
+)
+
+replace_once(
+    animate,
+    """            let (chains, edge) = source_chains(&pixels, size, settings, animation.layer);
+""",
+    """            let (chains, edge) = match source_chains(&pixels, size, settings, animation.layer) {
+                Ok(chains) => chains,
+                Err(error) => {
+                    log::warn!(
+                        "Horizon: layer {}'s animation could not be resampled ({error}); it stays still",
+                        animation.layer
+                    );
+                    continue;
+                }
+            };
+""",
+    "Keep a sprite still when bounded animation-frame resampling fails",
+)
+
+replace_once(
+    animate,
+    """        let max_layer = animations.iter().map(|a| a.layer).max().unwrap_or(0);
+        let mut is_animated = vec![false; (max_layer + 1) as usize];
+        for a in animations {
+            is_animated[a.layer as usize] = true;
+        }
+""",
+    """        let max_layer = sprites.iter().map(|sprite| sprite.animation.layer).max().unwrap_or(0);
+        let mut is_animated = vec![false; (max_layer + 1) as usize];
+        for sprite in &sprites {
+            is_animated[sprite.animation.layer as usize] = true;
+        }
+""",
+    "Only advertise animation layers whose fallible source chains were installed",
+)
+
+replace_once(
+    animate,
+    """    let (mut chains, edge) = source_chains(&[pixels], size, settings, layer);
+""",
+    """    let (mut chains, edge) = source_chains(&[pixels], size, settings, layer)
+        .expect("test sprite frame resampling should fit the fixture");
+""",
+    "Propagate the fallible source-chain contract through its test helper",
+)
+
+replace_once(
+    animate,
+    """    layer: u32,
+) -> (Vec<Vec<u8>>, u32) {
+""",
+    """    layer: u32,
+) -> crate::Result<(Vec<Vec<u8>>, u32)> {
+""",
+    "Make animation source-chain construction propagate bounded resampling failures",
+)
+
+replace_once(
+    animate,
+    """        let frame = crate::sprites::resample(frame, size, edge);
+""",
+    """        let frame = crate::sprites::resample(frame, size, edge)?;
+""",
+    "Propagate fallible frame resampling into animation source-chain construction",
+)
+
+replace_once(
+    animate,
+    """        .collect();
+    (chains, edge)
+}
+""",
+    """        .collect();
+    Ok((chains, edge))
+}
+""",
+    "Return a successful animation source-chain result",
+)
+
+replace_once(
+    animate,
+    """                    let pixels = crate::sprites::resample(&frame(native, 3), native, size);
+""",
+    """                    let pixels = crate::sprites::resample(&frame(native, 3), native, size)
+                        .expect("test sprite frame resampling should fit the fixture");
+""",
+    "Unwrap only bounded fixture resampling in the mip-chain regression test",
+)
+
+replace_many(
+    animate,
+    """                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size))
+""",
+    """                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size)
+                        .expect("test animation frame resampling should fit the fixture"))
+""",
+    2,
+    "Adapt both animation fixtures to the fallible resampler",
+)
+
+replace_once(
+    animate,
+    """#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mipmap::Strategy;
+""",
+    """#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mipmap::Strategy;
+
+    #[test]
+    fn animation_source_chains_reject_invalid_frame_lengths() {
+        let invalid = [0u8; 3];
+        assert!(source_chains(&[&invalid], 16, &[], 0).is_err());
+    }
+""",
+    "Test that animation source-chain resampling rejects malformed frame payloads",
 )
 
 replace_once(

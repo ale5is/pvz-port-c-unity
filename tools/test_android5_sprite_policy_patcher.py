@@ -13,6 +13,7 @@ PATCHER = ROOT / "patches/horizon-078/android5-sprite-policy.py"
 SOURCE_ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else UPSTREAM
 FILES = (
     "crates/horizon-client-render/src/sprites.rs",
+    "crates/horizon-client-render/src/gfx/animate.rs",
     "crates/horizon-client-render/src/assets.rs",
     "crates/horizon-client/src/game.rs",
     "crates/horizon-client/src/game/packs.rs",
@@ -102,6 +103,23 @@ def test_policy_patcher_is_idempotent_and_profile_scoped() -> None:
             raise AssertionError("normal desktop/modern Android sprite defaults changed")
         if "max_resampled_frame_bytes: None" not in configured:
             raise AssertionError("normal desktop/modern Android resampled-frame defaults changed")
+
+        if "out.extend(resample(&pixels, from, pbr_size)?);" not in sprites:
+            raise AssertionError("sprite layout must propagate fallible LabPBR resampling errors")
+
+        animate = (fixture / "crates/horizon-client-render/src/gfx/animate.rs").read_text(encoding="utf-8")
+        if "-> crate::Result<(Vec<Vec<u8>>, u32)>" not in animate:
+            raise AssertionError("animation source-chain construction must expose resampling failures")
+        if "crate::sprites::resample(frame, size, edge)?" not in animate:
+            raise AssertionError("animation source-chain construction must propagate frame resampling failures")
+        if "Err(error)" not in animate or "it stays still" not in animate:
+            raise AssertionError("a failed animation resample must leave the sprite static rather than panic")
+        if "for sprite in &sprites" not in animate or "sprites.iter().map(|sprite| sprite.animation.layer)" not in animate:
+            raise AssertionError("failed animation resampling must not leave a false animated-layer flag")
+        if animate.count("test animation frame resampling should fit the fixture") != 2:
+            raise AssertionError("both animation test fixtures must handle the fallible resampler")
+        if "animation_source_chains_reject_invalid_frame_lengths" not in animate:
+            raise AssertionError("malformed animation frame lengths need a fallible source-chain regression test")
 
         assets = (fixture / "crates/horizon-client-render/src/assets.rs").read_text(encoding="utf-8")
         if "reload_with_policy" not in assets or "Sprites::with_policy(root, policy)" not in assets:

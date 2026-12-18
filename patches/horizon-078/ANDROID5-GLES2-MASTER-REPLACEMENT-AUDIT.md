@@ -1854,6 +1854,7 @@ The implemented sprite controls and remaining device-tuning candidates are:
 | PNG decode scratch | Enforced: 2 MiB per image | Checked before decoder output/RGBA allocations; counts decoder output bytes plus expanded RGBA bytes. |
 | Native animation frames | Enforced: 8 MiB cumulative per load | Checked before decode; counts normalized square frames and rejects source frame sides above 1,024px. |
 | Resampled sprite frames | Enforced: 4 MiB cumulative per finish | Checked after final layer size is selected and before `finish` allocates resized copies for still or animated sprites. |
+| Animation mip-chain resampling | Fallible; static fallback | A failed frame resample keeps the already-loaded atlas sprite static and excludes it from the active-animation mask; it does not abort resource loading or advertise a missing animation. |
 | Policy/allocation failures | Fail closed | Typed errors bypass the normal missing-texture fallback; corrupt or absent files retain the existing fallback behavior. |
 | Sprite disk cache | Enforced: off | No cache open/read/parse/clone/serialize/save; still-texture deduplication is also off to avoid its frame clone. |
 | LabPBR maps | Enforced: off | No optional map decode; material-stage shader packs that require them are refused. |
@@ -1884,6 +1885,9 @@ it does not bound PNG decode peak. The separate 2 MiB per-image scratch and
 During finalization, the loader retains native frames while creating resized
 frame copies; the separate 4 MiB resampled-frame cap bounds that additional
 allocation before it begins.
+The animation mip-chain consumer propagates resampling errors and leaves only
+the affected sprite static; it marks a layer animated only after its chains
+were successfully constructed.
 The native GLES2 2 MiB packed-atlas limit and 68 MiB + 1 KiB materialization
 peak remain separate handoff limits and are not added to or substituted for
 the sprite decode limits. These bounds still do not prove a 1-GiB whole-process
