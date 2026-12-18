@@ -1082,6 +1082,20 @@ replace_once(
 """,
     "Keep RenderAssets layer lookup index reservable with HashMap",
 )
+
+native_emissive = ROOT / "crates/horizon-client-render/src/native_emissive.rs"
+replace_once(
+    native_emissive,
+    "use std::{collections::BTreeMap, path::Path};\n",
+    "use std::{collections::{BTreeMap, HashMap}, path::Path};\n",
+    "Import the fallibly reservable sprite-layer map for emissive lookup",
+)
+replace_once(
+    native_emissive,
+    "    layers: &BTreeMap<String, u32>,\n",
+    "    layers: &HashMap<String, u32>,\n",
+    "Match native emissive lookup to Android5 RenderAssets sprite-layer storage",
+)
 replace_once(
     assets,
     """    pub fn reload(&self, root: &Path) -> Result<RenderAssets> {

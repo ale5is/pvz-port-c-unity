@@ -165,7 +165,6 @@ pub(super) fn drain<Mesh, Error>(
             return DrainOutcome { free, error: None, queue_full: true, retry, oversized };
         }
     };
-    let mut largest_pending = pending.iter().map(|(_, mesh)| size_bytes(mesh)).max().unwrap_or(0);
     let mut retry = Vec::new();
     let mut oversized = Vec::new();
     let mut retry_seen = HashSet::new();
@@ -213,7 +212,6 @@ pub(super) fn drain<Mesh, Error>(
                 }
                 pending.push(item);
                 pending_bytes = next_bytes.expect("validated section queue byte total");
-                largest_pending = next_largest;
             }
         } else {
             drop(item);
@@ -426,7 +424,7 @@ mod tests {
 
     #[test]
     fn temporary_queue_saturation_returns_exact_loaded_retry_keys() {
-        let mut pending: Vec<_> = (0..512).map(|id| ((id, 0, 0), id)).collect();
+        let mut pending: Vec<_> = (0..512).map(|id| ((id, 0, 0), id as u16)).collect();
         let rejected = ((900, 0, 0), 9_u16);
         let unloaded = ((901, 0, 0), 10_u16);
         let result = drain(&mut pending, vec![rejected, unloaded], (0, 0), true, false,
@@ -446,7 +444,9 @@ mod tests {
         let result = drain(&mut pending, vec![oversized], (0, 0), true, false,
             Some(&mut unlimited()), loaded,
             |_| MAX_SECTION_UPLOAD_SOURCE_BYTES + 1,
-            |_, _| panic!("oversized mesh must be rejected before upload"));
+            |_, _| -> Result<(), &'static str> {
+                panic!("oversized mesh must be rejected before upload")
+            });
         assert!(result.retry.is_empty());
         assert_eq!(result.oversized, vec![(33, 0, 0)]);
         assert!(pending.is_empty());
@@ -491,7 +491,9 @@ mod tests {
 
     #[test]
     fn deferred_retry_storage_is_bounded_and_reports_overflow() {
-        let mut deferred: Vec<_> = (0..MAX_DEFERRED_SECTION_RETRIES).map(|id| (id, 0, 0)).collect();
+        let mut deferred: Vec<SectionKey> = (0..MAX_DEFERRED_SECTION_RETRIES)
+            .map(|id| (id as i32, 0, 0))
+            .collect();
         let overflow = defer_retries(&mut deferred, [(5000, 0, 0), (5001, 0, 0)], |_| true);
         assert_eq!(overflow, 2);
         assert_eq!(deferred.len(), MAX_DEFERRED_SECTION_RETRIES);

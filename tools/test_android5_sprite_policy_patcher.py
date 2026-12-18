@@ -15,6 +15,7 @@ FILES = (
     "crates/horizon-client-render/src/sprites.rs",
     "crates/horizon-client-render/src/gfx/animate.rs",
     "crates/horizon-client-render/src/assets.rs",
+    "crates/horizon-client-render/src/native_emissive.rs",
     "crates/horizon-client/src/game.rs",
     "crates/horizon-client/src/game/packs.rs",
     "crates/horizon-client/src/game/server_packs.rs",
@@ -130,6 +131,10 @@ def test_policy_patcher_is_idempotent_and_profile_scoped() -> None:
             raise AssertionError("Assets/RenderAssets policy path is incomplete")
         if "pub sprite_layers: std::collections::HashMap<String, u32>" not in assets:
             raise AssertionError("RenderAssets layer index must match the fallibly reservable sprite HashMap")
+
+        native_emissive = (fixture / "crates/horizon-client-render/src/native_emissive.rs").read_text(encoding="utf-8")
+        if "collections::{BTreeMap, HashMap}" not in native_emissive or "layers: &HashMap<String, u32>" not in native_emissive:
+            raise AssertionError("native emissive lookup must accept the Android5 HashMap while keeping sorted output pairs")
 
         if "let cached = if self.policy.disk_cache" not in sprites:
             raise AssertionError("cache-disabled Android5 sprite loads must skip lookup and Decoded cloning")
