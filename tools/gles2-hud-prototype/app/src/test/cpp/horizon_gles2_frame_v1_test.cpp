@@ -717,5 +717,28 @@ int main() {
     fields[31].payload.element_count = 1u;
     fields[31].payload.payload_bytes = kExpectedStrides[32u];
     fields[28].payload.data = nullptr;
+    // Field 58 is an optional composite arena: the fixed 364-byte header is
+    // followed by an aligned, bounded list of at most four unique side IDs.
+    std::array<std::uint8_t, 372> border_arena{};
+    const std::uint32_t border_offset = 368u, border_count = 1u, border_side = 3u;
+    std::memcpy(border_arena.data() + 356u, &border_offset, sizeof(border_offset));
+    std::memcpy(border_arena.data() + 360u, &border_count, sizeof(border_count));
+    std::memcpy(border_arena.data() + 368u, &border_side, sizeof(border_side));
+    assert(validate_border_arena(border_arena.data(), static_cast<std::uint32_t>(border_arena.size())));
+    const std::uint32_t duplicate_sides[2] = {2u, 2u};
+    std::array<std::uint8_t, 376> duplicate_border{};
+    const std::uint32_t duplicate_offset = 368u, duplicate_count = 2u;
+    std::memcpy(duplicate_border.data() + 356u, &duplicate_offset, sizeof(duplicate_offset));
+    std::memcpy(duplicate_border.data() + 360u, &duplicate_count, sizeof(duplicate_count));
+    std::memcpy(duplicate_border.data() + 368u, duplicate_sides, sizeof(duplicate_sides));
+    assert(!validate_border_arena(duplicate_border.data(), static_cast<std::uint32_t>(duplicate_border.size())));
+    const std::uint32_t too_many_sides = 5u;
+    std::memcpy(duplicate_border.data() + 360u, &too_many_sides, sizeof(too_many_sides));
+    assert(!validate_border_arena(duplicate_border.data(), static_cast<std::uint32_t>(duplicate_border.size())));
+    const std::uint32_t unaligned_offset = 369u;
+    std::memcpy(duplicate_border.data() + 356u, &unaligned_offset, sizeof(unaligned_offset));
+    std::memcpy(duplicate_border.data() + 360u, &duplicate_count, sizeof(duplicate_count));
+    assert(!validate_border_arena(duplicate_border.data(), static_cast<std::uint32_t>(duplicate_border.size())));
+
     return 0;
 }

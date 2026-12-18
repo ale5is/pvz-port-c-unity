@@ -458,9 +458,23 @@ fn validate_border_arena(bytes: &[u8]) -> Result<(), FrameError> {{
     finite_f32s(&bytes[..320])?;
     finite_f32s(&bytes[324..356])?;
     let (offset, count) = nested_ref(bytes, 356)?;
+    if count > 4 {{ return Err(FrameError::InvalidCount); }}
+    if count == 0 {{
+        if offset != 0 || bytes.len() != 364 {{ return Err(FrameError::InvalidCount); }}
+        return Ok(());
+    }}
+    if offset < 368 || (offset & 7) != 0 {{ return Err(FrameError::InvalidStride); }}
     let sides = nested_bytes(bytes, offset, count, 4)?;
+    let end = offset.checked_add(count.checked_mul(4).ok_or(FrameError::InvalidCount)?)
+        .ok_or(FrameError::InvalidCount)?;
+    if end != bytes.len() {{ return Err(FrameError::InvalidStride); }}
+    let mut seen = 0u32;
     for side in sides.chunks_exact(4) {{
-        if read_u32_le(side, 0)? >= 4 {{ return Err(FrameError::InvalidCount); }}
+        let value = read_u32_le(side, 0)?;
+        if value >= 4 || (seen & (1u32 << value)) != 0 {{
+            return Err(FrameError::InvalidCount);
+        }}
+        seen |= 1u32 << value;
     }}
     Ok(())
 }}
@@ -2242,6 +2256,19 @@ mod tests {{
         border[360..364].copy_from_slice(&1u32.to_le_bytes());
         border[368..372].copy_from_slice(&4u32.to_le_bytes());
         assert_eq!(validate_border_arena(&border), Err(FrameError::InvalidCount));
+
+        let mut valid_border = vec![0u8; 372];
+        valid_border[356..360].copy_from_slice(&368u32.to_le_bytes());
+        valid_border[360..364].copy_from_slice(&1u32.to_le_bytes());
+        valid_border[368..372].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(validate_border_arena(&valid_border), Ok(()));
+        valid_border[360..364].copy_from_slice(&2u32.to_le_bytes());
+        valid_border.extend_from_slice(&3u32.to_le_bytes());
+        assert_eq!(validate_border_arena(&valid_border), Err(FrameError::InvalidCount));
+        let mut too_many_sides = vec![0u8; 384];
+        too_many_sides[356..360].copy_from_slice(&368u32.to_le_bytes());
+        too_many_sides[360..364].copy_from_slice(&5u32.to_le_bytes());
+        assert_eq!(validate_border_arena(&too_many_sides), Err(FrameError::InvalidCount));
 
         let mut post = vec![0u8; 67];
         post[0..4].copy_from_slice(&56u32.to_le_bytes());

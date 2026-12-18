@@ -322,6 +322,17 @@ def main() -> None:
     ):
         if marker not in native_build:
             raise SystemExit(f"Native Frame v1 lightning consumer is missing {marker}")
+    for marker in (
+        "pub(crate) struct FrameV1Border",
+        "pub(crate) fn decode_frame_v1_border(",
+        "border_decoder_preserves_vertices_transforms_and_unique_side_order",
+        "border_decoder_accepts_canonical_empty_sides_and_absent_field",
+        "border_decoder_rejects_bad_metadata_non_finite_values_and_noncanonical_sides",
+        "native_frame_fields.field(58)?",
+        "GLES2 partial frame cannot render world-border geometry yet",
+    ):
+        if marker not in native_build:
+            raise SystemExit(f"Native Frame v1 border decoder/consumer is missing {marker}")
     lightning_installer = (ROOT / "patches/horizon-078/gles2-lightning-module.py").read_text(encoding="utf-8")
     lightning_module = (ROOT / "patches/horizon-078/gles2_lightning.rs").read_text(encoding="utf-8")
     if ("pub mod gles2_lightning;" not in lightning_installer

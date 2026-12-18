@@ -826,7 +826,6 @@ else:
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
         "Some(\"colored dynamic lights or emissive resource-pack layers\")",
-        "Some(\"world-border geometry\")",
         "if let Some(pass) = unsupported",
         "GLES2 partial frame cannot render {pass} yet",
     ):
@@ -2299,7 +2298,9 @@ else:
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
         "!frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty()",
-        "frame.border.is_some()",
+        "let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;",
+        "if frame_border.is_some()",
+        "GLES2 partial frame cannot render world-border geometry yet",
         "if let Some(pass) = unsupported",
         "return Err(format!(\"GLES2 partial frame cannot render {pass} yet\"))",
     )

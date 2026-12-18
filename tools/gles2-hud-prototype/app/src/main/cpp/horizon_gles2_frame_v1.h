@@ -451,10 +451,20 @@ inline bool validate_lightning_arena(const std::uint8_t* b, std::uint32_t n) noe
 inline bool validate_border_arena(const std::uint8_t* b, std::uint32_t n) noexcept {
     if (!b || n < 364 || read_u32_le(b, 320) > 1 ||
         !finite_f32_range(b, 0, 320) || !finite_f32_range(b, 324, 356)) return false;
+    const auto count = read_u32_le(b, 360);
+    const auto offset = read_u32_le(b, 356);
+    if (count > 4u) return false;
+    if (!count) return offset == 0u && n == 364u;
+    if (offset < 368u || (offset & 7u)) return false;
     const std::uint8_t* sides = nullptr; std::uint32_t side_bytes = 0;
-    if (!nested_span(b, n, read_u32_le(b, 356), read_u32_le(b, 360), 4, &sides, &side_bytes)) return false;
-    for (std::uint32_t at = 0; at < side_bytes; at += 4)
-        if (read_u32_le(sides, at) >= 4) return false;
+    if (!nested_span(b, n, offset, count, 4, &sides, &side_bytes) ||
+        static_cast<std::uint64_t>(offset) + side_bytes != n) return false;
+    std::uint32_t seen = 0u;
+    for (std::uint32_t at = 0; at < side_bytes; at += 4) {
+        const auto side = read_u32_le(sides, at);
+        if (side >= 4u || (seen & (1u << side))) return false;
+        seen |= 1u << side;
+    }
     return true;
 }
 inline bool validate_post_arena(const std::uint8_t* b, std::uint32_t n) noexcept {

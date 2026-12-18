@@ -907,6 +907,79 @@ pub(crate) fn decode_frame_v1_lightning(
         .map_err(|error| format!("Frame v1 lightning field {{expected_id}} decode failed: {{error:?}}"))
 }}
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FrameV1Border {
+    pub vertices: [[f32; 5]; 16],
+    pub rebuilt: bool,
+    pub color: [f32; 4],
+    pub model_offset: [f32; 3],
+    pub texture_offset: f32,
+    pub sides: Vec<u32>,
+}
+
+pub(crate) fn decode_frame_v1_border(field: &NativeFrameFieldViewV1) -> Result<Option<FrameV1Border>, String> {
+    if field.field_id != 58 || field.value_type != 35 || field.element_type != 35 || field.element_stride != 364 {
+        return Err("Frame v1 border field has an invalid ID, type, or stride".to_owned());
+    }
+    if field.element_count == 0 {
+        if field.payload_bytes != 0 || !field.data.is_null() {
+            return Err("Frame v1 absent border field is not canonically empty".to_owned());
+        }
+        return Ok(None);
+    }
+    if field.element_count != 1 || field.payload_bytes < 364 || field.data.is_null()
+        || field.payload_bytes > 8 * 1024 * 1024 {
+        return Err("Frame v1 border field has an invalid count, pointer, or arena size".to_owned());
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(field.data, field.payload_bytes as usize) };
+    let read_u32 = |offset: usize| -> Result<u32, String> {
+        let end = offset.checked_add(4).ok_or_else(|| "border u32 offset overflow".to_owned())?;
+        let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "border u32 outside arena".to_owned())?
+            .try_into().map_err(|_| "border u32 width invalid".to_owned())?;
+        Ok(u32::from_le_bytes(raw))
+    };
+    let read_f32 = |offset: usize| -> Result<f32, String> { Ok(f32::from_bits(read_u32(offset)?)) };
+    let mut vertices = [[0.0f32; 5]; 16];
+    for (index, vertex) in vertices.iter_mut().enumerate() {
+        for (component, value) in vertex.iter_mut().enumerate() { *value = read_f32(index * 20 + component * 4)?; }
+    }
+    let rebuilt = read_u32(320)?;
+    let mut color = [0.0f32; 4];
+    let mut model_offset = [0.0f32; 3];
+    for (index, value) in color.iter_mut().enumerate() { *value = read_f32(324 + index * 4)?; }
+    for (index, value) in model_offset.iter_mut().enumerate() { *value = read_f32(340 + index * 4)?; }
+    let texture_offset = read_f32(352)?;
+    let offset = read_u32(356)? as usize;
+    let count = read_u32(360)? as usize;
+    if rebuilt > 1 || count > 4 || vertices.iter().flatten().chain(color.iter())
+        .chain(model_offset.iter()).chain(std::iter::once(&texture_offset)).any(|value| !value.is_finite()) {
+        return Err("Frame v1 border contains non-finite values or invalid flags/count".to_owned());
+    }
+    if count == 0 {
+        if offset != 0 || bytes.len() != 364 {
+            return Err("Frame v1 empty border sides are not canonically encoded".to_owned());
+        }
+    } else {
+        let side_bytes = count.checked_mul(4).ok_or_else(|| "border side byte count overflow".to_owned())?;
+        let end = offset.checked_add(side_bytes).ok_or_else(|| "border side range overflow".to_owned())?;
+        if offset < 368 || (offset & 7) != 0 || end != bytes.len() {
+            return Err("Frame v1 border side reference is unaligned or outside its arena".to_owned());
+        }
+    }
+    let mut sides = Vec::new();
+    sides.try_reserve_exact(count).map_err(|_| "Not enough memory for Frame v1 border sides".to_owned())?;
+    let mut seen = 0u32;
+    for index in 0..count {
+        let side = read_u32(offset + index * 4)?;
+        if side >= 4 || (seen & (1 << side)) != 0 {
+            return Err("Frame v1 border sides must be unique values in 0..4".to_owned());
+        }
+        seen |= 1 << side;
+        sides.push(side);
+    }
+    Ok(Some(FrameV1Border { vertices, rebuilt: rebuilt != 0, color, model_offset, texture_offset, sides }))
+}
+
 pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
     let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
     horizon_client_render::gles2_frame_v1::decode_f32x2(bytes, field.element_count)
@@ -1677,6 +1750,106 @@ mod cloud_frame_v1_tests {
         assert!(decode_frame_v1_clouds(&field(&overflow), &mut texture).is_err());
         let unsupported = payload(42, 129);
         assert!(decode_frame_v1_clouds(&field(&unsupported), &mut texture).is_err());
+    }
+}
+
+#[cfg(test)]
+mod border_frame_v1_tests {
+    use super::*;
+
+    fn payload(sides: &[u32]) -> Vec<u8> {
+        let mut bytes = vec![0u8; if sides.is_empty() { 364 } else { 368 + sides.len() * 4 }];
+        for (index, value) in [0.25f32, 0.5, 0.75, 1.0].into_iter().enumerate() {
+            bytes[324 + index * 4..328 + index * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for (index, value) in [12.0f32, -3.5, 8.25].into_iter().enumerate() {
+            bytes[340 + index * 4..344 + index * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[352..356].copy_from_slice(&0.125f32.to_le_bytes());
+        if !sides.is_empty() {
+            bytes[356..360].copy_from_slice(&368u32.to_le_bytes());
+            bytes[360..364].copy_from_slice(&(sides.len() as u32).to_le_bytes());
+            for (index, side) in sides.iter().enumerate() {
+                bytes[368 + index * 4..372 + index * 4].copy_from_slice(&side.to_le_bytes());
+            }
+        }
+        bytes
+    }
+
+    fn field(bytes: &[u8]) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: 58, value_type: 35, element_count: 1,
+            element_stride: 364, element_type: 35, payload_bytes: bytes.len() as u32,
+            data: bytes.as_ptr(),
+        }
+    }
+
+    #[test]
+    fn border_decoder_preserves_vertices_transforms_and_unique_side_order() {
+        let mut bytes = payload(&[3, 1, 0]);
+        for index in 0..16 * 5 {
+            let value = index as f32 * 0.125;
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[320..324].copy_from_slice(&1u32.to_le_bytes());
+        let decoded = decode_frame_v1_border(&field(&bytes)).unwrap().unwrap();
+        assert_eq!(decoded.vertices[0], [0.0, 0.125, 0.25, 0.375, 0.5]);
+        assert_eq!(decoded.vertices[15][4], 9.375);
+        assert!(decoded.rebuilt);
+        assert_eq!(decoded.color, [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(decoded.model_offset, [12.0, -3.5, 8.25]);
+        assert_eq!(decoded.texture_offset, 0.125);
+        assert_eq!(decoded.sides, vec![3, 1, 0]);
+    }
+
+    #[test]
+    fn border_decoder_accepts_canonical_empty_sides_and_absent_field() {
+        let bytes = payload(&[]);
+        assert!(decode_frame_v1_border(&field(&bytes)).unwrap().unwrap().sides.is_empty());
+        let absent = NativeFrameFieldViewV1 {
+            field_id: 58, value_type: 35, element_count: 0,
+            element_stride: 364, element_type: 35, payload_bytes: 0,
+            data: std::ptr::null(),
+        };
+        assert!(decode_frame_v1_border(&absent).unwrap().is_none());
+    }
+
+    #[test]
+    fn border_decoder_rejects_bad_metadata_non_finite_values_and_noncanonical_sides() {
+        let valid = payload(&[2]);
+        let mut wrong_id = field(&valid);
+        wrong_id.field_id = 57;
+        assert!(decode_frame_v1_border(&wrong_id).is_err());
+        let mut wrong_type = field(&valid);
+        wrong_type.value_type = 34;
+        assert!(decode_frame_v1_border(&wrong_type).is_err());
+        let mut wrong_element_type = field(&valid);
+        wrong_element_type.element_type = 34;
+        assert!(decode_frame_v1_border(&wrong_element_type).is_err());
+        let mut wrong_stride = field(&valid);
+        wrong_stride.element_stride = 368;
+        assert!(decode_frame_v1_border(&wrong_stride).is_err());
+        let mut invalid_flag = valid.clone();
+        invalid_flag[320..324].copy_from_slice(&2u32.to_le_bytes());
+        assert!(decode_frame_v1_border(&field(&invalid_flag)).is_err());
+        let mut non_finite = valid.clone();
+        non_finite[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(decode_frame_v1_border(&field(&non_finite)).is_err());
+        let mut duplicate = payload(&[2, 2]);
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[4]);
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[0, 1, 2, 3, 0]);
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[1]);
+        duplicate[356..360].copy_from_slice(&369u32.to_le_bytes());
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[1]);
+        duplicate.push(0);
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
+        duplicate = payload(&[]);
+        duplicate[356..360].copy_from_slice(&368u32.to_le_bytes());
+        assert!(decode_frame_v1_border(&field(&duplicate)).is_err());
     }
 }
 const _: () = assert!(std::mem::offset_of!(HorizonTerrainVertex, position) == 0);
@@ -4140,8 +4313,6 @@ impl Runtime {
             Some("shader-pack water-plane reflection pass")
         } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
             Some("colored dynamic lights or emissive resource-pack layers")
-        } else if frame.border.is_some() {
-            Some("world-border geometry")
         } else {
             None
         };
@@ -4169,6 +4340,12 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        // Consume and validate the complete optional field-58 composite before
+        // rejecting its still-unimplemented GLES2 texture/shader draw pass.
+        let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;
+        if frame_border.is_some() {
+            return Err("GLES2 partial frame cannot render world-border geometry yet".to_owned());
+        }
         let frame_ticks = super::gles2_native::decode_frame_v1_u64(native_frame_fields.field(63)?, 63)?;
         let frame_camera = super::gles2_native::decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)?;
         let frame_player_camera = super::gles2_native::decode_frame_v1_player_camera(

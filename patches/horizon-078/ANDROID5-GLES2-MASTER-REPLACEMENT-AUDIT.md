@@ -6614,9 +6614,12 @@ current contracts:
 - Entity overlay 34 (energy swirl) has per-quad packed atlas origin/extent and
   separate classic/OIT material behavior. The OIT selection state is likewise
   absent from Frame v1; do not infer classic mode from the vertices alone.
-- Frame field 58 (`BorderDraw`) is not a line-list pass. It needs its 16-vertex
-  geometry, side indices, transforms, the forcefield texture/mip chain and a
-  dedicated border shader/pipeline. `Gles2LineRenderer` is not a substitute.
+- Frame field 58 (`BorderDraw`) is not a line-list pass. Its bounded composite
+  arena is decoded by the native Rust Frame consumer, including all 16 vertices,
+  side indices and transforms; unique side IDs, aligned nested offsets, exact
+  arena tails and finite floats are validated by Rust and C++. The draw pass is
+  still unsupported: it needs the forcefield texture/mip chain and a dedicated
+  border shader/pipeline. `Gles2LineRenderer` is not a substitute.
 - Frame field 61 (End portal sprites) still needs the animated 15/16-layer
   portal material. Fields 47/53 clouds/stars, water-plane/reflection,
   screen/post effects and the remaining dynamic-light/resource-pack paths also
@@ -6876,3 +6879,26 @@ the total, while the fixture verifies both pristine constructors, both migrated
 constructors, the eight-read total, and fails when either cursor constructor is
 regressed.
 No workflow, Frame, Cloud or APK/ARM build is part of this block.
+
+## 100. Frame v1 world-border composite decoding (2026-12-18)
+
+Frame field 58 is now decoded from the exact native Frame v1 field view before
+the partial GLES2 transaction can proceed. The decoder preserves the 16
+five-float vertices, rebuilt flag, RGBA status color, three-component model
+offset, texture scroll offset and ordered side IDs. It enforces the field ID,
+wire type and 364-byte fixed stride; canonical absence/empty-side encodings;
+finite float values; a maximum of four unique side IDs; an aligned nested
+offset; and an exact arena tail with no ignored trailing bytes. The Rust ABI
+validator and native C++ validator enforce the same side-count, alignment,
+uniqueness and exact-tail rules.
+
+The live Runtime now consumes field 58 after native descriptor validation. A
+present border is still rejected before any GL upload or framebuffer clear:
+the forcefield texture/mip lifecycle, dedicated border shader/pipeline,
+depth/blend state and side-indexed draw calls have not yet been ported. The
+Loading-to-Game guard therefore remains unchanged. Rust decoder fixtures cover
+round-trip values, side ordering, canonical absence and malformed metadata,
+non-finite values, duplicate/out-of-range sides, unaligned offsets and trailing
+bytes. The existing C++ fixtures cover valid and invalid side arenas. These
+source changes do not establish a Rust compile, ARMv7/API-22 build, APK or
+Mali-450 visual result; those remain separate validations.
