@@ -727,7 +727,9 @@ pub(crate) fn decode_frame_v1_f64x3(field: &NativeFrameFieldViewV1, expected_id:
 }}
 
 /// Camera/entity-eye values used by upstream shader-pack uniforms and camera overlays.
-/// The GLES2 path preserves this snapshot even though those independent passes are gated.
+/// The GLES2 path preserves this snapshot even though shader-pack uniforms are gated.
+/// Eye and rotation are intentionally retained for a future supported pack path.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FrameV1PlayerCamera {{
     pub(crate) eye: [f64; 3],
@@ -2821,8 +2823,9 @@ pub(crate) struct Runtime {
     frame_context_generation: u64,
     /// Monotonic source-frame identity carried by the borrowed Frame v1 packet.
     frame_sequence: u64,
-    /// Last presented player-eye inputs. Shader-pack uniforms and camera-overlay
-    /// passes are not implemented by this GLES2 slice, so retain the decoded values.
+    /// Last presented player-eye inputs. Shader-pack uniforms are not implemented
+    /// by this GLES2 slice; retain the exact inputs for that future supported pass.
+    #[allow(dead_code)]
     player_camera: Option<super::gles2_native::FrameV1PlayerCamera>,
     window_generation: WindowGenerationClock,
     surface_attached: bool,

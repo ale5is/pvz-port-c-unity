@@ -296,12 +296,21 @@ The decoded eye values are therefore preserved, not substituted for fields
 WGPU's `hud_overlays::camera_overlays` also consults `first_person` when it
 constructs spyglass/equipment camera overlays. Those resulting draw commands
 are already part of the serialized HUD batch (field 35) consumed by GLES2;
-the Runtime does not rebuild that overlay list or gate the separate hand pass
-on `first_person` (WGPU itself submits the supplied `Frame.hand` batch). The
-player-camera decoder tests cover exact values and reject malformed eye,
-rotation and boolean payloads. The ABI checker pins these WGPU use sites and
-the GLES2 preservation/rejection boundary. Host Rust tests and Android builds
-remain unexecuted in this environment.
+the Runtime does not rebuild that overlay list. Although `Game::hand_geometry`
+returns no first-person arm/item geometry outside first-person mode, the same
+Frame `hand` vector also receives item-activation geometry afterward; upstream
+`item_activation_geometry` is hidden by F1 but is not gated by camera mode.
+WGPU submits that combined batch whenever it contains vertices. Therefore the
+GLES2 hand pass must continue to test only whether field 54 is nonempty: adding
+`first_person` to that condition would incorrectly suppress a valid third-person
+item-activation animation. The player-camera snapshot and its eye/rotation
+members have narrowly scoped `dead_code` allowances because the active shader
+pack path is explicitly rejected and no other GLES2 pass consumes those values
+yet; field 7 itself continues to drive the upstream HUD-overlay construction.
+The player-camera decoder tests cover exact values and reject malformed eye,
+rotation and boolean payloads. The ABI checker pins these WGPU/Game use sites,
+the mixed hand-batch behavior, and the GLES2 preservation/rejection boundary.
+Host Rust tests and Android builds remain unexecuted in this environment.
 
 The decoded `detail_distance` now limits resident near sections only. Far LOD
 tiles keep the range selected by Horizon's bounded streaming plan and remain

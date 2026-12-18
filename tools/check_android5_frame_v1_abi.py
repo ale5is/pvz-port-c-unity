@@ -14,6 +14,8 @@ FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnost
 UPSTREAM_GFX = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
 UPSTREAM_PACK_UNIFORMS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx/pack_uniforms.rs"
 UPSTREAM_HUD_OVERLAYS = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/hud_overlays.rs"
+UPSTREAM_GAME = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
+UPSTREAM_TOTEM = ROOT / "upstream/horizon-078/crates/horizon-client/src/game/totem.rs"
 
 SIZE = {
     "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -43,6 +45,8 @@ def main() -> None:
     upstream_gfx = UPSTREAM_GFX.read_text(encoding="utf-8")
     upstream_pack_uniforms = UPSTREAM_PACK_UNIFORMS.read_text(encoding="utf-8")
     upstream_hud_overlays = UPSTREAM_HUD_OVERLAYS.read_text(encoding="utf-8")
+    upstream_game = UPSTREAM_GAME.read_text(encoding="utf-8")
+    upstream_totem = UPSTREAM_TOTEM.read_text(encoding="utf-8")
     fields = schema["fields"]
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
@@ -385,13 +389,16 @@ def main() -> None:
     for marker in (
         "pub(crate) fn decode_frame_v1_f64x3(",
         "pub(crate) struct FrameV1PlayerCamera",
+        "#[allow(dead_code)]\n#[derive(Clone, Copy, Debug, PartialEq)]\npub(crate) struct FrameV1PlayerCamera",
         "pub(crate) fn decode_frame_v1_player_camera(",
         "eye: decode_frame_v1_f64x3(eye, 5)",
         "eye_rotation: decode_frame_v1_f32x2(eye_rotation, 6)",
         "first_person: decode_frame_v1_bool32(first_person, 7)",
         "decode_frame_v1_player_camera(\n            native_frame_fields.field(5)?, native_frame_fields.field(6)?, native_frame_fields.field(7)?,",
         "player_camera: Option<super::gles2_native::FrameV1PlayerCamera>",
+        "#[allow(dead_code)]\n    player_camera: Option<super::gles2_native::FrameV1PlayerCamera>",
         "self.player_camera = Some(frame_player_camera)",
+        "if !frame_hand.is_empty() {",
         "decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)",
         "decode_frame_v1_f32(native_frame_fields.field(2)?, 2)",
         "decode_frame_v1_f32(native_frame_fields.field(3)?, 3)",
@@ -419,6 +426,8 @@ def main() -> None:
         (upstream_gfx, ("pub eye: DVec3", "pub eye_rotation: [f32; 2]", "pub first_person: bool"), "pinned Frame camera fields"),
         (upstream_pack_uniforms, ("let [yaw, pitch] = frame.eye_rotation.map(f32::to_radians)", '"eyePosition" => v3(frame.eye.as_vec3())', '"relativeEyePosition" => v3((frame.camera - frame.eye).as_vec3())', '"firstPersonCamera" => Value::i(&[i32::from(frame.first_person)])'), "pinned shader-pack camera uniforms"),
         (upstream_hud_overlays, ("if i.first_person {", "out.extend(spyglass(w, h, *scope_scale));"), "pinned first-person camera overlays"),
+        (upstream_game, ("|| !self.camera_type.first_person()", "self.hand_geometry(camera_alpha)", "self.item_activation_geometry(camera_alpha as f32, view, aspect, &mut hand)"), "pinned Game hand batch construction"),
+        (upstream_totem, ("if self.ui.hide_gui {", "self.item_activation.active()", "self.submit_item_lit(&state, to_world * pose, vertex_light(0xFF), lights, out);"), "pinned third-person item-activation geometry"),
     ):
         for marker in markers:
             if marker not in source:
