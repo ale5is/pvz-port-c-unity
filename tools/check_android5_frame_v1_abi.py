@@ -331,6 +331,7 @@ def main() -> None:
         "typed_border_decoder_preserves_vertex_transforms_and_ordered_sides",
         "if offset != 368 || (offset & 7) != 0",
         "bytes[364..368].iter().any(|byte| *byte != 0)",
+        "let end = (offset as usize).checked_add((count as usize).checked_mul(4)",
     ):
         if marker not in rust_patcher:
             raise SystemExit(f"Host-testable typed Frame v1 border decoder is missing {marker}")

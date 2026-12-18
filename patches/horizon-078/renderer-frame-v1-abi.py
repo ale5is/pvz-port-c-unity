@@ -466,9 +466,10 @@ fn validate_border_arena(bytes: &[u8]) -> Result<(), FrameError> {{
     if offset != 368 || (offset & 7) != 0 {{ return Err(FrameError::InvalidStride); }}
     if bytes[364..368].iter().any(|byte| *byte != 0) {{ return Err(FrameError::InvalidStride); }}
     let sides = nested_bytes(bytes, offset, count, 4)?;
-    let end = offset.checked_add(count.checked_mul(4).ok_or(FrameError::InvalidCount)?)
+    let end = (offset as usize).checked_add((count as usize).checked_mul(4)
+        .ok_or(FrameError::InvalidCount)?)
         .ok_or(FrameError::InvalidCount)?;
-    if end != bytes.len() {{ return Err(FrameError::InvalidStride); }}
+    if end as usize != bytes.len() {{ return Err(FrameError::InvalidStride); }}
     let mut seen = 0u32;
     for side in sides.chunks_exact(4) {{
         let value = read_u32_le(side, 0)?;
