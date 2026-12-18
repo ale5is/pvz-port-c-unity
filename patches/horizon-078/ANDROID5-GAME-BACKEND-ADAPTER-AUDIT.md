@@ -360,10 +360,12 @@ remain pending. No APK or device gameplay validation has run.
 
 `Loading::finish` remains fail-closed. The adapter is implemented but is not
 yet installed into a live Game because lightning, water/underwater, full entity
-material parity, generic particles, world border, post effects and shader-pack
-stages remain unsupported, and the world-asset transfer still needs its final
-single-owner handoff. The concrete WGPU owner must remain isolated from the
-future Android Game path until those capability migrations are complete.
+material parity, generic particles, post effects and shader-pack stages remain
+unsupported, and the world-asset transfer still needs its final single-owner
+handoff. The Frame v1 field58 world-border pass has since been completed with
+forcefield retention and EGL recovery (see the field58 section below). The
+concrete WGPU owner must remain isolated from the future Android Game path until
+the remaining capability migrations are complete.
 
 ## 2026-12-15 LOD patcher replay correction
 
