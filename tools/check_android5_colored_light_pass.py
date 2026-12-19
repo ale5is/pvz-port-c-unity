@@ -76,8 +76,8 @@ if "field-45 colored lights are consumed independently" not in source_map:
     blockers.append("Migration source map does not document the field-44 weather / field-45 colored-light split")
 for field_id in (44, 45, 46):
     field = next((item for item in wire_schema.get("fields", []) if item.get("id") == field_id), None)
-    if not field or field.get("empty_count_means_none") is not True:
-        blockers.append(f"Frame v1 slice field {field_id} must accept an empty collection")
+    if not field or field.get("optional") is not False or field.get("empty_count_means_none") is not False:
+        blockers.append(f"Frame v1 slice field {field_id} must preserve the required empty-slice contract")
 
 for label, source in (("Frame v1 generator", abi_generator), ("generated Frame v1 ABI", abi)):
     for marker in (

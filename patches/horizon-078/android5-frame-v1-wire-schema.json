@@ -528,7 +528,7 @@
       "rust_type": "&'a [[f32; 4]]",
       "value_type": "SLICE_F32X4",
       "optional": false,
-      "empty_count_means_none": true,
+      "empty_count_means_none": false,
       "value_type_id": 27
     },
     {
@@ -537,7 +537,7 @@
       "rust_type": "&'a [crate::dynamic_light::Colored]",
       "value_type": "SLICE_COLORED_LIGHT_V1",
       "optional": false,
-      "empty_count_means_none": true,
+      "empty_count_means_none": false,
       "value_type_id": 28,
       "max_count": 16
     },
@@ -547,7 +547,7 @@
       "rust_type": "&'a [[u32; 4]]",
       "value_type": "SLICE_U32X4",
       "optional": false,
-      "empty_count_means_none": true,
+      "empty_count_means_none": false,
       "value_type_id": 29
     },
     {

@@ -487,8 +487,9 @@ weather upload happen before `begin_frame` clears the surface. It draws after
 translucent terrain/particles and deferred outlines, before see-through text.
 Frames with weather plus dynamic block lights (field 44) are rejected because
 fragment lightmap sampling cannot reproduce the upstream per-vertex sampled-light
-interpolation. Colored dynamic lights (field 45) are consumed by the terrain,
-entity and entity-shadow shader paths. Clouds now
+interpolation. Colored dynamic lights (field 45) remain a required Frame slice
+(zero count is an empty slice, not `Option::None`) and are consumed by the
+terrain, entity and entity-shadow shader paths. Clouds now
 decode Frame v1 field 47 with its signed i64 tick and i32 range, and use a compact
 CPU mesh that matches `clouds::Mesh` without retaining a second generic Vertex
 buffer. The decoder accepts Horizon's full 0..=128 setting range, while the

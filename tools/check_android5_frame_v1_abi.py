@@ -69,8 +69,8 @@ def main() -> None:
         raise SystemExit("Frame v1 field 45 must define max_count=16")
     for collection_id in (44, 45, 46):
         collection_field = next((field for field in fields if field.get("id") == collection_id), None)
-        if not collection_field or collection_field.get("empty_count_means_none") is not True:
-            raise SystemExit(f"Frame v1 slice field {collection_id} must accept an empty collection")
+        if not collection_field or collection_field.get("optional") is not False or collection_field.get("empty_count_means_none") is not False:
+            raise SystemExit(f"Frame v1 slice field {collection_id} must preserve the required empty-slice contract")
     rust_abi_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     screen_pass_patcher = SCREEN_PASS_PATCHER.read_text(encoding="utf-8")
     native_hud_renderer = CPP_HUD_RENDERER.read_text(encoding="utf-8")
