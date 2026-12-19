@@ -4,6 +4,11 @@
 #[allow(dead_code, clippy::collapsible_match)]
 // Shared vanilla match structure and desktop harnesses.
 mod game;
+#[path = "../../horizon-android/gles2_native.rs"]
+pub(crate) mod gles2_native;
+#[path = "android/gles2_egl.rs"]
+pub(crate) mod gles2_egl;
+pub(crate) use horizon_client::mesher;
 #[path = "android/game_launch.rs"]
 mod game_launch;
 #[path = "android/launcher.rs"]

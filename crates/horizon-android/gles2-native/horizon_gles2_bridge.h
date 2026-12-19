@@ -1,0 +1,122 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include "horizon_terrain_adapter.h"
+#include "gles2_hud_renderer.h"
+#include "horizon_gles2_frame_v1.h"
+
+using PavoHorizonTerrainVertex = pavo::HorizonTerrainVertex;
+using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
+using PavoGles2HudVertex = pavo::Gles2HudVertex;
+using PavoGles2HudRun = pavo::Gles2HudRun;
+using PavoGles2HudPatch = pavo::Gles2HudPatch;
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+typedef struct PavoGles2Handle PavoGles2Handle;
+
+typedef struct PavoGles2FrameFieldViewV1 {
+    std::uint32_t field_id;
+    std::uint32_t value_type;
+    std::uint32_t element_count;
+    std::uint32_t element_stride;
+    std::uint32_t element_type;
+    std::uint32_t payload_bytes;
+    const std::uint8_t* data; // Borrowed from the Frame packet; valid only while it remains alive.
+} PavoGles2FrameFieldViewV1;
+
+
+int pavo_gles2_validate_frame_v1(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    std::uint32_t* error_field_id);
+// Reads all 71 schema fields through one validated, non-aliasing FrameViewV1.
+// Returned data pointers are borrowed and must not outlive the Rust FrameArena.
+int pavo_gles2_frame_v1_read_fields(
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    std::uint32_t expected_window_generation,
+    PavoGles2FrameFieldViewV1* output,
+    std::uint32_t output_capacity,
+    std::uint32_t* error_field_id);
+PavoGles2Handle* pavo_gles2_create();
+void pavo_gles2_destroy(PavoGles2Handle* handle);
+void pavo_gles2_abandon(PavoGles2Handle* handle);
+
+int pavo_gles2_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* sprite_layers_rgba,
+    std::size_t sprite_pixel_bytes,
+    std::size_t sprite_layer_count,
+    int sprite_size,
+    const std::uint8_t* lightmap_rgba,
+    int lightmap_width,
+    int lightmap_height,
+    float uv_steps);
+
+int pavo_gles2_upload_section(
+    PavoGles2Handle* handle,
+    const std::int32_t key[3],
+    const PavoHorizonTerrainVertex* solid,
+    std::size_t solid_count,
+    const PavoHorizonTerrainVertex* translucent,
+    std::size_t translucent_count,
+    const std::uint32_t* solid_first_count_pairs,
+    std::size_t solid_range_count);
+
+int pavo_gles2_upload_lod(
+    PavoGles2Handle* handle,
+    const std::int32_t key[3],
+    const PavoHorizonTerrainVertex* solid,
+    std::size_t solid_count,
+    const PavoHorizonTerrainVertex* translucent,
+    std::size_t translucent_count);
+void pavo_gles2_remove_lod(PavoGles2Handle* handle, const std::int32_t key[3]);
+void pavo_gles2_clear_lods(PavoGles2Handle* handle);
+void pavo_gles2_remove_column(PavoGles2Handle* handle, std::int32_t x, std::int32_t z);
+void pavo_gles2_clear_sections(PavoGles2Handle* handle);
+int pavo_gles2_draw_sections(
+    PavoGles2Handle* handle,
+    const float mvp[16],
+    const double camera_position[3],
+    const float fog_color[4],
+    const float fog_range[4],
+    float max_section_distance, int draw_solid, int draw_translucent);
+int pavo_gles2_draw_entity_batch(
+    PavoGles2Handle* handle,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    const float mvp[16], const float camera_position[3],
+    const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
+    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+int pavo_gles2_update_lightmap(PavoGles2Handle* handle, const std::uint8_t* rgba, std::size_t byte_count);
+int pavo_gles2_update_atlas_layer(
+    PavoGles2Handle* handle,
+    std::uint32_t layer,
+    const std::uint8_t* rgba,
+    std::size_t byte_count);
+int pavo_gles2_hud_initialize(
+    PavoGles2Handle* handle,
+    const std::uint8_t* atlas_rgba, int atlas_width, int atlas_height,
+    const std::uint8_t* glint_rgba, int glint_width, int glint_height,
+    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
+int pavo_gles2_draw_hud(
+    PavoGles2Handle* handle,
+    float gui_width, float gui_height, float scale, float glint_alpha,
+    const float end_portal[12],
+    const PavoGles2HudVertex* vertices, std::size_t vertex_count,
+    const PavoGles2HudRun* runs, std::size_t run_count,
+    const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height);
+void pavo_gles2_hud_release(PavoGles2Handle* handle);
+const char* pavo_gles2_last_error(const PavoGles2Handle* handle);
+
+#if defined(__cplusplus)
+}
+#endif
+
+static_assert(offsetof(PavoGles2FrameFieldViewV1, data) == 24,
+    "Frame v1 field-view pointer offset must match the C ABI");
+static_assert(sizeof(PavoGles2FrameFieldViewV1) == (sizeof(void*) == 4 ? 28u : 32u),
+    "Frame v1 field-view size must match the active pointer width");
