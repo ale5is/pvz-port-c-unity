@@ -6133,10 +6133,10 @@ The canonical pin is recorded in
 - canonical pin manifest field: `upstream_git_tree`;
 - local vendor path: `upstream/horizon-078/`;
 - committed port-snapshot subtree object:
-  `f9c94a41b552b749f262bb90ff13b34cd0490f26`;
+  `3dd49b4ef44f3dbc48312a951cc73be92398ed3e`;
 - canonical pin manifest field: `vendored_git_tree`;
-- tracked file count: 4,571;
-- snapshot delta against the pinned upstream commit: 40 port-only files and 56 modified upstream files;
+- tracked file count: 4,579;
+- snapshot delta against the pinned upstream commit: 50 port-only files and 67 modified upstream files;
 - vendor mode: ordinary tracked working snapshot with port overlays, not a Git submodule.
 
 The `.gitmodules` file contains only `sources/jade-horizon`. A command such as
