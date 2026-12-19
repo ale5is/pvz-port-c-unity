@@ -172,7 +172,7 @@ ordered(HUD_PATCHER, (
     "frame_hud.patches.clear();",
 ), "HUD initialization, patch upload and patch ownership transfer")
 ordered(BUILD, (
-    "self.renderer.ensure_hud_initialized(hud)?;",
+    "self.renderer.ensure_hud_initialized(&frame_hud)?;",
     "&frame_entities, &[], &mut self.entity_scratch, &[11, 12]",
     "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
     "self.renderer.prepare_weather(&self.weather_scratch)?;",

@@ -38,7 +38,7 @@ Next work should audit each remaining Frame v1 field against its producer, decod
 ## Validation boundary
 
 - Verified locally in this slice: audit closure against a separate clean pinned-upstream worktree; full diagnostic patcher chain and fixture checks; generated Runtime weather/screen integration; Game/backend/trait-object, LOD, Launcher, API22 input, OpenSL, sprite-policy and display-backend checks; Python syntax; and `git diff --check`.
-- The first GitHub run stopped before host compilation because the audit gate treated the port-overlay snapshot as pristine upstream and ran a weather check before the final Runtime patchers. Both ordering/provenance issues are corrected locally; the rerun is pending push.
+- The first GitHub run stopped at audit provenance/weather-check ordering. The next run passed audit, Frame schema, WGSL and ABI checks, then exposed stale pre-Frame-v1 HUD anchors in the outline and crumbling checks in the host/Android jobs. Those checks now target `&frame_hud`; the complete local host/static preflight passes. The next GitHub rerun is pending push.
 - Pending GitHub CI: Rust host compilation/tests, C++ GLES2 renderer syntax compilation, GLSL ES 1.00 validation, and ARMv7/API-22 native-library build.
 - Not claimed: ARMv7/API-22 native-library build, APK packaging, Android 5.1 installation, Mali-450 runtime behavior, or 60 FPS.
 - Follow `ANDROID5_CONTINUATION_RULES.md` and `upstream/horizon-078/AGENTS.md` before further changes.

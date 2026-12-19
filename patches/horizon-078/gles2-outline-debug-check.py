@@ -287,7 +287,7 @@ ordered(native_build, [
     "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "&frame_debug_crosshair, &crosshair_mvp",
-    "self.draw_hud(generation, hud, framebuffer_size)?;",
+    "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
 ], "Runtime pass order")
 ordered(native_build, [
     "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",

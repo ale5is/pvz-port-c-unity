@@ -191,7 +191,7 @@ for label, candidate, markers in [
         "frame_glint_alpha",
         "frame_glint_ticks",
         "frame.glint_armor_rgba",
-        "self.renderer.ensure_hud_initialized(hud)?;",
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
     )),
     ("Rust Game backend frame fade ABI", game_backend_patch, (
         "frame_section_distance, chunk_fade_ms, true, false",
