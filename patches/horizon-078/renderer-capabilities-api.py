@@ -141,7 +141,7 @@ inherent_helpers = """    /// Queue a screenshot without exposing the WGPU reque
         true
     }
 
-    pub fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+    pub fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> {
         self.screenshot_result.take()
     }
 
@@ -159,21 +159,51 @@ inherent_helpers = """    /// Queue a screenshot without exposing the WGPU reque
     pub fn restore_after_renderer_handoff(&mut self) { self.suspended = false; }
 
 """
-if "pub fn request_screenshot(&mut self, request: ScreenshotRequest)" not in g:
-    marker = "    /// Backend-neutral adapter identity and coarse capabilities for diagnostics."
-    if g.count(marker) == 1:
-        g = g.replace(marker, inherent_helpers + marker, 1)
+helper_names = (
+    "request_screenshot", "take_screenshot_result", "take_latest_gpu_time",
+    "take_gpu_times", "lod_distance_capped", "adapter_name", "backend_name",
+    "is_gl_backend", "is_vulkan_backend", "is_suspended", "wait_idle",
+    "restore_after_renderer_handoff",
+)
+helper_presence = {
+    name: bool(re.search(r"\bpub(?:\s*\([^)]*\))?\s+fn\s+" + re.escape(name) + r"\s*\(", g))
+    for name in helper_names
+}
+if not all(helper_presence.values()):
+    if any(helper_presence.values()):
+        missing_helpers = []
+        for name, found in helper_presence.items():
+            if found:
+                continue
+            method_start = re.search(r"(?m)^    pub fn " + re.escape(name) + r"\s*\(", inherent_helpers)
+            if not method_start:
+                raise SystemExit("Could not isolate missing Renderer helper: " + name)
+            next_method = re.search(r"(?m)^    pub fn \w+\s*\(", inherent_helpers[method_start.end():])
+            method_end = method_start.end() + next_method.start() if next_method else len(inherent_helpers)
+            missing_helpers.append(inherent_helpers[method_start.start():method_end].rstrip())
+
+        anchor_name = next(name for name, found in helper_presence.items() if found)
+        anchor = re.search(r"(?m)^    pub fn " + re.escape(anchor_name) + r"\s*\(", g)
+        impl_start = g.rfind("impl Renderer {", 0, anchor.start()) if anchor else -1
+        impl_end = g.find("\n}", impl_start) if impl_start >= 0 else -1
+        if impl_start < 0 or impl_end < 0:
+            raise SystemExit("Could not isolate existing Renderer impl for missing capability helpers")
+        g = g[:impl_end] + "\n" + "\n\n".join(missing_helpers) + g[impl_end:]
     else:
-        # The focused patcher fixture intentionally omits the production doc
-        # comment. Insert into the inherent impl that owns adapter_name rather
-        # than depending on unrelated formatting or a particular comment.
-        adapter_marker = "    pub fn adapter_name(&self) -> &str"
-        adapter_at = g.find(adapter_marker)
-        impl_start = g.rfind("impl Renderer {", 0, adapter_at)
-        impl_end = g.find("\n}", impl_start)
-        if adapter_at < 0 or impl_start < 0 or impl_end < 0:
-            raise SystemExit("Could not isolate Renderer inherent capability insertion point")
-        g = g[:adapter_at] + inherent_helpers + g[adapter_at:]
+        marker = "    /// Backend-neutral adapter identity and coarse capabilities for diagnostics."
+        if g.count(marker) == 1:
+            g = g.replace(marker, inherent_helpers + marker, 1)
+        else:
+            # The focused patcher fixture intentionally omits the production doc
+            # comment. Insert into the inherent impl that owns adapter_name rather
+            # than depending on unrelated formatting or a particular comment.
+            adapter_marker = "    pub fn adapter_name(&self) -> &str"
+            adapter_at = g.find(adapter_marker)
+            impl_start = g.rfind("impl Renderer {", 0, adapter_at)
+            impl_end = g.find("\n}", impl_start)
+            if adapter_at < 0 or impl_start < 0 or impl_end < 0:
+                raise SystemExit("Could not isolate Renderer inherent capability insertion point")
+            g = g[:adapter_at] + inherent_helpers + g[adapter_at:]
 
 duplicate_trait_helpers = """    fn adapter_name(&self) -> &str { &self.info.name }
 
