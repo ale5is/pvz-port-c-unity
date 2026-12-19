@@ -17,8 +17,6 @@
     }
   ],
   "diagnostic_workflow_order": [
-    "gles2-weather-pass-check.py",
-    "test_gles2_weather_pass.py",
     "renderer-frame-contract.py",
     "renderer-frame-v1-abi.py",
     "gles2-hud-adapter.py",
@@ -51,6 +49,9 @@
     "gles2-frame-v1-hud-check.py",
     "renderer-game-object.py",
     "renderer-game-screen-size.py",
+    "gles2-screen-pass.py",
+    "gles2-weather-pass-check.py",
+    "test_gles2_weather_pass.py",
     "game-stream-upload-drain.py",
     "gles2-sky-background.py",
     "gles2-sky-background-check.py",
@@ -60,6 +61,7 @@
     "test_gles2_stars.py",
     "gles2-lightning-pass-check.py",
     "renderer-gles2-game-backend.py",
+    "renderer-game-trait-object.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -105,8 +107,14 @@
     {
       "file": "gles2-weather-pass-check.py",
       "status": "active-diagnostic-workflow",
-      "depends_on": [],
-      "reason": "Preflights Frame v1 fields 42/43 decode→FFI→C++ wiring, shared entity-atlas identity for both weather and entity batches, nearest Atlas sampling, exact rain/snow UV/time/light/fog math, alpha/depth state, pre-clear preparation, native build source inclusion, ordering and context lifecycle. Also checks cloud CPU mesh retention, generation-scoped VBO re-upload, and draw readiness after EGL context loss against pinned upstream sources before the patcher chain runs."
+      "depends_on": [
+        "gles2-native-build.py",
+        "renderer-loading-gles2.py",
+        "gles2-frame-v1-hud-check.py",
+        "renderer-game-object.py",
+        "renderer-game-screen-size.py"
+      ],
+      "reason": "Validates the Frame v1 weather decoder/FFI/C++ pass after the final generated Runtime, HUD atlas preparation, Game lifecycle and screen-size patches are installed; checks shared HudAtlas identity, sampling, rain/snow math, GL state, ordering and context recovery."
     },
     {
       "file": "test_gles2_weather_pass.py",
@@ -114,7 +122,7 @@
       "depends_on": [
         "gles2-weather-pass-check.py"
       ],
-      "reason": "Runs source-contract regression fixtures for weather wiring, resource identity, shader semantics, bounds, pass order, release/abandon behavior, and cloud upload → context loss → same-key re-upload → draw readiness; it is not an NDK build or device test."
+      "reason": "Runs source-contract regression fixtures for weather wiring, shared atlas identity, shader semantics, bounds, final pass order, release/abandon behavior and cloud upload/context-loss recovery after the Runtime patcher chain."
     },
     {
       "file": "gles2-lightning-pass-check.py",
@@ -222,7 +230,7 @@
       "depends_on": [
         "android-opensl-audio.py"
       ],
-      "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, and fail-closed resource-pack reload before staging."
+      "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, and fail-closed resource-pack reload before staging. Accepts both pristine and tools/android5_patch.py API22 feature-selection anchors, adding android5-low-memory only to armeabi-v7a while preserving the audio-only legacy selection for x86."
     },
     {
       "file": "renderer-display-backend.py",
@@ -360,9 +368,10 @@
       "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-native-game-backend.py",
-        "renderer-loading-gles2.py"
+        "renderer-loading-gles2.py",
+        "renderer-hud-boundary.py"
       ],
-      "reason": "Installs the object-safe backend contract and WGPU adapter, migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
+      "reason": "Installs the object-safe backend contract and WGPU adapter, accepting both the HUD-boundary and Loading intermediate adapter states. Migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
     },
     {
       "file": "renderer-game-screen-size.py",
@@ -554,7 +563,7 @@
         "game-stream-upload-drain.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Extends the installed GLES2 GameRendererBackend queue path with upstream WGPU cutout-column visibility and section retirement: queue admission precedes staging, Runtime commits after bounded uploads, retains covered sections, fades released sections for 600 ms and restores state after EGL context recovery. Sprite-layer metadata remains part of the retained LOD allocation."
+      "reason": "Extends the installed GLES2 GameRendererBackend queue path with upstream WGPU cutout-column visibility and section retirement: queue admission precedes staging, Runtime commits after bounded uploads, retains covered sections, fades released sections for 600 ms and restores state after EGL context recovery. The Rust FFI descriptor and wrapper are accepted when the Frame-input chain has already installed the ordered world_min_y/visible_keys ABI, including the null-pointer path for an empty visible-key slice; the patcher then adds the native cutout/retirement operations."
     },
     {
       "file": "renderer-gles2-game-backend.py",
@@ -568,6 +577,29 @@
         "gles2-stars.py"
       ],
       "reason": "Installs the event-thread GLES2 implementation of GameRendererBackend over NativeGameRenderBackend, forwarding borrowed Frame/HUD/live settings, lifecycle and native terrain/LOD operations. Cloud input/settings remain compatible with Horizon's 0..=128 range, but GLES2 geometry generation clamps the effective visual range to 64 chunks; this is not the full 128-chunk visual range and trades distant cloud coverage for the 1 GiB Mali-450 memory budget. The compact CPU mesh is bounded to 30,000 cells and 720,216 vertices, with a combined VBO plus ushort index-buffer budget of 12 MiB, and uses GLES2-safe multi-draw batches. Runtime retains the CPU mesh across EGL context loss and tracks VBO residency by context generation, so an unchanged key still uploads into the recreated context before draw. CloudVboResidency and its regression tests are emitted into horizon-client-render/src/clouds.rs, exercising the real Gles2Mesh/Input from host library tests rather than the Android-gated EGL binary. It stages PackResources block atlas assets and updates only active changed SpriteAnimation layers with Horizon's integer interpolation, committing state after successful GL uploads. Recognized earlier generated adapter files are upgraded; unknown files are never overwritten."
+    },
+    {
+      "file": "gles2-screen-pass.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-frame-v1-abi.py",
+        "gles2-hud-adapter.py",
+        "gles2-native-build.py",
+        "renderer-loading-gles2.py",
+        "gles2-frame-v1-hud-check.py",
+        "renderer-game-object.py",
+        "renderer-game-screen-size.py"
+      ],
+      "reason": "Consumes Frame v1 field 56 as bounded 200-byte screen quads, decodes the validated wire records, and draws a clip-space GLES2 alpha/vignette pass from the shared HudAtlas between hand and crosshair; preserves GL/texture state and uses a separate 50 KiB VBO."
+    },
+    {
+      "file": "renderer-game-trait-object.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-object.py",
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; the Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
     }
   ],
   "module_sources": [
@@ -692,6 +724,16 @@
       "file": "check_android5_section_lod_memory.py",
       "runs_after": "game-stream-upload-drain.py",
       "purpose": "Checks shared 32 MiB resident/48 MiB replacement GPU and CPU caps, LOD largest-pending staging reservation and queued+in-flight lifecycle, 512-key live Game upload queue, retry behavior and producer-batch caveat."
+    },
+    {
+      "file": "test_android5_screen_pass_patcher.py",
+      "runs_after": "gles2-screen-pass.py",
+      "purpose": "Exercises the Frame v1 field-56 patcher against generated-source fixtures, verifies shader-string extraction, idempotence and fail-fast behavior."
+    },
+    {
+      "file": "check_android5_screen_pass.py",
+      "runs_after": "gles2-screen-pass.py",
+      "purpose": "Checks Rust/C++ 200-byte ABI layout, 256-quad bounds, shared HudAtlas/VBO ownership, pass ordering, GL state restoration, fragment precision fallback and GLSL ES 1.00 shader compilation."
     }
   ]
 }

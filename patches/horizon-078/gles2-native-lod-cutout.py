@@ -135,29 +135,66 @@ def replace_once(name, old, new, label):
         raise SystemExit(f"Could not locate {label} anchor in {name}")
 
 
+def rust_section_visibility_ffi_ready(source):
+    start = source.find("fn pavo_gles2_draw_sections(")
+    end = source.find(") -> i32;", start)
+    if start < 0 or end < 0:
+        return False
+    signature = source[start:end]
+    markers = (
+        "handle: *mut c_void", "mvp: *const f32", "camera: *const f64",
+        "fog_color: *const f32", "fog_range: *const f32", "max_section_distance: f32",
+        "chunk_fade_ms: u64", "world_min_y: i32",
+        "visible_keys: *const [i32; 3]", "visible_key_count: usize",
+        "apply_visibility: i32", "draw_solid: i32", "draw_translucent: i32",
+    )
+    positions = [signature.find(marker) for marker in markers]
+    return all(position >= 0 for position in positions) and positions == sorted(positions)
+
+
+def rust_section_visibility_wrapper_ready(source):
+    start = source.find("pub(crate) fn draw_sections(")
+    if start < 0:
+        return False
+    end = source.find("\n    pub(crate) fn ", start + 1)
+    wrapper = source[start:end] if end > start else source[start:]
+    markers = (
+        "&mut self, mvp: &[f32; 16], camera: &[f64; 3]",
+        "fog_color: &[f32; 4]", "fog_range: &[f32; 4]",
+        "max_section_distance: f32", "chunk_fade_ms: u64",
+        "world_min_y: i32", "visible_keys: &[[i32; 3]]", "apply_visibility: bool",
+        "let visible_keys_ptr = if visible_keys.is_empty()", "world_min_y,",
+        "visible_keys_ptr, visible_keys.len()", "i32::from(apply_visibility)",
+    )
+    positions = [wrapper.find(marker) for marker in markers]
+    return all(position >= 0 for position in positions) and positions == sorted(positions)
+
+
 # The Rust FFI must mirror the C++ draw signature exactly. Frame visibility is
 # precomputed on the EGL owner thread and passed as a sorted borrowed slice.
-replace_once(
-    "native_rs",
-    """    fn pavo_gles2_draw_sections(
+if not rust_section_visibility_ffi_ready(sources["native_rs"]):
+    replace_once(
+        "native_rs",
+        """    fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
         chunk_fade_ms: u64,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;""",
-    """    fn pavo_gles2_draw_sections(
+        """    fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
         chunk_fade_ms: u64, world_min_y: i32,
         visible_keys: *const [i32; 3], visible_key_count: usize, apply_visibility: i32,
         draw_solid: i32, draw_translucent: i32,
     ) -> i32;""",
-    "native Rust FFI section-visibility descriptor",
-)
+        "native Rust FFI section-visibility descriptor",
+    )
 
-replace_once(
-    "native_rs",
-    """    pub(crate) fn draw_sections(
+if not rust_section_visibility_wrapper_ready(sources["native_rs"]):
+    replace_once(
+        "native_rs",
+        """    pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
         chunk_fade_ms: u64,
@@ -172,7 +209,7 @@ replace_once(
                 i32::from(draw_translucent),
             )
         };""",
-    """    pub(crate) fn draw_sections(
+        """    pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,
         chunk_fade_ms: u64, world_min_y: i32,
@@ -189,8 +226,8 @@ replace_once(
                 i32::from(draw_translucent),
             )
         };""",
-    "native Rust FFI cave-visibility handoff",
-)
+        "native Rust FFI cave-visibility handoff",
+    )
 
 # Native renderer state: active cutout columns hide full-detail sections. A
 # retained section is dither-faded only after its column leaves the cutout.

@@ -15,9 +15,9 @@
 - Terrain section upload, bounded LOD queues, cutout-column visibility, cave-occlusion handoff, retirement fades, and CPU recovery staging.
 - Native sky background, celestial bodies/stars, weather, world border, and line/debug renderer integration.
 - Shared HUD atlas patch upload, animated sprite blending, retry-safe animation state, and native HUD buffer limits.
-- Backend-neutral Game service calls, object-safe `GameRendererBackend` ownership, WGPU fallback, and event-thread GLES2 Game adapter.
+- Backend-neutral Game service calls, object-safe `GameRendererBackend` contract, WGPU fallback, and staged event-thread GLES2 Game adapter; the native handoff is still guarded.
 - Native GLES2 launcher pages and single-owner Launcher → Loading EGL Runtime transfer, including rollback on failed startup.
-- Static integration and patcher tests listed in the diagnostic workflow pass.
+- The clean pinned-source local preflight applies the Android5 bootstrap plus the complete diagnostic source-patcher chain, including Frame v1 field 56, Game backend/trait-object, LOD cutout, Launcher handoff, API22 input, OpenSL audio, sprite policy and display backend. Weather/screen negative fixtures and the associated integration checks pass.
 
 ## Still incomplete — do not remove the startup guard
 
@@ -37,7 +37,8 @@ Next work should audit each remaining Frame v1 field against its producer, decod
 
 ## Validation boundary
 
-- Verified locally in this slice: screen-pass patcher idempotence, generated Runtime/decoder integration checks, Python syntax, and `git diff --check`.
-- Pending GitHub CI: Rust host compilation/tests and C++ GLES2 renderer syntax compilation for the new pass.
+- Verified locally in this slice: audit closure against a separate clean pinned-upstream worktree; full diagnostic patcher chain and fixture checks; generated Runtime weather/screen integration; Game/backend/trait-object, LOD, Launcher, API22 input, OpenSL, sprite-policy and display-backend checks; Python syntax; and `git diff --check`.
+- The first GitHub run stopped before host compilation because the audit gate treated the port-overlay snapshot as pristine upstream and ran a weather check before the final Runtime patchers. Both ordering/provenance issues are corrected locally; the rerun is pending push.
+- Pending GitHub CI: Rust host compilation/tests, C++ GLES2 renderer syntax compilation, GLSL ES 1.00 validation, and ARMv7/API-22 native-library build.
 - Not claimed: ARMv7/API-22 native-library build, APK packaging, Android 5.1 installation, Mali-450 runtime behavior, or 60 FPS.
 - Follow `ANDROID5_CONTINUATION_RULES.md` and `upstream/horizon-078/AGENTS.md` before further changes.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve the pinned Horizon source whether cloned by CI or vendored in-repo."""
+"""Verify the pinned upstream clone and the tracked port-overlay source snapshot."""
 from __future__ import annotations
 
 import json
@@ -42,7 +42,7 @@ def load_vendor_pin() -> dict:
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"invalid upstream vendor pin manifest: {exc}") from exc
     required = (
-        "repository", "commit", "vendored_path", "vendored_mode",
+        "repository", "commit", "upstream_git_tree", "vendored_path", "vendored_mode",
         "vendored_git_tree", "vendored_file_count",
     )
     missing = [key for key in required if key not in data]
@@ -52,12 +52,13 @@ def load_vendor_pin() -> dict:
 
 
 def verify_upstream_source(source_root: Path, expected_commit: str) -> str:
-    """Verify an exact upstream clone or the clean committed vendor subtree.
+    """Verify an exact upstream clone or the committed port-overlay snapshot.
 
-    A vendored source directory is not itself a Git checkout. In that case the
-    containing repository's tree object and clean status are the reproducible
-    identity; `git -C upstream/... HEAD` would incorrectly return the parent
-    repository's HEAD and must never be treated as the upstream commit.
+    A vendored source directory is not itself a Git checkout. It is a tracked
+    port working snapshot with local additions/edits, so verify its subtree
+    object and file count separately. The clean upstream clone is the authority
+    for the exact upstream commit and root tree. `git -C upstream/... HEAD`
+    would incorrectly return the parent repository's HEAD.
     """
     pin = load_vendor_pin()
     if expected_commit != pin["commit"]:
@@ -88,7 +89,7 @@ def verify_upstream_source(source_root: Path, expected_commit: str) -> str:
                 f"vendored Horizon file count {len(tracked)} != "
                 f"pinned {pin['vendored_file_count']}"
             )
-        return f"vendored tree {tree} ({len(tracked)} tracked files), source commit {expected_commit}"
+        return f"vendored port snapshot {tree} ({len(tracked)} tracked files); upstream pin {expected_commit}"
 
     try:
         actual = _git(["-C", str(source), "rev-parse", "HEAD"])
@@ -96,10 +97,15 @@ def verify_upstream_source(source_root: Path, expected_commit: str) -> str:
         raise RuntimeError(f"cannot resolve upstream clone HEAD at {source}: {exc}") from exc
     if actual != expected_commit:
         raise RuntimeError(f"upstream clone HEAD {actual} != pinned {expected_commit}")
+    tree = _git(["-C", str(source), "rev-parse", "HEAD^{tree}"])
+    if tree != pin["upstream_git_tree"]:
+        raise RuntimeError(
+            f"upstream clone tree {tree} != pinned upstream tree {pin['upstream_git_tree']}"
+        )
     dirty = _git(["-C", str(source), "status", "--porcelain", "--untracked-files=all"])
     if dirty:
         raise RuntimeError(
             f"upstream clone at {source} has local modifications/untracked files; "
             "refusing to validate a source tree different from the pinned commit"
         )
-    return f"Git checkout {actual} at {source}"
+    return f"clean upstream checkout {actual} (tree {tree}) at {source}"

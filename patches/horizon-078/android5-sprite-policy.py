@@ -31,6 +31,25 @@ def replace_many(path: Path, old: str, new: str, expected: int, label: str) -> N
         )
 
 
+def replace_android_build_features(path: Path) -> None:
+    source = path.read_text(encoding="utf-8")
+    upstream = "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n"
+    api22 = "    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
+    migrated = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
+    old_count = source.count(upstream) + source.count(api22)
+    new_count = source.count(migrated)
+    if new_count == 1 and old_count == 0:
+        return
+    if old_count == 1 and new_count == 0:
+        source = source.replace(upstream if upstream in source else api22, migrated, 1)
+        path.write_text(source, encoding="utf-8")
+        return
+    raise SystemExit(
+        "Enable policy feature only for the patched API22 ARMv7 ABI build: "
+        f"expected one pristine, API22-migrated or final anchor, found old={old_count}, new={new_count}"
+    )
+
+
 render = ROOT / "crates/horizon-client-render/src/sprites.rs"
 animate = ROOT / "crates/horizon-client-render/src/gfx/animate.rs"
 replace_once(
@@ -1526,13 +1545,6 @@ android5-low-memory = ["horizon-client/android5-low-memory"]
 )
 
 build = ROOT / "tools/android_build.py"
-replace_once(
-    build,
-    """    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])
-""",
-    """    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])
-""",
-    "Enable policy feature only for the patched API22 ARMv7 ABI build",
-)
+replace_android_build_features(build)
 
 print("Applied Android5 ARMv7 sprite policy, checked PNG/frame preflight, cache/LabPBR disablement and pre-staging reload rejection.")

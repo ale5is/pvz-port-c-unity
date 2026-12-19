@@ -211,7 +211,7 @@ if updated != original_source:
     ) as temporary:
         temporary.write(updated)
         temporary_path = Path(temporary.name)
-        os.replace(temporary_path, game_path)
+    os.replace(temporary_path, game_path)
 
 for path, contents in ((backend_template_path, backend_template), (backend_path, backend_source)):
     if path.read_text(encoding="utf-8") != contents:

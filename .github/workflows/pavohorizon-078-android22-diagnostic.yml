@@ -72,7 +72,7 @@ jobs:
       - name: Install host audio build headers for Rust contract tests
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
       - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
-        run: python3 tools/check_android5_audit_closure.py
+        run: python3 tools/check_android5_audit_closure.py --upstream-root /tmp/pavo-horizon-upstream
       - name: Verify exact pinned upstream Frame field names and Rust types
         run: python3 tools/check_android5_frame_source_schema.py --upstream-root /tmp/pavo-horizon-upstream
       - name: Verify all 24 pinned runtime WGSL entry points and bindings
@@ -160,10 +160,6 @@ jobs:
             tools/test_android5_display_backend_patcher.py \
             tools/test_android5_input_api22_patcher.py \
             tools/test_android5_opensl_audio_patcher.py
-      - name: Check and test the vanilla GLES2 rain/snow pass contract
-        run: |
-          python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root upstream/horizon-078
-          python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root upstream/horizon-078
       - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
         run: |
           python3 tools/check_android5_crumbling_pass.py
@@ -267,8 +263,6 @@ jobs:
           python3 tools/test_android5_gles2_cloud_mesh.py
           python3 tools/test_android5_gles2_atlas_memory.py
           python3 tools/check_android5_gles2_atlas_memory.py
-          python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
-          python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-outline-debug-check.py
           python3 patches/horizon-078/test_gles2_outline_debug.py
           python3 tools/check_gles2_reversed_z.py
@@ -394,13 +388,13 @@ jobs:
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-screen-size.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-screen-pass.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_screen_pass_patcher.py
           python3 tools/check_android5_screen_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_screen_size.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_screen_size_patcher.py upstream/horizon-078
           python3 tools/test_android5_loading_gles2_patcher.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
 
       - name: Extract and test backend-neutral Game section upload scheduling
@@ -471,6 +465,7 @@ jobs:
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_trait_object_patcher.py
 
       - name: Migrate native GLES2 LOD cutout and section retirement

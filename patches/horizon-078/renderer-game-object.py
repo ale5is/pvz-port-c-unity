@@ -267,8 +267,27 @@ impl_replacement_with_upload_wait = impl_replacement[:-1] + """
         self.last_wait
     }
 }"""
+loading_adapter = """impl GameRendererBackend for Renderer {
+    fn configure_hud(&mut self, atlas: &HudAtlas) {
+        self.hud.sprite_animations = atlas
+            .sprite_animations
+            .iter()
+            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
+            .collect();
+        self.hud.set_text_shader(&self.device, atlas.text_shader.as_deref());
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
+    }
+}"""
 if impl_anchor in source:
     source = once(source, impl_anchor, impl_replacement, "WGPU GameRendererBackend adapter")
+elif loading_adapter in source:
+    source = once(source, loading_adapter, impl_replacement, "WGPU GameRendererBackend loading adapter")
 elif "for (pos, state) in Renderer::block_entities(self)" in source:
     # The full adapter already includes the allocation-free resident visitor.
     pass
@@ -762,6 +781,7 @@ build_hud_old = """    renderer.hud.sprite_animations = atlas
         .hud
         .set_text_shader(&renderer.device, atlas.text_shader.as_deref());"""
 build_hud_new = "\n    GameRendererBackend::configure_hud(&mut renderer, atlas);"
+build_hud_legacy_new = "\n    renderer.configure_hud(atlas);\n"
 loading_hud_old = """    if let Some(atlas) = atlas {
         renderer.hud.sprite_animations = atlas
             .sprite_animations
@@ -770,6 +790,7 @@ loading_hud_old = """    if let Some(atlas) = atlas {
             .collect();
     }"""
 loading_hud_new = "    if let Some(atlas) = atlas {\n        GameRendererBackend::configure_hud(&mut renderer, atlas);\n    }"
+loading_hud_legacy_new = "    if let Some(atlas) = atlas {\n        renderer.configure_hud(atlas);\n    }"
 finish_hud_old = """            renderer.hud.sprite_animations = gui
                 .atlas
                 .sprite_animations
@@ -780,13 +801,14 @@ finish_hud_old = """            renderer.hud.sprite_animations = gui
                 .hud
                 .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());"""
 finish_hud_new = "            GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);"
-for old, new, label, expected in (
-    (build_hud_old, build_hud_new, "build_renderer HUD backend configuration", 1),
-    (loading_hud_old, loading_hud_new, "loading_renderer HUD backend configuration", 1),
+finish_hud_legacy_new = "\n            renderer.configure_hud(&gui.atlas);\n"
+for old, new, label, expected, legacy_new in (
+    (build_hud_old, build_hud_new, "build_renderer HUD backend configuration", 1, build_hud_legacy_new),
+    (loading_hud_old, loading_hud_new, "loading_renderer HUD backend configuration", 1, loading_hud_legacy_new),
     (finish_hud_old, finish_hud_new, "Loading::finish HUD backend configuration",
-     3 if "renderer: Option<Box<dyn GameRendererBackend>>" in source else 2),
+     3 if "renderer: Option<Box<dyn GameRendererBackend>>" in source else 2, finish_hud_legacy_new),
 ):
-    source = migrate_options(source, old, new, label, expected=expected)
+    source = migrate_options(source, old, new, label, expected=expected, legacy_new=legacy_new)
 
 # Game's loading overlays need only physical framebuffer dimensions. Do not
 # expose the concrete WGPU SurfaceConfiguration through the Game owner.

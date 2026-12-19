@@ -5,9 +5,10 @@
   "repository": "https://github.com/starling-client/starling",
   "historical_vendor_repository": "https://github.com/horizon-rust/horizon",
   "commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "upstream_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
   "vendored_path": "upstream/horizon-078",
-  "vendored_mode": "ordinary-tracked-tree-not-submodule",
-  "vendored_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
-  "vendored_file_count": 4529,
-  "provenance_note": "The diagnostic workflow checks out starling-client/starling at the pinned commit. The earlier vendor import records horizon-rust/horizon as its source URL; the prior audit records both URLs resolving to the same commit object. The repository currently stores the source as a normal tracked tree, not a gitlink."
+  "vendored_mode": "ordinary-tracked-working-snapshot-with-port-overlays-not-submodule",
+  "vendored_git_tree": "3273a2cbc2c8a454f94935c55da28408c772366f",
+  "vendored_file_count": 4569,
+  "provenance_note": "The diagnostic workflow verifies a clean starling-client/starling checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 40 port-only files and 48 modified upstream files. Its own subtree hash and tracked file count are recorded separately."
 }

@@ -39,6 +39,7 @@ UPSTREAM_FILES = (
     "crates/horizon-client-render/src/hud.rs",
     "crates/horizon-client-render/src/weather.rs",
     "crates/horizon-client/src/game.rs",
+    "crates/horizon-client/src/android/gles2_egl.rs",
 )
 
 
@@ -73,6 +74,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     repo = {path: _read(repo_root, path, errors) for path in REPO_FILES}
     upstream = {path: _read(upstream_root, path, errors) for path in UPSTREAM_FILES}
     gfx = upstream["crates/horizon-client-render/src/gfx.rs"]
+    runtime = upstream["crates/horizon-client/src/android/gles2_egl.rs"]
 
     schema_path = repo_root / "patches/horizon-078/android5-frame-v1-wire-schema.json"
     try:
@@ -163,6 +165,15 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "!native_fog_range.iter().all(|value| value.is_finite())",
         "GLES2 frame MVP or fog uniforms are non-finite",
     ), "pre-clear Runtime MVP/fog validation")
+    runtime_render_start = runtime.find("fn render_terrain_and_hud(")
+    runtime_render_end = runtime.find("fn update_lightmap_from_frame(", runtime_render_start)
+    runtime_render_body = runtime[runtime_render_start:runtime_render_end] if runtime_render_start >= 0 and runtime_render_end > runtime_render_start else ""
+    _tokens(errors, runtime_render_body, (
+        "if !native_mvp.iter().all(|value| value.is_finite())",
+        "!native_fog_color.iter().all(|value| value.is_finite())",
+        "!native_fog_range.iter().all(|value| value.is_finite())",
+        "GLES2 frame MVP or fog uniforms are non-finite",
+    ), "generated Runtime pre-clear MVP/fog validation")
     _need(errors, render_method >= 0 and "frame.weather" not in rust[render_method:],
           "Runtime reads Frame.weather directly instead of consuming fields 42/43")
     unsupported_start = rust.find("let unsupported =")
@@ -170,15 +181,15 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     unsupported = rust[unsupported_start:unsupported_end] if unsupported_start >= 0 and unsupported_end > unsupported_start else ""
     _need(errors, "frame.weather" not in unsupported and "weather" not in unsupported,
           "vanilla weather is still rejected by the pre-clear unsupported-feature gate")
-    render_start = rust.find("fn render_terrain_and_hud(")
-    preclear_start = rust.find("self.renderer.ensure_hud_initialized(hud)?", render_start)
-    preclear_end = rust.find("let framebuffer_size = self.begin_frame", preclear_start)
-    preclear = rust[preclear_start:preclear_end + len("let framebuffer_size = self.begin_frame")] if preclear_start >= 0 and preclear_end > preclear_start else ""
-    _ordered(errors, preclear, ("ensure_hud_initialized(hud)", "prepare_weather(&self.weather_scratch)",
+    render_start = runtime.find("fn render_terrain_and_hud(")
+    preclear_start = runtime.find("self.renderer.ensure_hud_initialized(", render_start)
+    preclear_end = runtime.find("let framebuffer_size = self.begin_frame", preclear_start)
+    preclear = runtime[preclear_start:preclear_end + len("let framebuffer_size = self.begin_frame")] if preclear_start >= 0 and preclear_end > preclear_start else ""
+    _ordered(errors, preclear, ("ensure_hud_initialized(", "prepare_weather(&self.weather_scratch)",
                                 "update_lightmap_from_frame(generation, &frame_sky", "let framebuffer_size = self.begin_frame"),
              "weather atlas/VBO/lightmap preparation before framebuffer clear")
-    uniform_validation = rust.find("GLES2 frame MVP or fog uniforms are non-finite", render_start)
-    hud_initialization = rust.find("ensure_hud_initialized(hud)", render_start)
+    uniform_validation = runtime.find("GLES2 frame MVP or fog uniforms are non-finite", render_start)
+    hud_initialization = runtime.find("ensure_hud_initialized(", render_start)
     _need(errors, uniform_validation >= 0 and hud_initialization > uniform_validation,
           "MVP/fog finite checks must run before GL initialization and framebuffer clear")
     draw_start = rust.find("// Translucent-layer particles are intentionally late")
@@ -220,9 +231,9 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "assert!(!residency.is_ready(11));",
         "draw_if_ready(11, || {",
     ), "host-testable clouds module VBO generation residency and real-mesh regression")
-    recovery_start = rust.find("fn ensure_context_current(&mut self)")
-    recovery_end = rust.find("pub(crate) fn initialize(", recovery_start)
-    recovery = rust[recovery_start:recovery_end] if recovery_start >= 0 and recovery_end > recovery_start else ""
+    recovery_start = runtime.find("fn ensure_context_current(&mut self)")
+    recovery_end = runtime.find("pub(crate) fn initialize(", recovery_start)
+    recovery = runtime[recovery_start:recovery_end] if recovery_start >= 0 and recovery_end > recovery_start else ""
     _tokens(errors, recovery, (
         "self.cloud_vbo.abandon_context();", "self.renderer.abandon();",
     ), "cloud VBO context-loss invalidation")
@@ -230,34 +241,34 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
           "EGL recovery discards the retained CPU cloud mesh")
     _need(errors, "self.cloud_texture = (0, 0, Vec::new());" not in recovery,
           "EGL recovery discards the retained cloud source bitmap")
-    resume_start = rust.find("pub(crate) fn resume(&mut self, generation:")
-    resume_end = rust.find("pub(crate) fn is_initialized(", resume_start)
-    resume = rust[resume_start:resume_end] if resume_start >= 0 and resume_end > resume_start else ""
+    resume_start = runtime.find("pub(crate) fn resume(&mut self, generation:")
+    resume_end = runtime.find("pub(crate) fn is_initialized(", resume_start)
+    resume = runtime[resume_start:resume_end] if resume_start >= 0 and resume_end > resume_start else ""
     _tokens(errors, resume, ("self.cloud_vbo.abandon_context();",), "resume cloud VBO invalidation")
     _need(errors, "self.cloud_texture = (0, 0, Vec::new());" not in resume,
           "resume discards the retained cloud source bitmap")
-    cloud_prepare_start = rust.find("let cloud_draw = if let Some(clouds)", render_method)
-    cloud_end = rust.find("if has_crumbling", cloud_prepare_start)
-    cloud_prepare = rust[render_method:cloud_end] if render_method >= 0 and cloud_end > cloud_prepare_start else ""
+    cloud_prepare_start = runtime.find("let cloud_draw = if let Some(clouds)", render_start)
+    cloud_end = runtime.find("if has_crumbling", cloud_prepare_start)
+    cloud_prepare = runtime[render_start:cloud_end] if render_start >= 0 and cloud_end > cloud_prepare_start else ""
     preparation_boundary = cloud_prepare.find(
         "// Detect and restore a lost EGL context before deciding whether the\n"
         "        // unchanged cloud key still has a resident VBO."
     )
     context_check = cloud_prepare.find("self.ensure_context_current()?;", preparation_boundary)
     animation_update = cloud_prepare.find("self.update_sprite_animations(frame_ticks)?;")
-    hud_prepare = cloud_prepare.find("self.renderer.ensure_hud_initialized(hud)?;")
+    hud_prepare = cloud_prepare.find("self.renderer.ensure_hud_initialized(")
     _need(errors, preparation_boundary >= 0 and context_check > preparation_boundary and hud_prepare > context_check
           and (animation_update < 0 or context_check < animation_update < hud_prepare),
           "EGL context must be checked before sprite-animation and cloud/HUD GPU preparation")
     _ordered(errors, cloud_prepare, (
-        "self.ensure_context_current()?;", "self.renderer.ensure_hud_initialized(hud)?;",
+        "self.ensure_context_current()?;", "self.renderer.ensure_hud_initialized(",
         "let cloud_draw = if let Some(clouds)", "self.cloud_mesh.prepare(&input)?",
         "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
         "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)", "})?;",
     ), "EGL recovery before same-key cloud VBO upload")
-    draw_cloud_start = rust.find("if let Some((uniform, white_uv)) = cloud_draw")
-    draw_cloud_end = rust.find("if !self.weather_scratch.is_empty()", draw_cloud_start)
-    cloud_draw_body = rust[draw_cloud_start:draw_cloud_end] if draw_cloud_start >= 0 and draw_cloud_end > draw_cloud_start else ""
+    draw_cloud_start = runtime.find("if let Some((uniform, white_uv)) = cloud_draw", render_start)
+    draw_cloud_end = runtime.find("if !self.weather_scratch.is_empty()", draw_cloud_start)
+    cloud_draw_body = runtime[draw_cloud_start:draw_cloud_end] if draw_cloud_start >= 0 and draw_cloud_end > draw_cloud_start else ""
     _tokens(errors, cloud_draw_body, (
         "self.cloud_vbo.draw_if_ready(self.context_generation, || {",
         "self.renderer.draw_clouds(",

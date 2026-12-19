@@ -5,6 +5,7 @@ This is documentation/inventory validation only. It never builds Rust, C++,
 Gradle, an APK, or a diagnostic probe.
 """
 from pathlib import Path
+import argparse
 import json
 import re
 import sys
@@ -88,8 +89,10 @@ REQUIRED_EVIDENCE = [
     "android5-patcher-map.json",
     "android5-migration-sequence.json",
     "vendored_git_tree",
+    "3273a2cbc2c8a454f94935c55da28408c772366f",
+    "upstream_git_tree",
     "b7d09a67bb39b52ae14643e753e0982767c293a0",
-    "ordinary tracked source tree, not a gitlink",
+    "ordinary tracked working snapshot with port overlays, not a gitlink",
     "closure is not declared",
     "shader migration ledger",
     "shader source inventory",
@@ -144,8 +147,8 @@ REQUIRED_EVIDENCE = [
     "60-byte VBO",
     "not referenced by either native stream/build patcher",
     "android5-cargo-path-graph.json",
-    "26 crates",
-    "82 path edges",
+    "28 crates",
+    "87 path edges",
     "horizon-dualsense",
     "horizon-shader-api",
     "horizon-narrator",
@@ -160,6 +163,7 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-audit/README.md",
     "patches/horizon-078/renderer-game-dispatch.py",
     "patches/horizon-078/renderer-game-lifecycle.py",
+    "patches/horizon-078/gles2-screen-pass.py",
     "tools/check_android5_frame_field_inventory.py",
     "tools/check_android5_frame_source_schema.py",
     "patches/horizon-078/android5-frame-v1-source-schema.json",
@@ -169,6 +173,8 @@ REQUIRED_FILES = [
     "patches/horizon-078/android5-wgsl-core-interface.json",
     "tools/check_android5_wgsl_core_interface.py",
     "tools/check_android5_frame_contract.py",
+    "tools/check_android5_screen_pass.py",
+    "tools/test_android5_screen_pass_patcher.py",
     "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
     "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
     "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md",
@@ -389,7 +395,7 @@ def check_cargo_path_graph(source_map: dict) -> tuple[int, int]:
     return len(reachable), len(expected_edges)
 
 
-def check_source_map() -> tuple[int, int, int, int, int, int, int]:
+def check_source_map(pinned_source_root: Path | None = None) -> tuple[int, int, int, int, int, int, int]:
     data = read_json(SOURCE_MAP, "migration source map")
     if data.get("schema_version") != 1:
         fail("unsupported migration source-map schema version")
@@ -448,9 +454,10 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         fail("duplicate source coverage-scope IDs")
     scope_by_id = {item["id"]: item for item in scopes}
     referenced_scopes: set[str] = set()
-    source_root = ROOT / "upstream/horizon-078"
+    vendor_root = ROOT / "upstream/horizon-078"
+    pinned_source_root = (pinned_source_root or vendor_root).resolve()
     for scope in scopes:
-        matches = sorted(source_root.glob(scope["glob"]))
+        matches = sorted(pinned_source_root.glob(scope["glob"]))
         if len(matches) != scope.get("expected_count"):
             fail(f"coverage scope {scope['id']} has {len(matches)} files, expected {scope.get('expected_count')}: {scope['glob']}")
         if not scope.get("subsystems"):
@@ -464,8 +471,8 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         relative = generated["path"]
         if relative in generated_paths:
             fail(f"duplicate generated target declaration: {relative}")
-        if (source_root / relative).exists():
-            fail(f"generated target already exists in the pinned vendor tree; update its state: {relative}")
+        if (pinned_source_root / relative).exists():
+            fail(f"generated target already exists in the pinned upstream source; update its state: {relative}")
         generator = ROOT / generated["generator"]
         if not generator.is_file() or not generated.get("reason"):
             fail(f"generated target {relative} has no valid generator or rationale")
@@ -477,7 +484,7 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         fail("duplicate terrain/entity vertex ABI IDs")
     for abi in vertex_abis:
         raw = abi["path"]
-        base = ROOT if raw.startswith(("patches/", "tools/")) else source_root
+        base = ROOT if raw.startswith(("patches/", "tools/")) else pinned_source_root
         path = resolve_repo_reference(raw, base=base)
         if not path.is_file():
             fail(f"vertex ABI {abi['id']} references missing file: {raw}")
@@ -504,7 +511,7 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         if conversion.get("input_abi") not in vertex_abi_ids or conversion.get("output_abi") not in vertex_abi_ids:
             fail(f"vertex conversion {conversion['id']} has an unresolved input/output ABI")
         raw = conversion["path"]
-        path = resolve_repo_reference(raw, base=ROOT if raw.startswith(("patches/", "tools/")) else source_root)
+        path = resolve_repo_reference(raw, base=ROOT if raw.startswith(("patches/", "tools/")) else pinned_source_root)
         if not path.is_file():
             fail(f"vertex conversion {conversion['id']} references missing file: {raw}")
         content = path.read_text(encoding="utf-8")
@@ -553,7 +560,7 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
             if raw.startswith("../../"):
                 path = resolve_repo_reference(raw, base=SOURCE_MAP.parent)
             else:
-                path = resolve_repo_reference(raw, base=source_root)
+                path = resolve_repo_reference(raw, base=pinned_source_root)
             if not path.is_file():
                 fail(f"subsystem {sid} references nonexistent source/caller file: {raw}")
             source = path.read_text(encoding="utf-8")
@@ -584,18 +591,18 @@ def check_source_map() -> tuple[int, int, int, int, int, int, int]:
         fail(f"unreferenced source coverage scopes: {sorted(set(scope_ids) - referenced_scopes)}")
     if referenced_dependencies != dependency_set:
         fail(f"unreferenced migration dependencies: {sorted(dependency_set - referenced_dependencies)}")
-    document_path_count = check_document_path_references(generated_paths)
+    document_path_count = check_document_path_references(generated_paths, pinned_source_root)
     return len(scopes), len(subsystem_items), len(unresolved), len(vertex_abis), document_path_count, cargo_crate_count, cargo_edge_count
 
 
-def check_document_path_references(generated_paths: dict[str, dict]) -> int:
+def check_document_path_references(generated_paths: dict[str, dict], pinned_source_root: Path) -> int:
     """Resolve literal file paths in audit Markdown, including declared outputs.
 
     Pair shorthand such as `foo.h/.cpp` is expanded to both files. Generated
     paths are accepted only when their exact generator is declared above and
     the output is still absent from the pinned upstream tree.
     """
-    upstream = ROOT / "upstream/horizon-078"
+    upstream = pinned_source_root.resolve()
     cpp_root = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp"
     suffixes = (
         ".rs", ".wgsl", ".cpp", ".h", ".py", ".toml", ".json", ".xml",
@@ -637,7 +644,7 @@ def check_document_path_references(generated_paths: dict[str, dict]) -> int:
                     normalized = "crates/" + normalized
                 if normalized in generated_paths:
                     if (upstream / normalized).exists():
-                        fail(f"generated path unexpectedly exists in vendor tree: {normalized}")
+                        fail(f"generated path unexpectedly exists in pinned upstream source: {normalized}")
                     continue
                 candidates = [ROOT / normalized, upstream / normalized]
                 if normalized.startswith("src/"):
@@ -797,9 +804,18 @@ def check_migration_sequence() -> int:
     return len(steps)
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--upstream-root",
+        type=Path,
+        required=True,
+        help="clean checkout of the pinned upstream commit; CI supplies this separately from the port snapshot",
+    )
+    args = parser.parse_args()
     try:
         vendor = load_vendor_pin()
         vendor_identity = verify_upstream_source(ROOT / vendor["vendored_path"], PIN)
+        upstream_identity = verify_upstream_source(args.upstream_root, PIN)
     except (OSError, RuntimeError) as exc:
         fail(f"upstream vendor identity is not verified: {exc}")
     workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -979,7 +995,8 @@ def main() -> None:
             fail(f"Frame ABI record size mismatch: {record['name']} ends at {cursor}, size={record['size']}")
     # Cross-check all source/caller symbols, patcher workflow states, dependency
     # IDs and the one-pass migration DAG against the actual repository tree.
-    scope_count, subsystem_count, unresolved_count, vertex_abi_count, document_path_count, cargo_crate_count, cargo_edge_count = check_source_map()
+    pinned_source_root = args.upstream_root
+    scope_count, subsystem_count, unresolved_count, vertex_abi_count, document_path_count, cargo_crate_count, cargo_edge_count = check_source_map(pinned_source_root)
     patcher_count, workflow_patcher_count = check_patcher_map()
     migration_step_count = check_migration_sequence()
     for schema_path in (FRAME_SCHEMA, WGSL_SCHEMA, WGSL_CORE_SCHEMA):
@@ -1016,7 +1033,7 @@ def main() -> None:
         f"{len(schema['layout_assertions'])} vertex strides + "
         f"{len(modules)} WGSL modules + {sum(len(m['structs']) for m in core_wgsl['modules'])} core WGSL structs + "
         f"{len(core_wgsl['uniform_layouts'])} uniform layouts; "
-        f"pinned upstream {PIN}, {vendor_identity}). "
+        f"pinned upstream {PIN}, {vendor_identity}; {upstream_identity}). "
         "Audit closure and migration readiness remain OPEN; no compilation performed."
     )
 

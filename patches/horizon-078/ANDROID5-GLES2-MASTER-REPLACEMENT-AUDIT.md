@@ -5189,7 +5189,7 @@ revision rather than the new live head.
 - Repository: `ale5is/pvz-port-c-unity`.
 - Branch: `port/android-5-low-end`.
 - Verified branch head: `eca9bcd94d46cb1c08c8bafb103cae4803fa1b9e`.
-- `upstream/horizon-078` is an ordinary tracked source tree, not a gitlink.
+- `upstream/horizon-078` is an ordinary tracked working snapshot with port overlays, not a gitlink.
 - `.gitmodules` contains only `sources/jade-horizon`; it has no Horizon entry.
 - The diagnostic workflow clones `starling-client/starling` and checks out
   `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` directly. The earlier vendor
@@ -6127,19 +6127,25 @@ The canonical pin is recorded in
   `starling-client/starling`;
 - pinned Horizon 0.7.8 commit:
   `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`;
-- local vendor path: `upstream/horizon-078/`;
-- committed vendor tree object:
+- pinned upstream commit root tree:
   `b7d09a67bb39b52ae14643e753e0982767c293a0`;
+- canonical pin manifest field: `upstream_git_tree`;
+- local vendor path: `upstream/horizon-078/`;
+- committed port-snapshot subtree object:
+  `3273a2cbc2c8a454f94935c55da28408c772366f`;
 - canonical pin manifest field: `vendored_git_tree`;
-- tracked file count: 4,529;
-- vendor mode: ordinary tracked directory, not a Git submodule.
+- tracked file count: 4,569;
+- snapshot delta against the pinned upstream commit: 40 port-only files and 48 modified upstream files;
+- vendor mode: ordinary tracked working snapshot with port overlays, not a Git submodule.
 
 The `.gitmodules` file contains only `sources/jade-horizon`. A command such as
 `git -C upstream/horizon-078 rev-parse HEAD` resolves the parent repository,
-not the upstream source commit. The updated source checkers therefore verify
-the independent clone's exact commit in CI, or the clean committed subtree hash
-and file count when run against the vendored path. A dirty vendor subtree is
-rejected rather than silently treated as the pinned source.
+not the upstream source commit. The local directory is a tracked port snapshot,
+not a byte-identical copy of upstream. The updated source checkers therefore
+verify the clean CI clone against both the exact upstream commit and its root
+tree, while independently verifying the committed port-snapshot subtree hash
+and file count. A dirty vendor snapshot is rejected rather than silently
+treated as the pinned upstream source.
 
 ### 87.2 Runtime source coverage and classifications
 
@@ -6190,7 +6196,7 @@ not either GLES2-expanded representation.
 
 `android5-patcher-map.json` inventories every Python patcher under
 `patches/horizon-078/` and compares its status with actual workflow commands.
-The diagnostic workflow now invokes 50 unique patchers. Two additional
+The diagnostic workflow now invokes 52 unique patchers. Two additional
 patchers are classified under separate optional feature workflows: the native
 mod loader/builder and Simple Voice Chat integration/branding. Neither is part
 of the vanilla GLES2 renderer baseline. All remaining patchers are explicitly
@@ -6263,10 +6269,10 @@ patches now use `git apply --directory=upstream/horizon-078`. Both patch files
 passed `git apply --check` against the pinned vendor tree.
 
 **Current audit status:** `tools/check_android5_audit_closure.py` passes with
-25 required sections, 94 evidence anchors, 15 source scopes, 15 classified
-subsystems, 7 verified terrain/entity vertex ABIs, 26 Cargo crates and 82
-reachable path edges, 93 literal documentation path references, 44 classified
-patchers (33 in the diagnostic workflow) and 17 topologically ordered
+26 required sections, 101 evidence anchors, 15 source scopes, 15 classified
+subsystems, 12 verified terrain/entity vertex ABIs, 28 Cargo crates and 87
+reachable path edges, 111 literal documentation path references, 61 classified
+patchers (52 in the diagnostic workflow) and 17 topologically ordered
 migration steps. It explicitly retains 13 unresolved dependencies. Audit
 closure and migration readiness remain OPEN; no compilation was performed.
 
@@ -6309,10 +6315,10 @@ remain open.
 
 The source map now links `android5-cargo-path-graph.json`, an inventory rebuilt
 from the pinned `upstream/horizon-078` crate manifests. Starting at
-`crates/horizon-android/Cargo.toml`, the graph contains 26 reachable crate
-manifests and 82 reachable normal, build or target-specific path-dependency
+`crates/horizon-android/Cargo.toml`, the graph contains 28 reachable crate
+manifests and 87 reachable normal, build or target-specific path-dependency
 edges. Three path edges declared only under `dev-dependencies` are excluded.
-The recorded totals are 26 crates and 82 path edges.
+The recorded totals are 28 crates and 87 path edges.
 Optional edges remain in the inventory and are explicitly marked, so the
 graph records the full manifest reachability while the feature notes describe
 which optional edges are enabled by Android's default feature selection.
