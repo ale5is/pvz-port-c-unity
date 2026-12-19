@@ -2278,7 +2278,7 @@ mod tests {{
     #[test]
     fn screen_quad_encoder_preserves_vertex_order_blend_and_sampling_wire_values() {{
         use crate::screen_effects::{{Blend, ScreenQuad, ScreenVertex}};
-        let vertices = std::array::from_fn(|index| {{
+        let make_vertices = || std::array::from_fn(|index| {{
             let n = index as f32;
             ScreenVertex {{
                 pos: [n + 0.125, n + 0.25],
@@ -2287,7 +2287,7 @@ mod tests {{
                 color: [n + 1.125, n + 1.25, n + 1.375, n + 1.5],
             }}
         }});
-        let quad = ScreenQuad {{ vertices, blend: Blend::Vignette, sampling: 3 }};
+        let quad = ScreenQuad {{ vertices: make_vertices(), blend: Blend::Vignette, sampling: 3 }};
         let mut bytes = Vec::new();
         let count = reserve_wire_records(&mut bytes, 1, 200).unwrap();
         encode_screen_quads(&mut bytes, &[quad]);
@@ -2314,7 +2314,7 @@ mod tests {{
         assert_eq!(u32::from_le_bytes(bytes[196..200].try_into().unwrap()), 3);
         assert_eq!(validate_screen_quads(&bytes), Ok(()));
 
-        let alpha = ScreenQuad {{ blend: Blend::Alpha, sampling: 0, ..quad }};
+        let alpha = ScreenQuad {{ vertices: make_vertices(), blend: Blend::Alpha, sampling: 0 }};
         let mut alpha_bytes = Vec::new();
         let alpha_count = reserve_wire_records(&mut alpha_bytes, 1, 200).unwrap();
         encode_screen_quads(&mut alpha_bytes, &[alpha]);
