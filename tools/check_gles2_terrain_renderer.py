@@ -29,9 +29,19 @@ terrain_partition = (root / "gles2_terrain_partition.h").read_text(encoding="utf
 terrain_partition_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp").read_text(encoding="utf-8")
 pinned_sides = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/mesher/sides.rs").read_text(encoding="utf-8")
 pinned_gfx = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+native_weather = (repo_root / "upstream/horizon-078/crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
+    ("Rust/C++ weather vertex ABI and dynamic-light sampling", native_weather, (
+        "pub light_color: [f32; 4],",
+        "std::mem::size_of::<Gles2WeatherVertex>() == 56",
+        "std::mem::offset_of!(Gles2WeatherVertex, light_color) == 40",
+        "fn weather_vertex_light_color(",
+        "dynamic_light::level_at(position, dynamic_lights)",
+        "lightmap: &[u8; 16 * 16 * 4]",
+        "light_color: weather_vertex_light_color(position, sky_light, block_light, dynamic_lights, lightmap)?",
+    )),
     ("renderer split terrain phases", header, (
         "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       std::int32_t world_min_y,\n                       const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,\n                       bool apply_visibility,\n                       bool draw_solid, bool draw_translucent);",
     )),

@@ -149,6 +149,21 @@ if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
 for marker in (
+    "pub(crate) struct Gles2WeatherVertex {",
+    "pub light_color: [f32; 4],",
+    "std::mem::size_of::<Gles2WeatherVertex>() == 56",
+    "std::mem::offset_of!(Gles2WeatherVertex, light_color) == 40",
+    "fn weather_vertex_light_color(",
+    "dynamic_light::level_at(position, dynamic_lights)",
+    "lightmap: &[u8; 16 * 16 * 4]",
+    "light_color: weather_vertex_light_color(position, sky_light, block_light, dynamic_lights, lightmap)?",
+):
+    if marker not in ffi_text:
+        raise SystemExit(f"FAIL: Rust weather vertex ABI/lightmap decoder is missing {marker}")
+if "Frame v1 dynamic block lights are active" in ffi_text:
+    raise SystemExit("FAIL: Rust weather decoder still rejects active Frame v1 dynamic lights")
+print("PASS: Rust/C++ weather vertex ABI is 56 bytes and carries per-vertex CPU lightmap samples")
+for marker in (
     "fn pavo_gles2_initialize_border(",
     "mips.as_ptr(), mips.len(), width, height, levels",
     "fn pavo_gles2_prepare_border(",

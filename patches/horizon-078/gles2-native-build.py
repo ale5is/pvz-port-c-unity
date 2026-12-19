@@ -2837,8 +2837,35 @@ if rust_module.exists():
             raise SystemExit("Existing gles2_native.rs is not the recognized generated Runtime; refusing to overwrite")
         existing_rust = existing_rust.replace("{{", "{").replace("}}", "}")
         # Later native patchers extend this generated module. Preserve those
-        # additions and replace only the field-58 decoder with the host-tested
-        # Frame API decoder, keeping the native metadata/lifetime checks here.
+        # additions while synchronizing generated ABI and Frame decoder regions
+        # that must match the current C++ bridge and frame call sites.
+        def replace_generated_region(existing: str, generated: str, start_marker: str,
+                                     end_marker: str, label: str) -> str:
+            generated_start = generated.find(start_marker)
+            generated_end = generated.find(end_marker, generated_start)
+            existing_start = existing.find(start_marker)
+            existing_end = existing.find(end_marker, existing_start)
+            if min(generated_start, generated_end, existing_start, existing_end) < 0:
+                raise SystemExit(f"Could not isolate generated {label} for safe replacement")
+            if generated.count(start_marker) != 1 or existing.count(start_marker) != 1:
+                raise SystemExit(f"Generated {label} start marker is not unique")
+            return existing[:existing_start] + generated[generated_start:generated_end] + existing[existing_end:]
+
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "#[repr(C)]\n#[derive(Clone, Copy, Default)]\npub(crate) struct Gles2WeatherVertex {",
+            "pub(crate) type Gles2CloudVertex =", "56-byte GLES2 weather vertex ABI",
+        )
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "// Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.",
+            "pub(crate) fn decode_frame_v1_f32(", "weather lightmap sampling and Frame v1 decoder",
+        )
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "#[cfg(test)]\nmod weather_vertex_tests {",
+            "#[cfg(test)]\nmod cloud_frame_v1_tests {", "weather vertex ABI and lightmap tests",
+        )
         decoder_start_marker = "pub(crate) fn decode_frame_v1_border("
         decoder_end_marker = "pub(crate) fn decode_frame_v1_f32x2("
         new_decoder_start = rust_source.find(decoder_start_marker)

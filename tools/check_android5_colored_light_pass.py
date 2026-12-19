@@ -103,6 +103,19 @@ if (
     and "if frame.colored_lights.len() > crate::dynamic_light::MAX" not in abi
 ):
     blockers.append("Generated Frame v1 encoder does not reject more than 16 colored-light records")
+for marker in (
+    "pub light_color: [f32; 4],",
+    "std::mem::size_of::<Gles2WeatherVertex>() == 56",
+    "std::mem::offset_of!(Gles2WeatherVertex, light_color) == 40",
+    "fn weather_vertex_light_color(",
+    "dynamic_light::level_at(position, dynamic_lights)",
+    "lightmap: &[u8; 16 * 16 * 4]",
+    "light_color: weather_vertex_light_color(position, sky_light, block_light, dynamic_lights, lightmap)?",
+):
+    if marker not in native:
+        blockers.append("Rust field-44 weather lightmap bridge is missing " + marker)
+if "Frame v1 dynamic block lights are active" in native:
+    blockers.append("Rust field-44 weather decoder still rejects dynamic block lights")
 
 for label, source, markers in (
     ("WGPU terrain shader", terrain_wgsl, (

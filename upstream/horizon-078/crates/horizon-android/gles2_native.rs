@@ -55,13 +55,13 @@ pub(crate) struct Gles2WeatherVertex {
     pub uv: [f32; 2],
     pub rect: [f32; 4],
     pub color: [u8; 4],
-    pub light: [f32; 2],
+    pub light_color: [f32; 4],
 }
-const _: () = assert!(std::mem::size_of::<Gles2WeatherVertex>() == 48);
+const _: () = assert!(std::mem::size_of::<Gles2WeatherVertex>() == 56);
 const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, uv) == 12);
 const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, rect) == 20);
 const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, color) == 36);
-const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, light) == 40);
+const _: () = assert!(std::mem::offset_of!(Gles2WeatherVertex, light_color) == 40);
 
 pub(crate) type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;
 const _: () = assert!(std::mem::size_of::<Gles2CloudVertex>() == 16);
@@ -724,6 +724,47 @@ pub(crate) fn decode_frame_v1_stars(field: &NativeFrameFieldViewV1) -> Result<Op
 // Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.
 const MAX_WEATHER_SOURCE_VERTICES: usize = 31 * 31 * 4;
 
+/// Match entity.wgsl's vertex-stage lightmap sample. The texture is 16×16
+/// RGBA8 with linear filtering; the normalized UV is clamped to texel centres.
+fn weather_vertex_light_color(
+    position: [f32; 3], sky_light: u8, block_light: u8,
+    dynamic_lights: &[[f32; 4]], lightmap: &[u8; 16 * 16 * 4],
+) -> Result<[f32; 4], String> {
+    if dynamic_lights.len() > horizon_client_render::dynamic_light::MAX
+        || dynamic_lights.iter().any(|light| {
+            light.iter().any(|value| !value.is_finite()) || !(0.0 < light[3] && light[3] <= 15.0)
+        })
+    {
+        return Err("Frame v1 weather dynamic lights exceed the bounded finite source contract".to_owned());
+    }
+    let dynamic_block = horizon_client_render::dynamic_light::level_at(position, dynamic_lights) * 16.0;
+    if !dynamic_block.is_finite() {
+        return Err("Frame v1 weather dynamic block light is non-finite".to_owned());
+    }
+    let block = (block_light as f32).max(dynamic_block);
+    // entity.wgsl: clamp(l / 256 + 0.5 / 16, 0.5 / 16, 15.5 / 16).
+    // Convert the normalized coordinate to texel space (uv * 16 - 0.5).
+    let uv_x = (block / 256.0 + 0.5 / 16.0).clamp(0.5 / 16.0, 15.5 / 16.0);
+    let uv_y = (sky_light as f32 / 256.0 + 0.5 / 16.0).clamp(0.5 / 16.0, 15.5 / 16.0);
+    let x = (uv_x * 16.0 - 0.5).clamp(0.0, 15.0);
+    let y = (uv_y * 16.0 - 0.5).clamp(0.0, 15.0);
+    let x0 = x.floor() as usize;
+    let y0 = y.floor() as usize;
+    let x1 = (x0 + 1).min(15);
+    let y1 = (y0 + 1).min(15);
+    let tx = x - x0 as f32;
+    let ty = y - y0 as f32;
+    let mut color = [0.0f32; 4];
+    for channel in 0..4 {
+        let texel = |sx: usize, sy: usize| lightmap[(sy * 16 + sx) * 4 + channel] as f32 / 255.0;
+        let top = texel(x0, y0) + (texel(x1, y0) - texel(x0, y0)) * tx;
+        let bottom = texel(x0, y1) + (texel(x1, y1) - texel(x0, y1)) * tx;
+        color[channel] = top + (bottom - top) * ty;
+    }
+    if color.iter().all(|value| value.is_finite()) { Ok(color) }
+    else { Err("Frame v1 weather sampled a non-finite lightmap colour".to_owned()) }
+}
+
 /// entity.wgsl::weather_phase evaluated on the CPU so GLSL ES 1.00 does not
 /// need uint64 arithmetic. Rust's f64 addition rounds the snow base + f32 drift
 /// to the same IEEE-754 binary64 result before the final f32 cast.
@@ -761,6 +802,7 @@ pub(crate) fn decode_frame_v1_weather_vertices_into(
     vertices_field: &NativeFrameFieldViewV1,
     time_field: &NativeFrameFieldViewV1,
     dynamic_lights: &[[f32; 4]],
+    lightmap: &[u8; 16 * 16 * 4],
     atlas_width: u32,
     atlas_height: u32,
     output: &mut Vec<Gles2WeatherVertex>,
@@ -788,15 +830,6 @@ pub(crate) fn decode_frame_v1_weather_vertices_into(
         || !(0.0..=1.0).contains(&time[2]) || time[3] != 0.0
     {
         return Err("Frame v1 weather time does not match WeatherTime::new".to_owned());
-    }
-    // entity_vertex samples the lightmap in the vertex stage. With dynamic
-    // lights, each corner can get a different block-light coordinate and the
-    // sampled light colours are interpolated. A fragment-stage sample of
-    // interpolated coordinates is not equivalent, and GLES2 guarantees no
-    // vertex texture units. Fail closed until CPU lightmap texel sampling is
-    // wired to this pass.
-    if !bytes.is_empty() && !dynamic_lights.is_empty() {
-        return Err("GLES2 weather is unavailable while Frame v1 dynamic block lights are active".to_owned());
     }
     let quad_count = bytes.len() / 320;
     let output_count = quad_count.checked_mul(4)
@@ -868,7 +901,7 @@ pub(crate) fn decode_frame_v1_weather_vertices_into(
                 uv,
                 rect,
                 color: color_word.to_le_bytes(),
-                light: [sky_light as f32, block_light as f32],
+                light_color: weather_vertex_light_color(position, sky_light, block_light, dynamic_lights, lightmap)?,
             };
         }
         // Keep the Frame v1 four-vertex quad intact. The native retained EBO
@@ -1774,6 +1807,20 @@ mod weather_vertex_tests {
         }
     }
 
+    fn gradient_lightmap() -> [u8; 16 * 16 * 4] {
+        let mut pixels = [0u8; 16 * 16 * 4];
+        for sky in 0..16 {
+            for block in 0..16 {
+                let at = (sky * 16 + block) * 4;
+                pixels[at] = (block * 10) as u8;
+                pixels[at + 1] = (sky * 10) as u8;
+                pixels[at + 2] = ((block + sky) * 5) as u8;
+                pixels[at + 3] = 255;
+            }
+        }
+        pixels
+    }
+
     #[test]
     fn rain_phase_matches_weather_wgsl_operation_order_and_signed_remainder() {
         let phase = weather_phase([2.0, 3.0, 0.25, -0.5], [0; 4], false, [100.0, 200.0, 0.5, 0.0]).unwrap();
@@ -1803,9 +1850,10 @@ mod weather_vertex_tests {
             .flat_map(f32::to_le_bytes).collect::<Vec<_>>();
         let vertices_field = field(42, 80, 4, &vertices);
         let time_field = field(43, 16, 1, &time_bytes);
+        let lightmap = [255u8; 16 * 16 * 4];
         let mut output = Vec::new();
         decode_frame_v1_weather_vertices_into(
-            &vertices_field, &time_field, &[], 256, 256, &mut output,
+            &vertices_field, &time_field, &[], &lightmap, 256, 256, &mut output,
         ).unwrap();
         assert_eq!(output.len(), 4);
         assert_eq!(output[0].position, [1.0, 2.0, 3.0]);
@@ -1814,7 +1862,7 @@ mod weather_vertex_tests {
         assert_eq!(output[3].position, [1.0, 1.0, 3.0]);
         assert_eq!(output[0].rect, [0.25, 0.5, 0.125, 0.125]);
         assert_eq!(output[0].color, [255, 255, 255, 128]);
-        assert_eq!(output[0].light, [16.0, 32.0]);
+        assert_eq!(output[0].light_color, [1.0; 4]);
         assert_eq!(output[0].uv, [0.0, -6.46875]);
     }
 
@@ -1825,21 +1873,66 @@ mod weather_vertex_tests {
             .flat_map(f32::to_le_bytes).collect::<Vec<_>>();
         let vertices_field = field(42, 80, 4, &vertices);
         let time_field = field(43, 16, 1, &time_bytes);
+        let lightmap = [255u8; 16 * 16 * 4];
         let mut output = Vec::new();
         assert!(decode_frame_v1_weather_vertices_into(
-            &vertices_field, &time_field, &[], 256, 256, &mut output,
+            &vertices_field, &time_field, &[], &lightmap, 256, 256, &mut output,
         ).is_err());
         assert!(output.is_empty());
         let valid = weather_quad(0);
         let valid_field = field(42, 80, 4, &valid);
         assert!(decode_frame_v1_weather_vertices_into(
-            &valid_field, &time_field, &[], 0, 256, &mut output,
+            &valid_field, &time_field, &[], &lightmap, 0, 256, &mut output,
         ).is_err());
         assert!(output.is_empty());
+        decode_frame_v1_weather_vertices_into(
+            &valid_field, &time_field, &[[1.0, 2.0, 3.0, 15.0]], &lightmap, 256, 256, &mut output,
+        ).unwrap();
+        assert_eq!(output.len(), 4, "field-44 dynamic light must be consumed by weather staging");
+        assert!(output.iter().all(|vertex| vertex.light_color == [1.0; 4]));
         assert!(decode_frame_v1_weather_vertices_into(
-            &valid_field, &time_field, &[[1.0, 2.0, 3.0, 15.0]], 256, 256, &mut output,
+            &valid_field, &time_field, &[[1.0, 2.0, 3.0, 16.0]], &lightmap,
+            256, 256, &mut output,
         ).is_err());
-        assert!(output.is_empty());
+        assert!(output.is_empty(), "invalid field-44 source must fail before frame clear");
+    }
+
+    #[test]
+    fn dynamic_light_uses_max_source_and_one_level_per_block_falloff() {
+        let lights = [[0.0, 0.0, 0.0, 12.0], [4.0, 0.0, 0.0, 8.0]];
+        assert_eq!(horizon_client_render::dynamic_light::level_at([1.0, 0.0, 0.0], &lights), 11.0);
+        assert_eq!(horizon_client_render::dynamic_light::level_at([3.0, 0.0, 0.0], &lights), 9.0);
+        assert_eq!(horizon_client_render::dynamic_light::level_at([20.0, 0.0, 0.0], &lights), 0.0);
+    }
+
+    #[test]
+    fn weather_light_sample_uses_max_of_multiple_sources_and_bilinear_lightmap() {
+        let lightmap = gradient_lightmap();
+        let lights = [[0.0, 0.0, 0.0, 12.0], [4.0, 0.0, 0.0, 8.0]];
+        let color = weather_vertex_light_color([1.0, 0.0, 0.0], 64, 32, &lights, &lightmap).unwrap();
+        // The first source wins at level 11 (176 light units); packed block 32
+        // is dimmer. Sky 64 selects row 4. Values are independent texel oracles.
+        assert_eq!(color, [110.0 / 255.0, 40.0 / 255.0, 75.0 / 255.0, 1.0]);
+    }
+
+    #[test]
+    fn weather_samples_each_quad_corner_independently() {
+        let lightmap = gradient_lightmap();
+        let lights = [[0.0, 0.0, 0.0, 12.0]];
+        let left = weather_vertex_light_color([0.0, 0.0, 0.0], 64, 0, &lights, &lightmap).unwrap();
+        let right = weather_vertex_light_color([4.0, 0.0, 0.0], 64, 0, &lights, &lightmap).unwrap();
+        assert_eq!(left[0], 120.0 / 255.0);
+        assert_eq!(right[0], 80.0 / 255.0);
+        assert_ne!(left, right);
+    }
+
+    #[test]
+    fn weather_lightmap_uv_clamps_to_first_and_last_texel_centres() {
+        let lightmap = gradient_lightmap();
+        let dark = weather_vertex_light_color([100.0, 0.0, 0.0], 0, 0, &[], &lightmap).unwrap();
+        let bright = weather_vertex_light_color([0.0, 0.0, 0.0], 240, 240, &[], &lightmap).unwrap();
+        assert_eq!(dark, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(bright, [150.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0]);
     }
 }
 
