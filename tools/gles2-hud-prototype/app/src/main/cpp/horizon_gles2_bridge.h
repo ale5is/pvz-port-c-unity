@@ -94,6 +94,8 @@ void pavo_gles2_remove_lod(PavoGles2Handle* handle, const std::int32_t key[3]);
 void pavo_gles2_clear_lods(PavoGles2Handle* handle);
 void pavo_gles2_remove_column(PavoGles2Handle* handle, std::int32_t x, std::int32_t z);
 void pavo_gles2_clear_sections(PavoGles2Handle* handle);
+int pavo_gles2_set_colored_lights(PavoGles2Handle* handle,
+    const float* interleaved_position_radius_color_intensity, std::size_t count);
 int pavo_gles2_draw_sections(
     PavoGles2Handle* handle,
     const float mvp[16],

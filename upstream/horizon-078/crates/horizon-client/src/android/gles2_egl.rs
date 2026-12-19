@@ -2403,8 +2403,8 @@ impl Runtime {
             Some("post-processing or menu blur")
         } else if frame.water_plane.is_some() {
             Some("shader-pack water-plane reflection pass")
-        } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
-            Some("colored dynamic lights or emissive resource-pack layers")
+        } else if !frame.emissive_layers.is_empty() {
+            Some("emissive resource-pack layers")
         } else {
             None
         };
@@ -2515,6 +2515,10 @@ impl Runtime {
         } else { None };
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
+        let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
+            native_frame_fields.field(45)?, &mut frame_colored_lights,
+        )?;
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
         )?;
@@ -2523,9 +2527,6 @@ impl Runtime {
         super::gles2_native::build_lightning_triangles(
             &frame_lightning_bolts, frame_lightning_uv, frame_camera, &mut self.lightning_scratch,
         )?;
-        if native_frame_fields.field(45)?.element_count != 0 {
-            return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
-        }
         if native_frame_fields.field(42)?.element_count != 0 {
             let expected_atlas_bytes = (frame_hud.atlas_width as usize)
                 .checked_mul(frame_hud.atlas_height as usize)
@@ -2772,6 +2773,9 @@ impl Runtime {
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         self.prepare_visible_sections(frame_cave_culling)?;
+        // Copy validated field-45 records into native fixed storage before
+        // clearing the surface; the C++ renderer retains no Rust pointers.
+        self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         if draw_vanilla_sky {

@@ -192,7 +192,7 @@
         "decode_frame_v1_weather_vertices_into(",
         "pavo_gles2_prepare_weather("
       ],
-      "boundary": "Rust CPU staging record; applies weather_phase before crossing FFI and rejects frames with dynamic or colored lights until exact vertex-light interpolation is implemented."
+      "boundary": "Rust CPU staging record; applies weather_phase before crossing FFI and rejects weather frames with field-44 dynamic block lights until exact per-vertex lightmap interpolation is implemented. Field-45 colored lights are consumed independently by terrain, ordinary entity and entity-shadow shader paths."
     },
     {
       "id": "cpp-weather-ffi",
@@ -254,7 +254,7 @@
         "weather_phase(",
         "pavo_gles2_prepare_weather("
       ],
-      "semantics": "Decode fields 42/43 from validated Frame v1 byte views; evaluate exact rain/snow phase on CPU; reject dynamic/colored lights before clear; preserve four vertices per quad and use the upstream shared index winding [0,1,2,0,2,3]."
+      "semantics": "Decode fields 42/43 from validated Frame v1 byte views; evaluate exact rain/snow phase on CPU; reject field-44 dynamic block lights before clear because exact per-vertex lightmap interpolation is not implemented; field-45 colored lights are consumed independently by terrain and supported entity/shadow shader paths; preserve four vertices per quad and use the upstream shared index winding [0,1,2,0,2,3]."
     },
     {
       "id": "weather-ffi-bridge-alias",
@@ -417,9 +417,11 @@
       "id": "frame-v1-full-consumer",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Field 47 now decodes the cloud bitmap and signed time/range, builds compact geometry equivalent to upstream fast/fancy meshes, and draws with bounded 16,384-quad ushort batches. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
+      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; field 45 colored lights are decoded before clear and consumed by the terrain shader plus the currently admitted lit entity batches, including dedicated overlay-14 entity shadows (this is not full entity material/opaque/cutout parity); field 44 dynamic block lights and field 46 emissive layers remain separately unsupported. Fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Field 47 now decodes the cloud bitmap and signed time/range, builds compact geometry equivalent to upstream fast/fancy meshes, and draws with bounded 16,384-quad ushort batches. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
       "evidence": [
         "patches/horizon-078/gles2-native-build.py",
+        "tools/check_android5_colored_light_pass.py",
+        "tools/test_android5_colored_light_shader_contract.py",
         "patches/horizon-078/gles2-sky-background.py",
         "patches/horizon-078/gles2-sky-background-check.py",
         "patches/horizon-078/test_gles2_sky_background.py",
@@ -448,10 +450,12 @@
       "id": "gles2-world-pass-graph",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. Cloud CPU geometry/source bitmap are retained across EGL context loss; Runtime invalidates cloud VBO residency by context generation, re-uploads unchanged mesh keys before drawing, and rejects draws without a current-generation upload. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, opaque/cutout parity, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
+      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. Frame v1 field 45 colored lights now reach the terrain shader and currently admitted lit entity batches, including the dedicated overlay-14 entity-shadow program; unsupported entity material groups, opaque/cutout policy and complete entity geometry parity remain incomplete. Cloud CPU geometry/source bitmap are retained across EGL context loss; Runtime invalidates cloud VBO residency by context generation, re-uploads unchanged mesh keys before drawing, and rejects draws without a current-generation upload. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
         "patches/horizon-078/gles2-native-build.py",
+        "tools/check_android5_colored_light_pass.py",
+        "tools/test_android5_colored_light_shader_contract.py",
         "patches/horizon-078/gles2-outline-debug-check.py",
         "patches/horizon-078/test_gles2_outline_debug.py",
         "tools/gles2-hud-prototype/app/src/main/cpp/gles2_weather_renderer.cpp",

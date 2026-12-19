@@ -4,6 +4,7 @@
 #include "gles2_mesh_bounds.h"
 #include "gles2_lod_fade.h"
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -16,6 +17,42 @@ namespace pavo {
 
 // 1 GiB Android profile: includes the per-sprite 1px filtering gutters.
 constexpr std::size_t kMaxPackedTerrainAtlasBytes = 2u * 1024u * 1024u;
+constexpr std::size_t kMaxColoredLights = 16;
+enum class Gles2ColoredLightDecodeError : std::uint8_t {
+    None, TooMany, MissingRecords, NonFinite, OutOfRange,
+};
+using Gles2ColoredLightVec4 = std::array<float, 4>;
+using Gles2ColoredLightArray = std::array<Gles2ColoredLightVec4, kMaxColoredLights>;
+
+// Pure fixed-capacity validator shared by the GL setter and host tests. Output
+// is committed only after every record passes, so invalid input cannot partially
+// replace the previous frame's light set.
+inline Gles2ColoredLightDecodeError decode_gles2_colored_light_records(
+    const float* records, std::size_t count,
+    Gles2ColoredLightArray& positions, Gles2ColoredLightArray& colors) noexcept {
+    if (count > kMaxColoredLights) return Gles2ColoredLightDecodeError::TooMany;
+    if (count != 0 && !records) return Gles2ColoredLightDecodeError::MissingRecords;
+    Gles2ColoredLightArray next_positions{};
+    Gles2ColoredLightArray next_colors{};
+    for (std::size_t index = 0; index < count; ++index) {
+        const float* record = records + index * 8;
+        for (std::size_t component = 0; component < 8; ++component) {
+            if (!std::isfinite(record[component]))
+                return Gles2ColoredLightDecodeError::NonFinite;
+        }
+        if (record[3] < 0.25f || record[3] > 16.0f ||
+            record[4] < 0.0f || record[4] > 1.0f ||
+            record[5] < 0.0f || record[5] > 1.0f ||
+            record[6] < 0.0f || record[6] > 1.0f ||
+            record[7] < 0.0f || record[7] > 1.0f)
+            return Gles2ColoredLightDecodeError::OutOfRange;
+        next_positions[index] = {record[0], record[1], record[2], record[3]};
+        next_colors[index] = {record[4], record[5], record[6], record[7]};
+    }
+    positions = next_positions;
+    colors = next_colors;
+    return Gles2ColoredLightDecodeError::None;
+}
 constexpr bool packed_terrain_atlas_bytes_within_budget(std::size_t bytes) {
     return bytes <= kMaxPackedTerrainAtlasBytes;
 }
@@ -132,6 +169,9 @@ public:
                        const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
                        bool apply_visibility,
                        bool draw_solid, bool draw_translucent);
+    // Copy the bounded Frame v1 field-45 records. The caller's frame storage is
+    // borrowed only for this call; fixed arrays are retained by the renderer.
+    bool set_colored_lights(const float* records, std::size_t count);
     // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
     // to zero across the full drawable while preserving the caller's GL state.
     bool clear_depth_for_hand();
@@ -214,6 +254,10 @@ private:
         GLint celestial = -1;
         GLint crumbling = -1;
         GLint crumbling_sprite = -1;
+        GLint colored_light_count = -1;
+        GLint colored_light_position_radius = -1;
+        GLint colored_light_color_intensity = -1;
+        mutable std::uint64_t colored_lights_revision = 0;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -282,6 +326,10 @@ private:
     // Capacity is retained across frames to avoid repeated visible-list heap churn.
     std::vector<VisibleSection> visible_scratch_;
     std::size_t resident_bytes_ = 0;
+    std::array<std::array<float, 4>, kMaxColoredLights> colored_light_position_radius_{};
+    std::array<std::array<float, 4>, kMaxColoredLights> colored_light_color_intensity_{};
+    std::size_t colored_light_count_ = 0;
+    std::uint64_t colored_lights_revision_ = 1;
     int atlas_width_ = 0;
     int atlas_height_ = 0;
     int sprite_size_ = 0;

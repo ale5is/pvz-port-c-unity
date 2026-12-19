@@ -64,6 +64,13 @@ def main() -> None:
     max_screen_quads = screen_field.get("max_count") if screen_field else None
     if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
         raise SystemExit("Frame v1 field 56 must define a positive max_count")
+    colored_lights_field = next((field for field in fields if field.get("id") == 45), None)
+    if not colored_lights_field or colored_lights_field.get("max_count") != 16:
+        raise SystemExit("Frame v1 field 45 must define max_count=16")
+    for collection_id in (44, 45, 46):
+        collection_field = next((field for field in fields if field.get("id") == collection_id), None)
+        if not collection_field or collection_field.get("empty_count_means_none") is not True:
+            raise SystemExit(f"Frame v1 slice field {collection_id} must accept an empty collection")
     rust_abi_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     screen_pass_patcher = SCREEN_PASS_PATCHER.read_text(encoding="utf-8")
     native_hud_renderer = CPP_HUD_RENDERER.read_text(encoding="utf-8")
@@ -274,6 +281,11 @@ def main() -> None:
         "for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}",
         "let Ok(path) = std::env::var(\"PAVO_FRAME_V1_FIXTURE\") else {{ return; }};",
         "use crate::frame::Frame;",
+        "fn preflight_colored_light_count(count: usize) -> Result<(), FrameError>",
+        "preflight_colored_light_count(frame.colored_lights.len())?;",
+        "fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen()",
+        "let colored_lights = [[",
+        "colored_lights: &colored_lights",
         "lightning: crate::gfx::lightning::Input::default()",
         "pack: crate::gfx::pack_uniforms::PackInputs::default()",
         "use glam::{{DVec3, Mat4}};",
@@ -284,6 +296,9 @@ def main() -> None:
             raise SystemExit(f"real Rust Frame v1 cross-language fixture is missing {marker}")
     if "pub use crate::gfx::Frame;" not in rust_patcher_test:
         raise SystemExit("Frame v1 patcher fixture must compile the crate::frame::Frame re-export")
+    for marker in ("pub mod dynamic_light {", "pub const MAX: usize = 16;", "pub type Colored = [[f32; 4]; 2];"):
+        if marker not in rust_patcher_test:
+            raise SystemExit(f"Frame v1 patcher mock crate is missing the colored-light type contract: {marker}")
     if 'fixture_env.pop("PAVO_FRAME_V1_FIXTURE", None)' not in rust_patcher_test:
         raise SystemExit("Mock Frame patcher tests must never emit the cross-language fixture")
     cpp_fixture = CPP_RUST_FIXTURE_TEST.read_text(encoding="utf-8")
@@ -300,6 +315,8 @@ def main() -> None:
         "FrameFieldId::FirstPerson, 6u", "FrameFieldId::Bob, 14u",
         "FrameFieldId::Spin, 14u", "FrameFieldId::Sky, 15u",
         "std::memcmp(actual.data(), expected.data(), sizeof(actual))",
+        "const auto& colored_lights = records[44];",
+        "expected_colored_light",
         "malformed_descriptor.field_count = kFieldCount - 1u",
         "malformed_fields[0].payload.payload_bytes = 23u",
         "malformed_fields[0].payload.element_count = std::numeric_limits<std::uint32_t>::max()",
@@ -315,6 +332,11 @@ def main() -> None:
         if marker not in frame_workflow:
             raise SystemExit(f"Frame v1 cross-language test is not connected to host CI: {marker}")
     for marker in (
+        "colored_lights.payload.element_count = 0u",
+        "colored_lights.payload.element_count = 16u",
+        "colored_lights.payload.element_count = 17u",
+        "too_many_colored_lights.error == FrameError::FieldTooLarge",
+        "too_many_colored_lights.field_id == 45u",
         "frame.frame_flags = 1u;",
         "fields[1].payload.payload_bytes += sizeof(std::uint32_t)",
         "fields[17].payload.payload_bytes += sizeof(std::uint32_t)",
@@ -735,6 +757,9 @@ def main() -> None:
         "pub fn decode_entity_vertices(",
         "const STRIDE: usize = 44;",
         "pub fn decode_dynamic_lights(",
+        "pub fn decode_colored_lights_into(",
+        "colored_light_decoder_preserves_camera_relative_vec4_pairs_without_allocating",
+        "colored_light_decoder_rejects_wrong_stride_oversized_count_and_invalid_values",
         "pub fn decode_f32_scalar(",
         "pub fn decode_bool32(",
         "pub fn decode_optional_f32x4(",

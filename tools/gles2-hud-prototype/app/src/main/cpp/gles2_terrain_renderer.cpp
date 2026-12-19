@@ -291,6 +291,9 @@ attribute vec2 a_opaque;
 uniform mat4 u_mvp;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
+uniform int u_colored_light_count;
+uniform vec4 u_colored_light_position_radius[16];
+uniform vec4 u_colored_light_color_intensity[16];
 varying mediump vec2 v_uv;
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
@@ -301,6 +304,19 @@ varying mediump vec2 v_glint_uv;
 varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 varying mediump vec3 v_local;
+varying mediump vec3 v_colored_light;
+vec3 native_colored_light(vec3 camera_relative_position) {
+    vec3 accumulated = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        if (i >= u_colored_light_count) break;
+        vec4 position_radius = u_colored_light_position_radius[i];
+        vec4 color_intensity = u_colored_light_color_intensity[i];
+        float distance_to_light = length(camera_relative_position - position_radius.xyz);
+        float falloff = max(0.0, 1.0 - distance_to_light / position_radius.w);
+        accumulated += color_intensity.rgb * falloff * color_intensity.a;
+    }
+    return min(accumulated, vec3(1.0));
+}
 void main() {
     vec3 world_position = a_position + u_section_origin;
     // Horizon section/LOD keys and uploaded vertices stay in world coordinates.
@@ -323,6 +339,7 @@ void main() {
     v_glint_uv = a_material;
     v_opaque = a_opaque;
     v_distance = length(world_position - u_camera_position);
+    v_colored_light = native_colored_light(world_position - u_camera_position);
 }
 )GLSL";
 
@@ -348,6 +365,7 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
 varying mediump float v_distance;
+varying mediump vec3 v_colored_light;
 
 uniform float u_lod_fade_code;
 uniform float u_lod_level;
@@ -416,6 +434,8 @@ void main() {
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
+    } else {
+        light = min(light + v_colored_light, vec3(1.0));
     }
     // Vertex colour alpha carries packed flags, not entity emission. Horizon
     // transports the HDR tier separately in Vertex::layer bits 16..23.
@@ -455,6 +475,7 @@ varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump float v_distance;
+varying mediump vec3 v_colored_light;
 
 void main() {
     vec2 atlas_uv;
@@ -473,7 +494,11 @@ void main() {
     vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
-    color.rgb *= texture2D(u_lightmap, light_uv).rgb;
+    vec3 light = texture2D(u_lightmap, light_uv).rgb;
+    // entity.wgsl::shadow_color multiplies by the interpolated light_color,
+    // which includes the bounded colored-light contribution from entity_vertex.
+    light = min(light + v_colored_light, vec3(1.0));
+    color.rgb *= light;
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
     float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
@@ -528,6 +553,7 @@ varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
 varying mediump vec2 v_glint_uv;
 varying mediump float v_distance;
+varying mediump vec3 v_colored_light;
 uniform float u_nether_lighting;
 uniform float u_section_visibility;
 
@@ -576,6 +602,8 @@ void main() {
     if (overlay == 2.0 || overlay == 4.0 || overlay == 6.0 ||
         overlay == 9.0 || overlay == 10.0 || overlay == 11.0 || overlay == 12.0) {
         light = vec3(1.0);
+    } else {
+        light = min(light + v_colored_light, vec3(1.0));
     }
     // Lightning uses fs_celestial's straight texture * vertex colour * light,
     // retaining the packed alpha for SRC_ALPHA/ONE and bypassing entity fog.
@@ -888,6 +916,19 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->celestial = glGetUniformLocation(program, "u_celestial");
     uniforms->crumbling = glGetUniformLocation(program, "u_crumbling");
     uniforms->crumbling_sprite = glGetUniformLocation(program, "u_crumbling_sprite");
+    uniforms->colored_light_count = glGetUniformLocation(program, "u_colored_light_count");
+    uniforms->colored_light_position_radius = glGetUniformLocation(program, "u_colored_light_position_radius[0]");
+    uniforms->colored_light_color_intensity = glGetUniformLocation(program, "u_colored_light_color_intensity[0]");
+    uniforms->colored_lights_revision = 0;
+    const bool colored_count_active = uniforms->colored_light_count >= 0;
+    const bool colored_arrays_active = uniforms->colored_light_position_radius >= 0 &&
+                                       uniforms->colored_light_color_intensity >= 0;
+    if (colored_count_active != colored_arrays_active ||
+        (uniforms->colored_light_position_radius >= 0) !=
+            (uniforms->colored_light_color_intensity >= 0)) {
+        std::snprintf(error_, sizeof(error_), "GLES2 colored-light uniform contract is only partially linked");
+        return false;
+    }
     const GLenum query_error = glGetError();
     if (query_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_),
@@ -1770,6 +1811,34 @@ void Gles2TerrainRenderer::clear_sections() {
     for (const auto& entry : lods_) resident_bytes_ += entry.second.byte_size;
 }
 
+bool Gles2TerrainRenderer::set_colored_lights(const float* records, std::size_t count) {
+    if (!check_owner_thread("set_colored_lights")) return false;
+    std::array<std::array<float, 4>, kMaxColoredLights> positions{};
+    std::array<std::array<float, 4>, kMaxColoredLights> colors{};
+    const auto validation = decode_gles2_colored_light_records(records, count, positions, colors);
+    if (validation != Gles2ColoredLightDecodeError::None) {
+        const char* reason = validation == Gles2ColoredLightDecodeError::TooMany ? "count exceeds 16" :
+            validation == Gles2ColoredLightDecodeError::MissingRecords ? "record pointer is null" :
+            validation == Gles2ColoredLightDecodeError::NonFinite ? "record contains a non-finite value" :
+            "record is outside the native visual-light range";
+        std::snprintf(error_, sizeof(error_), "Frame v1 colored-light %s", reason);
+        return false;
+    }
+    colored_light_position_radius_ = positions;
+    colored_light_color_intensity_ = colors;
+    colored_light_count_ = count;
+    if (++colored_lights_revision_ == 0) {
+        colored_lights_revision_ = 1;
+        opaque_uniforms_.colored_lights_revision = 0;
+        solid_uniforms_.colored_lights_revision = 0;
+        translucent_uniforms_.colored_lights_revision = 0;
+        water_mask_uniforms_.colored_lights_revision = 0;
+        entity_shadow_uniforms_.colored_lights_revision = 0;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
                                          float max_section_distance, std::uint64_t chunk_fade_ms,
@@ -2089,6 +2158,19 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              float section_visibility) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
+    if (uniforms.colored_light_count >= 0 &&
+        uniforms.colored_lights_revision != colored_lights_revision_) {
+        glUniform1i(uniforms.colored_light_count, static_cast<GLint>(colored_light_count_));
+        if (colored_light_count_ != 0) {
+            glUniform4fv(uniforms.colored_light_position_radius,
+                         static_cast<GLsizei>(colored_light_count_),
+                         colored_light_position_radius_[0].data());
+            glUniform4fv(uniforms.colored_light_color_intensity,
+                         static_cast<GLsizei>(colored_light_count_),
+                         colored_light_color_intensity_[0].data());
+        }
+        uniforms.colored_lights_revision = colored_lights_revision_;
+    }
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);
     if (uniforms.camera_position >= 0) glUniform3fv(uniforms.camera_position, 1, camera_position);
@@ -2582,6 +2664,10 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    colored_light_position_radius_ = {};
+    colored_light_color_intensity_ = {};
+    colored_light_count_ = 0;
+    colored_lights_revision_ = 1;
     solid_count_ = 0;
     translucent_count_ = 0;
     sections_.clear();
@@ -2636,6 +2722,10 @@ void Gles2TerrainRenderer::release() {
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    colored_light_position_radius_ = {};
+    colored_light_color_intensity_ = {};
+    colored_light_count_ = 0;
+    colored_lights_revision_ = 1;
     solid_count_ = translucent_count_ = 0;
     atlas_width_ = atlas_height_ = sprite_size_ = 0;
 }

@@ -64,6 +64,10 @@ The native EGL Loading path is not yet a native Game-world renderer. `Game` deli
 
 The Android Loading path now uses the native Runtime, and the Runtime contains a growing subset of real Frame v1 consumers. The complete 71-field transaction is not finished, and the native Runtime is deliberately not transferred into Game yet. Loading → Game remains fail-closed. The prototype's synthetic atlas and geometry must not be mistaken for the game's assets or world.
 
+### Frame v1 field 45 — colored lights (2026-12-19)
+
+Field 45 now has a bounded Rust-to-C++ consumer: the decoder and C++ Frame validator enforce the 16-record/32-byte contract, native fixed arrays retain camera-relative position/radius and RGB/intensity, and cached GLES2 vertex uniforms apply radius falloff in terrain, ordinary-entity and overlay-14 entity-shadow passes. The Runtime copies validated records before the frame clear. Field 46 emissive layers remain fail-closed. GLSL link, host C++ and ARMv7 CI checks are required before device readiness; no APK or physical-device validation is claimed.
+
 ## Remaining integration milestones and completion count
 
 The NativeActivity renderer remains an isolated GLES2 proof of concept, while the separate Android EGL Runtime is now connected to Launcher/Loading. The eight gates below remain open at different levels: several have source implementations and static checks, but none is a playable-release gate. The current change adds a host C++ contract test and includes the entity-outline translation unit in both the Android Cargo build and prototype CMake target.

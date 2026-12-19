@@ -1206,6 +1206,47 @@ pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f3
     Ok(output)
 }
 
+/// Decode Frame field 45 into fixed Runtime-owned storage. Native visual lights
+/// are bounded to 16 records and each record is two vec4 values: camera-relative
+/// position/radius followed by RGB/intensity. The fixed output avoids a per-frame
+/// allocation on API-22 devices.
+pub fn decode_colored_lights_into(
+    bytes: &[u8],
+    element_count: u32,
+    output: &mut [crate::dynamic_light::Colored; crate::dynamic_light::MAX],
+) -> Result<usize, FrameError> {
+    const STRIDE: usize = 32;
+    let count = usize::try_from(element_count).map_err(|_| FrameError::FieldTooLarge)?;
+    if count > crate::dynamic_light::MAX { return Err(FrameError::FieldTooLarge); }
+    let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
+    if bytes.len() != expected { return Err(FrameError::InvalidStride); }
+    for (index, record) in bytes.chunks_exact(STRIDE).enumerate() {
+        let read_f32 = |offset: usize| {
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(&record[offset..offset + 4]);
+            f32::from_le_bytes(raw)
+        };
+        let light = [
+            [read_f32(0), read_f32(4), read_f32(8), read_f32(12)],
+            [read_f32(16), read_f32(20), read_f32(24), read_f32(28)],
+        ];
+        if !light.iter().flatten().all(|value| value.is_finite()) {
+            return Err(FrameError::NonFinite);
+        }
+        // game/native_visuals.rs is the sole producer: radius 0.25..=16,
+        // normalized RGB and intensity 0..=1. Reject malformed Frame packets
+        // before any GLES2 surface clear or shader uniform update.
+        if !(0.25..=16.0).contains(&light[0][3])
+            || light[1][..3].iter().any(|value| !(0.0..=1.0).contains(value))
+            || !(0.0..=1.0).contains(&light[1][3])
+        {
+            return Err(FrameError::InvalidCount);
+        }
+        output[index] = light;
+    }
+    Ok(count)
+}
+
 /// Decode the nested Frame v1 lightning arena (field 48) without retaining
 /// borrowed pointers. The native GLES2 pass caps active bolts before allocating
 /// their expanded triangle stream.
@@ -1608,6 +1649,11 @@ pub fn decode_hud_batch_payload(bytes: &[u8]) -> Result<crate::hud::HudBatch, Fr
     })
 }
 
+fn preflight_colored_light_count(count: usize) -> Result<(), FrameError> {
+    if count > crate::dynamic_light::MAX { return Err(FrameError::FieldTooLarge); }
+    Ok(())
+}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1724,6 +1770,7 @@ pub fn encode_frame(
     for v in frame.dynamic_lights { for x in v { bytes.extend_from_slice(&x.to_le_bytes()); } }
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(44, dynamic_light_count, std::mem::take(&mut bytes))?)?;
     bytes.clear();
+    preflight_colored_light_count(frame.colored_lights.len())?;
     preflight_wire_records(accumulated_payload_bytes, frame.colored_lights.len(), 32)?;
     let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;
     for v in frame.colored_lights { for row in v { for x in row { bytes.extend_from_slice(&x.to_le_bytes()); } } }
@@ -1803,6 +1850,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen() {
+        assert!(preflight_colored_light_count(crate::dynamic_light::MAX).is_ok());
+        assert_eq!(
+            preflight_colored_light_count(crate::dynamic_light::MAX + 1),
+            Err(FrameError::FieldTooLarge),
+        );
+    }
+
+    #[test]
     fn export_real_upstream_frame_for_cpp_typed_read_test() {
         let Ok(path) = std::env::var("PAVO_FRAME_V1_FIXTURE") else { return; };
         use crate::frame::Frame;
@@ -1833,6 +1889,10 @@ mod tests {
         ];
         let effects: [String; 0] = [];
         let root = Path::new(".");
+        let colored_lights = [[
+            [1.25f32, -2.5, 3.75, 4.0],
+            [0.25, 0.5, 0.75, 1.0],
+        ]];
         let frame = Frame {
             camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
             yaw: 123.25, pitch: -47.5, fov_degrees: 73.125,
@@ -1849,7 +1909,7 @@ mod tests {
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
             entities: &[], glowing: &[], entity_spans: &[], weather: &[],
             weather_time: crate::weather::Time { values: [0.0; 4] },
-            dynamic_lights: &[], colored_lights: &[], emissive_layers: &[], clouds: None,
+            dynamic_lights: &[], colored_lights: &colored_lights, emissive_layers: &[], clouds: None,
             lightning: crate::gfx::lightning::Input::default(), additive: &[], see_through: &[],
             shadow_only: &[], celestial: &[], stars: None, hand: &[], hand_fov_degrees: 0.0,
             screen: &[], pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
@@ -2105,6 +2165,43 @@ mod tests {
     }
 
     #[test]
+    fn colored_light_decoder_preserves_camera_relative_vec4_pairs_without_allocating() {
+        let mut bytes = Vec::new();
+        for index in 0..16u32 {
+            for value in [index as f32 - 8.0, 2.0, 3.0, 16.0, 1.0, 128.0 / 255.0, 0.25, 0.5] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        let mut output = [[[0.0f32; 4]; 2]; crate::dynamic_light::MAX];
+        let count = decode_colored_lights_into(&bytes, 16, &mut output).unwrap();
+        assert_eq!(count, 16);
+        assert_eq!(output[0], [[-8.0, 2.0, 3.0, 16.0], [1.0, 128.0 / 255.0, 0.25, 0.5]]);
+        assert_eq!(output[15][0][0], 7.0);
+        assert_eq!(output[15][1], [1.0, 128.0 / 255.0, 0.25, 0.5]);
+    }
+
+    #[test]
+    fn colored_light_decoder_rejects_wrong_stride_oversized_count_and_invalid_values() {
+        let mut output = [[[0.0f32; 4]; 2]; crate::dynamic_light::MAX];
+        assert_eq!(decode_colored_lights_into(&[0u8; 31], 1, &mut output), Err(FrameError::InvalidStride));
+        assert_eq!(decode_colored_lights_into(&[0u8; 32], 0, &mut output), Err(FrameError::InvalidStride));
+        assert_eq!(decode_colored_lights_into(&[], 17, &mut output), Err(FrameError::FieldTooLarge));
+
+        let encode = |values: [f32; 8]| values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        for invalid in [
+            [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 16.1, 1.0, 1.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0, 1.1, 1.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, -0.1],
+        ] {
+            assert_eq!(decode_colored_lights_into(&encode(invalid), 1, &mut output), Err(FrameError::InvalidCount));
+        }
+        let mut non_finite = [0.0f32, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        non_finite[2] = f32::NAN;
+        assert_eq!(decode_colored_lights_into(&encode(non_finite), 1, &mut output), Err(FrameError::NonFinite));
+    }
+
+    #[test]
     fn fixed_frame_f32_arrays_validate_extent_and_finiteness() {
         let values = [0.0f32, 0.25, 0.5, 0.75, 1.0, 0.125, 0.375, 0.625];
         let bytes = values.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
@@ -2306,10 +2403,24 @@ mod tests {
         encode_screen_quads(&mut bytes, &[quad]);
         assert_eq!(count, 1);
         assert_eq!(bytes.len(), 200);
-        assert_eq!(f32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0.125);
-        assert_eq!(f32::from_le_bytes(bytes[4..8].try_into().unwrap()), 0.25);
-        assert_eq!(f32::from_le_bytes(bytes[48..52].try_into().unwrap()), 1.125);
-        assert_eq!(f32::from_le_bytes(bytes[192..196].try_into().unwrap()), 1.0);
+        for vertex_index in 0..4 {
+            let n = vertex_index as f32;
+            let expected = [
+                n + 0.125, n + 0.25,
+                n + 0.375, n + 0.5,
+                n + 0.625, n + 0.75, n + 0.875, n + 1.0,
+                n + 1.125, n + 1.25, n + 1.375, n + 1.5,
+            ];
+            for (component, expected) in expected.into_iter().enumerate() {
+                let offset = vertex_index * 48 + component * 4;
+                assert_eq!(
+                    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()),
+                    expected,
+                    "vertex {vertex_index} component {component} changed on the wire",
+                );
+            }
+        }
+        assert_eq!(u32::from_le_bytes(bytes[192..196].try_into().unwrap()), 1);
         assert_eq!(u32::from_le_bytes(bytes[196..200].try_into().unwrap()), 3);
         assert_eq!(validate_screen_quads(&bytes), Ok(()));
 

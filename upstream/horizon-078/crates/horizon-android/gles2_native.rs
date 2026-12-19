@@ -615,6 +615,16 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
 }
 
+pub(crate) fn decode_frame_v1_colored_lights_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [horizon_client_render::dynamic_light::Colored; horizon_client_render::dynamic_light::MAX],
+) -> Result<usize, String> {
+    let bytes = frame_v1_field_bytes(field, 45, 32)?;
+    horizon_client_render::gles2_frame_v1::decode_colored_lights_into(
+        bytes, field.element_count, output,
+    ).map_err(|error| format!("Frame v1 colored-light decode failed: {error:?}"))
+}
+
 pub(crate) fn decode_frame_v1_stars(field: &NativeFrameFieldViewV1) -> Result<Option<([f32; 16], f32)>, String> {
     let bytes = frame_v1_field_bytes(field, 53, 68)?;
     match field.element_count {
@@ -2038,6 +2048,7 @@ unsafe extern "C" {
     fn pavo_gles2_set_lod_cutout(handle: *mut c_void, columns: *const i32, count: usize) -> i32;
     fn pavo_gles2_set_section_lod_retiring(handle: *mut c_void, key: *const i32, retiring: i32) -> i32;
     fn pavo_gles2_clear_sections(handle: *mut c_void);
+    fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
     fn pavo_gles2_initialize_sky_background(handle: *mut c_void) -> i32;
     fn pavo_gles2_draw_sky_background(
         handle: *mut c_void, inverse_view: *const f32, aspect: f32, tan_half_fov: f32,
@@ -2421,6 +2432,13 @@ impl Backend {
         let handle = self.check_owner()?;
         unsafe { pavo_gles2_clear_sections(handle) };
         Ok(())
+    }
+
+    pub(crate) fn set_colored_lights(&mut self, lights: &[[[f32; 4]; 2]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };
+        let ok = unsafe { pavo_gles2_set_colored_lights(handle, records, lights.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
     pub(crate) fn ensure_sky_initialized(&mut self) -> Result<(), String> {

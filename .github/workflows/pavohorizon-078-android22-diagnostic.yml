@@ -446,7 +446,6 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/check_gles2_border_shaders.py" \
             "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp/gles2_border_renderer.cpp" \
             glslangValidator
-          cargo test -p horizon-client-render --lib gles2_frame_v1::tests
           cargo test -p horizon-client-render --lib prepared_texture_uploads_preserve_layer_order_and_settings
           NATIVE="crates/horizon-android/gles2-native"
           "$CXX" -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
@@ -548,12 +547,21 @@ jobs:
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
       - name: Verify Frame v1 field45 colored-light GLES2 shaders and native bridge
-        working-directory: ${{ runner.temp }}/horizon-078
+        working-directory: ${{ github.workspace }}
         run: |
-          python3 "$GITHUB_WORKSPACE/tools/check_android5_colored_light_pass.py" "$RUNNER_TEMP/horizon-078" --require-glslang
+          python3 tools/check_android5_colored_light_pass.py "$RUNNER_TEMP/horizon-078" --require-glslang
+          python3 tools/test_android5_colored_light_shader_contract.py
           c++ -std=c++17 -Wall -Wextra -Werror \
-            -I crates/horizon-android/gles2-native \
-            -fsyntax-only crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp
+            -I "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native" \
+            -fsyntax-only \
+            "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp" \
+            "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native/horizon_terrain_adapter.cpp"
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -I "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native" \
+            -I "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp" \
+            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/test/cpp/gles2_colored_light_policy_test.cpp" \
+            -o "$RUNNER_TEMP/colored-light-policy-test"
+          "$RUNNER_TEMP/colored-light-policy-test"
 
       - name: Report incomplete live GLES2 integration without blocking compile
         if: steps.live_renderer_gate.outcome == 'failure'

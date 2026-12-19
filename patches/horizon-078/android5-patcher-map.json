@@ -760,6 +760,16 @@
       "file": "check_android5_screen_pass.py",
       "runs_after": "gles2-screen-pass.py",
       "purpose": "Checks Rust/C++ 200-byte ABI layout, schema-derived field-56 quad bounds, shared HudAtlas/VBO ownership, pass ordering, GL state restoration, fragment precision fallback and GLSL ES 1.00 shader compilation."
+    },
+    {
+      "file": "check_android5_colored_light_pass.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks Frame v1 field-45 bounds and pre-clear Runtime/bridge flow, pinned WGPU terrain/entity/shadow lighting semantics, prototype/vendored GLES2 shader parity, and GLSL ES 1.00 links for solid, translucent and entity-shadow programs."
+    },
+    {
+      "file": "test_android5_colored_light_shader_contract.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Runs a numeric CPU oracle for the WGPU add-then-clamp lightmap contract and asserts the native overlay-14 entity-shadow shader applies that contribution before shadow RGB shading."
     }
   ]
 }

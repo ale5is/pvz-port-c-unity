@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Verify the complete bounded Frame v1 field-45 GLES2 consumer path."""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("upstream_root", type=Path)
+parser.add_argument("--require-glslang", action="store_true")
+args = parser.parse_args()
+root = args.upstream_root.resolve()
+
+
+def read(base: Path, relative: str) -> str:
+    path = base / relative
+    if not path.is_file():
+        raise SystemExit(f"BLOCKED: required colored-light source is missing: {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def raw_glsl(source: str, name: str) -> str:
+    match = re.search(
+        rf"const char\s*\*\s*{re.escape(name)}\s*=\s*R\"GLSL\((.*?)\)GLSL\";",
+        source,
+        re.DOTALL,
+    )
+    if not match:
+        raise SystemExit(f"BLOCKED: cannot extract GLES2 shader {name}")
+    shader = match.group(1).strip()
+    return shader if shader.startswith("#version") else "#version 100\n" + shader + "\n"
+
+
+abi_generator = read(repo, "patches/horizon-078/renderer-frame-v1-abi.py")
+wire_schema = json.loads(read(repo, "patches/horizon-078/android5-frame-v1-wire-schema.json"))
+source_map = read(repo, "patches/horizon-078/android5-migration-source-map.json")
+native_generator = read(repo, "patches/horizon-078/gles2-native-build.py")
+weather_check = read(repo, "patches/horizon-078/gles2-weather-pass-check.py")
+abi = read(root, "crates/horizon-client-render/src/gles2_frame_v1.rs")
+terrain_wgsl = read(root, "crates/horizon-client-render/src/terrain.wgsl")
+entity_wgsl = read(root, "crates/horizon-client-render/src/entity.wgsl")
+native = read(root, "crates/horizon-android/gles2_native.rs")
+egl = read(root, "crates/horizon-client/src/android/gles2_egl.rs")
+terrain_h = read(root, "crates/horizon-android/gles2-native/gles2_terrain_renderer.h")
+terrain_cpp = read(root, "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
+frame_abi_h = read(root, "crates/horizon-android/gles2-native/horizon_gles2_frame_v1.h")
+bridge_h = read(root, "crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+bridge_cpp = read(root, "crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+template_h = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+template_cpp = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+template_frame_abi_h = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
+template_bridge_h = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+template_bridge_cpp = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+colored_light_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/gles2_colored_light_policy_test.cpp")
+frame_abi_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp")
+rust_fixture_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp")
+shader_contract_test = read(repo, "tools/test_android5_colored_light_shader_contract.py")
+read(root, "crates/horizon-android/gles2-native/gles2_lightning_batch_contract.h")
+read(root, "crates/horizon-android/gles2-native/gles2_terrain_partition.h")
+
+blockers = []
+
+field45 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 45), None)
+if not field45 or field45.get("max_count") != 16:
+    blockers.append("Frame v1 field 45 wire schema must bound colored_lights to max_count=16")
+if "rejects frames with dynamic or colored lights" in source_map:
+    blockers.append("Migration source map still incorrectly rejects Frame v1 field 45 colored lights")
+if "field-45 colored lights are consumed independently" not in source_map:
+    blockers.append("Migration source map does not document the field-44 weather / field-45 colored-light split")
+for field_id in (44, 45, 46):
+    field = next((item for item in wire_schema.get("fields", []) if item.get("id") == field_id), None)
+    if not field or field.get("empty_count_means_none") is not True:
+        blockers.append(f"Frame v1 slice field {field_id} must accept an empty collection")
+
+for label, source in (("Frame v1 generator", abi_generator), ("generated Frame v1 ABI", abi)):
+    for marker in (
+        "decode_colored_lights_into",
+        "STRIDE: usize = 32",
+        "crate::dynamic_light::MAX",
+        "0.25..=16.0",
+        "colored_light_decoder_preserves_camera_relative_vec4_pairs_without_allocating",
+        "colored_light_decoder_rejects_wrong_stride_oversized_count_and_invalid_values",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing the bounded field-45 decoder contract: {marker}")
+if (
+    "fn preflight_colored_light_count(count: usize)" not in abi_generator
+    or "preflight_colored_light_count(frame.colored_lights.len())?" not in abi_generator
+    or "colored_light_encoder_accepts_sixteen_and_rejects_seventeen" not in abi_generator
+    or "let colored_lights = [[" not in abi_generator
+    or "colored_lights: &colored_lights" not in abi_generator
+):
+    blockers.append("Frame v1 encoder does not reject more than 16 colored-light records")
+if (
+    "preflight_colored_light_count(frame.colored_lights.len())?" not in abi
+    and "if frame.colored_lights.len() > crate::dynamic_light::MAX" not in abi
+):
+    blockers.append("Generated Frame v1 encoder does not reject more than 16 colored-light records")
+
+for label, source, markers in (
+    ("WGPU terrain shader", terrain_wgsl, (
+        "fn native_colored_light(pos: vec3<f32>) -> vec3<f32>",
+        "rgb += color.rgb * max(0.0, 1.0 - distance(pos, at.xyz) / at.w) * color.a;",
+        "out.color = vec4(min(out.color.rgb + color.rgb * native_colored_light(pos), vec3(1.0)), out.color.a);",
+    )),
+    ("WGPU entity shader", entity_wgsl, (
+        "fn native_colored_light(pos: vec3<f32>) -> vec3<f32>",
+        "out.light_color = vec4(min(out.light_color.rgb + native_colored_light(position), vec3(1.0)), out.light_color.a);",
+        "@fragment fn fs_entity_shadow(in: Out) -> @location(0) vec4<f32>",
+        "color *= in.light_color;",
+    )),
+):
+    for marker in markers:
+        if marker not in source:
+            blockers.append(f"{label} is missing its field-45 lighting contract: {marker}")
+unlit_match = re.search(r"let unlit = (.*?);", entity_wgsl, re.DOTALL)
+if not unlit_match or "overlay == 14u" in unlit_match.group(1):
+    blockers.append("WGPU entity overlay 14 must remain lit by field 45, not classified as unlit")
+
+for label, source in (("native Rust generator", native_generator), ("generated native Rust bridge", native)):
+    for marker in (
+        "decode_frame_v1_colored_lights_into",
+        "frame_v1_field_bytes(field, 45, 32)",
+        "pavo_gles2_set_colored_lights",
+        "lights.as_ptr().cast::<f32>()",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing the field-45 native bridge: {marker}")
+for marker in ("gles2_lightning_batch_contract.h", "gles2_terrain_partition.h"):
+    if marker not in native_generator:
+        blockers.append("Android native source-copy manifest is missing a required header: " + marker)
+
+for marker in (
+    "let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];",
+    "decode_frame_v1_colored_lights_into(",
+    "native_frame_fields.field(45)?, &mut frame_colored_lights",
+    "self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;",
+    "Some(\"emissive resource-pack layers\")",
+    "!frame.emissive_layers.is_empty()",
+):
+    if marker not in egl and marker not in native_generator:
+        blockers.append("Runtime field-45 staging or field-46 fail-closed guard is missing: " + marker)
+decode_at = egl.find("decode_frame_v1_colored_lights_into(")
+set_at = egl.find("self.renderer.set_colored_lights(")
+clear_at = egl.find("self.begin_frame(", set_at)
+if decode_at < 0 or set_at < 0 or clear_at < 0 or not decode_at < set_at < clear_at:
+    blockers.append("Frame v1 field 45 must decode and copy into native fixed storage before begin_frame clears the surface")
+if "native_frame_fields.field(45)?.element_count != 0" in egl:
+    blockers.append("Runtime still rejects non-empty Frame v1 field 45")
+
+for label, source in (("native renderer header", terrain_h), ("native renderer template", template_h)):
+    for marker in (
+        "kMaxColoredLights = 16",
+        "set_colored_lights(const float* records, std::size_t count)",
+        "decode_gles2_colored_light_records(",
+        "record[3] < 0.25f || record[3] > 16.0f",
+        "colored_light_position_radius_",
+        "colored_light_color_intensity_",
+        "colored_lights_revision_",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing fixed-capacity field-45 storage: {marker}")
+
+for label, source in (("Frame v1 C++ ABI validator", frame_abi_h), ("Frame v1 C++ ABI template", template_frame_abi_h)):
+    for marker in (
+        "kMaxFrameV1ColoredLights = 16u",
+        "expected_id == 45u && payload.element_count > kMaxFrameV1ColoredLights",
+        "expected_id == 45u || expected_id == 46u",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing the empty-collection/max-16 field-45 contract: {marker}")
+
+for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer template", template_cpp)):
+    vertex_shader = raw_glsl(source, "kVertexShader")
+    if "varying mediump vec3 v_colored_light;" not in vertex_shader:
+        blockers.append(f"{label} shared vertex shader does not export interpolated colored light")
+    for marker in (
+        "native_colored_light(vec3 camera_relative_position)",
+        "u_colored_light_position_radius[16]",
+        "u_colored_light_color_intensity[16]",
+        "distance_to_light / position_radius.w",
+        "color_intensity.rgb * falloff * color_intensity.a",
+        "min(accumulated, vec3(1.0))",
+        "v_colored_light = native_colored_light(world_position - u_camera_position)",
+        "glUniform4fv(uniforms.colored_light_position_radius",
+        "glUniform4fv(uniforms.colored_light_color_intensity",
+        "uniforms.colored_lights_revision != colored_lights_revision_",
+        "decode_gles2_colored_light_records(records, count, positions, colors)",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing the field-45 shader/uniform path: {marker}")
+    if source.count("light = min(light + v_colored_light, vec3(1.0));") < 2:
+        blockers.append(f"{label} must apply colored light in both solid and translucent material fragments")
+    if "overlay == 12.0" not in source:
+        blockers.append(f"{label} lost the vanilla unlit-overlay exclusions for colored light")
+    for overlay in (2, 4, 6, 9, 10, 11, 12):
+        if source.count(f"overlay == {overlay}.0") < 2:
+            blockers.append(f"{label} lost vanilla unlit overlay {overlay} in solid/translucent fragments")
+    shadow_fragment = raw_glsl(source, "kEntityShadowFragmentShader")
+    if "varying mediump vec3 v_colored_light;" not in shadow_fragment:
+        blockers.append(f"{label} entity-shadow fragment does not receive interpolated colored light")
+    if "light = min(light + v_colored_light, vec3(1.0));" not in shadow_fragment:
+        blockers.append(f"{label} entity-shadow fragment does not add and clamp colored light to the lightmap")
+    if "color.rgb *= light;" not in shadow_fragment:
+        blockers.append(f"{label} entity-shadow fragment does not shade shadow color with the combined light")
+    if "entity.wgsl::shadow_color" not in shadow_fragment:
+        blockers.append(f"{label} entity-shadow fragment is missing its WGPU lighting contract reference")
+for shader_name in ("kVertexShader", "kSolidFragmentShader", "kTranslucentFragmentShader", "kEntityShadowFragmentShader"):
+    if raw_glsl(terrain_cpp, shader_name) != raw_glsl(template_cpp, shader_name):
+        blockers.append(f"Vendored and prototype {shader_name} sources have diverged")
+
+for label, header, implementation in (
+    ("native bridge", bridge_h, bridge_cpp),
+    ("bridge template", template_bridge_h, template_bridge_cpp),
+):
+    if "pavo_gles2_set_colored_lights" not in header or "pavo_gles2_set_colored_lights" not in implementation:
+        blockers.append(f"{label} does not expose the field-45 copy operation")
+
+if "native_frame_fields.field(45)?.element_count != 0" in weather_check:
+    blockers.append("Weather validation must not reject field 45; colored lights are consumed by terrain/entity/entity-shadow shaders")
+for marker in ("decode_frame_v1_colored_lights_into(", "self.renderer.set_colored_lights(", "native_frame_fields.field(44)?"):
+    if marker not in weather_check:
+        blockers.append("Weather contract checker is not aligned with the field-45/field-44 split: " + marker)
+
+for marker in (
+    "Gles2ColoredLightDecodeError::TooMany",
+    "Gles2ColoredLightDecodeError::MissingRecords",
+    "Gles2ColoredLightDecodeError::NonFinite",
+    "Gles2ColoredLightDecodeError::OutOfRange",
+    "decode_gles2_colored_light_records(nullptr, 0, positions, colors)",
+    "positions == preserved_positions && colors == preserved_colors",
+):
+    if marker not in colored_light_test:
+        blockers.append("Host colored-light setter-validation test is missing behavior coverage: " + marker)
+
+for marker in (
+    "combine_lightmap_and_colored_light",
+    "kEntityShadowFragmentShader",
+    "light = min(light + v_colored_light, vec3(1.0));",
+    "(0.25, 0.75, 1.0)",
+):
+    if marker not in shader_contract_test:
+        blockers.append("CPU reference test is missing the upstream additive/clamped shader contract: " + marker)
+
+for marker in (
+    "colored_lights.payload.element_count = 0u",
+    "colored_lights.payload.element_count = 16u",
+    "colored_lights.payload.element_count = 17u",
+    "too_many_colored_lights.error == FrameError::FieldTooLarge",
+    "too_many_colored_lights.field_id == 45u",
+):
+    if marker not in frame_abi_test:
+        blockers.append("C++ Frame v1 ABI test is missing field-45 empty/max/overflow coverage: " + marker)
+
+for marker in (
+    "fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen",
+    "let colored_lights = [[",
+    "colored_lights: &colored_lights",
+    "const auto& colored_lights = records[44]",
+    "expected_colored_light",
+):
+    if marker not in abi_generator and marker not in rust_fixture_test:
+        blockers.append("Rust-to-C++ field-45 encoder fixture is missing: " + marker)
+
+if blockers:
+    for blocker in blockers:
+        print("BLOCKED:", blocker)
+    raise SystemExit(1)
+
+validator = shutil.which("glslangValidator")
+if args.require_glslang and not validator:
+    raise SystemExit("BLOCKED: glslangValidator is required for the field-45 GLES2 shader contract")
+if validator:
+    fragment_names = (
+        "kSolidFragmentShader",
+        "kTranslucentFragmentShader",
+        "kEntityShadowFragmentShader",
+    )
+    with tempfile.TemporaryDirectory(prefix="pavo-field45-glsl-") as temporary:
+        temp = Path(temporary)
+        for label, source in (("vendored", terrain_cpp), ("prototype", template_cpp)):
+            vertex_path = temp / (label + "_colored_lights.vert")
+            vertex_path.write_text(raw_glsl(source, "kVertexShader"), encoding="utf-8")
+            for name in fragment_names:
+                fragment_path = temp / (label + "_" + name + ".frag")
+                fragment_path.write_text(raw_glsl(source, name), encoding="utf-8")
+                result = subprocess.run(
+                    [validator, "-l", str(vertex_path), str(fragment_path)],
+                    capture_output=True,
+                    text=True,
+                )
+                if result.returncode != 0:
+                    raise SystemExit(
+                        f"BLOCKED: {label} GLES2 {name} does not link with the colored-light vertex shader:\n"
+                        + result.stdout + result.stderr
+                    )
+
+print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 remains fail-closed.")
+if validator:
+    print("PASS: GLES2 prototype and vendored colored-light vertex/solid/translucent/entity-shadow shaders link with glslangValidator.")

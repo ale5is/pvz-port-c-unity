@@ -1,0 +1,44 @@
+"""Small CPU oracle for the GLES2 field-45 additive lightmap contract."""
+import re
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SHADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp"
+
+
+def combine_lightmap_and_colored_light(lightmap, colored_light):
+    """Mirror entity.wgsl::entity_vertex's add-then-clamp RGB operation."""
+    return tuple(min(base + extra, 1.0) for base, extra in zip(lightmap, colored_light))
+
+
+class ColoredLightShaderContractTests(unittest.TestCase):
+    def test_entity_shadow_uses_wgpu_additive_clamped_lightmap(self):
+        source = SHADER.read_text(encoding="utf-8")
+        match = re.search(
+            r'const char\s*\*\s*kEntityShadowFragmentShader\s*=\s*R"GLSL\((.*?)\)GLSL";',
+            source,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "entity-shadow fragment shader must remain extractable")
+        shader = match.group(1)
+        self.assertIn("light = min(light + v_colored_light, vec3(1.0));", shader)
+        self.assertIn("color.rgb *= light;", shader)
+
+        self.assertEqual(
+            combine_lightmap_and_colored_light(
+                (0.125, 0.5, 0.875), (0.125, 0.25, 0.25)
+            ),
+            (0.25, 0.75, 1.0),
+        )
+        self.assertEqual(
+            combine_lightmap_and_colored_light(
+                (0.25, 0.5, 0.75), (0.0, 0.0, 0.0)
+            ),
+            (0.25, 0.5, 0.75),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

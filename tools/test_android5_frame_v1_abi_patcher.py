@@ -89,6 +89,10 @@ pub mod weather {
     #[derive(Default)]
     pub struct Time { pub values: [f32; 4] }
 }
+pub mod dynamic_light {
+    pub const MAX: usize = 16;
+    pub type Colored = [[f32; 4]; 2];
+}
 pub mod clouds {
     use crate::glam::DVec3;
     pub struct Input<'a> {

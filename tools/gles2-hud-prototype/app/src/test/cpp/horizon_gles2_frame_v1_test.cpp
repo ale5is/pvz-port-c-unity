@@ -155,6 +155,27 @@ int main() {
     std::memset(hud_payload, 0, sizeof(hud_payload));
     assert(validate_frame(&frame, 9u));
 
+    // Field 45 is an empty-legal bounded collection: zero and the full 16
+    // records are accepted, while 17 is rejected before its payload is scanned.
+    auto& colored_lights = fields[44];
+    colored_lights.payload.element_count = 0u;
+    colored_lights.payload.payload_bytes = 0u;
+    colored_lights.payload.data = nullptr;
+    assert(validate_frame(&frame, 9u));
+    colored_lights.payload.element_count = 16u;
+    colored_lights.payload.payload_bytes = 512u;
+    colored_lights.payload.data = payload;
+    assert(validate_frame(&frame, 9u));
+    colored_lights.payload.element_count = 17u;
+    colored_lights.payload.payload_bytes = 544u;
+    const auto too_many_colored_lights = validate_frame(&frame, 9u);
+    assert(too_many_colored_lights.error == FrameError::FieldTooLarge &&
+        too_many_colored_lights.field_id == 45u);
+    colored_lights.payload.element_count = 1u;
+    colored_lights.payload.payload_bytes = 32u;
+    colored_lights.payload.data = payload;
+    assert(validate_frame(&frame, 9u));
+
     // All schema BOOL32 fields require canonical 0/1 values. Test every
     // boolean field independently so a malformed field cannot be masked by
     // an earlier boolean descriptor.

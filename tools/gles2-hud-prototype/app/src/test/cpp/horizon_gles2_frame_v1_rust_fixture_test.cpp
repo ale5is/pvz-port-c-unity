@@ -159,6 +159,18 @@ int main(int argc, char** argv) {
         !read_and_compare(view, FrameFieldId::Sky, 15u, sky, "sky F32[32]"))
         return 1;
 
+    const auto& colored_lights = records[44];
+    if (!require(colored_lights.count == 1u && colored_lights.stride == 32u &&
+                 colored_lights.payload_bytes == 32u,
+                 "Frame v1 field 45 did not preserve one 32-byte colored-light record")) return 1;
+    const std::array<float, 8> expected_colored_light{{
+        1.25f, -2.5f, 3.75f, 4.0f, 0.25f, 0.5f, 0.75f, 1.0f,
+    }};
+    if (!require(std::memcmp(storage + colored_lights.offset, expected_colored_light.data(),
+                             sizeof(expected_colored_light)) == 0,
+                 "Frame v1 field 45 encoder bytes differ from the expected position/radius and RGB/intensity"))
+        return 1;
+
     // Descriptor truncation and byte-count overflow must fail closed.
     auto malformed_fields = fields;
     auto malformed_descriptor = descriptor;

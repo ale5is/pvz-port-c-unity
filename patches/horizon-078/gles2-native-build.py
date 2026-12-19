@@ -632,6 +632,16 @@ pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> 
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
 }
 
+pub(crate) fn decode_frame_v1_colored_lights_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [horizon_client_render::dynamic_light::Colored; horizon_client_render::dynamic_light::MAX],
+) -> Result<usize, String> {
+    let bytes = frame_v1_field_bytes(field, 45, 32)?;
+    horizon_client_render::gles2_frame_v1::decode_colored_lights_into(
+        bytes, field.element_count, output,
+    ).map_err(|error| format!("Frame v1 colored-light decode failed: {error:?}"))
+}
+
 // Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.
 const MAX_WEATHER_SOURCE_VERTICES: usize = 31 * 31 * 4;
 
@@ -2029,6 +2039,7 @@ unsafe extern "C" {
     fn pavo_gles2_clear_lods(handle: *mut c_void);
     fn pavo_gles2_remove_column(handle: *mut c_void, x: i32, z: i32);
     fn pavo_gles2_clear_sections(handle: *mut c_void);
+    fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
@@ -2383,6 +2394,13 @@ impl Backend {
         let handle = self.check_owner()?;
         unsafe { pavo_gles2_clear_sections(handle) };
         Ok(())
+    }
+
+    pub(crate) fn set_colored_lights(&mut self, lights: &[[[f32; 4]; 2]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };
+        let ok = unsafe { pavo_gles2_set_colored_lights(handle, records, lights.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
     pub(crate) fn draw_sections(
@@ -2749,6 +2767,45 @@ if rust_module.exists():
             if existing_rust.count(anchor) != 1:
                 raise SystemExit("Could not uniquely add the safe atlas preflight method")
             existing_rust = existing_rust.replace(anchor, addition + anchor, 1)
+        if "fn pavo_gles2_set_colored_lights(" not in existing_rust:
+            anchor = "    fn pavo_gles2_clear_sections(handle: *mut c_void);\n"
+            addition = "    fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;\n"
+            if existing_rust.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add the Frame v1 colored-light native declaration")
+            existing_rust = existing_rust.replace(anchor, anchor + addition, 1)
+        if "pub(crate) fn set_colored_lights(" not in existing_rust:
+            anchor = "    pub(crate) fn draw_sections(\n        &mut self, mvp: &[f32; 16], camera: &[f64; 3],\n"
+            addition = (
+                "    pub(crate) fn set_colored_lights(&mut self, lights: &[[[f32; 4]; 2]]) -> Result<(), String> {\n"
+                "        let handle = self.check_owner()?;\n"
+                "        let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };\n"
+                "        let ok = unsafe { pavo_gles2_set_colored_lights(handle, records, lights.len()) };\n"
+                "        if ok == 1 { Ok(()) } else { Err(self.native_error()) }\n"
+                "    }\n\n"
+            )
+            if existing_rust.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add the Frame v1 colored-light native method")
+            existing_rust = existing_rust.replace(anchor, addition + anchor, 1)
+        if "pub(crate) fn decode_frame_v1_colored_lights_into(" not in existing_rust:
+            anchor = "pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {\n"
+            start = existing_rust.find(anchor)
+            if start < 0:
+                raise SystemExit("Could not uniquely locate the Frame v1 dynamic-light decoder")
+            end = existing_rust.find("\n}\n", start)
+            if end < 0:
+                raise SystemExit("Could not isolate the Frame v1 dynamic-light decoder")
+            addition = (
+                "\n\npub(crate) fn decode_frame_v1_colored_lights_into(\n"
+                "    field: &NativeFrameFieldViewV1,\n"
+                "    output: &mut [horizon_client_render::dynamic_light::Colored; horizon_client_render::dynamic_light::MAX],\n"
+                ") -> Result<usize, String> {\n"
+                "    let bytes = frame_v1_field_bytes(field, 45, 32)?;\n"
+                "    horizon_client_render::gles2_frame_v1::decode_colored_lights_into(\n"
+                "        bytes, field.element_count, output,\n"
+                "    ).map_err(|error| format!(\"Frame v1 colored-light decode failed: {error:?}\"))\n"
+                "}\n"
+            )
+            existing_rust = existing_rust[:end + 2] + addition + existing_rust[end + 2:]
         rust_module.write_text(existing_rust, encoding="utf-8")
 else:
     rust_module.write_text(rust_source, encoding="utf-8")
@@ -4717,8 +4774,8 @@ impl Runtime {
             Some("screen effects, post-processing, or menu blur")
         } else if frame.water_plane.is_some() {
             Some("shader-pack water-plane reflection pass")
-        } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
-            Some("colored dynamic lights or emissive resource-pack layers")
+        } else if !frame.emissive_layers.is_empty() {
+            Some("emissive resource-pack layers")
         } else {
             None
         };
@@ -4818,6 +4875,10 @@ impl Runtime {
             native_frame_fields.field(40)?, &mut self.glowing_scratch,
         )?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
+        let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
+            native_frame_fields.field(45)?, &mut frame_colored_lights,
+        )?;
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
         )?;
@@ -4826,9 +4887,6 @@ impl Runtime {
         super::gles2_native::build_lightning_triangles(
             &frame_lightning_bolts, frame_lightning_uv, frame_camera, &mut self.lightning_scratch,
         )?;
-        if native_frame_fields.field(45)?.element_count != 0 {
-            return Err("GLES2 weather cannot yet apply resource-pack colored dynamic lights".to_owned());
-        }
         if native_frame_fields.field(42)?.element_count != 0 {
             let expected_atlas_bytes = (frame_hud.atlas_width as usize)
                 .checked_mul(frame_hud.atlas_height as usize)
@@ -5049,6 +5107,9 @@ impl Runtime {
         // from the shared terrain resource during its later world pass.
         self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
         self.prepare_visible_sections(frame_cave_culling)?;
+        // Copy the fixed, validated field-45 records into native renderer state
+        // before clearing the surface. The C++ side retains no Rust pointers.
+        self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         let relative_origin = [0.0f32; 3];
