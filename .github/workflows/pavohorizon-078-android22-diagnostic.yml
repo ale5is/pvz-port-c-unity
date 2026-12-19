@@ -348,10 +348,10 @@ jobs:
       - name: Compose frame and terrain into one game backend
         run: |
           python3 patches/horizon-078/renderer-unified-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frame-family-neutral.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_backend.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-unified-lod-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_lod_backend.py "$RUNNER_TEMP/horizon-078"
-          python3 patches/horizon-078/renderer-frame-family-neutral.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_frame_family_neutral.py "$RUNNER_TEMP/horizon-078"
 
       - name: Compose the event-thread native Game backend contract

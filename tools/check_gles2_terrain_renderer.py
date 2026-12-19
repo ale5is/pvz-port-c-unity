@@ -33,10 +33,10 @@ pinned_gfx = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
     ("renderer split terrain phases", header, (
-        "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       bool draw_solid, bool draw_translucent);",
+        "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       std::int32_t world_min_y,\n                       const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,\n                       bool apply_visibility,\n                       bool draw_solid, bool draw_translucent);",
     )),
     ("native bridge split terrain phases", bridge_header, (
-        "float max_section_distance, std::uint64_t chunk_fade_ms,\n    int draw_solid, int draw_translucent);",
+        "float max_section_distance, std::uint64_t chunk_fade_ms,\n    std::int32_t world_min_y,\n    const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,\n    int apply_visibility,\n    int draw_solid, int draw_translucent);",
     )),
     ("native bridge split terrain dispatch", bridge_source, (
         "draw_solid != 0, draw_translucent != 0",
@@ -55,9 +55,9 @@ for label, candidate, markers in [
         '"gles2_hud_runs.h"',
         'Could not uniquely add the HUD run header to the Cargo rerun list',
     )),
-    ("HUD armor-glint and crosshair program lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "glint_armor_width, glint_armor_height, GL_REPEAT", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "if (crosshair_program_) glDeleteProgram(crosshair_program_);", "void Gles2HudRenderer::abandon_context() noexcept", "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;")),
+    ("HUD armor-glint, crosshair and screen-effects program lifecycle", hud_source, ("upload_texture(&glint_armor_texture_, glint_armor_rgba", "glint_armor_width, glint_armor_height, GL_REPEAT", "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);", "if (crosshair_program_) glDeleteProgram(crosshair_program_);", "if (screen_program_) glDeleteProgram(screen_program_);", "void Gles2HudRenderer::abandon_context() noexcept", "vertex_buffer_ = screen_vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = screen_program_ = 0;")),
     ("HUD armor-glint initialization rollback and draw preflight", hud_source, (
-        "if (program_ || crosshair_program_ || portal_program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_)",
+        "if (program_ || crosshair_program_ || portal_program_ || screen_program_ || vertex_buffer_ || screen_vertex_buffer_ || atlas_texture_ || glint_texture_ || glint_armor_texture_)",
         "const auto fail_after_cleanup = [this]()",
         "const std::string failure = error_;",
         "release();",
@@ -233,7 +233,7 @@ required_header = [
     "void remove_section(",
     "void remove_column(",
     "void draw_sections(",
-    "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       bool draw_solid, bool draw_translucent",
+    "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       std::int32_t world_min_y,\n                       const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,\n                       bool apply_visibility,\n                       bool draw_solid, bool draw_translucent",
     "std::map<std::array<std::int32_t, 3>, SectionBuffers> sections_",
     "section_count() const",
     "offsetof(Gles2TerrainVertex, position) == 0",
