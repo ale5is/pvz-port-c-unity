@@ -41,6 +41,7 @@ int main() {
     alignas(8) static std::uint8_t clouds_payload[128] = {0};
     alignas(8) static std::uint8_t border_payload[384] = {0};
     alignas(8) static std::uint8_t screen_payload[200] = {0};
+    alignas(8) static std::uint8_t oversized_screen_payload[200u * 257u] = {0};
     alignas(8) static std::uint8_t entity_payload[512] = {0};
     alignas(8) static std::uint8_t weather_payload[512] = {0};
     alignas(8) static std::uint8_t pack_payload[208] = {0};
@@ -81,8 +82,13 @@ int main() {
     post_payload[60] = 1u;
     post_payload[64] = 0xc0u;
     assert(!validate_post_arena(post_payload, 65u));
+    assert(validate_screen_quads(screen_payload, sizeof(screen_payload)));
     screen_payload[192] = 2u;
     assert(!validate_screen_quads(screen_payload, sizeof(screen_payload)));
+    std::memset(screen_payload, 0, sizeof(screen_payload));
+    screen_payload[196] = 4u;
+    assert(!validate_screen_quads(screen_payload, sizeof(screen_payload)));
+    assert(!validate_screen_quads(oversized_screen_payload, sizeof(oversized_screen_payload)));
     std::memset(hud_payload, 0, sizeof(hud_payload));
     std::memset(lightning_payload, 0, sizeof(lightning_payload));
     std::memset(border_payload, 0, sizeof(border_payload));

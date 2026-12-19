@@ -14,6 +14,7 @@ using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
 using PavoGles2HudVertex = pavo::Gles2HudVertex;
 using PavoGles2HudRun = pavo::Gles2HudRun;
 using PavoGles2HudPatch = pavo::Gles2HudPatch;
+using PavoGles2ScreenQuad = pavo::Gles2ScreenQuad;
 using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;
 using PavoGles2CloudVertex = pavo::Gles2CloudVertex;
 
@@ -157,6 +158,10 @@ int pavo_gles2_draw_hud(
     const PavoGles2HudVertex* vertices, std::size_t vertex_count,
     const PavoGles2HudRun* runs, std::size_t run_count,
     const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height);
+int pavo_gles2_draw_screen_quads(
+    PavoGles2Handle* handle,
+    const PavoGles2ScreenQuad* quads, std::size_t quad_count,
     int framebuffer_width, int framebuffer_height);
 void pavo_gles2_hud_release(PavoGles2Handle* handle);
 const char* pavo_gles2_last_error(const PavoGles2Handle* handle);

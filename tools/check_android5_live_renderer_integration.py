@@ -1813,7 +1813,7 @@ if "GLuint glint_texture() const { return glint_texture_; }" not in hud_renderer
     blockers.append("HUD renderer does not expose its owned repeating item-glint texture")
 if "const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height" not in hud_renderer_h:
     blockers.append("HUD renderer initialization does not accept the separate armor-glint texture")
-if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;" not in hud_renderer_cpp:
+if "upload_texture(&glint_armor_texture_, glint_armor_rgba" not in hud_renderer_cpp or "if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);" not in hud_renderer_cpp or "vertex_buffer_ = screen_vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = screen_program_ = 0;" not in hud_renderer_cpp:
     blockers.append("HUD renderer does not own/release the armor-glint texture")
 if "handle->hud_renderer.abandon_context();" not in terrain_bridge_cpp:
     blockers.append("EGL context-loss bridge does not invalidate HUD-owned item/armor glint texture names")
@@ -1862,7 +1862,7 @@ else:
         blockers.append("GLES2 renderer release does not delete the reusable entity VBO")
 hud_renderer_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp")
 hud_draw_start = hud_renderer_cpp.find("bool Gles2HudRenderer::draw(")
-hud_draw_end = hud_renderer_cpp.find("\nvoid Gles2HudRenderer::release", hud_draw_start)
+hud_draw_end = hud_renderer_cpp.find("\nbool Gles2HudRenderer::draw_screen_quads(", hud_draw_start)
 if hud_draw_start < 0 or hud_draw_end < 0:
     blockers.append("Cannot isolate native GLES2 HUD frame pass")
 else:
@@ -2493,12 +2493,29 @@ else:
     if missing_hand:
         blockers.append("First-person hand Frame v1 consumer is incomplete: " + ", ".join(missing_hand))
     if "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()" not in partial_frame:
-        blockers.append("Screen/post-effect passes must remain fail-closed until their complete Frame v1 pipeline exists")
+        blockers.append("The base generated Runtime must fail closed until the field-56 pass patcher is applied")
+    screen_patcher = read_repo("patches/horizon-078/gles2-screen-pass.py")
+    for marker in (
+        "frame_v1_field_bytes(field, 56, 200)",
+        "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
+        "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
+        "Some(\"post-processing or menu blur\")",
+    ):
+        if marker not in screen_patcher:
+            blockers.append("Frame v1 field-56 screen pass patcher is incomplete: " + marker)
+    for marker in (
+        "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
+        "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
+        "Some(\"post-processing or menu blur\")",
+    ):
+        if marker not in runtime_frame:
+            blockers.append("Generated Game Runtime lacks the field-56 screen pass: " + marker)
     hand_order = (
         "// Match LevelRenderer.executeSeeThrough",
         "if !frame_hand.is_empty()",
         "self.renderer.clear_depth_for_hand()?;",
         "&self.entity_scratch, &hand_mvp, &relative_origin",
+        "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
         "&frame_debug_crosshair, &crosshair_mvp",
     )
     hand_positions = [runtime_frame.find(marker) for marker in hand_order]

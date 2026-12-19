@@ -1680,7 +1680,7 @@ shaders; they must not be mistaken for Horizon's game shader coverage.
 | `oit_features.wgsl` | 62 | Entity/shadow/weather/swirl/lightning OIT stages | Unsupported with OIT. |
 | `oit_world.wgsl` | 58 | OIT bounds/transmittance/accumulate/cull/composite | Unsupported with OIT. |
 | `post_chain.wgsl` | 135 | Invert, blit, bits, convolution, box blur and spiderclip | Only individually ported fixed effects may be enabled; unknown pack chain must fail closed. |
-| `screen.wgsl` | 70 | Camera screen effects, blur and vignette | Separate screen pass required; no terrain-shader substitution. |
+| `screen.wgsl` | 70 | Camera screen effects, blur and vignette | Dedicated GLES2 clip-space quad pass consumes Frame field 56; post-chain and menu blur remain separate. |
 | `terrain.wgsl` | 677 | Terrain solid/cutout/translucent, mirror, sky, dark disc and debug lines | Highest priority port; includes derivative-based sampling and many distinct variants. |
 | `world_post.wgsl` | 134 | Copy, FXAA and TAA | FXAA may be a bounded GLES2 option; TAA needs history targets and invalidation, otherwise unsupported. |
 
@@ -2405,7 +2405,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
 | 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | Validated first-person hand/item stream; supported vanilla entity/glint overlays are drawn after see-through text |
 | 55 | hand_fov_degrees | f32 | F32 | Dedicated hand projection FOV; validated and consumed with bob/view; unsupported hand material classes remain rejected |
-| 56 | screen | &'a [crate::screen_effects::ScreenQuad] | SCREEN_QUAD_SLICE | Four ScreenVertex records, Blend enum, sampling flags; reject non-empty initially |
+| 56 | screen | &'a [crate::screen_effects::ScreenQuad] | SCREEN_QUAD_SLICE | Consumed as at most 256 200-byte Frame v1 quads by the shared-HudAtlas GLES2 screen pass; clip-space positions, alpha/vignette blend, nearest/linear and clamp/repeat sampling are preserved. |
 | 57 | pack | pack_uniforms::PackInputs | PACK_INPUTS_V1 | Exact PackInputs record; reject enabled/non-default shader-pack inputs until pack backend |
 | 58 | border | Option<BorderDraw> | OPTIONAL_BORDER_V1 | 16 BorderVertex[5], rebuilt bool, BorderTransforms, side index slice; reject Some initially |
 | 59 | game_time | f32 | F32 | Frame clock |
@@ -2542,7 +2542,7 @@ is partial and does not satisfy the full descriptor.
 | oit_features.wgsl | OIT features | Reject |
 | oit_world.wgsl | OIT world | Reject |
 | post_chain.wgsl | Post-chain renderer | Reject non-empty chain |
-| screen.wgsl | Screen effects | Reject non-empty screen effects |
+| screen.wgsl | Screen effects | Dedicated GLES2 clip-space pass consumes Frame field 56; post-chain and menu blur remain separate rejected capabilities |
 | terrain.wgsl | Terrain renderer | Only validated terrain variants |
 | world_post.wgsl | World post | Reject |
 

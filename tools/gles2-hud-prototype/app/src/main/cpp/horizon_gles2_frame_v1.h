@@ -484,7 +484,7 @@ inline bool validate_post_arena(const std::uint8_t* b, std::uint32_t n) noexcept
     return true;
 }
 inline bool validate_screen_quads(const std::uint8_t* b, std::uint32_t n) noexcept {
-    if (n % 200u) return false;
+    if (n % 200u || n / 200u > 256u) return false;
     for (std::uint32_t at = 0; at < n; at += 200) {
         if (!finite_f32_range(b + at, 0, 192) ||
             read_u32_le(b + at, 192) > 1 || (read_u32_le(b + at, 196) & ~3u)) return false;

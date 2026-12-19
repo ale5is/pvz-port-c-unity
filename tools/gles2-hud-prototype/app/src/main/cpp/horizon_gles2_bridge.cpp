@@ -675,6 +675,23 @@ extern "C" int pavo_gles2_draw_hud(
     return 1;
 }
 
+extern "C" int pavo_gles2_draw_screen_quads(
+    PavoGles2Handle* handle,
+    const PavoGles2ScreenQuad* quads, std::size_t quad_count,
+    int framebuffer_width, int framebuffer_height) {
+    if (!handle || (quad_count && !quads)) {
+        set_error(handle, "Invalid GLES2 screen-effects frame arguments");
+        return 0;
+    }
+    if (!handle->hud_renderer.draw_screen_quads(
+            quads, quad_count, framebuffer_width, framebuffer_height)) {
+        set_error(handle, handle->hud_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" void pavo_gles2_hud_release(PavoGles2Handle* handle) {
     if (!handle) return;
     handle->hud_renderer.release();
