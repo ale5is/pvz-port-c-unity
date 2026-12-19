@@ -31,6 +31,9 @@ fn main() {
         "gles2-stars-renderer.cpp",
         "gles2_border_renderer.h",
         "gles2_border_renderer.cpp",
+        "gles2_entity_outline_renderer.h",
+        "gles2_entity_outline_renderer.cpp",
+        "gles2_entity_outline_contract.h",
         "gles2-line-renderer.h",
         "gles2-line-renderer.cpp",
         "horizon_terrain_adapter.h",
@@ -54,6 +57,7 @@ fn main() {
         .file(native.join("gles2_weather_renderer.cpp"))
         .file(native.join("gles2-stars-renderer.cpp"))
         .file(native.join("gles2_border_renderer.cpp"))
+        .file(native.join("gles2_entity_outline_renderer.cpp"))
         .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))

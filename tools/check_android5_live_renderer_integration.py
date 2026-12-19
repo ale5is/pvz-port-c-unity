@@ -506,7 +506,7 @@ else:
         if marker not in rust_frame_view:
             blockers.append("Rust Frame v1 field-view lifetime guard is missing: " + marker)
 render_consumer_start = native_build.find("let native_frame_fields = self.renderer.validate_frame_v1")
-render_consumer_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", render_consumer_start)
+render_consumer_end = native_build.find("pub(crate) fn update_lightmap(", render_consumer_start)
 if render_consumer_start < 0 or render_consumer_end < 0 or render_consumer_end <= render_consumer_start:
     blockers.append("Cannot isolate the post-validation native Frame v1 render transaction")
 else:
@@ -530,25 +530,27 @@ else:
     if "pavo_gles2_validate_frame_v1(" in validate_code:
         blockers.append("Rust Backend still bypasses the native Frame v1 field consumer")
 supported_frame_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
-supported_frame_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", supported_frame_start)
+supported_frame_end = native_build.find("pub(crate) fn update_lightmap(", supported_frame_start)
 if supported_frame_start < 0 or supported_frame_end < 0:
     blockers.append("Native GLES2 ordered terrain/HUD frame transaction is missing")
 else:
     supported_frame = native_build[supported_frame_start:supported_frame_end]
     runtime_frame_start = egl.find("pub(crate) fn render_terrain_and_hud(")
-    runtime_frame_end = egl.find("pub(crate) fn update_lightmap_from_frame(", runtime_frame_start)
+    runtime_frame_end = egl.find("pub(crate) fn update_lightmap(", runtime_frame_start)
     runtime_frame = egl[runtime_frame_start:runtime_frame_end] if runtime_frame_start >= 0 and runtime_frame_end > runtime_frame_start else ""
     ordered_calls = (
         "let packet = horizon_client_render::gles2_frame_v1::encode_frame(",
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
+        "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
+        "decode_frame_v1_weather_vertices_into(",
         "self.renderer.ensure_hud_initialized(&frame_hud)?",
         "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
         "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)",
         "Some((uniform, clouds.uv))",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
-        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
@@ -637,14 +639,14 @@ else:
         if marker not in hud_test:
             blockers.append("Frame v1 HUD regression test is missing " + marker)
     game_frame_start = egl.find("pub(crate) fn render_terrain_and_hud(")
-    game_frame_end = egl.find("pub(crate) fn update_lightmap_from_frame(", game_frame_start)
+    game_frame_end = egl.find("pub(crate) fn update_lightmap(", game_frame_start)
     game_frame = egl[game_frame_start:game_frame_end] if game_frame_start >= 0 and game_frame_end > game_frame_start else ""
     atlas_world_order = (
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
         "self.renderer.upload_hud_patches(&frame_hud)?;",
         "frame_hud.patches.clear();",
         "self.renderer.prepare_weather(&self.weather_scratch)?;",
-        "self.update_lightmap_from_frame(generation, &frame_sky",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
         "let framebuffer_size = self.begin_frame",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
         "self.draw_hud(generation, &frame_hud, framebuffer_size)?;",
@@ -687,7 +689,9 @@ else:
         "decode_frame_v1_f32(native_frame_fields.field(67)?, 67)",
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
-        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
+        "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
+        "&frame_sky, frame_darkness[1], (gamma - frame_darkness[0]).max(0.0), frame_night_vision,",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
         "let resolved_frame_fog = native_frame_fog(",
         "let native_fog_range = resolved_frame_fog.range;",
         "let native_fog_color = resolved_frame_fog.color;",
@@ -2046,9 +2050,12 @@ if "self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])" not in native_build:
     blockers.append("HUD-only EGL presentation does not clear undefined swapchain contents before drawing")
 if "GLES2 context changed before presentation; redraw the complete frame on the restored context" not in native_build:
     blockers.append("HUD-only EGL presentation can swap a frame invalidated by context recovery")
-if "update_lightmap_from_frame" not in native_build or "gles2_lightmap::build(" not in native_build:
+if ("let frame_lightmap = horizon_client_render::gles2_lightmap::build(" not in native_build
+        or "self.update_lightmap(generation, &frame_lightmap)?;" not in native_build):
     blockers.append("GLES2 runtime cannot derive its lightmap from decoded Frame v1 sky/light fields")
-for marker in ("darkness: [f32; 2]", "darkness[0]", "night_vision: f32", "block_flicker: f32", "boss_darken: f32", "sky: &horizon_client_render::environment::Sky"):
+for marker in ("decode_frame_v1_f32x2(native_frame_fields.field(64)?, 64)", "frame_darkness[1]",
+               "(gamma - frame_darkness[0]).max(0.0)", "frame_night_vision", "frame_block_flicker",
+               "frame_boss_darken", "fullbright"):
     if marker not in native_build:
         blockers.append("Frame-driven GLES2 lightmap omits " + marker)
 for marker in ("sky.sky_light_factor", "sky.sky_light_color", "sky.block_light_tint", "sky.ambient_light_color", "pixels.fill(255)"):
@@ -2348,7 +2355,7 @@ if missing:
 # framebuffer is cleared; otherwise a future caller could accidentally present
 # a plausible-looking but incomplete world and call it a playable frame.
 partial_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
-partial_end = native_build.find("pub(crate) fn update_lightmap_from_frame(", partial_start)
+partial_end = native_build.find("pub(crate) fn update_lightmap(", partial_start)
 if partial_start < 0 or partial_end < 0:
     blockers.append("Cannot isolate the partial GLES2 frame transaction")
 else:

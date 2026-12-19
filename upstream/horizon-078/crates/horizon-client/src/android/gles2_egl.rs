@@ -20,13 +20,13 @@ unsafe extern "C" {
     fn pavo_egl_last_error(owner: *const c_void) -> *const c_char;
 }
 
-struct EglOwner {
+pub(crate) struct EglOwner {
     handle: NonNull<c_void>,
     owner: ThreadId,
 }
 
 impl EglOwner {
-    fn new(window: &Window) -> Result<Self, String> {
+    pub(crate) fn new(window: &Window) -> Result<Self, String> {
         let raw = window.window_handle().map_err(|error| error.to_string())?;
         let native_window = match raw.as_raw() {
             RawWindowHandle::AndroidNdk(handle) => handle.a_native_window.as_ptr(),
@@ -57,12 +57,12 @@ impl EglOwner {
         Ok(unsafe { pavo_egl_context_generation(handle) })
     }
 
-    fn suspend(&self) -> Result<(), String> {
+    pub(crate) fn suspend(&self) -> Result<(), String> {
         let handle = self.check_thread()?;
         if unsafe { pavo_egl_suspend(handle) } == 1 { Ok(()) } else { Err(self.error()) }
     }
 
-    fn resume(&self, window: &Window) -> Result<u64, String> {
+    pub(crate) fn resume(&self, window: &Window) -> Result<u64, String> {
         let raw = window.window_handle().map_err(|error| error.to_string())?;
         let native_window = match raw.as_raw() {
             RawWindowHandle::AndroidNdk(handle) => handle.a_native_window.as_ptr(),
@@ -82,13 +82,13 @@ impl EglOwner {
         }
     }
 
-    fn begin_frame(&self, clear: [f32; 4]) -> Result<(), String> {
+    pub(crate) fn begin_frame(&self, clear: [f32; 4]) -> Result<(), String> {
         let handle = self.check_thread()?;
         let ok = unsafe { pavo_egl_begin_frame(handle, clear[0], clear[1], clear[2], clear[3]) };
         if ok == 1 { Ok(()) } else { Err(self.error()) }
     }
 
-    fn resize(&self) -> Result<[u32; 2], String> {
+    pub(crate) fn resize(&self) -> Result<[u32; 2], String> {
         let handle = self.check_thread()?;
         let mut width = 0;
         let mut height = 0;
@@ -97,7 +97,7 @@ impl EglOwner {
         Ok([width as u32, height as u32])
     }
 
-    fn present(&self) -> Result<(), String> {
+    pub(crate) fn present(&self) -> Result<(), String> {
         let handle = self.check_thread()?;
         if unsafe { pavo_egl_swap(handle) } == 1 { Ok(()) } else { Err(self.error()) }
     }
@@ -723,6 +723,8 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
+    /// Four-vertex Frame v1 field-40 outline quads; the native EBO expands them.
+    glowing_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Seeded vanilla lightning expanded into a camera-relative additive triangle batch.
     lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Frame v1 weather quads, CPU-animated before the EGL back buffer is cleared.
@@ -771,6 +773,10 @@ pub(crate) struct Runtime {
     in_flight_lod_operations: usize,
 }
 
+fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool {
+    pack.biome != 0 || pack.biome_known
+}
+
 /// Mirrors the pinned gfx/sunrise_fan.rs f32 construction and normal order.
 fn gles2_sunrise_fan_normals(alpha: f32, sun: glam::Vec3) -> [[f32; 4]; 32] {
     let flip = if -sun.z < 0.0 { 180.0f32 } else { 0.0 };
@@ -808,7 +814,7 @@ impl Runtime {
             hud_animation_states: Vec::new(),
             sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker::default(),
             sprite_animation_updates: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, entity_scratch: Vec::new(), glowing_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             star_vertices: horizon_client_render::gfx::gles2_star_triangles(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
@@ -2362,7 +2368,7 @@ impl Runtime {
             Some("HUD inline player-profile resolution")
         } else if frame_hud.has_custom_text_shader {
             Some("resource-pack core/text shader")
-        } else if frame.pack.biome != 0 || frame.pack.biome_known {
+        } else if shader_pack_inputs_unsupported(&frame.pack) {
             // Game::shader_pack_inputs returns PackInputs::default only when no pack is picked;
             // an active pack sets biome=-1 when unknown or biome_known=true when resolved.
             Some("active shader-pack uniforms and custom render stages")
@@ -2377,8 +2383,11 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.hand)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)
         {
-            Some("partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits")
+            Some("partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits")
+        } else if frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES {
+            Some("glowing entity outline exceeds the bounded GLES2 four-vertex quad budget")
         } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10)) {
             // End portal overlays 9/10 consume the animated sprite stack in Frame field 61.
             Some("world End portal material overlays (Frame field 61)")
@@ -2393,8 +2402,6 @@ impl Runtime {
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
             Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
-        } else if !frame.glowing.is_empty() {
-            Some("glowing entity outline/composite pass")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -2514,6 +2521,11 @@ impl Runtime {
             Some((clip_from_sky, brightness))
         } else { None };
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
+        // Decode field 40 directly into the four-vertex native outline layout.
+        // This avoids a temporary Vec<Vertex> plus six-vertex triangle expansion.
+        super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
+            native_frame_fields.field(40)?, &mut self.glowing_scratch,
+        )?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
         let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
         let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
@@ -2536,10 +2548,6 @@ impl Runtime {
                 return Err("Frame v1 weather requires the live shared entity atlas RGBA pixels and dimensions".to_owned());
             }
         }
-        super::gles2_native::decode_frame_v1_weather_vertices_into(
-            native_frame_fields.field(42)?, native_frame_fields.field(43)?,
-                &frame_dynamic_lights, frame_hud.atlas_width, frame_hud.atlas_height, &mut self.weather_scratch,
-        )?;
         let frame_glint_alpha = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(36)?, 36)?;
         let frame_glint_ticks = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(37)?, 37)?;
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
@@ -2592,6 +2600,17 @@ impl Runtime {
         let frame_night_vision = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(65)?, 65)?;
         let frame_block_flicker = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(66)?, 66)?;
         let frame_boss_darken = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(67)?, 67)?;
+        // Build the exact WGPU lightmap before weather staging. Weather's
+        // per-vertex light sample must be evaluated on CPU before frame clear.
+        let frame_lightmap = horizon_client_render::gles2_lightmap::build(
+            &frame_sky, frame_darkness[1], (gamma - frame_darkness[0]).max(0.0), frame_night_vision,
+            frame_block_flicker, frame_boss_darken, fullbright,
+        );
+        super::gles2_native::decode_frame_v1_weather_vertices_into(
+            native_frame_fields.field(42)?, native_frame_fields.field(43)?,
+            &frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width,
+            frame_hud.atlas_height, &mut self.weather_scratch,
+        )?;
         let resolved_frame_fog = native_frame_fog(
             frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog,
             frame_sky.fog_color, frame_distance,
@@ -2728,6 +2747,9 @@ impl Runtime {
         self.renderer.ensure_hud_initialized(&frame_hud)?;
         self.renderer.upload_hud_patches(&frame_hud)?;
         frame_hud.patches.clear();
+        // Compile/allocate the bounded outline targets and upload the four-vertex
+        // field-40 batch before begin_frame clears the presentable back buffer.
+        self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;
         // Build/upload the exact upstream cloud mesh before begin_frame. The
         // cached Mesh only rebuilds when its camera/range/texture key changes.
         let cloud_draw = if let Some(clouds) = frame_clouds.as_ref() {
@@ -2771,10 +2793,10 @@ impl Runtime {
         }
         // Upload the frame's existing lightmap before clear as weather samples it
         // from the shared terrain resource during its later world pass.
-        self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?;
+        self.update_lightmap(generation, &frame_lightmap)?;
         self.prepare_visible_sections(frame_cave_culling)?;
-        // Copy validated field-45 records into native fixed storage before
-        // clearing the surface; the C++ renderer retains no Rust pointers.
+        // Copy the fixed, validated field-45 records into native renderer state
+        // before clearing the surface. The C++ side retains no Rust pointers.
         self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
@@ -2998,6 +3020,11 @@ impl Runtime {
                 false, frame_nether_lighting,
             )?;
         }
+        // Horizon's glowing-entity silhouette/Sobel/blur/composite follows the
+        // first-person hand and precedes the depth-cleared debug crosshair pass.
+        if !self.glowing_scratch.is_empty() {
+            self.renderer.draw_entity_outline(&native_mvp)?;
+        }
         // gfx.rs Screen effects: preserve clip-space positions and sample the
         // same HudAtlas after the hand, before the debug crosshair and HUD.
         self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;
@@ -3015,32 +3042,6 @@ impl Runtime {
         // HUD field 35; shader-pack uniforms remain rejected by the active-pack gate.
         self.player_camera = Some(frame_player_camera);
         Ok(())
-    }
-
-    /// Rebuild the same lightmap used by the WGPU renderer from the live Horizon frame.
-    /// The caller supplies the active gamma and fullbright settings; upload and CPU
-    /// recovery-cache replacement stay on the EGL owner thread.
-    pub(crate) fn update_lightmap_from_frame(
-        &mut self,
-        generation: WindowGeneration,
-        sky: &horizon_client_render::environment::Sky,
-        darkness: [f32; 2],
-        gamma: f32,
-        night_vision: f32,
-        block_flicker: f32,
-        boss_darken: f32,
-        fullbright: bool,
-    ) -> Result<(), String> {
-        let pixels = horizon_client_render::gles2_lightmap::build(
-            sky,
-            darkness[0],
-            gamma,
-            night_vision,
-            block_flicker,
-            boss_darken,
-            fullbright,
-        );
-        self.update_lightmap(generation, &pixels)
     }
 
     pub(crate) fn update_lightmap(&mut self, generation: WindowGeneration, rgba: &[u8]) -> Result<(), String> {
@@ -3172,7 +3173,46 @@ impl Runtime {
 #[cfg(test)]
 mod detail_coverage_tests {
     use super::Runtime;
+    use horizon_client_render::frame::PackInputs;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn shader_pack_inputs_fail_closed_before_frame_clear() {
+        assert!(
+            !super::shader_pack_inputs_unsupported(&PackInputs::default()),
+            "default PackInputs represents no selected shader pack",
+        );
+
+        let active_unknown_biome = PackInputs {
+            biome: -1,
+            biome_known: false,
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_unknown_biome),
+            "an active pack with an unavailable biome must be rejected",
+        );
+
+        let active_known_zero_biome = PackInputs {
+            biome: 0,
+            biome_known: true,
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_known_zero_biome),
+            "a known biome with registry ID zero must still reject an active pack",
+        );
+
+        let active_pack_with_mod_params = PackInputs {
+            biome: -1,
+            mod_params: [[1.0, 2.0, 3.0, 4.0]; 8],
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_pack_with_mod_params),
+            "mod shader parameters from an active pack must remain behind the same guard",
+        );
+    }
 
     #[test]
     fn frame_sequence_is_monotonic_and_never_wraps() {

@@ -398,6 +398,7 @@ jobs:
           python3 patches/horizon-078/gles2-screen-pass.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-weather-pass-check.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/test_gles2_weather_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
+          (cd "$RUNNER_TEMP/horizon-078" && cargo test -p horizon-client-render --lib gles2_lightmap::tests)
           python3 tools/test_android5_screen_pass_patcher.py
           python3 tools/check_android5_screen_pass.py --upstream-root "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_screen_size.py "$RUNNER_TEMP/horizon-078"
@@ -439,10 +440,12 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CXX: g++
+          CARGO_BUILD_JOBS: 2
         run: |
           python3 "$GITHUB_WORKSPACE/tools/check_android5_field58_border.py" "$RUNNER_TEMP/horizon-078"
           sudo apt-get update
           sudo apt-get install -y libgles2-mesa-dev glslang-tools
+          cargo test -p horizon-android --lib weather_vertex_tests
           python3 "$GITHUB_WORKSPACE/tools/check_gles2_border_shaders.py" \
             "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp/gles2_border_renderer.cpp" \
             glslangValidator

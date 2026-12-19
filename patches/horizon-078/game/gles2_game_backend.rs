@@ -386,6 +386,10 @@ impl GameRendererBackend for Gles2GameBackend {
         }
     }
 
+    fn shader_packs_supported(&self) -> bool {
+        false
+    }
+
     fn recreate(
         &self,
         window: Arc<Window>,

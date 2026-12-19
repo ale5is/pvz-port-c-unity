@@ -76,27 +76,53 @@ def main() -> None:
 """,
         "native IME root-insets API guard",
     )
-    ime_source = replace_once(
-        ime_source,
-        """                        }
-                        Ok(())
-                    })();
-""",
-        """                            }
-                        }
-                        Ok(())
-                    })();
-""",
-        "native IME API-23 guard closure",
+    insets_call = ime_source.find('"getRootWindowInsets"')
+    closure_start = ime_source.rfind(
+        "let result = (|| -> jni::errors::Result<()> {", 0, insets_call,
     )
+    closure_end = ime_source.find("})();", closure_start)
+    if insets_call < 0 or closure_start < 0 or closure_end < 0:
+        raise SystemExit("native IME API-23 guard: could not isolate the insets closure")
+    closure = ime_source[closure_start:closure_end + len("})();")]
+    opens = closure.count("{")
+    closes = closure.count("}")
+    if opens == closes + 1:
+        ok_anchor = "                        Ok(())"
+        if closure.count(ok_anchor) != 1:
+            raise SystemExit("native IME API-23 guard: could not locate the closure return after the API-23 block")
+        closure = closure.replace(ok_anchor, "                        }\n" + ok_anchor, 1)
+    elif opens != closes:
+        raise SystemExit(f"native IME API-23 guard: unexpected brace imbalance ({opens} opens, {closes} closes)")
+    if closure.count("if sdk >= 23 {") != 1:
+        raise SystemExit("native IME API-23 guard: expected exactly one SDK 23+ block")
+    if closure.index("if sdk >= 23 {") > closure.index('"getRootWindowInsets"'):
+        raise SystemExit("native IME API-23 guard: getRootWindowInsets is not protected by the SDK check")
+    if opens == closes + 1:
+        ime_source = ime_source[:closure_start] + closure + ime_source[closure_end + len("})();"):]
+    insets_call = ime_source.find('"getRootWindowInsets"')
+    closure_start = ime_source.rfind(
+        "let result = (|| -> jni::errors::Result<()> {", 0, insets_call,
+    )
+    closure_end = ime_source.find("})();", closure_start)
+    closure = ime_source[closure_start:closure_end + len("})();")]
+    if closure.count("{") != closure.count("}"):
+        raise SystemExit(
+            "native IME API-23 guard: generated insets closure has unbalanced braces "
+            f"({closure.count('{')} opens, {closure.count('}')} closes):\n{closure}"
+        )
     insets_anchor = "                            if !insets.is_null() {\n"
-    close_anchor = "\n                            }\n                        }\n                        Ok(())"
-    insets_start = ime_source.find(insets_anchor)
-    insets_end = ime_source.find(close_anchor, insets_start + len(insets_anchor))
-    if insets_start < 0 or insets_end < 0:
+    if closure.count(insets_anchor) != 1:
         raise SystemExit("native IME API-23 guard: could not locate the nested insets body")
-    body_start = insets_start + len(insets_anchor)
-    body = ime_source[body_start:insets_end]
+    close_markers = (
+        "\n                        }\n                        }\n                        Ok(())",
+        "\n                            }\n                        }\n                        Ok(())",
+    )
+    close_marker = next((marker for marker in close_markers if marker in closure), None)
+    if close_marker is None:
+        raise SystemExit("native IME API-23 guard: could not locate the insets/SDK closure boundary")
+    body_start = closure.index(insets_anchor) + len(insets_anchor)
+    body_end = closure.index(close_marker, body_start)
+    body = closure[body_start:body_end]
     first_body_line = body.splitlines()[0] if body else ""
     body_indent = len(first_body_line) - len(first_body_line.lstrip(" "))
     if body_indent == 28:
@@ -105,8 +131,14 @@ def main() -> None:
             for line in body.splitlines(keepends=True)
         )
     elif body_indent != 32:
-        raise SystemExit("native IME API-23 guard: unexpected nested insets indentation")
-    ime_source = ime_source[:body_start] + body + ime_source[insets_end:]
+        raise SystemExit("native IME API-23 guard: unexpected nested insets body indentation")
+    closure = (
+        closure[:body_start]
+        + body
+        + "\n                            }\n                        }\n                        Ok(())"
+        + closure[body_end + len(close_marker):]
+    )
+    ime_source = ime_source[:closure_start] + closure + ime_source[closure_end + len("})();"):]
 
     gamepad_source = replace_once(
         gamepad_source,

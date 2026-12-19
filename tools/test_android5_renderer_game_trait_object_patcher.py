@@ -25,6 +25,8 @@ def main() -> None:
             "crates/horizon-client/src/game.rs",
             "crates/horizon-client/src/game/control.rs",
             "crates/horizon-client/src/android/gles2_game_backend.rs",
+            "crates/horizon-client/src/game/shader_packs.rs",
+            "crates/horizon-client/src/game/native_shaders.rs",
         )
         for relative in files:
             destination = target / relative
@@ -54,6 +56,135 @@ def main() -> None:
             backend[:native_methods_start] + backend[native_methods_end:],
             encoding="utf-8",
         )
+
+        # Recreate the shader-pack callsites from before the capability slice,
+        # so the first patcher pass proves that every guard is actually inserted.
+        game = game_path.read_text(encoding="utf-8")
+        game = game.replace("    fn shader_packs_supported(&self) -> bool;\n", "", 1)
+        game = game.replace(
+            """    fn shader_packs_supported(&self) -> bool {
+        true
+    }
+
+""",
+            "",
+            1,
+        )
+        game_path.write_text(game, encoding="utf-8")
+
+        backend = backend_path.read_text(encoding="utf-8")
+        backend = backend.replace(
+            """    fn shader_packs_supported(&self) -> bool {
+        false
+    }
+
+""",
+            "",
+            1,
+        )
+        backend_path.write_text(backend, encoding="utf-8")
+
+        shader_path = target / files[3]
+        shader = shader_path.read_text(encoding="utf-8")
+        shader = shader.replace(
+            """        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            self.pack_ids = None;
+            return;
+        }
+""",
+            "",
+            1,
+        )
+        shader = shader.replace(
+            """        if !picked.is_empty()
+            && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))
+        {
+            return PackInputs::default();
+        }
+
+""",
+            "",
+            1,
+        )
+        picked_start = shader.index("        static DEV_PACK:")
+        picked_end = shader.index("        // A `shaders/` pack lights the faces itself", picked_start)
+        picked_block = shader[picked_start:picked_end]
+        shader = shader[:picked_start] + shader[picked_end:]
+        lighting_anchor = """        if self.streaming.shader_pack_lighting != pack_lighting {
+            self.streaming.shader_pack_lighting = pack_lighting;
+            self.all_sections_changed();
+        }
+"""
+        require(lighting_anchor in shader, "Could not reconstruct original shader-pack lighting block")
+        shader = shader.replace(lighting_anchor, lighting_anchor + picked_block, 1)
+        shader = shader.replace(
+            """                if super::GameRendererBackend::shader_packs_supported(renderer) {
+                    renderer.drop_shader_packs();
+                }
+""",
+            "                renderer.drop_shader_packs();\n",
+            1,
+        )
+        shader = shader.replace(
+            """            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                renderer.drop_shader_packs();
+            }
+""",
+            "            renderer.drop_shader_packs();\n",
+            1,
+        )
+        shader = shader.replace(
+            """            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                renderer.set_shader_pack(dimension, None, &[]);
+            }
+""",
+            "            renderer.set_shader_pack(dimension, None, &[]);\n",
+            1,
+        )
+        shader = shader.replace(
+            """            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                renderer.define_pack_macros(&mut macros);
+            }
+""",
+            "            renderer.define_pack_macros(&mut macros);\n",
+            1,
+        )
+        shader = shader.replace(
+            """            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                // Marks this dimension as loaded, without a pack, so it is not tried again.
+                renderer.set_shader_pack(dimension, None, &[]);
+            }
+""",
+            """            // Marks this dimension as loaded, without a pack, so it is not tried again.
+            renderer.set_shader_pack(dimension, None, &[]);
+""",
+            1,
+        )
+        shader = shader.replace(
+            """                    if super::GameRendererBackend::shader_packs_supported(renderer) {
+                        renderer.set_shader_pack(dimension, None, &[]);
+                    }
+""",
+            "                        renderer.set_shader_pack(dimension, None, &[]);\n",
+            1,
+        )
+        require("shader_packs_supported" not in shader,
+                "Shader-pack fixture still contains a capability guard before the first patcher pass")
+        shader_path.write_text(shader, encoding="utf-8")
+
+        native_shader_path = target / files[4]
+        native_shader = native_shader_path.read_text(encoding="utf-8")
+        native_shader = native_shader.replace(
+            """        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            return;
+        }
+""",
+            "",
+            1,
+        )
+        require("shader_packs_supported" not in native_shader,
+                "Native shader fixture still contains a capability guard before the first patcher pass")
+        native_shader_path.write_text(native_shader, encoding="utf-8")
 
         control_path = target / files[1]
         control = control_path.read_text(encoding="utf-8")
@@ -155,10 +286,14 @@ def main() -> None:
         game = (target / files[0]).read_text(encoding="utf-8")
         control = (target / files[1]).read_text(encoding="utf-8")
         backend = (target / files[2]).read_text(encoding="utf-8")
+        shader_packs = (target / files[3]).read_text(encoding="utf-8")
+        native_shaders = (target / files[4]).read_text(encoding="utf-8")
         require("pub(crate) struct GameRendererDiagnostics" in game,
                 "The Game renderer diagnostics snapshot is missing")
         require("fn diagnostics(&self) -> GameRendererDiagnostics;" in game,
                 "GameRendererBackend must expose a backend-neutral diagnostics snapshot")
+        require("fn shader_packs_supported(&self) -> bool;" in game,
+                "GameRendererBackend must expose shader-pack capability")
         wgpu_start = game.index("impl GameRendererBackend for Renderer {")
         wgpu_end = game.index("\n}\n", wgpu_start)
         wgpu = game[wgpu_start:wgpu_end]
@@ -177,8 +312,50 @@ def main() -> None:
             require(marker in wgpu, "WGPU diagnostics lost an existing status field: " + marker)
         require("fn diagnostics(&self) -> GameRendererDiagnostics" in native,
                 "GLES2 must provide a truthful diagnostics snapshot")
+        require("fn shader_packs_supported(&self) -> bool" in native and "\n        false\n" in native,
+                "GLES2 must explicitly refuse WGPU shader-pack pipelines")
         require("RenderBackend::backend_info(self)" in native and "RenderBackend::metrics(self)" in native,
                 "GLES2 diagnostics must use backend-neutral identity and metrics")
+        require("fn shader_packs_supported(&self) -> bool" in wgpu and "\n        true\n" in wgpu,
+                "WGPU must preserve shader-pack support")
+        shader_inputs_start = shader_packs.index("pub(super) fn shader_pack_inputs(")
+        shader_inputs_end = shader_packs.index("\n    }", shader_inputs_start)
+        shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end]
+        require("GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs,
+                "Shader-pack frame inputs must check backend capability")
+        require(shader_inputs.index("let picked = active_pack(") < shader_inputs.index("if !picked.is_empty()") < shader_inputs.index("let pack_lighting"),
+                "A picked unsupported pack must be rejected before changing frame lighting state")
+        require(shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()"),
+                "GLES2 must be rejected before WGPU pack_inputs can allocate an atlas or submit work")
+        require("if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" in shader_inputs,
+                "Picking no shader pack must retain WGPU clearing while skipping it on GLES2")
+        prepared_start = shader_packs.index("fn apply_prepared_shader_pack(")
+        prepared_end = shader_packs.index("\n    }", prepared_start)
+        prepared = shader_packs[prepared_start:prepared_end]
+        require("shader_packs_supported" in prepared and prepared.index("shader_packs_supported") < prepared.index("block_id_table("),
+                "Prepared shader packs must be rejected before building/installing WGPU state")
+        error_clear = prepared.rfind("renderer.set_shader_pack(dimension, None, &[])")
+        require(error_clear >= 0 and prepared.rfind("shader_packs_supported", 0, error_clear) >= 0,
+                "Prepared-pack failure cleanup must not call the WGPU clear path on GLES2")
+        for function_name, forbidden_call in (
+            ("open_shader_options", "renderer.define_pack_macros"),
+            ("save_shader_options", "renderer.drop_shader_packs"),
+            ("shader_pack_failed", "renderer.set_shader_pack"),
+        ):
+            function_start = shader_packs.index("fn " + function_name + "(")
+            function_end = shader_packs.index("\n    }", function_start)
+            function = shader_packs[function_start:function_end]
+            require("shader_packs_supported" in function,
+                    function_name + " must guard WGPU-only shader-pack operations")
+            require(function.index("shader_packs_supported") < function.index(forbidden_call),
+                    function_name + " checks shader-pack support after a WGPU-only call")
+        native_tick_start = native_shaders.index("pub(super) fn tick_native_shader_pack(")
+        native_tick_end = native_shaders.index("\n    }", native_tick_start)
+        native_tick = native_shaders[native_tick_start:native_tick_end]
+        require("GameRendererBackend::shader_packs_supported(renderer)" in native_tick,
+                "Native shader-pack polling must return before touching unsupported backends")
+        require(native_tick.index("shader_packs_supported") < native_tick.index("let now = Instant::now()"),
+                "Native shader-pack polling must gate before changing polling/fingerprint state")
         status_start = control.index("fn control_status(&self) -> Value {")
         status_end = control.index("\n    fn ", status_start + 1)
         status = control[status_start:status_end]
@@ -253,7 +430,7 @@ def main() -> None:
                     "Control socket does not dispatch through backend capability: " + method)
         require("r.multi_draw" not in control, "Control socket still reads WGPU multi_draw directly")
 
-    print("Android 5 Game renderer debug-control/diagnostics patcher and idempotence: PASS")
+    print("Android 5 Game renderer debug-control/diagnostics/shader-pack patcher and idempotence: PASS")
 
 
 if __name__ == "__main__":

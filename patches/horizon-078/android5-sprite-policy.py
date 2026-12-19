@@ -18,6 +18,18 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
         raise SystemExit(f"{label}: expected one pristine or migrated anchor, found old={old_count}, new={new_count}")
 
 
+def replace_one_of(path: Path, anchors: tuple[tuple[str, str], ...], label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    for old, new in anchors:
+        old_count, new_count = source.count(old), source.count(new)
+        if old_count == 1 and new_count == 0:
+            path.write_text(source.replace(old, new, 1), encoding="utf-8")
+            return
+        if old_count == 0 and new_count == 1:
+            return
+    raise SystemExit(f"{label}: expected one supported pristine/migrated anchor")
+
+
 def replace_many(path: Path, old: str, new: str, expected: int, label: str) -> None:
     source = path.read_text(encoding="utf-8")
     old_count, new_count = source.count(old), source.count(new)
@@ -1363,17 +1375,38 @@ replace_once(
 )
 
 shaders = ROOT / "crates/horizon-client/src/game/native_shaders.rs"
-replace_once(
+replace_one_of(
     shaders,
-    """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
+    (
+        (
+            """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
         let now = Instant::now();
 """,
-    """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
+            """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
         if cfg!(feature = "android5-low-memory") {
             return;
         }
         let now = Instant::now();
 """,
+        ),
+        (
+            """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
+        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            return;
+        }
+        let now = Instant::now();
+""",
+            """    pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
+        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            return;
+        }
+        if cfg!(feature = "android5-low-memory") {
+            return;
+        }
+        let now = Instant::now();
+""",
+        ),
+    ),
     "Fail closed before native shader-pack fingerprinting or Pack::read on Android5",
 )
 replace_once(
@@ -1474,13 +1507,13 @@ replace_once(
 replace_once(
     shader_packs,
     """    pub(super) fn shader_pack_inputs(&mut self, camera: glam::DVec3, partial: f32) -> PackInputs {
-        // A `shaders/` pack lights the faces itself unless `oldLighting=true`: sections mesh
+        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 """,
     """    pub(super) fn shader_pack_inputs(&mut self, camera: glam::DVec3, partial: f32) -> PackInputs {
         if cfg!(feature = "android5-low-memory") {
             return PackInputs::default();
         }
-        // A `shaders/` pack lights the faces itself unless `oldLighting=true`: sections mesh
+        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 """,
     "Stop shader-pack CPU/GPU worker creation and renderer calls on Android5",
 )

@@ -13,6 +13,8 @@ options = (root / "crates/horizon-client/src/game/options.rs").read_text(encodin
 remote = (root / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
 chat = (root / "crates/horizon-client/src/game/chat.rs").read_text(encoding="utf-8")
 control = (root / "crates/horizon-client/src/game/control.rs").read_text(encoding="utf-8")
+shader_packs = (root / "crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
+native_shaders = (root / "crates/horizon-client/src/game/native_shaders.rs").read_text(encoding="utf-8")
 native_hooks = (root / "crates/horizon-client/src/game/native_hooks.rs").read_text(encoding="utf-8")
 saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
 block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
@@ -40,6 +42,15 @@ backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_sta
 control_status_start = control.find("fn control_status(&self) -> Value {")
 control_status_end = control.find("\n    fn ", control_status_start + 1)
 control_status = control[control_status_start:control_status_end] if control_status_start >= 0 and control_status_end > control_status_start else ""
+shader_inputs_start = shader_packs.find("pub(super) fn shader_pack_inputs(")
+shader_inputs_end = shader_packs.find("\n    }", shader_inputs_start)
+shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end] if shader_inputs_start >= 0 and shader_inputs_end > shader_inputs_start else ""
+prepared_start = shader_packs.find("fn apply_prepared_shader_pack(")
+prepared_end = shader_packs.find("\n    }", prepared_start)
+prepared_shader_pack = shader_packs[prepared_start:prepared_end] if prepared_start >= 0 and prepared_end > prepared_start else ""
+native_tick_start = native_shaders.find("pub(super) fn tick_native_shader_pack(")
+native_tick_end = native_shaders.find("\n    }", native_tick_start)
+native_shader_tick = native_shaders[native_tick_start:native_tick_end] if native_tick_start >= 0 and native_tick_end > native_tick_start else ""
 
 required = {
     "Game retains concrete WGPU ownership until legacy consumers are migrated": "renderer: Option<Renderer>" in game_owner and "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner,
@@ -185,6 +196,31 @@ required = {
         )
     ),
     "GLES2 diagnostics use backend-neutral identity and leave unavailable WGPU metrics absent": "fn diagnostics(&self) -> GameRendererDiagnostics" in gles2_backend and "RenderBackend::backend_info(self)" in gles2_backend and "RenderBackend::metrics(self)" in gles2_backend and "..GameRendererDiagnostics::default()" in gles2_backend,
+    "Shader-pack support is an explicit WGPU/GLES2 backend capability": "fn shader_packs_supported(&self) -> bool;" in backend_trait and "fn shader_packs_supported(&self) -> bool" in wgpu_impl and "\n        true\n" in wgpu_impl and "fn shader_packs_supported(&self) -> bool" in gles2_backend and "\n        false\n" in gles2_backend,
+    "Picked unsupported shader packs fail before section-lighting state changes": "let picked = active_pack(" in shader_inputs and "if !picked.is_empty()" in shader_inputs and shader_inputs.index("let picked = active_pack(") < shader_inputs.index("if !picked.is_empty()") < shader_inputs.index("let pack_lighting") and "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("self.all_sections_changed()"),
+    "Shader-pack input preflight precedes WGPU atlas allocation and queue submission": "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()") and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.shader_pack_build_context()"),
+    "Prepared shader-pack installation is gated before WGPU ID table and pipeline work": "shader_packs_supported" in prepared_shader_pack and prepared_shader_pack.index("shader_packs_supported") < prepared_shader_pack.index("block_id_table("),
+    "Prepared shader-pack failure cleanup also gates the WGPU clear call": prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])") >= 0 and prepared_shader_pack.rfind("shader_packs_supported", 0, prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])")) >= 0,
+    "Native shader-pack polling fails closed before fingerprint, file reads, install or LabPBR reload": "GameRendererBackend::shader_packs_supported(renderer)" in native_shader_tick and native_shader_tick.index("shader_packs_supported") < native_shader_tick.index("let now = Instant::now()") < native_shader_tick.index("fingerprint(path)") < native_shader_tick.index("Pack::read(path)") < native_shader_tick.index("set_native_shader_pack") < native_shader_tick.index("reload_packs()"),
+    "Shader option and failure paths guard WGPU-only macros and pack mutations": all(
+        "shader_packs_supported" in shader_packs[
+            shader_packs.find("fn " + name + "("):
+            shader_packs.find("\n    }", shader_packs.find("fn " + name + "("))
+        ]
+        and shader_packs[
+            shader_packs.find("fn " + name + "("):
+            shader_packs.find("\n    }", shader_packs.find("fn " + name + "("))
+        ].index("shader_packs_supported") < shader_packs[
+            shader_packs.find("fn " + name + "("):
+            shader_packs.find("\n    }", shader_packs.find("fn " + name + "("))
+        ].index(call)
+        for name, call in (
+            ("open_shader_options", "renderer.define_pack_macros"),
+            ("save_shader_options", "renderer.drop_shader_packs"),
+            ("shader_pack_failed", "renderer.set_shader_pack"),
+        )
+    ),
+    "Dropping a picked pack only calls the WGPU clear operation on supporting backends": "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" in shader_inputs,
     "Control status reads renderer diagnostics only through GameRendererBackend": "GameRendererBackend::diagnostics(r)" in control_status and all(
         marker not in control_status
         for marker in (
@@ -204,7 +240,7 @@ for method in (
     "configure_hud", "screen_size", "display_changed", "wants_water_plane",
     "set_pass_timing", "native_shadow", "invalidate_menu_blur",
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
-    "set_hdr_calibration", "render_game_frame", "clear_sections", "diagnostics",
+    "set_hdr_calibration", "render_game_frame", "clear_sections", "diagnostics", "shader_packs_supported",
     "visible_block_entities", "block_entity_revision", "visit_block_entities", "matches_sprite_layout", "set_world_assets",
 ):
     if f"fn {method}(" not in wgpu_impl:
@@ -216,6 +252,7 @@ for method in (
     "set_late_sky", "set_settled_terrain", "set_static_cutout",
     "set_opaque_terrain", "set_section_cull", "section_cull",
     "set_section_sides", "section_sides",
+    "shader_packs_supported",
 ):
     if f"fn {method}(" not in backend_trait or f"fn {method}(" not in wgpu_impl or f"fn {method}(" not in gles2_backend:
         failed.append("Debug-control backend capability is incomplete: " + method)

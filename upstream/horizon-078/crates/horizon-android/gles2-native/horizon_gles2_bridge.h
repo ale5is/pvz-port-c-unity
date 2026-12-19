@@ -6,6 +6,7 @@
 #include "gles2_hud_renderer.h"
 #include "gles2_weather_renderer.h"
 #include "gles2_border_renderer.h"
+#include "gles2_entity_outline_renderer.h"
 #include "gles2-line-renderer.h"
 #include "horizon_gles2_frame_v1.h"
 
@@ -14,6 +15,7 @@ using PavoGles2EntityVertex = pavo::Gles2TerrainVertex;
 using PavoGles2HudVertex = pavo::Gles2HudVertex;
 using PavoGles2HudRun = pavo::Gles2HudRun;
 using PavoGles2HudPatch = pavo::Gles2HudPatch;
+using PavoGles2ScreenQuad = pavo::Gles2ScreenQuad;
 using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;
 using PavoGles2CloudVertex = pavo::Gles2CloudVertex;
 
@@ -127,6 +129,12 @@ int pavo_gles2_draw_entity_batch(
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+// Prepare the field-40 outline batch and its bounded targets before the back-buffer clear.
+int pavo_gles2_prepare_entity_outline(PavoGles2Handle* handle,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    int drawable_width, int drawable_height, const float* entity_mvp);
+// Draw the already-prepared outline after the first-person hand and before the crosshair.
+int pavo_gles2_draw_entity_outline(PavoGles2Handle* handle, const float mvp[16]);
 int pavo_gles2_draw_celestial_batch(
     PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3], int nether_lighting);
@@ -170,6 +178,10 @@ int pavo_gles2_draw_hud(
     const PavoGles2HudVertex* vertices, std::size_t vertex_count,
     const PavoGles2HudRun* runs, std::size_t run_count,
     const PavoGles2HudPatch* patches, std::size_t patch_count,
+    int framebuffer_width, int framebuffer_height);
+int pavo_gles2_draw_screen_quads(
+    PavoGles2Handle* handle,
+    const PavoGles2ScreenQuad* quads, std::size_t quad_count,
     int framebuffer_width, int framebuffer_height);
 void pavo_gles2_hud_release(PavoGles2Handle* handle);
 const char* pavo_gles2_last_error(const PavoGles2Handle* handle);

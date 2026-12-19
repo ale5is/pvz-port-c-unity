@@ -15,7 +15,9 @@ renderer_for_template_path = Path(__file__).resolve().parent / "game/renderer_fo
 backend_path = root / "crates/horizon-client/src/android/gles2_game_backend.rs"
 backend_template_path = Path(__file__).resolve().parent / "game/gles2_game_backend.rs"
 control_path = root / "crates/horizon-client/src/game/control.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path)):
+shader_packs_path = root / "crates/horizon-client/src/game/shader_packs.rs"
+native_shaders_path = root / "crates/horizon-client/src/game/native_shaders.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path)):
     raise SystemExit("Missing Game source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -25,6 +27,8 @@ renderer_for_template = renderer_for_template_path.read_text(encoding="utf-8").r
 backend_source = backend_path.read_text(encoding="utf-8")
 backend_template = backend_template_path.read_text(encoding="utf-8")
 control_source = control_path.read_text(encoding="utf-8")
+shader_packs_source = shader_packs_path.read_text(encoding="utf-8")
+native_shaders_source = native_shaders_path.read_text(encoding="utf-8")
 
 diagnostics_struct = """/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
 #[derive(Default)]
@@ -146,6 +150,18 @@ if diagnostics_signature not in trait:
     trait = source[trait_start:trait_end]
 elif trait.count(diagnostics_signature) != 1:
     raise SystemExit("GameRendererBackend diagnostics capability is duplicated")
+shader_pack_signature = "    fn shader_packs_supported(&self) -> bool;\n"
+if shader_pack_signature not in trait:
+    anchor = diagnostics_signature
+    if trait.count(anchor) != 1:
+        raise SystemExit("Could not locate diagnostics capability for shader-pack support insertion")
+    trait = trait.replace(anchor, anchor + shader_pack_signature, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    trait = source[trait_start:trait_end]
+elif trait.count(shader_pack_signature) != 1:
+    raise SystemExit("GameRendererBackend shader-pack capability is duplicated")
 trait_method = """    /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
     fn recreate(
@@ -339,6 +355,22 @@ if "fn diagnostics(&self) -> GameRendererDiagnostics" not in wgpu_impl:
     source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
 elif wgpu_impl.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
     raise SystemExit("WGPU GameRendererBackend diagnostics method is duplicated")
+wgpu_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
+        true
+    }
+
+"""
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+if "fn shader_packs_supported(&self) -> bool" not in wgpu_impl:
+    anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU recreation adapter for shader-pack capability")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_shader_pack_capability + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif wgpu_impl.count("fn shader_packs_supported(&self) -> bool") != 1:
+    raise SystemExit("WGPU shader-pack capability is duplicated")
 
 native_recreate = """    fn recreate(
         &self,
@@ -445,11 +477,146 @@ for label, path, current in (
         impl_text = impl_text.replace(anchor, native_diagnostics + anchor, 1)
     elif impl_text.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
         raise SystemExit(label + " diagnostics method is duplicated")
+    native_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
+        false
+    }
+
+"""
+    if "fn shader_packs_supported(&self) -> bool" not in impl_text:
+        anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate GLES2 recreation adapter for shader-pack capability in " + label)
+        impl_text = impl_text.replace(anchor, native_shader_pack_capability + anchor, 1)
+    elif impl_text.count("fn shader_packs_supported(&self) -> bool") != 1:
+        raise SystemExit(label + " shader-pack capability is duplicated")
     current = current[:impl_start] + impl_text + current[impl_end:]
     if label == "GLES2 backend template":
         backend_template = current
     else:
         backend_source = current
+
+# Shader packs remain a WGPU-only capability. Preflight before any pack state,
+# section-lighting revision, atlas allocation, GPU queue submission or resource
+# reload can occur on the GLES2 backend.
+shader_inputs_start = shader_packs_source.find("pub(super) fn shader_pack_inputs(")
+shader_inputs_end = shader_packs_source.find("\n    }", shader_inputs_start)
+if shader_inputs_start < 0 or shader_inputs_end < 0:
+    raise SystemExit("Could not isolate shader_pack_inputs for backend capability gating")
+shader_inputs = shader_packs_source[shader_inputs_start:shader_inputs_end]
+if "if !picked.is_empty()" not in shader_inputs:
+    picked_start = shader_inputs.find("        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();")
+    picked_end = shader_inputs.find("        if self.native_shaders.picked != picked {", picked_start)
+    if picked_start < 0 or picked_end < 0:
+        raise SystemExit("Could not isolate active shader-pack selection before the WGPU preflight")
+    picked_block = shader_inputs[picked_start:picked_end]
+    shader_inputs = shader_inputs[:picked_start] + shader_inputs[picked_end:]
+    anchor = "        // A `shaders/` pack lights the faces itself unless `oldLighting=true`: sections mesh\n"
+    if shader_inputs.count(anchor) != 1:
+        raise SystemExit("Could not locate shader-pack lighting state after extracting the picked pack")
+    shader_inputs = shader_inputs.replace(
+        anchor,
+        picked_block + "        if !picked.is_empty()\n            && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))\n        {\n            return PackInputs::default();\n        }\n\n" + anchor,
+        1,
+    )
+if "if !picked.is_empty()" not in shader_inputs or shader_inputs.index("if !picked.is_empty()") > shader_inputs.index("let pack_lighting"):
+    raise SystemExit("Unsupported shader-pack preflight must precede all frame lighting/pick mutations")
+shader_inputs = shader_inputs.replace(
+    "            if let Some(renderer) = &mut self.renderer {\n                renderer.drop_shader_packs();\n            }",
+    "            if let Some(renderer) = &mut self.renderer {\n                if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();\n                }\n            }",
+    1,
+)
+if "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" not in shader_inputs:
+    raise SystemExit("Picked-pack changes must clear WGPU state only when the backend supports shader packs")
+shader_packs_source = shader_packs_source[:shader_inputs_start] + shader_inputs + shader_packs_source[shader_inputs_end:]
+
+prepared_start = shader_packs_source.find("    fn apply_prepared_shader_pack(")
+prepared_end = shader_packs_source.find("\n    }", prepared_start)
+if prepared_start < 0 or prepared_end < 0:
+    raise SystemExit("Could not isolate prepared shader-pack installation")
+prepared = shader_packs_source[prepared_start:prepared_end]
+prepared_guard = """        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            self.pack_ids = None;
+            return;
+        }
+"""
+if "shader_packs_supported" not in prepared:
+    open_brace = prepared.find(") {\n")
+    if open_brace < 0:
+        raise SystemExit("Could not locate prepared shader-pack function body")
+    prepared = prepared[:open_brace + len(") {\n")] + prepared_guard + prepared[open_brace + len(") {\n"):]
+elif prepared.count("shader_packs_supported") not in (1, 2) or prepared.index("shader_packs_supported") > prepared.index("block_id_table("):
+    raise SystemExit("Prepared shader-pack capability guard is duplicated or occurs after WGPU preparation")
+shader_packs_source = shader_packs_source[:prepared_start] + prepared + shader_packs_source[prepared_end:]
+
+# The ordinary shader-options UI may still read/write user preferences, but it
+# must not ask GLES2 for WGPU macros or mutate WGPU pack resources.
+for function_name, old_call, guarded_call in (
+    (
+        "open_shader_options",
+        """        if let Some(renderer) = &self.renderer {
+            renderer.define_pack_macros(&mut macros);
+        }""",
+        """        if let Some(renderer) = &self.renderer {
+            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                renderer.define_pack_macros(&mut macros);
+            }
+        }""",
+    ),
+    (
+        "save_shader_options",
+        """        if let Some(renderer) = &mut self.renderer {
+            renderer.drop_shader_packs();
+        }""",
+        """        if let Some(renderer) = &mut self.renderer {
+            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                renderer.drop_shader_packs();
+            }
+        }""",
+    ),
+    (
+        "shader_pack_failed",
+        """        if let Some(renderer) = &mut self.renderer {
+            // Marks this dimension as loaded, without a pack, so it is not tried again.
+            renderer.set_shader_pack(dimension, None, &[]);
+        }""",
+        """        if let Some(renderer) = &mut self.renderer {
+            if super::GameRendererBackend::shader_packs_supported(renderer) {
+                // Marks this dimension as loaded, without a pack, so it is not tried again.
+                renderer.set_shader_pack(dimension, None, &[]);
+            }
+        }""",
+    ),
+):
+    function_start = shader_packs_source.find("fn " + function_name + "(")
+    function_end = shader_packs_source.find("\n    }", function_start)
+    if function_start < 0 or function_end < 0:
+        raise SystemExit("Could not isolate " + function_name + " shader-pack callsite")
+    function = shader_packs_source[function_start:function_end]
+    if old_call in function:
+        function = function.replace(old_call, guarded_call, 1)
+    elif guarded_call not in function:
+        raise SystemExit(function_name + " shader-pack call is not capability-gated")
+    shader_packs_source = shader_packs_source[:function_start] + function + shader_packs_source[function_end:]
+
+native_tick_start = native_shaders_source.find("pub(super) fn tick_native_shader_pack(")
+native_tick_end = native_shaders_source.find("\n    }", native_tick_start)
+if native_tick_start < 0 or native_tick_end < 0:
+    raise SystemExit("Could not isolate native shader-pack polling")
+native_tick = native_shaders_source[native_tick_start:native_tick_end]
+native_guard = """        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
+            return;
+        }
+"""
+if "shader_packs_supported" not in native_tick:
+    anchor = "pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {\n"
+    if native_tick.count(anchor) != 1:
+        raise SystemExit("Could not locate native shader-pack poll guard insertion point")
+    native_tick = native_tick.replace(anchor, anchor + native_guard, 1)
+elif native_tick.count("shader_packs_supported") != 1:
+    raise SystemExit("Native shader-pack capability guard is duplicated")
+if native_tick.index("shader_packs_supported") > native_tick.index("let now = Instant::now()"):
+    raise SystemExit("Native shader-pack capability guard must precede fingerprint and polling state")
+native_shaders_source = native_shaders_source[:native_tick_start] + native_tick + native_shaders_source[native_tick_end:]
 
 # Route all eight control-socket commands through the fallible backend API.
 control_start = control_source.find('            "section-draws" => {')
@@ -680,6 +847,8 @@ for path, contents in (
     (backend_template_path, backend_template),
     (backend_path, backend_source),
     (control_path, control_source),
+    (shader_packs_path, shader_packs_source),
+    (native_shaders_path, native_shaders_source),
 ):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(
@@ -690,4 +859,4 @@ for path, contents in (
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer; debug controls and status diagnostics dispatch through backend capabilities, unavailable GLES2 metrics stay explicit, and Loading-to-Game remains fail-closed.")
+print("Game retains its concrete WGPU renderer; debug/status and shader-pack capability checks dispatch through GameRendererBackend, GLES2 shader packs fail closed before GPU work, and Loading-to-Game remains fail-closed.")

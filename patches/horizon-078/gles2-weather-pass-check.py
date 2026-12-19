@@ -103,7 +103,9 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     ), "native Frame v1 weather validation schema")
     _tokens(errors, rust, (
         "pub(crate) struct Gles2WeatherVertex",
-        "size_of::<Gles2WeatherVertex>() == 48",
+        "size_of::<Gles2WeatherVertex>() == 56",
+        "offset_of!(Gles2WeatherVertex, light_color) == 40",
+        "light_color: [f32; 4]",
         "decode_frame_v1_weather_vertices_into(",
         "vertices_field: &NativeFrameFieldViewV1",
         "time_field: &NativeFrameFieldViewV1",
@@ -124,8 +126,13 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "let dv = v_time * 0.001",
         "let offset = step * animation[0]",
         "offset % 32.0",
-        "if !bytes.is_empty() && !dynamic_lights.is_empty()",
-        "Frame v1 dynamic block lights are active",
+        "dynamic_light::level_at(position, dynamic_lights) * 16.0",
+        "weather_vertex_light_color(",
+        "lightmap: &[u8; 16 * 16 * 4]",
+        "light_color: weather_vertex_light_color(",
+        "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
+        "&frame_sky, frame_darkness[1], (gamma - frame_darkness[0]).max(0.0), frame_night_vision,",
+        "&frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width",
         "pavo_gles2_prepare_weather(",
         "pavo_gles2_draw_weather(",
         "pub(crate) fn prepare_weather(",
@@ -143,7 +150,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "hud.atlas_rgba.len() != expected_atlas_bytes",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?",
-        "self.update_lightmap_from_frame(generation, &frame_sky",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
         "fn pavo_gles2_upload_hud_patches(",
         "pub(crate) fn upload_hud_patches(",
         "pavo_gles2_upload_hud_patches(handle, frame.patches.as_ptr(), frame.patches.len())",
@@ -159,7 +166,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     _tokens(errors, cmake, ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp"),
             "native CMake HUD/weather compilation sources")
     render_method = rust.find("fn render_terrain_and_hud(")
-    render_end = rust.find("fn update_lightmap_from_frame(", render_method)
+    render_end = rust.find("fn update_lightmap(", render_method)
     render_body = rust[render_method:render_end] if render_method >= 0 and render_end > render_method else ""
     _tokens(errors, render_body, (
         "if !native_mvp.iter().all(|value| value.is_finite())",
@@ -168,7 +175,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "GLES2 frame MVP or fog uniforms are non-finite",
     ), "pre-clear Runtime MVP/fog validation")
     runtime_render_start = runtime.find("fn render_terrain_and_hud(")
-    runtime_render_end = runtime.find("fn update_lightmap_from_frame(", runtime_render_start)
+    runtime_render_end = runtime.find("fn update_lightmap(", runtime_render_start)
     runtime_render_body = runtime[runtime_render_start:runtime_render_end] if runtime_render_start >= 0 and runtime_render_end > runtime_render_start else ""
     _tokens(errors, runtime_render_body, (
         "if !native_mvp.iter().all(|value| value.is_finite())",
@@ -188,7 +195,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     preclear_end = runtime.find("let framebuffer_size = self.begin_frame", preclear_start)
     preclear = runtime[preclear_start:preclear_end + len("let framebuffer_size = self.begin_frame")] if preclear_start >= 0 and preclear_end > preclear_start else ""
     _ordered(errors, preclear, ("ensure_hud_initialized(", "prepare_weather(&self.weather_scratch)",
-                                "update_lightmap_from_frame(generation, &frame_sky", "let framebuffer_size = self.begin_frame"),
+                                "update_lightmap(generation, &frame_lightmap)", "let framebuffer_size = self.begin_frame"),
              "weather atlas/VBO/lightmap preparation before framebuffer clear")
     uniform_validation = runtime.find("GLES2 frame MVP or fog uniforms are non-finite", render_start)
     hud_initialization = runtime.find("ensure_hud_initialized(", render_start)
@@ -286,14 +293,16 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     bridge_h = repo["tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h"]
     bridge = repo["tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp"]
     _tokens(errors, cpp_header, (
-        "struct Gles2WeatherVertex", "sizeof(Gles2WeatherVertex) == 48",
+        "struct Gles2WeatherVertex", "sizeof(Gles2WeatherVertex) == 56",
+        "offsetof(Gles2WeatherVertex, light_color) == 40", "float light_color[4]",
         "class Gles2WeatherRenderer", "bool prepare(", "bool draw(", "void release();", "void abandon_context()",
     ), "native weather renderer header")
     _tokens(errors, cpp, (
         "#version 100", "attribute vec3 a_position", "attribute vec2 a_uv", "attribute vec4 a_rect",
         "weather_texel", "fract(v_uv)", "floor(v_rect.xy * u_atlas_size + vec2(0.5))",
         "texture2D(u_atlas, atlas_uv)", "if (color.a < 0.1) discard",
-        "vec2(v_light.y, v_light.x) / 256.0", "texture2D(u_lightmap, light_uv)",
+        "attribute vec4 a_light_color", "varying highp vec4 v_light_color",
+        "color *= v_light_color;", "glVertexAttribPointer(4, 4, GL_FLOAT",
         "max(linear_fog(v_spherical", "linear_fog(v_cylindrical", "fog * u_fog_color.a",
         "GL_GEQUAL", "glDepthMask(GL_FALSE)", "GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA",
         "glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD)", "glDisable(GL_CULL_FACE)",
@@ -303,6 +312,8 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "void Gles2WeatherRenderer::release()", "void Gles2WeatherRenderer::abandon_context()",
         "glBufferData(GL_ARRAY_BUFFER", "glBufferSubData(GL_ARRAY_BUFFER",
     ), "native weather GLSL/state/lifecycle")
+    _need(errors, "texture2D(u_lightmap" not in cpp,
+          "weather fragment shader still samples the lightmap instead of interpolating the CPU vertex sample")
     cloud_abandon_start = cpp.find("void Gles2CloudRenderer::abandon_context()")
     cloud_abandon_end = cpp.find("void Gles2CloudRenderer::release()", cloud_abandon_start)
     cloud_abandon = cpp[cloud_abandon_start:cloud_abandon_end] if cloud_abandon_start >= 0 and cloud_abandon_end > cloud_abandon_start else ""
@@ -450,7 +461,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     patcher_map = repo["patches/horizon-078/android5-patcher-map.json"]
     workflow = repo[".github/workflows/pavohorizon-078-android22-diagnostic.yml"]
     _tokens(errors, source_map, ("frame-wire-weather", "frame-wire-weather-time", "rust-weather-ffi",
-                                 "cpp-weather-ffi", "weather-80-to-48", "gles2_weather_renderer.cpp"),
+                                 "cpp-weather-ffi", "weather-80-to-56", "gles2_weather_renderer.cpp"),
            "weather source-map entries")
     _tokens(errors, patcher_map, ("gles2-weather-pass-check.py", "test_gles2_weather_pass.py"),
            "weather patcher-map entries")

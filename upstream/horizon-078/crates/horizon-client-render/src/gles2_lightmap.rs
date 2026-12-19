@@ -82,6 +82,20 @@ mod tests {
     }
 
     #[test]
+    fn known_sky_and_light_inputs_match_the_wgpu_lightmap_equations() {
+        let sky = Sky {
+            sky_light_factor: 0.8,
+            sky_light_color: [0.2, 0.3, 0.4],
+            block_light_tint: [0.4, 0.5, 0.6],
+            ambient_light_color: [0.1, 0.2, 0.3],
+            ..Sky::default()
+        };
+        let pixels = build(&sky, 0.1, 0.35, 0.25, 0.05, 0.2, false);
+        let sample = (8 * 16 + 7) * 4;
+        assert_eq!(&pixels[sample..sample + 4], &[62, 92, 140, 255]);
+    }
+
+    #[test]
     fn non_finite_frame_scalars_never_poison_lightmap_bytes() {
         let pixels = build(
             &Sky::default(),

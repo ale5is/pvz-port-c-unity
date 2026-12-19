@@ -96,6 +96,8 @@ REQUIRED_EVIDENCE = [
     "ordinary tracked working snapshot with port overlays, not a gitlink",
     "GameRendererDiagnostics",
     "native LOD absence is not reported as zero",
+    "Shader-pack support is explicit (WGPU true, GLES2 false)",
+    "picked unsupported pack returns before section-lighting mutation",
     "closure is not declared",
     "shader migration ledger",
     "shader source inventory",
@@ -207,6 +209,12 @@ REQUIRED_FILES = [
     "tools/check_android5_frame_v1_abi_patch.py",
     "tools/test_android5_frame_v1_abi_patcher.py",
     "tools/android5_glsl_contract.py",
+    "tools/check_android5_colored_light_pass.py",
+    "tools/test_android5_colored_light_shader_contract.py",
+    "tools/test_android5_renderer_game_trait_object_patcher.py",
+    "patches/horizon-078/game/gles2_game_backend.rs",
+    "upstream/horizon-078/crates/horizon-client/src/game/shader_packs.rs",
+    "upstream/horizon-078/crates/horizon-client/src/game/native_shaders.rs",
     "patches/horizon-078/renderer-frame-v1-abi.py",
     "patches/horizon-078/renderer-game-trait-object.py",
     "patches/horizon-078/gles2-native-build.py",
@@ -509,7 +517,7 @@ def check_source_map(pinned_source_root: Path | None = None) -> tuple[int, int, 
         path = resolve_repo_reference(raw, base=base)
         if not path.is_file():
             fail(f"vertex ABI {abi['id']} references missing file: {raw}")
-        if abi.get("size_bytes") not in (16, 24, 36, 48, 60, 80):
+        if abi.get("size_bytes") not in (16, 24, 36, 48, 56, 60, 80):
             fail(f"vertex ABI {abi['id']} has an unrecognized size")
         if not abi.get("boundary"):
             fail(f"vertex ABI {abi['id']} has no boundary/ownership explanation")

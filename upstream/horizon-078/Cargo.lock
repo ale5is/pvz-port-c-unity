@@ -1783,6 +1783,7 @@ dependencies = [
  "ab_glyph",
  "base64",
  "bytemuck",
+ "cc",
  "chrono",
  "cpal",
  "flate2",

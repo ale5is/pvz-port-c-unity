@@ -46,6 +46,32 @@ private:
     GLint texture1_ = 0;
 };
 
+// The screen pass shares HudAtlas with HUD, entities, weather and clouds.
+// Sampling parameters belong to the texture object in GLES2, so restore them
+// before another renderer can observe this temporary screen-pass state.
+class HudTextureParametersState {
+public:
+    HudTextureParametersState() {
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min_filter_);
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag_filter_);
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s_);
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t_);
+    }
+    ~HudTextureParametersState() {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t_);
+    }
+    HudTextureParametersState(const HudTextureParametersState&) = delete;
+    HudTextureParametersState& operator=(const HudTextureParametersState&) = delete;
+private:
+    GLint min_filter_ = GL_NEAREST;
+    GLint mag_filter_ = GL_NEAREST;
+    GLint wrap_s_ = GL_CLAMP_TO_EDGE;
+    GLint wrap_t_ = GL_CLAMP_TO_EDGE;
+};
+
 // HUD is a pass inside Horizon's shared EGL context. Preserve every piece
 // of fixed-function state it changes, including the descriptors for attributes
 // 0..4 and the viewport/scissor rectangle, on both success and failure exits.
@@ -253,6 +279,27 @@ const char* kPortalShader =
     "c+=sample_rect(u_portal[1],layer_pos(v_proj,15.0))*vec3(0.204675,0.390010,0.302066);"
     "gl_FragColor=vec4(c,1.0);}";
 
+const char* kScreenVertexShader =
+    "#if SCREEN_HIGHP\n#define SCREEN_VARYING_PRECISION highp\n#else\n#define SCREEN_VARYING_PRECISION mediump\n#endif\n"
+    "attribute vec2 a_position; attribute vec2 a_uv; attribute vec4 a_rect; attribute vec4 a_color;"
+    "uniform vec2 u_atlas_size; varying SCREEN_VARYING_PRECISION vec2 v_uv; varying SCREEN_VARYING_PRECISION vec4 v_rect;"
+    "varying SCREEN_VARYING_PRECISION vec4 v_color; varying SCREEN_VARYING_PRECISION vec4 v_edges;"
+    "void main(){ gl_Position=vec4(a_position,0.0,1.0); v_uv=a_uv; v_rect=a_rect;"
+    "v_color=a_color; vec2 half_texel=0.5/u_atlas_size;"
+    "v_edges=vec4(a_rect.xy+half_texel,a_rect.zw-half_texel); }";
+
+const char* kScreenFragmentShader =
+    "#if SCREEN_HIGHP\nprecision highp float;\n#define SCREEN_VARYING_PRECISION highp\n#else\nprecision mediump float;\n#define SCREEN_VARYING_PRECISION mediump\n#endif\n"
+    "uniform sampler2D u_atlas; uniform float u_clamp; uniform float u_vignette;"
+    "varying SCREEN_VARYING_PRECISION vec2 v_uv; varying SCREEN_VARYING_PRECISION vec4 v_rect;"
+    "varying SCREEN_VARYING_PRECISION vec4 v_color; varying SCREEN_VARYING_PRECISION vec4 v_edges;"
+    "void main(){ vec2 f=v_uv; if(u_clamp>0.5) f=clamp(f,0.0,1.0); else f=fract(f);"
+    "vec2 uv=v_rect.xy+f*(v_rect.zw-v_rect.xy);"
+    "if(u_clamp>0.5) uv=clamp(uv,v_edges.xy,v_edges.zw);"
+    "vec4 c=texture2D(u_atlas,uv)*v_color;"
+    "if(u_vignette>0.5){ gl_FragColor=vec4(c.rgb,1.0); return; }"
+    "if(c.a<=0.0) discard; gl_FragColor=c; }";
+
 GLuint compile_shader(GLenum type, const char* source, std::string* error) {
     GLuint shader = glCreateShader(type);
     if (!shader) { *error = "glCreateShader failed"; return 0; }
@@ -435,6 +482,53 @@ bool Gles2HudRenderer::create_program() {
     if (portal_screen_ < 0 || portal_atlas_sampler_ < 0 || portal_uniform_ < 0) {
         error_ = "End portal shader uniforms are unavailable"; return false;
     }
+    GLint highp_range[2] = {0, 0};
+    GLint highp_precision = 0;
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, highp_range, &highp_precision);
+    screen_fragment_highp_ = highp_precision > 0;
+    const std::string precision_define = screen_fragment_highp_
+        ? "#define SCREEN_HIGHP 1\n" : "#define SCREEN_HIGHP 0\n";
+    const std::string screen_vertex_source = precision_define + kScreenVertexShader;
+    const std::string screen_fragment_source = precision_define + kScreenFragmentShader;
+    GLuint svs = compile_shader(GL_VERTEX_SHADER, screen_vertex_source.c_str(), &error_);
+    GLuint sfs = compile_shader(GL_FRAGMENT_SHADER, screen_fragment_source.c_str(), &error_);
+    if (!svs || !sfs) {
+        if (svs) glDeleteShader(svs);
+        if (sfs) glDeleteShader(sfs);
+        return false;
+    }
+    clear_gl_errors();
+    screen_program_ = glCreateProgram();
+    if (!screen_program_) {
+        glDeleteShader(svs); glDeleteShader(sfs);
+        error_ = "Could not allocate GLES2 screen-effects program";
+        return false;
+    }
+    glAttachShader(screen_program_, svs); glAttachShader(screen_program_, sfs);
+    glBindAttribLocation(screen_program_, 0, "a_position");
+    glBindAttribLocation(screen_program_, 1, "a_uv");
+    glBindAttribLocation(screen_program_, 2, "a_rect");
+    glBindAttribLocation(screen_program_, 3, "a_color");
+    glLinkProgram(screen_program_);
+    glDeleteShader(svs); glDeleteShader(sfs);
+    GLint screen_linked = GL_FALSE;
+    glGetProgramiv(screen_program_, GL_LINK_STATUS, &screen_linked);
+    if (screen_linked != GL_TRUE) {
+        GLint length = 0; glGetProgramiv(screen_program_, GL_INFO_LOG_LENGTH, &length);
+        std::string log(static_cast<std::size_t>(std::max(1, length)), '\0');
+        glGetProgramInfoLog(screen_program_, length, nullptr, &log[0]);
+        error_ = "Screen-effects shader link failed: " + log;
+        return false;
+    }
+    screen_atlas_sampler_ = glGetUniformLocation(screen_program_, "u_atlas");
+    screen_atlas_size_ = glGetUniformLocation(screen_program_, "u_atlas_size");
+    screen_clamp_ = glGetUniformLocation(screen_program_, "u_clamp");
+    screen_vignette_ = glGetUniformLocation(screen_program_, "u_vignette");
+    if (screen_atlas_sampler_ < 0 || screen_atlas_size_ < 0 ||
+        screen_clamp_ < 0 || screen_vignette_ < 0) {
+        error_ = "Screen-effects shader uniforms are unavailable";
+        return false;
+    }
     return true;
 }
 
@@ -462,7 +556,7 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
                                   const std::uint8_t* glint_rgba, int glint_width, int glint_height,
                                    const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height) {
     if (!bind_or_check_owner_thread("initialize")) return false;
-    if (program_ || crosshair_program_ || portal_program_ || atlas_texture_ || glint_texture_ || glint_armor_texture_) { error_ = "HUD renderer already initialized"; return false; }
+    if (program_ || crosshair_program_ || portal_program_ || screen_program_ || vertex_buffer_ || screen_vertex_buffer_ || atlas_texture_ || glint_texture_ || glint_armor_texture_) { error_ = "HUD renderer already initialized"; return false; }
     // release() clears stale diagnostics after a successful teardown. Preserve
     // the initialization failure that caused this rollback for the caller.
     const auto fail_after_cleanup = [this]() {
@@ -477,8 +571,19 @@ bool Gles2HudRenderer::initialize(const std::uint8_t* atlas_rgba, int atlas_widt
         !upload_texture(&glint_armor_texture_, glint_armor_rgba, glint_armor_width, glint_armor_height, GL_REPEAT, GL_LINEAR)) {
         return fail_after_cleanup();
     }
+    clear_gl_errors();
     glGenBuffers(1, &vertex_buffer_);
-    if (!vertex_buffer_) { error_ = "Could not allocate HUD vertex buffer"; return fail_after_cleanup(); }
+    glGenBuffers(1, &screen_vertex_buffer_);
+    if (!vertex_buffer_ || !screen_vertex_buffer_) { error_ = "Could not allocate HUD/screen vertex buffers"; return fail_after_cleanup(); }
+    {
+        HudArrayBufferState array_buffer_state;
+        glBindBuffer(GL_ARRAY_BUFFER, screen_vertex_buffer_);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(256u * sizeof(Gles2ScreenQuad)), nullptr, GL_STREAM_DRAW);
+        if (glGetError() != GL_NO_ERROR) {
+            error_ = "Could not allocate the bounded GLES2 screen-effects vertex buffer";
+            return fail_after_cleanup();
+        }
+    }
     atlas_width_ = atlas_width; atlas_height_ = atlas_height;
     error_.clear(); return true;
 }
@@ -689,22 +794,155 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     error_.clear(); return true;
 }
 
+bool Gles2HudRenderer::draw_screen_quads(const Gles2ScreenQuad* quads,
+                                         std::size_t quad_count,
+                                         int framebuffer_width,
+                                         int framebuffer_height) {
+    if (!check_owner_thread("draw screen effects")) return false;
+    if (!screen_program_ || !screen_vertex_buffer_ || !atlas_texture_ ||
+        atlas_width_ <= 0 || atlas_height_ <= 0) {
+        error_ = "Screen-effects renderer requires the initialized shared HudAtlas";
+        return false;
+    }
+    if (framebuffer_width <= 0 || framebuffer_height <= 0 ||
+        (quad_count && !quads) ||
+        quad_count > 256u ||
+        quad_count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) ||
+        quad_count > std::numeric_limits<std::size_t>::max() / sizeof(Gles2ScreenQuad)) {
+        error_ = "Invalid GLES2 screen-effects frame";
+        return false;
+    }
+    if (quad_count == 0) { error_.clear(); return true; }
+    if (!screen_fragment_highp_ && (atlas_width_ > 512 || atlas_height_ > 512)) {
+        error_ = "Screen-effects sampling requires fragment highp for HudAtlas dimensions above 512px";
+        return false;
+    }
+    const std::size_t bytes = quad_count * sizeof(Gles2ScreenQuad);
+    if (bytes > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max())) {
+        error_ = "GLES2 screen-effects vertex buffer exceeds the addressable size";
+        return false;
+    }
+    for (std::size_t i = 0; i < quad_count; ++i) {
+        const Gles2ScreenQuad& quad = quads[i];
+        if (quad.blend_tag > 1 || (quad.sampling & ~std::uint32_t{3}) != 0) {
+            error_ = "GLES2 screen-effects quad has an unsupported blend or sampling tag";
+            return false;
+        }
+        for (const Gles2ScreenVertex& vertex : quad.vertices) {
+            for (float value : vertex.position) {
+                if (!std::isfinite(value)) { error_ = "Screen quad position is not finite"; return false; }
+            }
+            for (float value : vertex.uv) {
+                if (!std::isfinite(value)) { error_ = "Screen quad UV is not finite"; return false; }
+            }
+            for (float value : vertex.rect) {
+                if (!std::isfinite(value)) { error_ = "Screen quad atlas rectangle is not finite"; return false; }
+            }
+            for (float value : vertex.color) {
+                if (!std::isfinite(value)) { error_ = "Screen quad color is not finite"; return false; }
+            }
+        }
+        const float* rect = quad.vertices[0].rect;
+        if (rect[0] < 0.0f || rect[1] < 0.0f || rect[2] > 1.00001f || rect[3] > 1.00001f ||
+            rect[0] >= rect[2] || rect[1] >= rect[3]) {
+            error_ = "Screen quad atlas rectangle is outside the normalized HudAtlas";
+            return false;
+        }
+        for (const Gles2ScreenVertex& vertex : quad.vertices) {
+            if (vertex.rect[0] != rect[0] || vertex.rect[1] != rect[1] ||
+                vertex.rect[2] != rect[2] || vertex.rect[3] != rect[3]) {
+                error_ = "Screen quad vertices disagree on their shared atlas rectangle";
+                return false;
+            }
+        }
+    }
+
+    HudDrawState draw_state;
+    HudArrayBufferState array_buffer_state;
+    HudDrawTextureState draw_texture_state;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, atlas_texture_);
+    HudTextureParametersState texture_parameters_state;
+    glBindBuffer(GL_ARRAY_BUFFER, screen_vertex_buffer_);
+    clear_gl_errors();
+    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), quads);
+    if (glGetError() != GL_NO_ERROR) {
+        error_ = "Could not upload GLES2 screen-effects vertices";
+        return false;
+    }
+
+    glUseProgram(screen_program_);
+    glUniform1i(screen_atlas_sampler_, 0);
+    glUniform2f(screen_atlas_size_, static_cast<float>(atlas_width_), static_cast<float>(atlas_height_));
+    glViewport(0, 0, framebuffer_width, framebuffer_height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    glEnableVertexAttribArray(3);
+
+    for (std::size_t i = 0; i < quad_count; ++i) {
+        const Gles2ScreenQuad& quad = quads[i];
+        const std::uintptr_t base = i * sizeof(Gles2ScreenQuad);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                        (quad.sampling & 1u) ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                        (quad.sampling & 1u) ? GL_LINEAR : GL_NEAREST);
+        // Repeat is implemented in the shader with fract(), as in screen.wgsl.
+        // Keep the resident atlas texture's wrap mode unchanged (NPOT-safe).
+        glUniform1f(screen_clamp_, (quad.sampling & 2u) ? 1.0f : 0.0f);
+        glUniform1f(screen_vignette_, quad.blend_tag == 1u ? 1.0f : 0.0f);
+        if (quad.blend_tag == 1u) {
+            glBlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
+        } else {
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Gles2ScreenVertex),
+            reinterpret_cast<const void*>(base + offsetof(Gles2ScreenVertex, position)));
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Gles2ScreenVertex),
+            reinterpret_cast<const void*>(base + offsetof(Gles2ScreenVertex, uv)));
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Gles2ScreenVertex),
+            reinterpret_cast<const void*>(base + offsetof(Gles2ScreenVertex, rect)));
+        glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Gles2ScreenVertex),
+            reinterpret_cast<const void*>(base + offsetof(Gles2ScreenVertex, color)));
+        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+    }
+    if (glGetError() != GL_NO_ERROR) {
+        error_ = "GLES2 screen-effects draw failed";
+        return false;
+    }
+    error_.clear();
+    return true;
+}
+
 void Gles2HudRenderer::release() {
     if (!owner_thread_set_) return;
     if (!check_owner_thread("release")) return;
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
+    if (screen_vertex_buffer_) glDeleteBuffers(1, &screen_vertex_buffer_);
     if (atlas_texture_) glDeleteTextures(1, &atlas_texture_);
     if (glint_texture_) glDeleteTextures(1, &glint_texture_);
     if (glint_armor_texture_) glDeleteTextures(1, &glint_armor_texture_);
     if (program_) glDeleteProgram(program_);
     if (crosshair_program_) glDeleteProgram(crosshair_program_);
     if (portal_program_) glDeleteProgram(portal_program_);
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;
+    if (screen_program_) glDeleteProgram(screen_program_);
+    vertex_buffer_ = screen_vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = screen_program_ = 0;
+    screen_fragment_highp_ = false;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     error_.clear();
 }
 void Gles2HudRenderer::abandon_context() noexcept {
-    vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = 0;
+    vertex_buffer_ = screen_vertex_buffer_ = atlas_texture_ = glint_texture_ = glint_armor_texture_ = program_ = crosshair_program_ = portal_program_ = screen_program_ = 0;
+    screen_fragment_highp_ = false;
     vertex_capacity_ = 0; atlas_width_ = atlas_height_ = 0;
     owner_thread_set_ = false;
     error_.clear();

@@ -609,10 +609,83 @@ pub(crate) fn decode_frame_v1_entity_vertices(field: &NativeFrameFieldViewV1, ex
         .map_err(|error| format!("Frame v1 entity field {expected_id} decode failed: {error:?}"))
 }
 
+// Frame field 40 is the vanilla glowing-entity outline quad stream. Keep its
+// four-vertex topology: the GLES2 outline renderer owns the same [0,1,2,0,2,3]
+// index pattern as the upstream WGPU entity pass. Expanding to six vertices
+// would waste CPU/GPU memory and violate the native outline VBO contract.
+pub(crate) const MAX_GLOWING_OUTLINE_VERTICES: usize = 65_536;
+
+pub(crate) fn decode_frame_v1_entity_outline_vertices_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut Vec<Gles2EntityVertex>,
+) -> Result<(), String> {
+    output.clear();
+    let bytes = frame_v1_field_bytes(field, 40, 44)?;
+    let vertex_count = field.element_count as usize;
+    if vertex_count > MAX_GLOWING_OUTLINE_VERTICES || vertex_count % 4 != 0 {
+        return Err(format!(
+            "Frame v1 glowing outline field 40 must contain complete quads within the {MAX_GLOWING_OUTLINE_VERTICES}-vertex GLES2 budget"
+        ));
+    }
+    output.try_reserve_exact(vertex_count)
+        .map_err(|_| "Not enough memory to reserve Frame v1 glowing-outline vertices before frame clear".to_owned())?;
+
+    let read_f32 = |record: &[u8], offset: usize| {
+        f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap())
+    };
+    let mut quad_layer = 0u32;
+    for (index, record) in bytes.chunks_exact(44).enumerate() {
+        let position = [read_f32(record, 0), read_f32(record, 4), read_f32(record, 8)];
+        let uv = [read_f32(record, 12), read_f32(record, 16)];
+        let layer = u32::from_le_bytes(record[20..24].try_into().unwrap());
+        let color = u32::from_le_bytes(record[24..28].try_into().unwrap());
+        if !position.iter().chain(uv.iter()).all(|value| value.is_finite()) {
+            return Err(format!("Frame v1 glowing outline vertex {index} contains a non-finite position or UV"));
+        }
+        if layer & 0xfe00_0000 != 0 {
+            return Err(format!("Frame v1 glowing outline vertex {index} contains reserved entity layer bits"));
+        }
+        if index % 4 == 0 {
+            quad_layer = layer;
+        } else if layer != quad_layer {
+            return Err(format!("Frame v1 glowing outline quad {} mixes entity material metadata", index / 4));
+        }
+        let mut native = Gles2EntityVertex::default();
+        native.position = position;
+        native.uv = uv;
+        native.color = color.to_le_bytes();
+        output.push(native);
+    }
+    Ok(())
+}
+
 pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
     let bytes = frame_v1_field_bytes(field, 44, 16)?;
     horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
+}
+
+pub(crate) fn decode_frame_v1_stars(field: &NativeFrameFieldViewV1) -> Result<Option<([f32; 16], f32)>, String> {
+    let bytes = frame_v1_field_bytes(field, 53, 68)?;
+    match field.element_count {
+        0 => Ok(None),
+        1 => {
+            let mut matrix = [0.0f32; 16];
+            for (index, value) in matrix.iter_mut().enumerate() {
+                let offset = index * 4;
+                *value = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                if !value.is_finite() {
+                    return Err("Frame v1 stars matrix contains a non-finite value".to_owned());
+                }
+            }
+            let brightness = f32::from_le_bytes(bytes[64..68].try_into().unwrap());
+            if !brightness.is_finite() {
+                return Err("Frame v1 stars brightness is non-finite".to_owned());
+            }
+            Ok(Some((matrix, brightness.clamp(0.0, 1.0))))
+        }
+        _ => Err("Frame v1 stars field must contain zero or one matrix/brightness record".to_owned()),
+    }
 }
 
 pub(crate) fn decode_frame_v1_colored_lights_into(
@@ -804,119 +877,119 @@ pub(crate) fn decode_frame_v1_weather_vertices_into(
     }
     Ok(())
 }
-pub(crate) fn decode_frame_v1_f32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<f32, String> {{
+pub(crate) fn decode_frame_v1_f32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<f32, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
     horizon_client_render::gles2_frame_v1::decode_f32_scalar(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 scalar field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_u64(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<u64, String> {{
+pub(crate) fn decode_frame_v1_u64(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<u64, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
     horizon_client_render::gles2_terrain::decode_frame_v1_u64(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 U64 field {expected_id} decode failed: {error}"))
-}}
-pub(crate) fn decode_frame_v1_bool32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<bool, String> {{
+}
+pub(crate) fn decode_frame_v1_bool32(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<bool, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 4)?;
     horizon_client_render::gles2_frame_v1::decode_bool32(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 BOOL32 field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_optional_f32x4(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 4]>, String> {{
+pub(crate) fn decode_frame_v1_optional_f32x4(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 4]>, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 16)?;
     horizon_client_render::gles2_frame_v1::decode_optional_f32x4(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 optional vector field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_optional_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 2]>, String> {{
+pub(crate) fn decode_frame_v1_optional_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<[f32; 2]>, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
     horizon_client_render::gles2_frame_v1::decode_optional_f32x2(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 optional F32X2 field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_f32x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 3], String> {{
+pub(crate) fn decode_frame_v1_f32x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 3], String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 12)?;
     horizon_client_render::gles2_frame_v1::decode_f32x3(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 F32X3 field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_f64x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f64; 3], String> {{
+pub(crate) fn decode_frame_v1_f64x3(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f64; 3], String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 24)?;
     horizon_client_render::gles2_frame_v1::decode_f64x3(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 F64X3 field {expected_id} decode failed: {error:?}"))
-}}
+}
 
 /// Camera/entity-eye values used by upstream shader-pack uniforms and camera overlays.
 /// The GLES2 path preserves this snapshot even though shader-pack uniforms are gated.
 /// Eye and rotation are intentionally retained for a future supported pack path.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FrameV1PlayerCamera {{
+pub(crate) struct FrameV1PlayerCamera {
     pub(crate) eye: [f64; 3],
     pub(crate) eye_rotation: [f32; 2],
     pub(crate) first_person: bool,
-}}
+}
 
 pub(crate) fn decode_frame_v1_player_camera(
     eye: &NativeFrameFieldViewV1,
     eye_rotation: &NativeFrameFieldViewV1,
     first_person: &NativeFrameFieldViewV1,
-) -> Result<FrameV1PlayerCamera, String> {{
-    Ok(FrameV1PlayerCamera {{
+) -> Result<FrameV1PlayerCamera, String> {
+    Ok(FrameV1PlayerCamera {
         eye: decode_frame_v1_f64x3(eye, 5)?,
         eye_rotation: decode_frame_v1_f32x2(eye_rotation, 6)?,
         first_person: decode_frame_v1_bool32(first_person, 7)?,
-    }})
-}}
+    })
+}
 
-pub(crate) fn decode_frame_v1_atlas_rects<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
+pub(crate) fn decode_frame_v1_atlas_rects<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {
     let stride = N.checked_mul(4)
         .and_then(|value| u32::try_from(value).ok())
         .ok_or_else(|| format!("Frame v1 field {expected_id} stride overflow"))?;
     let bytes = frame_v1_field_bytes(field, expected_id, stride)?;
     horizon_client_render::gles2_frame_v1::decode_atlas_rects::<N>(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 atlas rectangle field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_f32_array<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {{
+pub(crate) fn decode_frame_v1_f32_array<const N: usize>(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; N], String> {
     let stride = N.checked_mul(4)
         .and_then(|value| u32::try_from(value).ok())
         .ok_or_else(|| format!("Frame v1 field {expected_id} stride overflow"))?;
     let bytes = frame_v1_field_bytes(field, expected_id, stride)?;
     horizon_client_render::gles2_frame_v1::decode_f32_array::<N>(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 F32 array field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-fn validate_frame_v1_atlas_rects<const N: usize>(name: &str, values: [f32; N]) -> Result<(), String> {{
-    if N % 4 != 0 {{
+fn validate_frame_v1_atlas_rects<const N: usize>(name: &str, values: [f32; N]) -> Result<(), String> {
+    if N % 4 != 0 {
         return Err(format!("Frame v1 {name} atlas rectangle array has an invalid length"));
-    }}
-    for (index, chunk) in values.chunks_exact(4).enumerate() {{
+    }
+    for (index, chunk) in values.chunks_exact(4).enumerate() {
         let rect: [f32; 4] = chunk.try_into()
             .map_err(|_| format!("Frame v1 {name} atlas rectangle decode failed"))?;
-        if rect == [0.0; 4] {{
+        if rect == [0.0; 4] {
             continue;
-        }}
+        }
         let [u, v, width, height] = rect;
         let u_end = u + width;
         let v_end = v + height;
         if !u_end.is_finite() || !v_end.is_finite()
             || u < 0.0 || v < 0.0 || width <= 0.0 || height <= 0.0
             || u_end > 1.00001 || v_end > 1.00001
-        {{
+        {
             return Err(format!("Frame v1 {name} atlas rectangle {index} is outside normalized atlas bounds"));
-        }}
-    }}
+        }
+    }
     Ok(())
-}}
+}
 
-pub(crate) fn decode_frame_v1_optional_fogdata(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<horizon_client_render::fog::FogData>, String> {{
+pub(crate) fn decode_frame_v1_optional_fogdata(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<Option<horizon_client_render::fog::FogData>, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 40)?;
     horizon_client_render::gles2_frame_v1::decode_optional_fogdata(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 FogData field {expected_id} decode failed: {error:?}"))
-}}
+}
 
 #[derive(Clone, Copy)]
-pub(crate) struct FrameV1Clouds {{
+pub(crate) struct FrameV1Clouds {
     pub uv: [f32; 2],
     pub camera: [f64; 3],
     pub time: i64,
@@ -924,53 +997,53 @@ pub(crate) struct FrameV1Clouds {{
     pub range: i32,
     pub fast: bool,
     pub color: [f32; 4],
-}}
+}
 
 pub(crate) fn decode_frame_v1_clouds(
     field: &NativeFrameFieldViewV1,
     texture: &mut (u32, u32, Vec<bool>),
-) -> Result<Option<FrameV1Clouds>, String> {{
-    if field.field_id != 47 {{
-        return Err(format!("Frame v1 cloud decoder received field {{}}", field.field_id));
-    }}
-    if field.element_count == 0 {{
-        if field.payload_bytes != 0 {{
+) -> Result<Option<FrameV1Clouds>, String> {
+    if field.field_id != 47 {
+        return Err(format!("Frame v1 cloud decoder received field {}", field.field_id));
+    }
+    if field.element_count == 0 {
+        if field.payload_bytes != 0 {
             return Err("Frame v1 absent cloud field contains payload bytes".to_owned());
-        }}
+        }
         texture.0 = 0;
         texture.1 = 0;
         texture.2.clear();
         return Ok(None);
-    }}
-    if field.element_count != 1 || field.data.is_null() || field.payload_bytes < 88 {{
+    }
+    if field.element_count != 1 || field.data.is_null() || field.payload_bytes < 88 {
         return Err("Frame v1 cloud field has an invalid count, pointer, or header size".to_owned());
-    }}
-    let bytes = unsafe {{ std::slice::from_raw_parts(field.data, field.payload_bytes as usize) }};
-    let read_u32 = |offset: usize| -> Result<u32, String> {{
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(field.data, field.payload_bytes as usize) };
+    let read_u32 = |offset: usize| -> Result<u32, String> {
         let end = offset.checked_add(4).ok_or_else(|| "cloud u32 offset overflow".to_owned())?;
         let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "cloud u32 is outside its arena".to_owned())?
             .try_into().map_err(|_| "cloud u32 has an invalid width".to_owned())?;
         Ok(u32::from_le_bytes(raw))
-    }};
-    let read_f32 = |offset: usize| -> Result<f32, String> {{ Ok(f32::from_bits(read_u32(offset)?)) }};
-    let read_f64 = |offset: usize| -> Result<f64, String> {{
+    };
+    let read_f32 = |offset: usize| -> Result<f32, String> { Ok(f32::from_bits(read_u32(offset)?)) };
+    let read_f64 = |offset: usize| -> Result<f64, String> {
         let end = offset.checked_add(8).ok_or_else(|| "cloud f64 offset overflow".to_owned())?;
         let raw: [u8; 8] = bytes.get(offset..end).ok_or_else(|| "cloud f64 is outside its arena".to_owned())?
             .try_into().map_err(|_| "cloud f64 has an invalid width".to_owned())?;
         Ok(f64::from_le_bytes(raw))
-    }};
-    let read_i32 = |offset: usize| -> Result<i32, String> {{
+    };
+    let read_i32 = |offset: usize| -> Result<i32, String> {
         let end = offset.checked_add(4).ok_or_else(|| "cloud i32 offset overflow".to_owned())?;
         let raw: [u8; 4] = bytes.get(offset..end).ok_or_else(|| "cloud i32 is outside its arena".to_owned())?
             .try_into().map_err(|_| "cloud i32 has an invalid width".to_owned())?;
         Ok(i32::from_le_bytes(raw))
-    }};
-    let read_i64 = |offset: usize| -> Result<i64, String> {{
+    };
+    let read_i64 = |offset: usize| -> Result<i64, String> {
         let end = offset.checked_add(8).ok_or_else(|| "cloud i64 offset overflow".to_owned())?;
         let raw: [u8; 8] = bytes.get(offset..end).ok_or_else(|| "cloud i64 is outside its arena".to_owned())?
             .try_into().map_err(|_| "cloud i64 has an invalid width".to_owned())?;
         Ok(i64::from_le_bytes(raw))
-    }};
+    };
     let width = read_u32(0)?;
     let height = read_u32(4)?;
     let bitmap_offset = read_u32(8)? as usize;
@@ -981,13 +1054,13 @@ pub(crate) fn decode_frame_v1_clouds(
         .ok_or_else(|| "cloud bitmap range overflow".to_owned())?;
     if width == 0 || height == 0 || expected_bitmap_count != bitmap_count
         || bitmap_count > 65_536 || bitmap_offset < 88 || bitmap_end > bytes.len()
-    {{
+    {
         return Err("Frame v1 cloud bitmap reference is outside its bounded arena".to_owned());
-    }}
+    }
     let bitmap = &bytes[bitmap_offset..bitmap_end];
-    if bitmap.iter().any(|value| *value > 1) {{
+    if bitmap.iter().any(|value| *value > 1) {
         return Err("Frame v1 cloud bitmap contains a value other than zero or one".to_owned());
-    }}
+    }
     texture.2.clear();
     texture.2.try_reserve_exact(bitmap_count)
         .map_err(|_| "Not enough memory to decode the Frame v1 cloud bitmap".to_owned())?;
@@ -1006,20 +1079,20 @@ pub(crate) fn decode_frame_v1_clouds(
         || uv.iter().any(|value| !value.is_finite())
         || camera.iter().any(|value| !value.is_finite())
         || !partial_tick.is_finite() || color.iter().any(|value| !value.is_finite())
-    {{
+    {
         return Err("Frame v1 cloud uniforms contain non-finite or invalid values".to_owned());
-    }}
-    Ok(Some(FrameV1Clouds {{ uv, camera, time, partial_tick, range, fast: fast_value != 0, color }}))
-}}
+    }
+    Ok(Some(FrameV1Clouds { uv, camera, time, partial_tick, range, fast: fast_value != 0, color }))
+}
 
 pub(crate) fn decode_frame_v1_lightning(
     field: &NativeFrameFieldViewV1,
     expected_id: u32,
-) -> Result<(Vec<horizon_client_render::gles2_frame_v1::LightningBoltV1>, [f32; 2]), String> {{
+) -> Result<(Vec<horizon_client_render::gles2_frame_v1::LightningBoltV1>, [f32; 2]), String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 16)?;
     horizon_client_render::gles2_frame_v1::decode_lightning(bytes, field.element_count)
-        .map_err(|error| format!("Frame v1 lightning field {{expected_id}} decode failed: {{error:?}}"))
-}}
+        .map_err(|error| format!("Frame v1 lightning field {expected_id} decode failed: {error:?}"))
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FrameV1Border {
@@ -1056,17 +1129,17 @@ pub(crate) fn decode_frame_v1_border(field: &NativeFrameFieldViewV1) -> Result<O
     }))
 }
 
-pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {{
+pub(crate) fn decode_frame_v1_f32x2(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<[f32; 2], String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 8)?;
     horizon_client_render::gles2_frame_v1::decode_f32x2(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 F32X2 field {expected_id} decode failed: {error:?}"))
-}}
+}
 
-pub(crate) fn decode_frame_v1_sky(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<horizon_client_render::environment::Sky, String> {{
+pub(crate) fn decode_frame_v1_sky(field: &NativeFrameFieldViewV1, expected_id: u32) -> Result<horizon_client_render::environment::Sky, String> {
     let bytes = frame_v1_field_bytes(field, expected_id, 128)?;
     horizon_client_render::gles2_frame_v1::decode_sky_v1(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 Sky field {expected_id} decode failed: {error:?}"))
-}}
+}
 
 pub(crate) fn copy_entity_vertices_into(
     source: &[horizon_client_render::mesher::Vertex],
@@ -2075,6 +2148,11 @@ unsafe extern "C" {
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
+    fn pavo_gles2_prepare_entity_outline(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        drawable_width: i32, drawable_height: i32, entity_mvp: *const f32,
+    ) -> i32;
+    fn pavo_gles2_draw_entity_outline(handle: *mut c_void, mvp: *const f32) -> i32;
     fn pavo_gles2_draw_celestial_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, nether_lighting: i32,
@@ -2465,11 +2543,12 @@ impl Backend {
         draw_solid: bool, draw_translucent: bool,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
+        let visible_keys_ptr = if visible_keys.is_empty() { std::ptr::null() } else { visible_keys.as_ptr() };
         let ok = unsafe {
             pavo_gles2_draw_sections(
                 handle, mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(),
                 fog_range.as_ptr(), max_section_distance, chunk_fade_ms, world_min_y,
-                visible_keys.as_ptr(), visible_keys.len(), i32::from(apply_visibility),
+                visible_keys_ptr, visible_keys.len(), i32::from(apply_visibility),
                 i32::from(draw_solid),
                 i32::from(draw_translucent),
             )
@@ -2529,6 +2608,33 @@ impl Backend {
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
             )
         };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn prepare_entity_outline(
+        &mut self,
+        vertices: &[Gles2EntityVertex],
+        drawable_size: [u32; 2],
+        entity_mvp: &[f32; 16],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let drawable_width = i32::try_from(drawable_size[0])
+            .map_err(|_| "GLES2 entity-outline drawable width exceeds the native i32 range".to_owned())?;
+        let drawable_height = i32::try_from(drawable_size[1])
+            .map_err(|_| "GLES2 entity-outline drawable height exceeds the native i32 range".to_owned())?;
+        let vertices_ptr = if vertices.is_empty() { std::ptr::null() } else { vertices.as_ptr() };
+        let ok = unsafe {
+            pavo_gles2_prepare_entity_outline(
+                handle, vertices_ptr, vertices.len(), drawable_width, drawable_height,
+                entity_mvp.as_ptr(),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_entity_outline(&mut self, mvp: &[f32; 16]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_draw_entity_outline(handle, mvp.as_ptr()) };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 

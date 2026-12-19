@@ -24,6 +24,16 @@ backend cannot report them; the no-renderer case retains its prior zero/empty
 defaults. The Game owner intentionally remains concrete WGPU until shader-pack,
 compositor, split-window and other renderer-internal consumers are migrated.
 
+Shader-pack execution is now an explicit `GameRendererBackend` capability:
+WGPU reports support and GLES2 refuses it. A non-empty picked pack is rejected
+before `pack_ids`, section-lighting revisions, pending jobs, `pack_inputs`,
+pack-atlas allocation or queue submission can change. Native-pack polling is
+rejected before fingerprinting, file reads, installation, LabPBR toggles or
+resource reloads; option and failure paths also skip WGPU-only calls when the
+backend refuses shader packs. This is a runtime fail-closed boundary, not yet
+the final object-safe shader-pack builder API; direct WGPU calls remain behind
+the capability guard while `Game.renderer` stays concrete.
+
 The partial Runtime now has a supported daytime Overworld sky slice: the
 vanilla sky background/sunrise pass runs before the shared Frame field-52
 sun/moon celestial draw. Sky-blocked frames still suppress sky/celestial draws;
@@ -45,7 +55,7 @@ inputs whose values affect world appearance.
 | water plane and water surface | Preserve water height, tint, depth sorting and underwater state |
 | entities and block entities | Preserve transforms, model/texture selection, animation, lighting and translucency |
 | weather and weather time | Render rain/snow with the current world time and camera-relative placement |
-| dynamic lights | Apply current light sources to the same frame's terrain and entities |
+| dynamic lights | Apply current light sources to entity vertices and rain/snow weather using the same frame's lightmap |
 | clouds and lightning | Clouds use the compact upstream mesh and default 128-chunk range; Frame v1 field 48 now drives the seeded vanilla bolt geometry through the additive GLES2 entity path. The lightning path is SDR-only; OIT/HDR settings are rejected before uploads or clear. |
 | hand and held item | A constrained first-person hand/item pass now consumes Frame v1 fields 54/55 with the upstream hand FOV and bob; finish remaining materials/arm variants and reference validation |
 | outline and selection | Preserve target block/entity outline, depth test and line width |
@@ -472,22 +482,28 @@ to the 60-byte VBO layout. The Rust terrain adapter's similarly named
 `android5-migration-source-map.json` now validates these distinct records and
 their call paths; do not infer FFI compatibility from matching type names.
 
-The vanilla rain/snow pass now decodes `WeatherVertexV1` field 42 (80-byte
+The vanilla rain/snow pass decodes `WeatherVertexV1` field 42 (80-byte
 records, four vertices per quad) and `WeatherTimeV1` field 43 (16 bytes), then
-evaluates the upstream rain/snow phase on the CPU before crossing a 48-byte
+evaluates the upstream rain/snow phase on the CPU before crossing a 56-byte
 GLES2 FFI record. Its atlas is the shared entity atlas: upstream creates one
 texture from `gui.atlas.pixels`, assigns that same texture to `HudRenderer`,
 and binds the same view in `entity_group`; `environment/rain` and
-`environment/snow` rectangles come from that atlas. The native pass borrows
-the matching GL texture and existing 16x16 lightmap, preserves per-quad
+`environment/snow` rectangles come from that atlas. Before weather staging,
+Runtime builds the same 16x16 RGBA8 lightmap as WGPU from the current sky,
+darkness, gamma, night-vision, flicker and boss-darkening values. Each weather
+vertex applies `dynamic_light::level_at` to Frame v1 field 44, takes the maximum
+with its packed block light, clamps the `entity.wgsl` lightmap UV to texel
+centres, and bilinearly samples the current lightmap. The 56-byte record carries
+that RGBA sample; GLSL ES 1.00 interpolates it per vertex and multiplies the
+weather fragment colour, matching the upstream vertex-stage lighting without
+requiring GLES2 vertex texture units. Its atlas is the shared entity atlas;
+the native pass borrows the matching GL texture, preserves per-quad
 rectangles, samples atlas texel centres, applies both upstream fog distances,
 uses reversed-Z `GEQUAL` without depth writes, and preserves destination alpha
-while blending RGB. Rust validation, atlas upload, shader/VBO/EBO creation and
-weather upload happen before `begin_frame` clears the surface. It draws after
-translucent terrain/particles and deferred outlines, before see-through text.
-Frames with weather plus dynamic block lights (field 44) are rejected because
-fragment lightmap sampling cannot reproduce the upstream per-vertex sampled-light
-interpolation. Colored dynamic lights (field 45) remain a required Frame slice
+while blending RGB. Rust validation, atlas upload, shader/VBO/EBO creation,
+weather staging and the lightmap upload happen before `begin_frame` clears the
+surface. It draws after translucent terrain/particles and deferred outlines,
+before see-through text. Field 45 colored lights remain a required Frame slice
 (zero count is an empty slice, not `Option::None`) and are consumed by the
 terrain, entity and entity-shadow shader paths. Clouds now
 decode Frame v1 field 47 with its signed i64 tick and i32 range, and use a compact

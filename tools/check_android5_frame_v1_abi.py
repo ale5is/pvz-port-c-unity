@@ -9,6 +9,8 @@ SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 HEADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
 RUST_ABI_PATCHER = ROOT / "patches/horizon-078/renderer-frame-v1-abi.py"
 SCREEN_PASS_PATCHER = ROOT / "patches/horizon-078/gles2-screen-pass.py"
+NATIVE_BUILD_PATCHER = ROOT / "patches/horizon-078/gles2-native-build.py"
+NATIVE_GAME_BRIDGE = ROOT / "upstream/horizon-078/crates/horizon-android/gles2_native.rs"
 CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
 CPP_HUD_RENDERER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp"
@@ -73,7 +75,26 @@ def main() -> None:
             raise SystemExit(f"Frame v1 slice field {collection_id} must preserve the required empty-slice contract")
     rust_abi_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
     screen_pass_patcher = SCREEN_PASS_PATCHER.read_text(encoding="utf-8")
+    native_build_patcher = NATIVE_BUILD_PATCHER.read_text(encoding="utf-8")
+    native_game_bridge = NATIVE_GAME_BRIDGE.read_text(encoding="utf-8")
     native_hud_renderer = CPP_HUD_RENDERER.read_text(encoding="utf-8")
+    if "{{" in native_game_bridge or "}}" in native_game_bridge:
+        raise SystemExit("GLES2 native Rust bridge contains unresolved escaped braces")
+    for marker in (
+        "pub(crate) struct FrameV1PlayerCamera {",
+        "Ok(FrameV1PlayerCamera {",
+        "pub(crate) struct FrameV1Clouds {",
+        "Ok(Some(FrameV1Clouds {",
+    ):
+        if marker not in native_game_bridge:
+            raise SystemExit("GLES2 native Rust bridge is missing valid Frame v1 syntax: " + marker)
+    for marker in (
+        'rust_source = rust_source.replace("{{", "{").replace("}}", "}")',
+        'existing_rust = existing_rust.replace("{{", "{").replace("}}", "}")',
+        "Generated gles2_native.rs contains unresolved escaped Rust braces",
+    ):
+        if marker not in native_build_patcher:
+            raise SystemExit("GLES2 native Rust generator is missing brace normalization: " + marker)
     if (
         'screen_field = next((field for field in fields if field.get("id") == 56), None)' not in rust_abi_patcher
         or 'max_screen_quads = screen_field.get("max_count") if screen_field else None' not in rust_abi_patcher
@@ -683,7 +704,7 @@ def main() -> None:
     if "backend, generation, -64, 24," not in native_game_backend_patcher:
         raise SystemExit("native world-layout contract test must use block-space min_y and 24 section slots")
 
-    render_end = native_build.index("/// Rebuild the same lightmap", render_start)
+    render_end = native_build.index("pub(crate) fn update_lightmap(", render_start)
     render_method = native_build[render_start:render_end]
     for duplicate_input in (
         "mvp: &[f32; 16]", "camera: &[f64; 3]", "fog_color: &[f32; 4]",
@@ -716,7 +737,12 @@ def main() -> None:
         "decode_frame_v1_f32(native_frame_fields.field(65)?, 65)",
         "decode_frame_v1_f32(native_frame_fields.field(66)?, 66)",
         "decode_frame_v1_f32(native_frame_fields.field(67)?, 67)",
-        "self.update_lightmap_from_frame(generation, &frame_sky, frame_darkness, gamma, frame_night_vision, frame_block_flicker, frame_boss_darken, fullbright)?",
+        "size_of::<Gles2WeatherVertex>() == 56",
+        "offset_of!(Gles2WeatherVertex, light_color) == 40",
+        "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
+        "&frame_sky, frame_darkness[1], (gamma - frame_darkness[0]).max(0.0), frame_night_vision,",
+        "decode_frame_v1_weather_vertices_into(",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
         "frame_glint_alpha, frame_glint_ticks",
         "frame_nether_lighting",
         "if frame_end_sky",
@@ -724,6 +750,13 @@ def main() -> None:
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 scalar field consumer is missing {marker}")
+    lightmap_build_at = native_build.find("let frame_lightmap = horizon_client_render::gles2_lightmap::build(")
+    weather_stage_at = native_build.find("decode_frame_v1_weather_vertices_into(", lightmap_build_at)
+    weather_prepare_at = native_build.find("self.renderer.prepare_weather(&self.weather_scratch)?;", weather_stage_at)
+    lightmap_upload_at = native_build.find("self.update_lightmap(generation, &frame_lightmap)?;", weather_prepare_at)
+    frame_clear_at = native_build.find("self.begin_frame(generation, frame_clear)?;", lightmap_upload_at)
+    if not (0 <= lightmap_build_at < weather_stage_at < weather_prepare_at < lightmap_upload_at < frame_clear_at):
+        raise SystemExit("Frame v1 weather lightmap staging/upload must finish before framebuffer clear")
     for marker in (
         "fn native_frame_fog(",
         "if let Some(fog) = fog",

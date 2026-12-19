@@ -17,12 +17,12 @@ attribute vec3 a_position;
 attribute vec2 a_uv;
 attribute vec4 a_rect;
 attribute vec4 a_color;
-attribute vec2 a_light;
+attribute vec4 a_light_color;
 uniform mat4 u_mvp;
 varying highp vec2 v_uv;
 varying highp vec4 v_rect;
 varying mediump vec4 v_color;
-varying mediump vec2 v_light;
+varying highp vec4 v_light_color;
 varying highp float v_spherical;
 varying highp float v_cylindrical;
 void main() {
@@ -33,7 +33,7 @@ void main() {
     v_uv = a_uv;
     v_rect = a_rect;
     v_color = a_color;
-    v_light = a_light;
+    v_light_color = a_light_color;
     v_spherical = length(a_position);
     v_cylindrical = max(length(a_position.xz), abs(a_position.y));
 }
@@ -43,13 +43,12 @@ const char* kWeatherFragmentShader = R"GLSL(#version 100
 precision highp float;
 uniform sampler2D u_atlas;
 uniform vec2 u_atlas_size;
-uniform sampler2D u_lightmap;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying highp vec2 v_uv;
 varying highp vec4 v_rect;
 varying mediump vec4 v_color;
-varying mediump vec2 v_light;
+varying highp vec4 v_light_color;
 varying highp float v_spherical;
 varying highp float v_cylindrical;
 
@@ -69,10 +68,9 @@ void main() {
     vec4 color = texture2D(u_atlas, atlas_uv) * v_color;
     if (color.a < 0.1) discard;
 
-    // entity.wgsl::entity_vertex: light.x is sky, light.y is block.
-    vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
-                          vec2(0.5 / 16.0), vec2(15.5 / 16.0));
-    color *= texture2D(u_lightmap, light_uv);
+    // entity.wgsl::entity_vertex samples lightmap per vertex. GLES2 has no
+    // guaranteed vertex texture units, so Rust supplies that exact CPU sample.
+    color *= v_light_color;
 
     // entity.wgsl::weather_color uses both environmental and cylindrical fog.
     float fog = max(linear_fog(v_spherical, u_fog_range.x, u_fog_range.y),
@@ -133,7 +131,7 @@ GLuint link_weather_program(char* error, std::size_t error_size) {
     glBindAttribLocation(program, 1, "a_uv");
     glBindAttribLocation(program, 2, "a_rect");
     glBindAttribLocation(program, 3, "a_color");
-    glBindAttribLocation(program, 4, "a_light");
+    glBindAttribLocation(program, 4, "a_light_color");
     glLinkProgram(program);
     GLint linked = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -266,11 +264,10 @@ bool Gles2WeatherRenderer::create_program() {
     mvp_ = glGetUniformLocation(program_, "u_mvp");
     atlas_ = glGetUniformLocation(program_, "u_atlas");
     atlas_size_ = glGetUniformLocation(program_, "u_atlas_size");
-    lightmap_ = glGetUniformLocation(program_, "u_lightmap");
     fog_color_ = glGetUniformLocation(program_, "u_fog_color");
     fog_range_ = glGetUniformLocation(program_, "u_fog_range");
     if (glGetError() != GL_NO_ERROR || mvp_ < 0 || atlas_ < 0 || atlas_size_ < 0 ||
-        lightmap_ < 0 || fog_color_ < 0 || fog_range_ < 0) {
+        fog_color_ < 0 || fog_range_ < 0) {
         std::snprintf(error_, sizeof(error_), "Weather shader uniforms are unavailable");
         glDeleteProgram(program_); program_ = 0;
         return false;
@@ -292,11 +289,14 @@ bool Gles2WeatherRenderer::prepare(const Gles2WeatherVertex* vertices, std::size
         for (float value : v.position) if (!std::isfinite(value)) { std::snprintf(error_, sizeof(error_), "Weather position is non-finite"); return false; }
         for (float value : v.uv) if (!std::isfinite(value)) { std::snprintf(error_, sizeof(error_), "Weather UV is non-finite"); return false; }
         for (float value : v.rect) if (!std::isfinite(value)) { std::snprintf(error_, sizeof(error_), "Weather atlas rectangle is non-finite"); return false; }
-        for (float value : v.light) if (!std::isfinite(value)) { std::snprintf(error_, sizeof(error_), "Weather light is non-finite"); return false; }
+        for (float value : v.light_color) if (!std::isfinite(value)) { std::snprintf(error_, sizeof(error_), "Weather sampled light colour is non-finite"); return false; }
         if (v.rect[0] < 0.0f || v.rect[1] < 0.0f || v.rect[2] <= 0.0f || v.rect[3] <= 0.0f ||
-            v.rect[0] + v.rect[2] > 1.00001f || v.rect[1] + v.rect[3] > 1.00001f ||
-            v.light[0] < 0.0f || v.light[0] > 240.0f || v.light[1] < 0.0f || v.light[1] > 240.0f) {
-            std::snprintf(error_, sizeof(error_), "Weather atlas rectangle or light is outside its valid range");
+            v.rect[0] + v.rect[2] > 1.00001f || v.rect[1] + v.rect[3] > 1.00001f) {
+            std::snprintf(error_, sizeof(error_), "Weather atlas rectangle is outside its valid range");
+            return false;
+        }
+        for (float value : v.light_color) if (value < 0.0f || value > 1.0f) {
+            std::snprintf(error_, sizeof(error_), "Weather sampled light colour is outside [0,1]");
             return false;
         }
     }
@@ -412,8 +412,6 @@ bool Gles2WeatherRenderer::draw(GLuint shared_atlas, int atlas_width, int atlas_
         glUniform2f(atlas_size_, static_cast<float>(atlas_width), static_cast<float>(atlas_height));
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, shared_atlas);
         glUniform1i(atlas_, 0);
-        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, lightmap);
-        glUniform1i(lightmap_, 1);
         glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
         const GLsizei stride = static_cast<GLsizei>(sizeof(Gles2WeatherVertex));
@@ -426,7 +424,7 @@ bool Gles2WeatherRenderer::draw(GLuint shared_atlas, int atlas_width, int atlas_
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<const void*>(offsetof(Gles2WeatherVertex, color)));
         glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2WeatherVertex, light)));
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(Gles2WeatherVertex, light_color)));
         glDrawElements(GL_TRIANGLES, index_count_, GL_UNSIGNED_SHORT, nullptr);
         const GLenum code = glGetError();
         if (code != GL_NO_ERROR) {
@@ -443,7 +441,7 @@ void Gles2WeatherRenderer::abandon_context() noexcept {
     capacity_bytes_ = 0;
     vertex_count_ = 0;
     index_count_ = 0;
-    mvp_ = atlas_ = atlas_size_ = lightmap_ = fog_color_ = fog_range_ = -1;
+    mvp_ = atlas_ = atlas_size_ = fog_color_ = fog_range_ = -1;
     owner_thread_set_ = false;
     error_[0] = '\0';
 }
@@ -457,7 +455,7 @@ void Gles2WeatherRenderer::release() {
     capacity_bytes_ = 0;
     vertex_count_ = 0;
     index_count_ = 0;
-    mvp_ = atlas_ = atlas_size_ = lightmap_ = fog_color_ = fog_range_ = -1;
+    mvp_ = atlas_ = atlas_size_ = fog_color_ = fog_range_ = -1;
     error_[0] = '\0';
 }
 

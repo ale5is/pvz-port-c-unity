@@ -2201,6 +2201,7 @@ pub(crate) trait GameRendererBackend:
     /// Physical framebuffer dimensions used to build HUD batches.
     fn screen_size(&self) -> [u32; 2];
     fn diagnostics(&self) -> GameRendererDiagnostics;
+    fn shader_packs_supported(&self) -> bool;
 
     /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
@@ -2485,6 +2486,10 @@ impl GameRendererBackend for Renderer {
             lod_levels: Some(self.lod_levels()),
             suspended: Some(self.suspended),
         }
+    }
+
+    fn shader_packs_supported(&self) -> bool {
+        true
     }
 
     fn recreate(
@@ -16861,6 +16866,8 @@ impl ApplicationHandler for Game<'_> {
         // Android may recreate the surface while the IME changes window size.
         // Preserve the text session; Android hides its window on real backgrounding.
         self.android_release_touch_keys(true);
+        horizon_client::android_runtime::clear_gamepads();
+        horizon_client::android_runtime::clear_keypad();
         self.capture(false);
         self.keys.clear();
         self.physical_keys.clear();
@@ -16959,7 +16966,9 @@ impl ApplicationHandler for Game<'_> {
             self.toggles = Default::default();
             self.left = false;
             self.right = false;
-            horizon_client::android_runtime::clear_gamepads();
+            horizon_client::android_runtime::remove_gamepad(
+                winit::platform::android::native_device_id(device),
+            );
             horizon_client::android_runtime::clear_keypad();
             self.capture(false);
             return;
@@ -17570,6 +17579,11 @@ impl Game<'_> {
         #[cfg(target_os = "android")]
         if let WindowEvent::Occluded(backgrounded) = &event {
             self.backgrounded = *backgrounded;
+            if *backgrounded {
+                self.android_release_touch_keys(true);
+                horizon_client::android_runtime::clear_gamepads();
+                horizon_client::android_runtime::clear_keypad();
+            }
             if *backgrounded && self.title.is_none() && self.screen == Screen::Playing {
                 self.screen = Screen::Paused;
             }
@@ -20105,6 +20119,22 @@ struct GameplayTables {
     motion: MotionResources,
 }
 
+/// Select Android5 policy only when the API-22 ARMv7 build explicitly enables its Cargo feature.
+pub(super) fn sprite_load_policy(settings: &Settings, force_labpbr: bool) -> horizon_client::sprites::SpriteLoadPolicy {
+    #[cfg(feature = "android5-low-memory")]
+    {
+        let _ = (settings, force_labpbr);
+        horizon_client::sprites::SpriteLoadPolicy::android5_low_memory()
+    }
+    #[cfg(not(feature = "android5-low-memory"))]
+    {
+        horizon_client::sprites::SpriteLoadPolicy::configured(
+            settings.horizon.texture_budget_mib,
+            shader_packs::picks_native_pack(settings) || force_labpbr,
+        )
+    }
+}
+
 /// [`CoreTables`] at `root`. Every table reads the block registry; past it,
 /// the block models and sprites (then the item models, which share their
 /// parsed models), the face visibility, the collisions, the biomes and the
@@ -20116,6 +20146,7 @@ fn load_core(
     headless: bool,
     parallel: bool,
     progress: &Progress,
+    sprite_policy: horizon_client::sprites::SpriteLoadPolicy,
 ) -> std::result::Result<std::result::Result<CoreTables, String>, String> {
     let assets = match Assets::load(root) {
         Ok(assets) => assets,
@@ -20130,9 +20161,9 @@ fn load_core(
                 // A server reads no block sprites' pixels, which only the
                 // renderer draws (32 MB).
                 let render = if headless {
-                    assets.reload_for_server(root)
+                    assets.reload_for_server_with_policy(root, sprite_policy)
                 } else {
-                    assets.reload(root)
+                    assets.reload_with_policy(root, sprite_policy)
                 }
                 .map_err(|e| e.to_string())?;
                 let item_renderer = horizon_client::item_render::ItemRenderer::load_with_library(
@@ -20242,8 +20273,7 @@ fn load_resources(
     publish: &mut dyn FnMut(UiResources, &std::path::Path),
 ) -> Result<Loaded> {
     let threads = settings.horizon.worker_threads();
-    horizon_client::sprites::set_texture_budget(settings.horizon.texture_budget_mib);
-    horizon_client::sprites::set_labpbr_maps(shader_packs::picks_native_pack(settings));
+    let sprite_policy = sprite_load_policy(settings, false);
     // Stage A: the menu bundle (atlas and panorama). With a loading screen it is
     // published at once so the title screen can appear while the world bundle
     // loads; the synchronous launch instead carries it in `Loaded`.
@@ -20284,7 +20314,7 @@ fn load_resources(
     let (core, loaded_gui) = loop {
         let (ui, core) = std::thread::scope(|scope| {
             let core = Step::spawn(scope, parallel, || {
-                load_core(&root, headless, parallel, progress)
+                load_core(&root, headless, parallel, progress, sprite_policy)
             });
             let ui = load_ui(&root).map(|ui| offer(ui, &root));
             (ui, core.join())
@@ -21506,6 +21536,7 @@ impl Loading {
                 Ok(_) => {}
                 Err(e) => log::warn!("Horizon: loading screen frame failed: {e}"),
             }
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
             let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
             let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
             if let Some(frame_ms) = frame_ms {

@@ -229,11 +229,18 @@ for name, count in counts.items():
         new = "{ let [width, height] = super::GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }"
         source = replace_exact(source, old, new, 1, "android_input touch viewport")
     elif name == "control":
-        source = replace_exact(
-            source, '"size": [r.config.width, r.config.height],',
-            '"size": super::GameRendererBackend::screen_size(r),',
-            1, "control diagnostic surface size",
-        )
+        old = '"size": [r.config.width, r.config.height],'
+        if source.count(old) == 1:
+            source = replace_exact(
+                source, old, '"size": super::GameRendererBackend::screen_size(r),',
+                1, "control diagnostic surface size",
+            )
+        elif source.count('"size": d.size,') == 1 and "GameRendererBackend::diagnostics(r)" in source:
+            # renderer-metrics-api.py has already moved the complete status
+            # snapshot behind the backend diagnostics capability.
+            pass
+        else:
+            raise SystemExit("control diagnostic surface size: expected one WGPU or backend-neutral size source")
     elif name == "saving":
         old = "[renderer.config.width, renderer.config.height]"
         new = "super::GameRendererBackend::screen_size(renderer)"

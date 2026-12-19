@@ -8,22 +8,22 @@
 
 namespace pavo {
 
-// CPU-evaluated Frame v1 weather vertex. UV already includes the exact
-// weather_phase() result; color/light retain the upstream normalized values.
+// CPU-evaluated Frame v1 weather vertex. UV includes weather_phase(); light_color
+// is the upstream vertex-stage lightmap sample, including field-44 dynamic light.
 struct Gles2WeatherVertex {
     float position[3];
     float uv[2];
     float rect[4];
     std::uint8_t color[4];
-    float light[2]; // sky, block; dynamic block lights are rejected pre-clear
+    float light_color[4];
 };
 
 static_assert(offsetof(Gles2WeatherVertex, position) == 0);
 static_assert(offsetof(Gles2WeatherVertex, uv) == 12);
 static_assert(offsetof(Gles2WeatherVertex, rect) == 20);
 static_assert(offsetof(Gles2WeatherVertex, color) == 36);
-static_assert(offsetof(Gles2WeatherVertex, light) == 40);
-static_assert(sizeof(Gles2WeatherVertex) == 48);
+static_assert(offsetof(Gles2WeatherVertex, light_color) == 40);
+static_assert(sizeof(Gles2WeatherVertex) == 56);
 
 class Gles2WeatherRenderer {
 public:
@@ -54,7 +54,6 @@ private:
     GLint mvp_ = -1;
     GLint atlas_ = -1;
     GLint atlas_size_ = -1;
-    GLint lightmap_ = -1;
     GLint fog_color_ = -1;
     GLint fog_range_ = -1;
     std::thread::id owner_thread_{};

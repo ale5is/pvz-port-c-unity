@@ -386,6 +386,10 @@ impl GameRendererBackend for Gles2GameBackend {
         }
     }
 
+    fn shader_packs_supported(&self) -> bool {
+        false
+    }
+
     fn recreate(
         &self,
         window: Arc<Window>,
@@ -599,6 +603,15 @@ impl GameRendererBackend for Gles2GameBackend {
         )
     }
 
+    fn queue_lods(
+        &mut self,
+        meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_api::LodTileKey>,
+        cutout: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), GameLodQueueFailure> {
+        self.queue_native_lods(meshes, removed, cutout)
+    }
+
     fn upload_lods(
         &mut self,
         budget: std::time::Duration,
@@ -672,5 +685,58 @@ impl horizon_render_api::LodStreamBackend<horizon_client::mesher::SectionMesh>
 
     fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
         GameRendererBackend::lod_detail_columns(self)
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Gles2GameBackend {
+    fn queue_native_lods(
+        &mut self,
+        meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_api::LodTileKey>,
+        cutout: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), GameLodQueueFailure> {
+        let generation = self.runtime.window_generation();
+        if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(&self.runtime) {
+            return Err(GameLodQueueFailure {
+                error: horizon_render_api::RenderBackendError::new(
+                    "Native LOD backend must preserve cutout-column residency",
+                ),
+                meshes,
+                removed,
+                cutout,
+            });
+        }
+        let revision = horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(&self.runtime);
+        let mut pending_meshes = meshes.into_iter();
+        while let Some((tile, mesh)) = pending_meshes.next() {
+            let key = (tile.x, tile.z, i32::from(tile.level));
+            if let Err((error, rejected_mesh)) = horizon_render_api::NativeLodStreamBackend::queue_native_lod(
+                &mut self.runtime, generation, revision, key, mesh,
+            ) {
+                let mut remaining = vec![(tile, rejected_mesh)];
+                remaining.extend(pending_meshes);
+                return Err(GameLodQueueFailure { error, meshes: remaining, removed, cutout });
+            }
+        }
+        let mut pending_removals = removed.into_iter();
+        while let Some(tile) = pending_removals.next() {
+            if let Err(error) = horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
+                &mut self.runtime, generation, (tile.x, tile.z, i32::from(tile.level)),
+            ) {
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: Vec::new(),
+                    removed: std::iter::once(tile).chain(pending_removals).collect(),
+                    cutout,
+                });
+            }
+        }
+        if let Err(error) = horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
+            &mut self.runtime, generation, cutout.clone(),
+        ) {
+            return Err(GameLodQueueFailure { error, meshes: Vec::new(), removed: Vec::new(), cutout });
+        }
+        Ok(())
     }
 }

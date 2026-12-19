@@ -158,7 +158,10 @@ pub fn clear_gamepads() {
             &[JValue::Object(&effect)],
         )?;
 ''', encoding="utf-8")
-        ime.write_text('''                    let result = (|| -> jni::errors::Result<()> {
+        ime.write_text('''                    let unrelated = (|| -> jni::errors::Result<()> {
+                        Ok(())
+                    })();
+                    let result = (|| -> jni::errors::Result<()> {
                         let insets = env
                             .call_method(
                                 &self.native,
@@ -229,6 +232,13 @@ pub fn clear_gamepads() {
         assert patched_ime.index("if sdk >= 23 {") < patched_ime.index('"getRootWindowInsets"')
         assert patched_ime.count('"getRootWindowInsets"') == 1
         assert "if !insets.is_null() {\n                                if !self.immersive" in patched_ime
+        insets_call = patched_ime.index('"getRootWindowInsets"')
+        ime_closure_start = patched_ime.rindex(
+            "let result = (|| -> jni::errors::Result<()> {", 0, insets_call,
+        )
+        ime_closure_end = patched_ime.index("})();", ime_closure_start) + len("})();")
+        ime_closure = patched_ime[ime_closure_start:ime_closure_end]
+        assert ime_closure.count("{") == ime_closure.count("}"), "native IME insets closure must remain balanced"
         assert "97 => Button::East" in gamepad.read_text(encoding="utf-8")
         assert "97 | 4 => Button::East" not in gamepad.read_text(encoding="utf-8")
         assert "android_back_key_is_not_a_controller_button" in gamepad.read_text(encoding="utf-8")

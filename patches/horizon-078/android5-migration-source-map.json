@@ -184,38 +184,40 @@
     {
       "id": "rust-weather-ffi",
       "type": "Gles2WeatherVertex",
-      "size_bytes": 48,
+      "size_bytes": 56,
       "path": "patches/horizon-078/gles2-native-build.py",
       "symbols": [
         "pub(crate) struct Gles2WeatherVertex",
-        "size_of::<Gles2WeatherVertex>() == 48",
+        "size_of::<Gles2WeatherVertex>() == 56",
+        "offset_of!(Gles2WeatherVertex, light_color) == 40",
         "decode_frame_v1_weather_vertices_into(",
         "pavo_gles2_prepare_weather("
       ],
-      "boundary": "Rust CPU staging record; applies weather_phase before crossing FFI and rejects weather frames with field-44 dynamic block lights until exact per-vertex lightmap interpolation is implemented. Field-45 colored lights are consumed independently by terrain, ordinary entity and entity-shadow shader paths."
+      "boundary": "Rust CPU staging record; applies weather_phase and samples the live 16x16 RGBA8 lightmap per vertex after taking the maximum of packed block light and field-44 dynamic_block_light. The interpolated RGBA sample is carried through the FFI record. field-45 colored lights are consumed independently by terrain, ordinary entity and entity-shadow shader paths."
     },
     {
       "id": "cpp-weather-ffi",
       "type": "Gles2WeatherVertex",
-      "size_bytes": 48,
+      "size_bytes": 56,
       "path": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_weather_renderer.h",
       "symbols": [
         "struct Gles2WeatherVertex",
-        "sizeof(Gles2WeatherVertex) == 48"
+        "sizeof(Gles2WeatherVertex) == 56",
+        "offsetof(Gles2WeatherVertex, light_color) == 40"
       ],
-      "boundary": "C++ weather/VBO vertex matching Rust's 48-byte CPU staging record; atlas rect and UV remain per vertex."
+      "boundary": "C++ weather/VBO vertex matching Rust's 56-byte CPU staging record; atlas rect, UV and sampled RGBA light colour remain per vertex."
     },
     {
       "id": "cpp-weather-bridge",
       "type": "PavoGles2WeatherVertex",
-      "size_bytes": 48,
+      "size_bytes": 56,
       "path": "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h",
       "symbols": [
         "using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;",
         "pavo_gles2_prepare_weather(",
         "pavo_gles2_draw_weather("
       ],
-      "boundary": "C ABI alias and entrypoints use the same 48-byte weather vertex without another conversion or copy."
+      "boundary": "C ABI alias and entrypoints use the same 56-byte weather vertex without another conversion or copy."
     }
   ],
   "vertex_conversions": [
@@ -245,7 +247,7 @@
       "semantics": "C++ bridge aliases the Rust 60-byte entity/celestial record to the native 60-byte VBO vertex; offsets and size must match exactly."
     },
     {
-      "id": "weather-80-to-48",
+      "id": "weather-80-to-56",
       "input_abi": "frame-wire-weather",
       "output_abi": "cpp-weather-ffi",
       "path": "patches/horizon-078/gles2-native-build.py",
@@ -254,7 +256,7 @@
         "weather_phase(",
         "pavo_gles2_prepare_weather("
       ],
-      "semantics": "Decode fields 42/43 from validated Frame v1 byte views; evaluate exact rain/snow phase on CPU; reject field-44 dynamic block lights before clear because exact per-vertex lightmap interpolation is not implemented; field-45 colored lights are consumed independently by terrain and supported entity/shadow shader paths; preserve four vertices per quad and use the upstream shared index winding [0,1,2,0,2,3]."
+      "semantics": "Decode fields 42/43 from validated Frame v1 byte views; evaluate exact rain/snow phase on CPU; compute upstream dynamic_block_light from field 44 per weather vertex, take max with packed block light, clamp the lightmap UV to texel centres and bilinearly sample the current RGBA8 lightmap before frame clear. Carry the interpolated RGBA sample in the 56-byte Rust/C++ record; field-45 colored lights remain consumed independently by terrain and supported entity/shadow shader paths. Preserve four vertices per quad and the upstream shared index winding [0,1,2,0,2,3]."
     },
     {
       "id": "weather-ffi-bridge-alias",
@@ -265,7 +267,7 @@
         "using PavoGles2WeatherVertex = pavo::Gles2WeatherVertex;",
         "pavo_gles2_prepare_weather("
       ],
-      "semantics": "The exported C ABI aliases the already validated 48-byte native weather record; no intermediate layout conversion occurs."
+      "semantics": "The exported C ABI aliases the already validated 56-byte native weather record; no intermediate layout conversion occurs."
     }
   ],
   "coverage_scopes": [
@@ -417,7 +419,7 @@
       "id": "frame-v1-full-consumer",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; field 45 colored lights are decoded before clear and consumed by the terrain shader plus the currently admitted lit entity batches, including dedicated overlay-14 entity shadows (this is not full entity material/opaque/cutout parity); field 44 dynamic block lights and field 46 emissive layers remain separately unsupported. Fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Field 47 now decodes the cloud bitmap and signed time/range, builds compact geometry equivalent to upstream fast/fancy meshes, and draws with bounded 16,384-quad ushort batches. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
+      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; field 44 dynamic block lights are decoded before clear and applied to entity vertices and per-vertex weather lightmap sampling. Field 45 colored lights are decoded before clear and consumed by the terrain shader plus the currently admitted lit entity batches, including dedicated overlay-14 entity shadows (this is not full entity material/opaque/cutout parity); field 46 emissive layers remain unsupported. Fields 54/55 drive a constrained first-person hand/item pass; field 52 drives daytime Overworld sun/moon and End flash through the shared celestial shader, with the daytime sky background pass. Sky-blocked frames suppress sky/celestial draws; Frame v1 field 53 now decodes the vanilla star matrix/brightness and draws the deterministic LegacyRandom mesh after celestial bodies, while field 28 draws the dark disc as a separate pass after stars and before terrain. Field 47 now decodes the cloud bitmap and signed time/range, builds compact geometry equivalent to upstream fast/fancy meshes, and draws with bounded 16,384-quad ushort batches. Other required Frame fields remain fail-closed or unconsumed, and Game still does not own this Runtime.",
       "evidence": [
         "patches/horizon-078/gles2-native-build.py",
         "tools/check_android5_colored_light_pass.py",
@@ -488,7 +490,7 @@
       "id": "egl-single-owner-game-handoff",
       "scope": "baseline",
       "state": "partial",
-    "blocker": "GameRendererBackend extends NativeGameRenderBackend and has prepared WGPU/GLES2 adapters, but Game.renderer deliberately remains the concrete WGPU Renderer because desktop splitscreen compositor/session paths and a few renderer-replacement lifecycle references still consume WGPU-owned state. The ARMv7/API-22 compile found 78 such errors when the owner was prematurely boxed; the active patcher restores the concrete owner until those consumers are migrated or desktop-gated. Options/HDR/framebuffer, menu-blur/timing, overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, sprite-layout compatibility, screenshot requests, CPU world-asset installation, local and remote section clears, remote dimension-error propagation, and all eight WGPU-only control-socket debug commands now dispatch through fallible backend capabilities where migrated. Native GLES2 explicitly rejects unsupported debug setters and queries; native screenshot capture still returns unsupported, and chat/control paths report or suppress that request. Gles2GameBackend has a preparatory PackResources block-atlas initializer and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and the adapter updates active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. The native initializer is not reached from Loading::finish: its explicit GLES2 guard rejects the handoff before consuming the loaded pack or GUI. Native forcefield/world-border assets and full HUD/GUI asset lifecycle parity remain missing. Loading::finish must remain fail-closed until all legacy Game consumers, the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
+      "blocker": "GameRendererBackend extends NativeGameRenderBackend and has prepared WGPU/GLES2 adapters, but Game.renderer deliberately remains the concrete WGPU Renderer because desktop splitscreen compositor/session paths and a few renderer-replacement lifecycle references still consume WGPU-owned state. The ARMv7/API-22 compile found 78 such errors when the owner was prematurely boxed; the active patcher restores the concrete owner until those consumers are migrated or desktop-gated. Options/HDR/framebuffer, menu-blur/timing, overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, sprite-layout compatibility, screenshot requests, CPU world-asset installation, local and remote section clears, remote dimension-error propagation, and all eight WGPU-only control-socket debug commands now dispatch through fallible backend capabilities where migrated. Native GLES2 explicitly rejects unsupported debug setters and queries; native screenshot capture still returns unsupported, and chat/control paths report or suppress that request. Shader-pack support is now explicit (WGPU true, GLES2 false); a picked unsupported pack is rejected before lighting/revision mutation, WGPU pack inputs/atlas/queue work, native file polling/install or LabPBR reload, while the ordinary no-pack lighting path and desktop WGPU behavior remain unchanged. Gles2GameBackend has a preparatory PackResources block-atlas initializer and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and the adapter updates active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. The native initializer is not reached from Loading::finish: its explicit GLES2 guard rejects the handoff before consuming the loaded pack or GUI. Native forcefield/world-border assets and full HUD/GUI asset lifecycle parity remain missing. Loading::finish must remain fail-closed until all legacy Game consumers, the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
       "evidence": [
         "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
         "patches/horizon-078/renderer-loading-gles2.py",
@@ -638,14 +640,17 @@
     {
       "id": "shader-pack-and-oit-parity",
       "scope": "optional",
-      "state": "unsupported-explicitly",
-      "blocker": "Shader-pack render stages, OIT float render targets and several post effects are not part of the GLES2 baseline. They must not silently fall back while claiming parity.",
+      "state": "shader-pack-capability-gated; OIT-unimplemented",
+      "blocker": "Shader-pack support is explicitly WGPU-only and preflighted before GLES2 can mutate lighting state, allocate a pack atlas, submit queue work, poll native pack files or reload LabPBR assets. The remaining direct WGPU pack builder/install calls are not yet an object-safe GLES2 interface. OIT float render targets and several post effects are still not part of the GLES2 baseline; they must not silently fall back while claiming parity.",
       "evidence": [
         "upstream/horizon-078/crates/horizon-client-render/src/gfx/oit.rs",
         "upstream/horizon-078/crates/horizon-client-render/src/gfx/pack_post.rs",
-        "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md"
+        "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
+        "patches/horizon-078/renderer-game-trait-object.py",
+        "tools/check_android5_game_renderer_object.py",
+        "tools/test_android5_renderer_game_trait_object_patcher.py"
       ],
-      "acceptance": "Capability-gate these settings and reject unsupported frames before clear, or implement their complete GLES2-equivalent pass graph with dedicated fixtures."
+      "acceptance": "Keep shader packs rejected before any GLES2 state/resource work; replace the remaining direct WGPU builder/install calls with an object-safe backend capability or desktop-only compilation. Capability-gate OIT/post settings and reject unsupported frames before clear, or implement their complete GLES2-equivalent pass graph with dedicated fixtures."
     }
   ],
   "subsystems": [

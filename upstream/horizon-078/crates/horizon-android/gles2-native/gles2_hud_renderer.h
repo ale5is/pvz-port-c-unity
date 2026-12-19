@@ -33,6 +33,26 @@ struct Gles2HudPatch {
 };
 static_assert(offsetof(Gles2HudPatch, rgba) == 16, "Rust/C++ HUD patch ABI mismatch");
 
+struct Gles2ScreenVertex {
+    float position[2];
+    float uv[2];
+    float rect[4];
+    float color[4];
+};
+static_assert(sizeof(Gles2ScreenVertex) == 48, "Frame v1 screen vertex ABI mismatch");
+static_assert(offsetof(Gles2ScreenVertex, uv) == 8, "Frame v1 screen UV offset mismatch");
+static_assert(offsetof(Gles2ScreenVertex, rect) == 16, "Frame v1 screen rect offset mismatch");
+static_assert(offsetof(Gles2ScreenVertex, color) == 32, "Frame v1 screen color offset mismatch");
+
+struct Gles2ScreenQuad {
+    Gles2ScreenVertex vertices[4];
+    std::uint32_t blend_tag;
+    std::uint32_t sampling;
+};
+static_assert(sizeof(Gles2ScreenQuad) == 200, "Frame v1 screen quad ABI mismatch");
+static_assert(offsetof(Gles2ScreenQuad, blend_tag) == 192, "Frame v1 screen blend offset mismatch");
+static_assert(offsetof(Gles2ScreenQuad, sampling) == 196, "Frame v1 screen sampling offset mismatch");
+
 struct Gles2HudFrame {
     float gui_width, gui_height, scale, glint_alpha;
     float end_portal[12];
@@ -57,6 +77,8 @@ public:
                     const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
     bool upload_patches(const Gles2HudPatch* patches, std::size_t patch_count);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
+    bool draw_screen_quads(const Gles2ScreenQuad* quads, std::size_t quad_count,
+                           int framebuffer_width, int framebuffer_height);
     void release();
     void abandon_context() noexcept;
     const char* last_error() const { return error_.c_str(); }
@@ -72,7 +94,9 @@ private:
     GLuint program_ = 0;
     GLuint crosshair_program_ = 0;
     GLuint portal_program_ = 0;
+    GLuint screen_program_ = 0;
     GLuint vertex_buffer_ = 0;
+    GLuint screen_vertex_buffer_ = 0;
     GLuint atlas_texture_ = 0;
     GLuint glint_texture_ = 0;
     GLuint glint_armor_texture_ = 0;
@@ -81,6 +105,9 @@ private:
     GLint portal_ = -1;
     GLint crosshair_screen_ = -1, crosshair_atlas_sampler_ = -1;
     GLint portal_screen_ = -1, portal_atlas_sampler_ = -1, portal_uniform_ = -1;
+    GLint screen_atlas_sampler_ = -1, screen_atlas_size_ = -1;
+    GLint screen_clamp_ = -1, screen_vignette_ = -1;
+    bool screen_fragment_highp_ = false;
     std::size_t vertex_capacity_ = 0;
     int atlas_width_ = 0, atlas_height_ = 0;
     std::string error_;
