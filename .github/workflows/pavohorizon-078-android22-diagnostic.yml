@@ -347,6 +347,7 @@ jobs:
 
       - name: Compose frame and terrain into one game backend
         run: |
+          python3 tools/test_android5_renderer_frame_family_order.py
           python3 patches/horizon-078/renderer-unified-backend.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-frame-family-neutral.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_backend.py "$RUNNER_TEMP/horizon-078"
