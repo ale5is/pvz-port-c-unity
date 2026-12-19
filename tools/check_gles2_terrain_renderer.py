@@ -6,6 +6,7 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 header = (root / "gles2_terrain_renderer.h").read_text(encoding="utf-8")
+weather_header = (root / "gles2_weather_renderer.h").read_text(encoding="utf-8")
 source = (root / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
 mesh_bounds = (root / "gles2_mesh_bounds.h").read_text(encoding="utf-8")
 adapter_header = (root / "horizon_terrain_adapter.h").read_text(encoding="utf-8")
@@ -33,6 +34,11 @@ native_weather = (repo_root / "upstream/horizon-078/crates/horizon-android/gles2
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
+    ("C++ weather vertex ABI", weather_header, (
+        "struct Gles2WeatherVertex", "float light_color[4];",
+        "offsetof(Gles2WeatherVertex, light_color) == 40",
+        "sizeof(Gles2WeatherVertex) == 56",
+    )),
     ("Rust/C++ weather vertex ABI and dynamic-light sampling", native_weather, (
         "pub light_color: [f32; 4],",
         "std::mem::size_of::<Gles2WeatherVertex>() == 56",

@@ -2424,6 +2424,7 @@ else:
     line_bridge = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
     line_bridge_header = read("crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
     line_native_rs = read("crates/horizon-android/gles2_native.rs")
+    line_weather_header = read("crates/horizon-android/gles2-native/gles2_weather_renderer.h")
     weather_native_markers = (
         "pub(crate) struct Gles2WeatherVertex {",
         "pub light_color: [f32; 4],",
@@ -2437,6 +2438,14 @@ else:
     missing_weather_native = [marker for marker in weather_native_markers if marker not in line_native_rs]
     if missing_weather_native or "Frame v1 dynamic block lights are active" in line_native_rs:
         blockers.append("Rust GLES2 weather ABI/lightmap bridge is incomplete: " + ", ".join(missing_weather_native))
+    weather_cpp_markers = (
+        "struct Gles2WeatherVertex", "float light_color[4];",
+        "offsetof(Gles2WeatherVertex, light_color) == 40",
+        "sizeof(Gles2WeatherVertex) == 56",
+    )
+    missing_weather_cpp = [marker for marker in weather_cpp_markers if marker not in line_weather_header]
+    if missing_weather_cpp:
+        blockers.append("C++ GLES2 weather vertex ABI is incomplete: " + ", ".join(missing_weather_cpp))
     line_build_rs = read("crates/horizon-android/build.rs")
     line_frame_schema = json.loads(read_repo("patches/horizon-078/android5-frame-v1-wire-schema.json"))
     line_abi_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")

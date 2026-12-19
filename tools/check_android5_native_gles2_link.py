@@ -148,6 +148,7 @@ rust_ffi = root / "crates/horizon-android/gles2_native.rs"
 if not rust_ffi.is_file():
     raise SystemExit("FAIL: missing Rust FFI owner")
 ffi_text = rust_ffi.read_text(encoding="utf-8")
+weather_header = (native / "gles2_weather_renderer.h").read_text(encoding="utf-8")
 for marker in (
     "pub(crate) struct Gles2WeatherVertex {",
     "pub light_color: [f32; 4],",
@@ -162,6 +163,14 @@ for marker in (
         raise SystemExit(f"FAIL: Rust weather vertex ABI/lightmap decoder is missing {marker}")
 if "Frame v1 dynamic block lights are active" in ffi_text:
     raise SystemExit("FAIL: Rust weather decoder still rejects active Frame v1 dynamic lights")
+for marker in (
+    "struct Gles2WeatherVertex",
+    "float light_color[4];",
+    "sizeof(Gles2WeatherVertex) == 56",
+    "offsetof(Gles2WeatherVertex, light_color) == 40",
+):
+    if marker not in weather_header:
+        raise SystemExit(f"FAIL: C++ weather vertex ABI is missing {marker}")
 print("PASS: Rust/C++ weather vertex ABI is 56 bytes and carries per-vertex CPU lightmap samples")
 for marker in (
     "fn pavo_gles2_initialize_border(",
