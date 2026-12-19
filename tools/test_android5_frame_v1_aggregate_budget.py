@@ -38,6 +38,10 @@ require("let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarg
 
 require("fn preflight_frame_payload(total_payload_bytes: usize, next_payload_bytes: usize)" in generated,
         "encode_frame must have an incremental aggregate preflight")
+require("fn preflight_screen_quads(total_payload_bytes: usize, count: usize)" in generated
+        and "if count > MAX_SCREEN_QUADS" in generated
+        and "preflight_wire_records(total_payload_bytes, count, 200)" in generated,
+        "field 56 must apply its schema-derived quad cap and then the aggregate byte preflight")
 require("fn push_frame_field(" in generated and "*total_payload_bytes = next_total;" in generated,
         "a field must be budget-checked before it is retained")
 encode_start = generated.index("pub fn encode_frame(")
@@ -55,8 +59,12 @@ require(len(dynamic_reservations) == 11,
 for match in dynamic_reservations:
     prefix = encode_body[max(0, match.start() - 180):match.start()]
     count, stride = match.groups()
-    require(f"preflight_wire_records(accumulated_payload_bytes, {count}, {stride})?;" in prefix,
-            f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
+    if count == "frame.screen.len()" and stride == "200":
+        require("preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;" in prefix,
+                "field 56 must apply the schema-derived quad cap and aggregate byte preflight before reserve_wire_records")
+    else:
+        require(f"preflight_wire_records(accumulated_payload_bytes, {count}, {stride})?;" in prefix,
+                f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
 field_41_preflight = encode_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
 field_41_reserve = encode_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
 field_41_push = encode_body.index("OwnedFrameField::new(41, entity_span_count", field_41_reserve)
