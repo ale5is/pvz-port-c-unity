@@ -99,6 +99,12 @@ def main() -> None:
             """        if !picked.is_empty()
             && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))
         {
+            self.pack_ids = None;
+            clear_pending_shader_job();
+            if self.streaming.shader_pack_lighting {
+                self.streaming.shader_pack_lighting = false;
+                self.all_sections_changed();
+            }
             return PackInputs::default();
         }
 
@@ -321,10 +327,19 @@ def main() -> None:
         shader_inputs_start = shader_packs.index("pub(super) fn shader_pack_inputs(")
         shader_inputs_end = shader_packs.index("\n    }", shader_inputs_start)
         shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end]
+        unsupported_start = shader_inputs.index("if !picked.is_empty()")
+        unsupported_end = shader_inputs.index("return PackInputs::default();", unsupported_start)
+        unsupported_guard = shader_inputs[unsupported_start:unsupported_end + len("return PackInputs::default();")]
         require("GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs,
                 "Shader-pack frame inputs must check backend capability")
         require(shader_inputs.index("let picked = active_pack(") < shader_inputs.index("if !picked.is_empty()") < shader_inputs.index("let pack_lighting"),
-                "A picked unsupported pack must be rejected before changing frame lighting state")
+                "A picked unsupported pack must be rejected before normal pack-lighting processing")
+        for marker in (
+            "self.pack_ids = None;", "clear_pending_shader_job();",
+            "self.streaming.shader_pack_lighting = false;", "self.all_sections_changed();",
+        ):
+            require(marker in unsupported_guard,
+                    "Unsupported shader-pack preflight must clear stale CPU state: " + marker)
         require(shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()"),
                 "GLES2 must be rejected before WGPU pack_inputs can allocate an atlas or submit work")
         require("if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" in shader_inputs,

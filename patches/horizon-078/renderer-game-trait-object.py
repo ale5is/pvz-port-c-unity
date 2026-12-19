@@ -495,9 +495,8 @@ for label, path, current in (
     else:
         backend_source = current
 
-# Shader packs remain a WGPU-only capability. Preflight before any pack state,
-# section-lighting revision, atlas allocation, GPU queue submission or resource
-# reload can occur on the GLES2 backend.
+# Shader packs remain a WGPU-only capability. Preflight before pack loading or
+# GPU work, and clear stale CPU pack metadata if the active backend changes.
 shader_inputs_start = shader_packs_source.find("pub(super) fn shader_pack_inputs(")
 shader_inputs_end = shader_packs_source.find("\n    }", shader_inputs_start)
 if shader_inputs_start < 0 or shader_inputs_end < 0:
@@ -515,11 +514,19 @@ if "if !picked.is_empty()" not in shader_inputs:
         raise SystemExit("Could not locate shader-pack lighting state after extracting the picked pack")
     shader_inputs = shader_inputs.replace(
         anchor,
-        picked_block + "        if !picked.is_empty()\n            && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))\n        {\n            return PackInputs::default();\n        }\n\n" + anchor,
+        picked_block + "        if !picked.is_empty()\n            && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))\n        {\n            self.pack_ids = None;\n            clear_pending_shader_job();\n            if self.streaming.shader_pack_lighting {\n                self.streaming.shader_pack_lighting = false;\n                self.all_sections_changed();\n            }\n            return PackInputs::default();\n        }\n\n" + anchor,
         1,
     )
 if "if !picked.is_empty()" not in shader_inputs or shader_inputs.index("if !picked.is_empty()") > shader_inputs.index("let pack_lighting"):
     raise SystemExit("Unsupported shader-pack preflight must precede all frame lighting/pick mutations")
+unsupported_start = shader_inputs.index("if !picked.is_empty()")
+unsupported_end = shader_inputs.index("return PackInputs::default();", unsupported_start)
+unsupported_guard = shader_inputs[unsupported_start:unsupported_end]
+if not all(marker in unsupported_guard for marker in (
+    "self.pack_ids = None;", "clear_pending_shader_job();",
+    "self.streaming.shader_pack_lighting = false;", "self.all_sections_changed();",
+)):
+    raise SystemExit("Unsupported shader-pack preflight must clear stale CPU pack metadata and lighting")
 shader_inputs = shader_inputs.replace(
     "            if let Some(renderer) = &mut self.renderer {\n                renderer.drop_shader_packs();\n            }",
     "            if let Some(renderer) = &mut self.renderer {\n                if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();\n                }\n            }",

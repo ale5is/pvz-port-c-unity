@@ -26,8 +26,11 @@ compositor, split-window and other renderer-internal consumers are migrated.
 
 Shader-pack execution is now an explicit `GameRendererBackend` capability:
 WGPU reports support and GLES2 refuses it. A non-empty picked pack is rejected
-before `pack_ids`, section-lighting revisions, pending jobs, `pack_inputs`,
-pack-atlas allocation or queue submission can change. Native-pack polling is
+before WGPU pack work; the unsupported path clears stale CPU `pack_ids`, drops
+the pending pack job, and disables `shader_pack_lighting` (invalidating sections
+when that flag changes) so a future backend switch cannot retain WGPU pack
+state. It returns before `pack_inputs`, pack-atlas allocation or queue submission.
+Native-pack polling is
 rejected before fingerprinting, file reads, installation, LabPBR toggles or
 resource reloads; option and failure paths also skip WGPU-only calls when the
 backend refuses shader packs. This is a runtime fail-closed boundary, not yet

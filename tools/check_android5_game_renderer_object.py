@@ -45,6 +45,9 @@ control_status = control[control_status_start:control_status_end] if control_sta
 shader_inputs_start = shader_packs.find("pub(super) fn shader_pack_inputs(")
 shader_inputs_end = shader_packs.find("\n    }", shader_inputs_start)
 shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end] if shader_inputs_start >= 0 and shader_inputs_end > shader_inputs_start else ""
+unsupported_start = shader_inputs.find("if !picked.is_empty()")
+unsupported_end = shader_inputs.find("return PackInputs::default();", unsupported_start)
+unsupported_guard = shader_inputs[unsupported_start:unsupported_end + len("return PackInputs::default();")] if unsupported_start >= 0 and unsupported_end >= 0 else ""
 prepared_start = shader_packs.find("fn apply_prepared_shader_pack(")
 prepared_end = shader_packs.find("\n    }", prepared_start)
 prepared_shader_pack = shader_packs[prepared_start:prepared_end] if prepared_start >= 0 and prepared_end > prepared_start else ""
@@ -197,7 +200,17 @@ required = {
     ),
     "GLES2 diagnostics use backend-neutral identity and leave unavailable WGPU metrics absent": "fn diagnostics(&self) -> GameRendererDiagnostics" in gles2_backend and "RenderBackend::backend_info(self)" in gles2_backend and "RenderBackend::metrics(self)" in gles2_backend and "..GameRendererDiagnostics::default()" in gles2_backend,
     "Shader-pack support is an explicit WGPU/GLES2 backend capability": "fn shader_packs_supported(&self) -> bool;" in backend_trait and "fn shader_packs_supported(&self) -> bool" in wgpu_impl and "\n        true\n" in wgpu_impl and "fn shader_packs_supported(&self) -> bool" in gles2_backend and "\n        false\n" in gles2_backend,
-    "Picked unsupported shader packs fail before section-lighting state changes": "let picked = active_pack(" in shader_inputs and "if !picked.is_empty()" in shader_inputs and shader_inputs.index("let picked = active_pack(") < shader_inputs.index("if !picked.is_empty()") < shader_inputs.index("let pack_lighting") and "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("self.all_sections_changed()"),
+    "Picked unsupported shader packs clear stale CPU metadata and lighting before returning": "let picked = active_pack(" in shader_inputs and unsupported_guard and shader_inputs.index("let picked = active_pack(") < unsupported_start < shader_inputs.index("let pack_lighting") and all(
+        marker in unsupported_guard for marker in (
+            "GameRendererBackend::shader_packs_supported(renderer)", "self.pack_ids = None;",
+            "clear_pending_shader_job();", "if self.streaming.shader_pack_lighting {",
+            "self.streaming.shader_pack_lighting = false;", "self.all_sections_changed();",
+            "return PackInputs::default();",
+        )
+    ) and all(marker not in unsupported_guard for marker in (
+        "renderer.pack_inputs()", "renderer.shader_pack_build_context()",
+        "renderer.drop_shader_packs()", "renderer.set_shader_pack(",
+    )),
     "Shader-pack input preflight precedes WGPU atlas allocation and queue submission": "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()") and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.shader_pack_build_context()"),
     "Prepared shader-pack installation is gated before WGPU ID table and pipeline work": "shader_packs_supported" in prepared_shader_pack and prepared_shader_pack.index("shader_packs_supported") < prepared_shader_pack.index("block_id_table("),
     "Prepared shader-pack failure cleanup also gates the WGPU clear call": prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])") >= 0 and prepared_shader_pack.rfind("shader_packs_supported", 0, prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])")) >= 0,

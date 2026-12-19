@@ -334,6 +334,12 @@ impl Game<'_> {
         if !picked.is_empty()
             && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))
         {
+            self.pack_ids = None;
+            clear_pending_shader_job();
+            if self.streaming.shader_pack_lighting {
+                self.streaming.shader_pack_lighting = false;
+                self.all_sections_changed();
+            }
             return PackInputs::default();
         }
 
