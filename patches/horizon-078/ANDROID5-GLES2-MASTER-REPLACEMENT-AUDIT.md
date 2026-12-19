@@ -6147,6 +6147,21 @@ tree, while independently verifying the committed port-snapshot subtree hash
 and file count. A dirty vendor snapshot is rejected rather than silently
 treated as the pinned upstream source.
 
+### 87.1.1 CI validation modes
+
+An ordinary push runs the pinned-source patcher sequence and host contract
+checks in `static-only` mode. To request the actual Android 5/API-22 ARMv7
+native-library cross-compile from a push, include `[armv7-validation]` in the
+commit message; the workflow then installs NDK `27.2.12479018`, the pinned
+Horizon Rust toolchain and `armv7-linux-androideabi`, and runs:
+
+`cargo build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory`
+
+This builds the native library only. It does not package an APK or perform
+device/emulator acceptance. The equivalent manual trigger is
+`workflow_dispatch` with both `run_validation` and `build_armv7_library`
+enabled.
+
 ### 87.2 Runtime source coverage and classifications
 
 `android5-migration-source-map.json` defines 15 source coverage scopes and 15
