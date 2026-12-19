@@ -475,6 +475,7 @@ jobs:
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_trait_object_patcher.py
+          python3 tools/test_android5_renderer_game_trait_object_patcher.py
 
       - name: Migrate native GLES2 LOD cutout and section retirement
         run: |

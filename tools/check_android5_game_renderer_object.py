@@ -94,6 +94,83 @@ required = {
     "Control socket screenshots use the backend request capability": "horizon_render_api::RenderBackend::request_screenshot(" in control and "renderer.screenshot = Some(" not in control,
     "Native screen hooks query backend framebuffer dimensions": "GameRendererBackend::screen_size(renderer)" in native_hooks and "renderer.config.width" not in native_hooks and "renderer.config.height" not in native_hooks,
     "Saving HUD queries backend framebuffer dimensions": "GameRendererBackend::screen_size(renderer)" in saving and "renderer.config.width" not in saving and "renderer.config.height" not in saving,
+    "All WGPU-only debug-control methods are object-safe fallible capabilities": all(
+        f"fn {method}(" in backend_trait
+        for method in (
+            "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
+            "set_late_sky", "set_settled_terrain", "set_static_cutout",
+            "set_opaque_terrain", "set_section_cull", "section_cull",
+            "set_section_sides", "section_sides",
+        )
+    ),
+    "Debug-control setters and state queries return explicit backend Results": all(
+        signature in backend_trait
+        for signature in (
+            "fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;",
+            "fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;",
+            "fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;",
+            "fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;",
+            "fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;",
+        )
+    ),
+    "Control socket dispatches all eight debug controls through GameRendererBackend": all(
+        f"super::GameRendererBackend::{method}(" in control
+        for method in (
+            "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
+            "set_late_sky", "set_settled_terrain", "set_static_cutout",
+            "set_opaque_terrain", "set_section_cull", "section_cull",
+            "set_section_sides", "section_sides",
+        )
+    ),
+    "Control socket no longer reads or mutates concrete WGPU debug state": "r.multi_draw" not in control and all(
+        f"r.{method}(" not in control
+        for method in (
+            "set_flat_draws", "flat_draws", "set_indirect_draws", "set_late_sky",
+            "set_settled_terrain", "set_static_cutout", "set_opaque_terrain",
+            "set_section_cull", "section_cull", "set_section_sides", "section_sides",
+        )
+    ),
+    "WGPU debug capabilities preserve Renderer behavior by forwarding exact operations": all(
+        marker in wgpu_impl
+        for marker in (
+            "Renderer::set_flat_draws(self, on)",
+            "Ok(Renderer::flat_draws(self))",
+            "Renderer::set_indirect_draws(self, on)",
+            "Ok(self.multi_draw)",
+            "Renderer::set_late_sky(self, on)",
+            "Renderer::set_settled_terrain(self, on)",
+            "Renderer::set_static_cutout(self, on)",
+            "Renderer::set_opaque_terrain(self, on)",
+            "Renderer::set_section_cull(self, on)",
+            "Ok(Renderer::section_cull(self))",
+            "Renderer::set_section_sides(self, on)",
+            "Ok(Renderer::section_sides(self))",
+        )
+    ),
+    "GLES2 rejects every unsupported debug setter and state query": all(
+        f"fn {method}(" in gles2_backend
+        and "Err(horizon_render_api::RenderBackendError::new(" in gles2_backend[
+            gles2_backend.find(f"fn {method}("):
+            gles2_backend.find("\n    }", gles2_backend.find(f"fn {method}("))
+        ]
+        and "Ok(" not in gles2_backend[
+            gles2_backend.find(f"fn {method}("):
+            gles2_backend.find("\n    }", gles2_backend.find(f"fn {method}("))
+        ]
+        for method in (
+            "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
+            "set_late_sky", "set_settled_terrain", "set_static_cutout",
+            "set_opaque_terrain", "set_section_cull", "section_cull",
+            "set_section_sides", "section_sides",
+        )
+    ),
 }
 for label, passed in required.items():
     print(("PASS: " if passed else "FAIL: ") + label)
@@ -109,6 +186,16 @@ for method in (
     if f"fn {method}(" not in wgpu_impl:
         failed.append("WGPU GameRendererBackend implementation is missing " + method)
         print("FAIL: WGPU GameRendererBackend implementation is missing " + method)
+
+for method in (
+    "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
+    "set_late_sky", "set_settled_terrain", "set_static_cutout",
+    "set_opaque_terrain", "set_section_cull", "section_cull",
+    "set_section_sides", "section_sides",
+):
+    if f"fn {method}(" not in backend_trait or f"fn {method}(" not in wgpu_impl or f"fn {method}(" not in gles2_backend:
+        failed.append("Debug-control backend capability is incomplete: " + method)
+        print("FAIL: Debug-control backend capability is incomplete: " + method)
 
 if "fn lod_distance_capped(&self, distance: u32) -> u32" not in render_api:
     failed.append("Base RenderBackend contract is missing the inherited LOD distance policy")

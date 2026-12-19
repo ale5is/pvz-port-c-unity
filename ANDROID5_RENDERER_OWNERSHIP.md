@@ -26,13 +26,30 @@ This is deliberate lifecycle behavior. A port must not move EGL window-surface c
 
 ## Remaining game-side wgpu ownership leaks
 
-After the current `renderer-hud-boundary.py` patch is applied, the game still has exactly three direct references that cross the renderer boundary:
+After the current `renderer-hud-boundary.py` patch is applied, the primary Game renderer-replacement path still has three direct WGPU lifecycle references:
 
 - `previous.device.poll(wgpu::PollType::wait_indefinitely())`: waits for the previous renderer before background preparation.
 - `previous.background_context()`: obtains the resource-sharing context for the worker.
 - `r.device.poll(wgpu::PollType::wait_indefinitely())`: waits for the prepared renderer before publishing it.
 
 These are intentionally inventoried by `tools/check_android5_renderer_ownership.py`. They are not made into superficial accessors. Their replacement requires an explicit lifecycle API and a decision about whether resource preparation can share a device/context.
+
+## Desktop splitscreen remains WGPU-only
+
+The separate desktop splitscreen runtime is not included in the three primary-path references above. It still consumes WGPU-specific `Renderer` and `Compositor` state in `game/split.rs` (renderer take/release/recreate, compositor construction, offscreen frames, pacing and in-flight waits), `game/split/windows.rs` (compositor creation), and `game/split/players.rs` (renderer construction). `Compositor` owns WGPU surfaces/devices/queues/textures and must not be exposed as a fake GLES2 capability.
+
+Do not gate the entire `split` module with one `#[cfg]`: `split::Hud` is also used by the shared Game HUD, and `session::Session`, `App::Ready`, callbacks/reports and `Loading::finish` currently carry `Split` types on paths used by Android. The safe direction is a deliberate desktop-only splitscreen runtime extraction while preserving the shared HUD and adapting the Android session/event-loop path. Until that is completed, keep `Game.renderer` concrete and keep splitscreen out of `GameRendererBackend`.
+
+## WGPU-only renderer debug controls
+
+The control-socket A/B commands section-draws, section-indirect, sky-order,
+settled-terrain, static-cutout, terrain-passes, section-cull and section-sides
+dispatch through fallible GameRendererBackend capabilities. The WGPU adapter
+forwards to the existing Renderer methods and state without changing their
+behavior. Native GLES2 explicitly returns RenderBackendError for every
+unsupported setter and state query; it does not report a default value or a
+successful no-op. This migration does not change Game.renderer ownership or
+the splitscreen path.
 
 ## GLES2 backend contract
 

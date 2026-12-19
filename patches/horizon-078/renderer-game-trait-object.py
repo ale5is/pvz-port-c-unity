@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep Game WGPU-concrete while preparing a fail-closed native backend handoff."""
+"""Patch backend capabilities while keeping Game WGPU-concrete and native handoff fail-closed."""
 import os
 import sys
 import tempfile
@@ -14,7 +14,8 @@ template_path = Path(__file__).resolve().parent / "game/loading_finish_backend.r
 renderer_for_template_path = Path(__file__).resolve().parent / "game/renderer_for_backend.rs"
 backend_path = root / "crates/horizon-client/src/android/gles2_game_backend.rs"
 backend_template_path = Path(__file__).resolve().parent / "game/gles2_game_backend.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path)):
+control_path = root / "crates/horizon-client/src/game/control.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path)):
     raise SystemExit("Missing Game source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -23,6 +24,7 @@ template = template_path.read_text(encoding="utf-8").rstrip("\n")
 renderer_for_template = renderer_for_template_path.read_text(encoding="utf-8").rstrip("\n")
 backend_source = backend_path.read_text(encoding="utf-8")
 backend_template = backend_template_path.read_text(encoding="utf-8")
+control_source = control_path.read_text(encoding="utf-8")
 
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
@@ -113,6 +115,44 @@ if "fn recreate(\n        &self,\n        window: Arc<Window>," not in trait:
         raise SystemExit("Could not locate backend framebuffer-size capability for recreation")
     trait = trait.replace(anchor, anchor + "\n" + trait_method, 1)
     source = source[:trait_start] + trait + source[trait_end:]
+    # The trait grew; every subsequent slice must use offsets from the updated
+    # source, not the pre-insertion byte positions.
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    if trait_start < 0 or trait_end < 0:
+        raise SystemExit("Could not re-isolate GameRendererBackend after adding recreation")
+    trait = source[trait_start:trait_end]
+
+# WGPU-only A/B controls are explicit, fallible backend capabilities. Native
+# GLES2 rejects them rather than reporting fabricated state or fake success.
+debug_control_methods = """    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+"""
+debug_control_names = (
+    "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
+    "set_late_sky", "set_settled_terrain", "set_static_cutout",
+    "set_opaque_terrain", "set_section_cull", "section_cull",
+    "set_section_sides", "section_sides",
+)
+trait_has_debug_controls = [f"fn {name}(" in trait for name in debug_control_names]
+if not any(trait_has_debug_controls):
+    anchor = "    fn display_changed(&mut self) -> bool;\n"
+    if trait.count(anchor) != 1:
+        raise SystemExit("Could not locate GameRendererBackend debug-control insertion point")
+    trait = trait.replace(anchor, debug_control_methods + anchor, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+elif not all(trait_has_debug_controls):
+    raise SystemExit("GameRendererBackend has a partial WGPU debug-control capability set")
 
 wgpu_start = source.find("impl GameRendererBackend for Renderer {")
 wgpu_end = source.find("\n}\n", wgpu_start)
@@ -145,6 +185,65 @@ if "fn recreate(\n        &self,\n        window: Arc<Window>," not in wgpu_impl
 if "Some(self)," not in source[wgpu_start:source.find("\n}\n", wgpu_start)]:
     raise SystemExit("WGPU recreation must preserve its previous background context")
 
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_debug_controls = """    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_flat_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::flat_draws(self))
+    }
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_indirect_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(self.multi_draw)
+    }
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_late_sky(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_settled_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_static_cutout(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_opaque_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_cull(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_cull(self))
+    }
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_sides(self, on);
+        Ok(())
+    }
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_sides(self))
+    }
+
+"""
+wgpu_has_debug_controls = [f"fn {name}(" in wgpu_impl for name in debug_control_names]
+if not any(wgpu_has_debug_controls):
+    anchor = "    fn display_changed(&mut self) -> bool {\n"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU debug-control forwarding insertion point")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_debug_controls + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif not all(wgpu_has_debug_controls):
+    raise SystemExit("WGPU GameRendererBackend has a partial debug-control forwarding set")
+
 native_recreate = """    fn recreate(
         &self,
         window: Arc<Window>,
@@ -174,6 +273,52 @@ for label, path, current in (
     if impl_start < 0 or impl_end < 0:
         raise SystemExit("Could not isolate " + label)
     impl_text = current[impl_start:impl_end]
+    native_debug_controls = """    fn set_flat_draws(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-draws"))
+    }
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-draws state"))
+    }
+    fn set_indirect_draws(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-indirect"))
+    }
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-indirect state"))
+    }
+    fn set_late_sky(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support sky-order"))
+    }
+    fn set_settled_terrain(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support settled-terrain"))
+    }
+    fn set_static_cutout(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support static-cutout"))
+    }
+    fn set_opaque_terrain(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support terrain-passes"))
+    }
+    fn set_section_cull(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-cull"))
+    }
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-cull state"))
+    }
+    fn set_section_sides(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-sides"))
+    }
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-sides state"))
+    }
+
+"""
+    native_has_debug_controls = [f"fn {name}(" in impl_text for name in debug_control_names]
+    if not any(native_has_debug_controls):
+        anchor = "    fn display_changed(&mut self) -> bool {\n"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate " + label + " debug-control rejection insertion point")
+        impl_text = impl_text.replace(anchor, native_debug_controls + anchor, 1)
+    elif not all(native_has_debug_controls):
+        raise SystemExit(label + " has a partial debug-control rejection set")
     if "fn recreate(\n        &self,\n        window: Arc<Window>," not in impl_text:
         anchor = """    fn screen_size(&self) -> [u32; 2] {
         let size = self.window.inner_size();
@@ -183,11 +328,122 @@ for label, path, current in (
         if impl_text.count(anchor) != 1:
             raise SystemExit("Could not locate GLES2 screen-size adapter in " + label)
         impl_text = impl_text.replace(anchor, anchor + "\n" + native_recreate, 1)
-        current = current[:impl_start] + impl_text + current[impl_end:]
+    current = current[:impl_start] + impl_text + current[impl_end:]
     if label == "GLES2 backend template":
         backend_template = current
     else:
         backend_source = current
+
+# Route all eight control-socket commands through the fallible backend API.
+control_start = control_source.find('            "section-draws" => {')
+control_end = control_source.find('            "sculk" =>', control_start)
+if control_start < 0 or control_end < 0:
+    raise SystemExit("Could not isolate renderer debug-control command arms")
+new_control_arms = """            "section-draws" => {
+                let r = self.renderer.as_mut().ok_or("no renderer")?;
+                match words.get(1).copied() {
+                    None => {}
+                    Some("flat") => super::GameRendererBackend::set_flat_draws(r, true)?,
+                    Some("indirect") => super::GameRendererBackend::set_flat_draws(r, false)?,
+                    Some(other) => return Err(format!("unknown section draw mode {other}").into()),
+                }
+                Ok(Some(json!({ "ok": true, "flat": super::GameRendererBackend::flat_draws(r)? })))
+            }
+            "section-indirect" => {
+                let r = self.renderer.as_mut().ok_or("no renderer")?;
+                match words.get(1).copied() {
+                    Some("on") => super::GameRendererBackend::set_indirect_draws(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_indirect_draws(r, false)?,
+                    _ => return Err("section-indirect on|off".into()),
+                }
+                Ok(Some(json!({ "ok": true, "indirect": super::GameRendererBackend::indirect_draws(r)? })))
+            }
+            "sky-order" => {
+                let on = match arg(1)? {
+                    "early" => false,
+                    "late" => true,
+                    _ => return Err("sky-order early|late".into()),
+                };
+                super::GameRendererBackend::set_late_sky(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
+                ok()
+            }
+            "settled-terrain" => {
+                let on = match arg(1)? {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("settled-terrain on|off".into()),
+                };
+                super::GameRendererBackend::set_settled_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
+                ok()
+            }
+            "static-cutout" => {
+                let on = match arg(1)? {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("static-cutout on|off".into()),
+                };
+                super::GameRendererBackend::set_static_cutout(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
+                ok()
+            }
+            "terrain-passes" => {
+                let on = match arg(1)? {
+                    "single" => false,
+                    "split" => true,
+                    _ => return Err("terrain-passes single|split".into()),
+                };
+                super::GameRendererBackend::set_opaque_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
+                ok()
+            }
+            "section-cull" => {
+                let r = self.renderer.as_mut().ok_or("no renderer")?;
+                match words.get(1).copied() {
+                    None => {}
+                    Some("on") => super::GameRendererBackend::set_section_cull(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_cull(r, false)?,
+                    Some(other) => return Err(format!("unknown section cull mode {other}").into()),
+                }
+                Ok(Some(json!({ "ok": true, "cull": super::GameRendererBackend::section_cull(r)? })))
+            }
+            "section-sides" => {
+                let r = self.renderer.as_mut().ok_or("no renderer")?;
+                match words.get(1).copied() {
+                    None => {}
+                    Some("on") => super::GameRendererBackend::set_section_sides(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_sides(r, false)?,
+                    Some(other) => return Err(format!("unknown section sides mode {other}").into()),
+                }
+                Ok(Some(json!({ "ok": true, "sides": super::GameRendererBackend::section_sides(r)? })))
+            }
+"""
+old_control_arms = control_source[control_start:control_end]
+if old_control_arms != new_control_arms:
+    if all(f"super::GameRendererBackend::{name}(" in old_control_arms for name in debug_control_names):
+        pass
+    elif any(f"super::GameRendererBackend::{name}(" in old_control_arms for name in debug_control_names):
+        raise SystemExit("Control socket has a partial backend debug-control migration")
+    else:
+        control_source = control_source[:control_start] + new_control_arms + control_source[control_end:]
+if control_source.count('            "section-draws" => {') != 1 or control_source.count('            "section-sides" => {') != 1:
+    raise SystemExit("Control socket debug-control command arms are not unique")
+for name in debug_control_names:
+    if f"super::GameRendererBackend::{name}(" not in control_source:
+        raise SystemExit("Control socket is missing backend debug-control dispatch: " + name)
+if "r.multi_draw" in control_source or any(
+    f"r.{name}(" in control_source for name in (
+        "set_flat_draws", "flat_draws", "set_indirect_draws", "set_late_sky",
+        "set_settled_terrain", "set_static_cutout", "set_opaque_terrain",
+        "set_section_cull", "section_cull", "set_section_sides", "section_sides",
+    )
+):
+    raise SystemExit("Control socket still accesses WGPU-only renderer debug state directly")
 
 # Preserve the existing WGPU context-reuse behavior when Game has a previous
 # renderer; otherwise select GLES2 only for the Android OpenGL API preference.
@@ -227,7 +483,11 @@ if updated != original_source:
         temporary_path = Path(temporary.name)
     os.replace(temporary_path, game_path)
 
-for path, contents in ((backend_template_path, backend_template), (backend_path, backend_source)):
+for path, contents in (
+    (backend_template_path, backend_template),
+    (backend_path, backend_source),
+    (control_path, control_source),
+):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", newline="", dir=path.parent,
@@ -237,4 +497,4 @@ for path, contents in ((backend_template_path, backend_template), (backend_path,
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer while the object-safe backend contract is prepared; Loading-to-Game GLES2 transfer remains fail-closed until all legacy Game consumers are migrated.")
+print("Game retains its concrete WGPU renderer; renderer debug controls dispatch through fallible backend capabilities and GLES2 rejects unsupported controls; Loading-to-Game remains fail-closed.")

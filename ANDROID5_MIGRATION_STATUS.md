@@ -16,6 +16,7 @@
 - Native sky background, celestial bodies/stars, weather, world border, and line/debug renderer integration.
 - Shared HUD atlas patch upload, animated sprite blending, retry-safe animation state, and native HUD buffer limits.
 - Backend-neutral Game service calls, object-safe `GameRendererBackend` contract, WGPU fallback, and staged event-thread GLES2 Game adapter; the native handoff is still guarded.
+- WGPU-only control-socket A/B renderer controls dispatch through fallible backend capabilities; native GLES2 explicitly rejects unsupported controls without changing Game.renderer ownership.
 - Native GLES2 launcher pages and single-owner Launcher → Loading EGL Runtime transfer, including rollback on failed startup.
 - The clean pinned-source local preflight applies the Android5 bootstrap plus the complete diagnostic source-patcher chain, including Frame v1 field 56, Game backend/trait-object, LOD cutout, Launcher handoff, API22 input, OpenSL audio, sprite policy and display backend. Weather/screen negative fixtures and the associated integration checks pass.
 
@@ -23,7 +24,7 @@
 
 `Loading::finish` deliberately remains fail-closed for the native GLES2 path. The launcher can transfer its EGL Runtime into Loading, but world entry is not yet enabled.
 
-The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Frame v1 field 56 now has a dedicated native screen-quad consumer; the remaining gaps include post-processing/menu blur, water, glowing/entity outline behavior, unsupported entity and hand material cases, shader-pack/colored-light paths, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
+The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Frame v1 field 56 now has a dedicated native screen-quad consumer; the remaining gaps include post-processing/menu blur, water, glowing/entity outline behavior, unsupported entity and hand material cases, shader-pack/colored-light paths, desktop splitscreen's WGPU-only compositor/session path, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
 
 ### Screen pass audit (Frame v1 field 56)
 
@@ -38,7 +39,7 @@ Next work should audit each remaining Frame v1 field against its producer, decod
 ## Validation boundary
 
 - Verified locally in this slice: audit closure against a separate clean pinned-upstream worktree; full diagnostic patcher chain and fixture checks; generated Runtime weather/screen integration; Game/backend/trait-object, LOD, Launcher, API22 input, OpenSL, sprite-policy and display-backend checks; Python syntax; and `git diff --check`.
-- The first GitHub run stopped at audit provenance/weather-check ordering. The next run passed audit, Frame schema, WGSL and ABI checks, then exposed stale pre-Frame-v1 HUD anchors in the outline and crumbling checks in the host/Android jobs. Those checks now target `&frame_hud`; the complete local host/static preflight passes. The next GitHub rerun is pending push.
-- Pending GitHub CI: Rust host compilation/tests, C++ GLES2 renderer syntax compilation, GLSL ES 1.00 validation, and ARMv7/API-22 native-library build.
+- GitHub run `50523598754` completed successfully in the default `static-only` push mode: host audit/contract tests, generated Frame v1 Rust validator tests, C++ `FrameViewV1` fixture, HUD CPU adapter, Game WGPU-consumer boundary tests and cloud VBO generation tests all passed. This run did not cross-compile ARMv7.
+- Commit `8306b0defb74cad0214606008193e18270674aa8` includes `[armv7-validation]` and explicitly triggers the optional NDK/API-22 ARMv7 native-library build; run `50524108570` is in progress. The next code slice must be included in a subsequent tagged run before claiming its ARMv7 compilation.
 - Not claimed: ARMv7/API-22 native-library build, APK packaging, Android 5.1 installation, Mali-450 runtime behavior, or 60 FPS.
 - Follow `ANDROID5_CONTINUATION_RULES.md` and `upstream/horizon-078/AGENTS.md` before further changes.

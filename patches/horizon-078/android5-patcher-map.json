@@ -599,7 +599,7 @@
         "renderer-game-object.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy Renderer fields and methods are not fully abstracted. Prepares the object-safe GameRendererBackend capability contract and WGPU adapter, preserving Loading::draw and WGPU context recreation. Loading retains its isolated WGPU fallback; GLES2 Loading-to-Game transfer remains fail-closed before Loading state is consumed until the full native Frame pass graph and every Game/launcher consumer are complete."
+      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy Renderer fields and methods are not fully abstracted. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including fallible renderer debug-control capabilities; all eight control-socket commands dispatch through the backend, and GLES2 explicitly rejects unsupported setters/queries. Preserves Loading::draw and WGPU context recreation. Loading retains its isolated WGPU fallback; GLES2 Loading-to-Game transfer remains fail-closed before Loading state is consumed until the full native Frame pass graph and every Game/launcher consumer are complete."
     }
   ],
   "module_sources": [
@@ -745,6 +745,11 @@
       "file": "test_android5_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
       "purpose": "Exercises the staged Game backend capability contract, verifies Game retains its concrete WGPU Renderer until legacy consumers are migrated, checks the fail-closed GLES2 Loading-to-Game guard and preserved Loading::draw, and requires byte-for-byte idempotence on the second run."
+    },
+    {
+      "file": "test_android5_renderer_game_trait_object_patcher.py",
+      "runs_after": "renderer-game-trait-object.py",
+      "purpose": "Reconstructs the pre-debug-control source state, verifies all 12 fallible backend capabilities are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior, GLES2 rejects every unsupported setter/query, all eight control-socket commands use the trait, and the second patcher pass is byte-identical."
     },
     {
       "file": "check_android5_screen_pass.py",

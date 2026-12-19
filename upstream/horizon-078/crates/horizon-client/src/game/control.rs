@@ -300,20 +300,20 @@ impl Game<'_> {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("flat") => r.set_flat_draws(true)?,
-                    Some("indirect") => r.set_flat_draws(false)?,
+                    Some("flat") => super::GameRendererBackend::set_flat_draws(r, true)?,
+                    Some("indirect") => super::GameRendererBackend::set_flat_draws(r, false)?,
                     Some(other) => return Err(format!("unknown section draw mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "flat": r.flat_draws() })))
+                Ok(Some(json!({ "ok": true, "flat": super::GameRendererBackend::flat_draws(r)? })))
             }
             "section-indirect" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
-                    Some("on") => r.set_indirect_draws(true)?,
-                    Some("off") => r.set_indirect_draws(false)?,
+                    Some("on") => super::GameRendererBackend::set_indirect_draws(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_indirect_draws(r, false)?,
                     _ => return Err("section-indirect on|off".into()),
                 }
-                Ok(Some(json!({ "ok": true, "indirect": r.multi_draw })))
+                Ok(Some(json!({ "ok": true, "indirect": super::GameRendererBackend::indirect_draws(r)? })))
             }
             "sky-order" => {
                 let on = match arg(1)? {
@@ -321,10 +321,9 @@ impl Game<'_> {
                     "late" => true,
                     _ => return Err("sky-order early|late".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_late_sky(on)?;
+                super::GameRendererBackend::set_late_sky(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "settled-terrain" => {
@@ -333,10 +332,9 @@ impl Game<'_> {
                     "off" => false,
                     _ => return Err("settled-terrain on|off".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_settled_terrain(on)?;
+                super::GameRendererBackend::set_settled_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "static-cutout" => {
@@ -345,10 +343,9 @@ impl Game<'_> {
                     "off" => false,
                     _ => return Err("static-cutout on|off".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_static_cutout(on)?;
+                super::GameRendererBackend::set_static_cutout(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "terrain-passes" => {
@@ -357,31 +354,30 @@ impl Game<'_> {
                     "split" => true,
                     _ => return Err("terrain-passes single|split".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_opaque_terrain(on)?;
+                super::GameRendererBackend::set_opaque_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "section-cull" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("on") => r.set_section_cull(true)?,
-                    Some("off") => r.set_section_cull(false)?,
+                    Some("on") => super::GameRendererBackend::set_section_cull(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_cull(r, false)?,
                     Some(other) => return Err(format!("unknown section cull mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "cull": r.section_cull() })))
+                Ok(Some(json!({ "ok": true, "cull": super::GameRendererBackend::section_cull(r)? })))
             }
             "section-sides" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("on") => r.set_section_sides(true),
-                    Some("off") => r.set_section_sides(false),
+                    Some("on") => super::GameRendererBackend::set_section_sides(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_sides(r, false)?,
                     Some(other) => return Err(format!("unknown section sides mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "sides": r.section_sides() })))
+                Ok(Some(json!({ "ok": true, "sides": super::GameRendererBackend::section_sides(r)? })))
             }
             "sculk" => Ok(Some(self.sculk_command(&words)?)),
             "status" => Ok(Some(self.control_status())),

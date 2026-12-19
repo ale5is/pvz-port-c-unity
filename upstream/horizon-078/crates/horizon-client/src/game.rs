@@ -2206,6 +2206,18 @@ pub(crate) trait GameRendererBackend:
     }
 
     /// Detect a physical display-size change that requires UI layout refresh.
+    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
     fn display_changed(&mut self) -> bool;
 
     /// Whether the active backend can render the optional water reflection plane.
@@ -2429,6 +2441,51 @@ impl GameRendererBackend for Renderer {
             None,
             api,
         )?))
+    }
+
+    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_flat_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::flat_draws(self))
+    }
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_indirect_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(self.multi_draw)
+    }
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_late_sky(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_settled_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_static_cutout(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_opaque_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_cull(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_cull(self))
+    }
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_sides(self, on);
+        Ok(())
+    }
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_sides(self))
     }
 
     fn display_changed(&mut self) -> bool {

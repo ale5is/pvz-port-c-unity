@@ -393,6 +393,43 @@ impl GameRendererBackend for Gles2GameBackend {
     }
 
 
+    fn set_flat_draws(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-draws"))
+    }
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-draws state"))
+    }
+    fn set_indirect_draws(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-indirect"))
+    }
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-indirect state"))
+    }
+    fn set_late_sky(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support sky-order"))
+    }
+    fn set_settled_terrain(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support settled-terrain"))
+    }
+    fn set_static_cutout(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support static-cutout"))
+    }
+    fn set_opaque_terrain(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support terrain-passes"))
+    }
+    fn set_section_cull(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-cull"))
+    }
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-cull state"))
+    }
+    fn set_section_sides(&mut self, _on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not support section-sides"))
+    }
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new("Native GLES2 does not expose section-sides state"))
+    }
+
     fn display_changed(&mut self) -> bool {
         let size = self.screen_size();
         if size == self.last_size {

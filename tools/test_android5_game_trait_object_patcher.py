@@ -15,12 +15,15 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     horizon = temp / "horizon-078"
     patch_dir = temp / "patches/horizon-078"
     game_path = horizon / "crates/horizon-client/src/game.rs"
+    control_path = horizon / "crates/horizon-client/src/game/control.rs"
     backend_path = horizon / "crates/horizon-client/src/android/gles2_game_backend.rs"
     game_path.parent.mkdir(parents=True)
+    control_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
     patch_dir.mkdir(parents=True)
     (patch_dir / "game").mkdir()
     shutil.copy2(source_root / "crates/horizon-client/src/game.rs", game_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/control.rs", control_path)
     shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_game_backend.rs", backend_path)
     for relative in (
         "loading_finish_backend.rs",
@@ -57,6 +60,40 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         raise SystemExit("Game renderer recreation must not select GLES2 before all legacy consumers are migrated")
     if "impl GameRendererBackend for Renderer" not in migrated or "fn recreate(" not in migrated:
         raise SystemExit("patcher lost the prepared WGPU backend capability contract")
+    migrated_control = control_path.read_text(encoding="utf-8")
+    for marker in (
+        "super::GameRendererBackend::set_flat_draws(r, true)",
+        "super::GameRendererBackend::set_indirect_draws(r, true)",
+        "super::GameRendererBackend::set_late_sky(",
+        "super::GameRendererBackend::set_settled_terrain(",
+        "super::GameRendererBackend::set_static_cutout(",
+        "super::GameRendererBackend::set_opaque_terrain(",
+        "super::GameRendererBackend::set_section_cull(r, true)",
+        "super::GameRendererBackend::set_section_sides(r, true)",
+    ):
+        if marker not in migrated_control:
+            raise SystemExit("control socket debug command is not backend-dispatched: " + marker)
+    if "r.multi_draw" in migrated_control or any(
+        f"r.{name}(" in migrated_control for name in (
+            "set_flat_draws", "flat_draws", "set_indirect_draws", "set_late_sky",
+            "set_settled_terrain", "set_static_cutout", "set_opaque_terrain",
+            "set_section_cull", "section_cull", "set_section_sides", "section_sides",
+        )
+    ):
+        raise SystemExit("control socket still reads or calls WGPU-only renderer debug state")
+    migrated_backend = backend_path.read_text(encoding="utf-8")
+    for marker in (
+        'Native GLES2 does not support section-draws',
+        'Native GLES2 does not support section-indirect',
+        'Native GLES2 does not support sky-order',
+        'Native GLES2 does not support settled-terrain',
+        'Native GLES2 does not support static-cutout',
+        'Native GLES2 does not support terrain-passes',
+        'Native GLES2 does not support section-cull',
+        'Native GLES2 does not support section-sides',
+    ):
+        if marker not in migrated_backend:
+            raise SystemExit("GLES2 must explicitly reject unsupported debug control: " + marker)
     loading_impl = migrated.find("impl Loading {")
     loading_draw_start = migrated.find("fn draw(&mut self)", loading_impl)
     loading_finish_start = migrated.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
@@ -74,9 +111,15 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     if not loading_draw.rstrip().endswith("}"):
         raise SystemExit("Loading::draw is missing its closing brace after the GLES2 submission")
 
-    before_second_run = migrated
+    before_second_run = {
+        game_path: game_path.read_text(encoding="utf-8"),
+        control_path: migrated_control,
+        backend_path: migrated_backend,
+        patch_dir / "game/gles2_game_backend.rs": (patch_dir / "game/gles2_game_backend.rs").read_text(encoding="utf-8"),
+    }
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)
-    if game_path.read_text(encoding="utf-8") != before_second_run:
-        raise SystemExit("second patcher run changed the already-migrated Game source")
+    for path, expected in before_second_run.items():
+        if path.read_text(encoding="utf-8") != expected:
+            raise SystemExit("second patcher run changed an already-migrated output: " + str(path))
 
 print("Android 5 staged Game backend contract, concrete WGPU owner and idempotence: PASS")

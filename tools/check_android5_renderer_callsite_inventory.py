@@ -48,42 +48,72 @@ require(
         "pub(crate) fn loading_renderer(",
     ),
 )
-require(
-    game,
-    "Game renderer lifecycle and streaming call sites remain visible",
-    (
-        "renderer.upload(key, &mesh)",
-        "renderer.remove_columns(",
-        "renderer.suspend_surface()",
-        "renderer.recreate_surface()",
-        "renderer.render(&frame)",
-        "renderer.set_world_assets(",
-        "renderer.queue_lods(",
-        "renderer.upload_lods(",
-    ),
+if "pub(crate) trait GameRendererBackend:" in game:
+    require(
+        game,
+        "Game renderer lifecycle and streaming calls use backend-neutral operations",
+        (
+            "GameRendererBackend::evict_columns(renderer,",
+            "GameRendererBackend::queue_lods(",
+            "GameRendererBackend::upload_lods(",
+            "GameRendererBackend::set_world_assets(",
+            "renderer.render_game_frame(",
+            "fn upload_section(",
+            "horizon_render_api::RenderBackend::suspend_surface(renderer)",
+            "horizon_render_api::RenderBackend::recreate_surface(renderer)",
+        ),
+    )
+    stale_wgpu_fields = (
+        "renderer.device", "renderer.hud", "renderer.info", "renderer.gpu_times",
+        "renderer.config", "renderer.metrics().width", "renderer.metrics().height",
+    )
+    present_wgpu_fields = [marker for marker in stale_wgpu_fields if marker in game]
+    if present_wgpu_fields:
+        raise SystemExit(f"FAIL: Game still reads concrete WGPU-only fields: {present_wgpu_fields}")
+    print("PASS: Game no longer reads concrete WGPU-only renderer fields")
+    if game.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
+        raise SystemExit("FAIL: world and dimension clears must all use the fallible backend capability")
+    print("PASS: all world/dimension clears use the fallible backend capability")
+else:
+    # The workflow runs this inventory before renderer-game-trait-object.py on
+    # the clean pinned checkout. Keep that pre-patcher baseline check explicit.
+    require(
+        game,
+        "Pinned Game renderer lifecycle and streaming call sites remain visible before backend extraction",
+        (
+            "renderer.upload(key, &mesh)",
+            "renderer.remove_columns(",
+            "renderer.suspend_surface()",
+            "renderer.recreate_surface()",
+            "renderer.render(&frame)",
+            "renderer.set_world_assets(",
+            "renderer.queue_lods(",
+            "renderer.upload_lods(",
+        ),
+    )
+    require(
+        game,
+        "Pinned Game still exposes the WGPU-specific fields that the backend patcher must extract",
+        (
+            "renderer.device", "renderer.hud", "renderer.info", "renderer.gpu_times", "renderer.config",
+        ),
+    )
+launcher_lifecycle = (
+    "horizon_render_api::RenderBackend::suspend_surface(renderer)" in launcher
+    and "horizon_render_api::RenderBackend::recreate_surface(renderer)?" in launcher
 )
-require(
-    game,
-    "Game still has direct wgpu-specific field access to extract",
+launcher_markers = [
+    "renderer: Option<Renderer>",
+    "game::loading_renderer(",
+    "renderer.set_loading_ui(&gui.atlas, gui.panorama.as_ref())?",
+]
+launcher_markers.extend(
     (
-        "renderer.device",
-        "renderer.hud",
-        "renderer.info",
-        "renderer.gpu_times",
-        "renderer.config",
-    ),
+        "horizon_render_api::RenderBackend::suspend_surface(renderer)",
+        "horizon_render_api::RenderBackend::recreate_surface(renderer)?",
+    ) if launcher_lifecycle else ("renderer.suspend_surface();", "renderer.recreate_surface()?" )
 )
-require(
-    launcher,
-    "Android launcher has its own concrete renderer owner",
-    (
-        "renderer: Option<Renderer>",
-        "game::loading_renderer(",
-        "renderer.set_loading_ui(&gui.atlas, gui.panorama.as_ref())?",
-        "renderer.suspend_surface();",
-        "renderer.recreate_surface()?",
-    ),
-)
+require(launcher, "Android launcher has its own concrete renderer owner", tuple(launcher_markers))
 require_order(
     launcher,
     "Android loading renderer is constructed before launcher ownership",
