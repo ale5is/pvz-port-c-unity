@@ -8,6 +8,7 @@ on:
       - ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
       - "patches/horizon-078/**"
       - "tools/check_android5_audit_closure.py"
+      - "tools/check_android5_vendor_source_integrity.py"
       - "tools/android5_vendor.py"
       - "ANDROID5_CONTINUATION_RULES.md"
       - "UPSTREAM.md"
@@ -73,6 +74,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
       - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
         run: python3 tools/check_android5_audit_closure.py --upstream-root /tmp/pavo-horizon-upstream
+
+      - name: Verify vendored Horizon Rust source integrity
+        run: python3 tools/check_android5_vendor_source_integrity.py
       - name: Verify exact pinned upstream Frame field names and Rust types
         run: python3 tools/check_android5_frame_source_schema.py --upstream-root /tmp/pavo-horizon-upstream
       - name: Verify all 24 pinned runtime WGSL entry points and bindings

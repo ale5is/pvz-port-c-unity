@@ -10635,4 +10635,4 @@ impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
         horizon_render_api::LodStreamBackend::clear_lods(self);
         Ok(())
     }
-}\n
+}

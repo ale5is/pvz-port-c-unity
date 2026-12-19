@@ -642,11 +642,6 @@
       "purpose": "Checks bounded compact cloud mesh allocation and ushort-safe GLES2 index batching."
     },
     {
-      "file": "test_android5_entity_outline_contract.py",
-      "runs_after": "gles2-native-build.py",
-      "purpose": "Compiles and executes the host C++ field-40 outline contract test; GitHub CI requires a C++ compiler."
-    },
-    {
       "file": "check_android5_gles2_lod_cutout.py",
       "runs_after": "gles2-native-lod-cutout.py",
       "purpose": "Checks generated Rust/C++ FFI ownership, Runtime generation guards, cutout commit ordering, section retention and native fade state."

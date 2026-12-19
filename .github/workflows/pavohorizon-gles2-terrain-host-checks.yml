@@ -10,6 +10,8 @@ on:
       - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
       - "tools/check_gles2_terrain_renderer.py"
       - "tools/test_gles2_terrain_adapter_patcher.py"
+      - "tools/check_android5_vendor_source_integrity.py"
+      - "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_mesh_bounds.h"
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_partition.h"
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp"
@@ -36,10 +38,11 @@ jobs:
 
       - name: Check native terrain renderer and shader contracts
         run: |
+          python3 tools/check_android5_vendor_source_integrity.py
           python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
           python3 tools/check_gles2_terrain_shaders.py
           python3 tools/test_gles2_terrain_adapter_patcher.py
-          python3 -m py_compile patches/horizon-078/gles2-terrain-adapter.py patches/horizon-078/gles2-native-build.py tools/check_gles2_terrain_renderer.py tools/test_gles2_terrain_adapter_patcher.py
+          python3 -m py_compile patches/horizon-078/gles2-terrain-adapter.py patches/horizon-078/gles2-native-build.py tools/check_android5_vendor_source_integrity.py tools/check_gles2_terrain_renderer.py tools/test_gles2_terrain_adapter_patcher.py
 
       - name: Compile the native GLES2 terrain sources for the host
         run: |
