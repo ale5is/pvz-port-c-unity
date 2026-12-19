@@ -373,6 +373,19 @@ impl GameRendererBackend for Gles2GameBackend {
         [size.width.max(1), size.height.max(1)]
     }
 
+    fn diagnostics(&self) -> GameRendererDiagnostics {
+        let info = horizon_render_api::RenderBackend::backend_info(self);
+        let metrics = horizon_render_api::RenderBackend::metrics(self);
+        GameRendererDiagnostics {
+            gpu: Some(info.name),
+            backend: Some(info.backend_name),
+            size: Some([metrics.width, metrics.height]),
+            drawn_sections: metrics.drawn_sections,
+            suspended: Some(metrics.suspended),
+            ..GameRendererDiagnostics::default()
+        }
+    }
+
     fn recreate(
         &self,
         window: Arc<Window>,

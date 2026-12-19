@@ -8,7 +8,7 @@
   "upstream_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
   "vendored_path": "upstream/horizon-078",
   "vendored_mode": "ordinary-tracked-working-snapshot-with-port-overlays-not-submodule",
-  "vendored_git_tree": "83a1454a00d30dcd37cb6fa0db3392cc1a9cd452",
+  "vendored_git_tree": "f9c94a41b552b749f262bb90ff13b34cd0490f26",
   "vendored_file_count": 4571,
   "provenance_note": "The diagnostic workflow verifies a clean starling-client/starling checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 40 port-only files and 56 modified upstream files. Its own subtree hash and tracked file count are recorded separately."
 }

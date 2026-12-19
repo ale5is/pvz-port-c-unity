@@ -2130,6 +2130,33 @@ impl std::fmt::Display for GameLodQueueFailure {
     }
 }
 
+/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
+#[derive(Default)]
+pub(crate) struct GameRendererDiagnostics {
+    gpu: Option<String>,
+    vendor: Option<u32>,
+    driver: Option<String>,
+    device_type: Option<String>,
+    backend: Option<String>,
+    world_render_size: Option<[u32; 2]>,
+    size: Option<[u32; 2]>,
+    present_mode: Option<String>,
+    drawn_sections: Option<usize>,
+    section_draws: Option<usize>,
+    section_draw_calls: Option<usize>,
+    terrain_pass_draws: Option<[u32; 3]>,
+    culled_sections: Option<([usize; 2], f32)>,
+    uploaded_bytes: Option<u64>,
+    resident_sections: Option<usize>,
+    arena_bytes: Option<u64>,
+    section_vertex_bytes: Option<u64>,
+    gpu_allocated_bytes: Option<u64>,
+    gpu_reserved_bytes: Option<u64>,
+    lod_quads: Option<u64>,
+    lod_levels: Option<Vec<[u64; 2]>>,
+    suspended: Option<bool>,
+}
+
 /// Renderer operations owned by the live Game event loop.
 pub(crate) trait GameRendererBackend:
     horizon_render_api::NativeGameRenderBackend<
@@ -2173,6 +2200,7 @@ pub(crate) trait GameRendererBackend:
 
     /// Physical framebuffer dimensions used to build HUD batches.
     fn screen_size(&self) -> [u32; 2];
+    fn diagnostics(&self) -> GameRendererDiagnostics;
 
     /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
@@ -2422,6 +2450,41 @@ impl GameRendererBackend for Renderer {
 
     fn screen_size(&self) -> [u32; 2] {
         Renderer::screen_size(self)
+    }
+
+    fn diagnostics(&self) -> GameRendererDiagnostics {
+        let [arena_bytes, section_vertex_bytes] = self.section_vertex_bytes();
+        let memory = self.device.generate_allocator_report();
+        GameRendererDiagnostics {
+            gpu: Some(self.info.name.clone()),
+            vendor: Some(self.info.vendor),
+            driver: Some(format!("{} {}", self.info.driver, self.info.driver_info).trim().to_owned()),
+            device_type: Some(match self.info.device_type {
+                wgpu::DeviceType::IntegratedGpu => "integrated",
+                wgpu::DeviceType::DiscreteGpu => "discrete",
+                wgpu::DeviceType::VirtualGpu => "virtual",
+                wgpu::DeviceType::Cpu => "cpu",
+                wgpu::DeviceType::Other => "other",
+            }.to_owned()),
+            backend: Some(format!("{:?}", self.info.backend)),
+            world_render_size: Some(self.world_render_size()),
+            size: Some(Renderer::screen_size(self)),
+            present_mode: Some(format!("{:?}", self.config.present_mode)),
+            drawn_sections: Some(self.drawn_sections),
+            section_draws: Some(self.section_draws),
+            section_draw_calls: Some(self.section_draw_calls),
+            terrain_pass_draws: self.terrain_pass_draws,
+            culled_sections: self.culled_sections(),
+            uploaded_bytes: Some(self.uploaded_bytes),
+            resident_sections: Some(self.resident_sections()),
+            arena_bytes: Some(arena_bytes),
+            section_vertex_bytes: Some(section_vertex_bytes),
+            gpu_allocated_bytes: memory.as_ref().map(|m| m.total_allocated_bytes),
+            gpu_reserved_bytes: memory.as_ref().map(|m| m.total_reserved_bytes),
+            lod_quads: Some(self.lod_quads()),
+            lod_levels: Some(self.lod_levels()),
+            suspended: Some(self.suspended),
+        }
     }
 
     fn recreate(
@@ -16676,7 +16739,7 @@ impl Game<'_> {
                             (camera.y - f64::from(key.1) * 16.0) as f32,
                             (camera.z - f64::from(key.2) * 16.0) as f32,
                         ];
-                        renderer.upload_section(key, mesh, eye_in_section)
+                        GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)
                     },
                 )
             });
@@ -16737,7 +16800,7 @@ impl Game<'_> {
                     }
                 } else {
                     let at = (
-                        renderer.section_lod_revision(),
+                        GameRendererBackend::section_lod_revision(renderer),
                         self.streaming.center,
                         self.streaming.radius,
                     );

@@ -1171,36 +1171,28 @@ impl Game<'_> {
             let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
             json!({ "pos": hit.pos, "block": &*self.res.facts().get(state).name })
         });
-        let renderer = self.renderer.as_ref().map(|r| {
-            let [arena_bytes, section_vertex_bytes] = r.section_vertex_bytes();
-            // Device memory by the backend's allocator (Vulkan; absent elsewhere).
-            let memory = r.device.generate_allocator_report();
+        let renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));
+        let renderer = renderer_diagnostics.as_ref().map(|d| {
             json!({
-                "gpu": r.info.name,
-                "vendor": vendor_name(r.info.vendor),
-                "driver": format!("{} {}", r.info.driver, r.info.driver_info).trim(),
-                "device_type": match r.info.device_type {
-                    wgpu::DeviceType::IntegratedGpu => "integrated",
-                    wgpu::DeviceType::DiscreteGpu => "discrete",
-                    wgpu::DeviceType::VirtualGpu => "virtual",
-                    wgpu::DeviceType::Cpu => "cpu",
-                    wgpu::DeviceType::Other => "other",
-                },
-                "backend": format!("{:?}", r.info.backend),
-                "world_render_size": r.world_render_size(),
-                "size": super::GameRendererBackend::screen_size(r),
-                "present_mode": format!("{:?}", r.config.present_mode),
-                "drawn_sections": r.drawn_sections,
-                "section_draws": r.section_draws,
-                "section_draw_calls": r.section_draw_calls,
-                "terrain_pass_draws": r.terrain_pass_draws,
-                "culled_sections": r.culled_sections(),
-                "uploaded_bytes": r.uploaded_bytes,
-                "resident_sections": r.resident_sections(),
-                "arena_bytes": arena_bytes,
-                "section_vertex_bytes": section_vertex_bytes,
-                "gpu_allocated_bytes": memory.as_ref().map(|m| m.total_allocated_bytes),
-                "gpu_reserved_bytes": memory.as_ref().map(|m| m.total_reserved_bytes),
+                "gpu": d.gpu.as_deref(),
+                "vendor": d.vendor.map(vendor_name),
+                "driver": d.driver.as_deref(),
+                "device_type": d.device_type.as_deref(),
+                "backend": d.backend.as_deref(),
+                "world_render_size": d.world_render_size,
+                "size": d.size,
+                "present_mode": d.present_mode.as_deref(),
+                "drawn_sections": d.drawn_sections,
+                "section_draws": d.section_draws,
+                "section_draw_calls": d.section_draw_calls,
+                "terrain_pass_draws": d.terrain_pass_draws,
+                "culled_sections": d.culled_sections,
+                "uploaded_bytes": d.uploaded_bytes,
+                "resident_sections": d.resident_sections,
+                "arena_bytes": d.arena_bytes,
+                "section_vertex_bytes": d.section_vertex_bytes,
+                "gpu_allocated_bytes": d.gpu_allocated_bytes,
+                "gpu_reserved_bytes": d.gpu_reserved_bytes,
             })
         });
         // The keyboard as the OS reports it (screens read Shift and Ctrl here).
@@ -1219,8 +1211,8 @@ impl Game<'_> {
             "active_tiles": self.lod.as_ref().map_or(0, |lod| lod.stats().0),
             "cached_tiles": self.lod.as_ref().map_or(0, |lod| lod.stats().1),
             "far_detail": self.settings.horizon.far_detail.name(),
-            "resident_quads": self.renderer.as_ref().map_or(0, |r| r.lod_quads()),
-            "levels": self.renderer.as_ref().map_or_else(Vec::new, |r| r.lod_levels()),
+            "resident_quads": renderer_diagnostics.as_ref().map_or(Some(0), |d| d.lod_quads),
+            "levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone()),
             "pending_observations": self.lod_observe.len(),
             "refined_samples": self.lod.as_ref().map_or(0, |lod| lod.refined_samples()),
         });
