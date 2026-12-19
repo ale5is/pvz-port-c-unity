@@ -266,6 +266,7 @@ jobs:
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_gles2_native_build.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_gles2_cloud_mesh.py
           python3 tools/test_android5_gles2_atlas_memory.py
           python3 tools/check_android5_gles2_atlas_memory.py
@@ -545,6 +546,14 @@ jobs:
         id: live_renderer_gate
         continue-on-error: true
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Verify Frame v1 field45 colored-light GLES2 shaders and native bridge
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: |
+          python3 "$GITHUB_WORKSPACE/tools/check_android5_colored_light_pass.py" "$RUNNER_TEMP/horizon-078" --require-glslang
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -I crates/horizon-android/gles2-native \
+            -fsyntax-only crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp
 
       - name: Report incomplete live GLES2 integration without blocking compile
         if: steps.live_renderer_gate.outcome == 'failure'

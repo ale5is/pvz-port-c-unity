@@ -15,6 +15,8 @@ fn main() {
         "gles2_mesh_bounds.h",
         "gles2_lod_fade.h",
         "gles2_glint_phase.h",
+        "gles2_lightning_batch_contract.h",
+        "gles2_terrain_partition.h",
         "gles2_terrain_renderer.h",
         "gles2_section_visibility.h",
         "gles2_terrain_renderer.cpp",
