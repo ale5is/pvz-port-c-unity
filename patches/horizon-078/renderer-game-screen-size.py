@@ -231,10 +231,12 @@ for name, count in counts.items():
     elif name == "control":
         old = '"size": [r.config.width, r.config.height],'
         if source.count(old) == 1:
-            source = replace_exact(
-                source, old, '"size": super::GameRendererBackend::screen_size(r),',
-                1, "control diagnostic surface size",
+            replacement = (
+                '"size": d.size,'
+                if "GameRendererBackend::diagnostics(r)" in source
+                else '"size": super::GameRendererBackend::screen_size(r),'
             )
+            source = replace_exact(source, old, replacement, 1, "control diagnostic surface size")
         elif source.count('"size": d.size,') == 1 and "GameRendererBackend::diagnostics(r)" in source:
             # renderer-metrics-api.py has already moved the complete status
             # snapshot behind the backend diagnostics capability.
