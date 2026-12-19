@@ -21,6 +21,7 @@ def main() -> None:
     args = parser.parse_args()
     upstream = args.upstream_root.resolve()
     source = (upstream / "crates/horizon-client-render/src/gfx/lightning.rs").read_text(encoding="utf-8")
+    frame = (upstream / "crates/horizon-client-render/src/frame.rs").read_text(encoding="utf-8")
     gfx = (upstream / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
     abi = (HERE / "renderer-frame-v1-abi.py").read_text(encoding="utf-8")
     native = (HERE / "gles2-native-build.py").read_text(encoding="utf-8")
@@ -33,7 +34,7 @@ def main() -> None:
     schema = json.loads((ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8"))
 
     for marker in (
-        "struct Bolt", "pub at: [f64; 3]", "pub seed: i64", "pub uv: [f32; 2]",
+        "pub use crate::frame::{LightningBolt as Bolt, LightningInput as Input};",
         "pub(super) const QUADS: u32 = 4 * 14 * 4", "LegacyRandom::new(seed)",
         "for i in (0..8).rev()", "for layer in 0..4", "for branch in 0..3",
         "let spread = if trunk { 11 } else { 31 }", "0.1 + layer as f32 * 0.2",
@@ -42,6 +43,11 @@ def main() -> None:
         "light: 240 | 240 << 8", "fn offset(bolt: &Bolt, camera: DVec3)",
     ):
         require(marker in source, "upstream lightning geometry contract changed: " + marker)
+    for marker in (
+        "pub struct LightningBolt {", "pub at: [f64; 3]", "pub seed: i64",
+        "pub struct LightningInput<'a> {", "pub bolts: &'a [LightningBolt]", "pub uv: [f32; 2]",
+    ):
+        require(marker in frame, "upstream CPU lightning input contract changed: " + marker)
     for marker in (
         "label: Some(\"Lightning\")", "entry_point: Some(\"vs_lightning\")",
         "entry_point: Some(\"fs_celestial\")", "depth_write_enabled: Some(false)",
