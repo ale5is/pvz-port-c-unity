@@ -640,7 +640,8 @@
     {
       "id": "shader-pack-and-oit-parity",
       "scope": "optional",
-      "state": "shader-pack-capability-gated; OIT-unimplemented",
+      "state": "partial",
+      "state_detail": "Shader packs are explicitly capability-gated for GLES2; OIT remains unimplemented.",
       "blocker": "Shader-pack support is explicitly WGPU-only and preflighted before GLES2 can mutate lighting state, allocate a pack atlas, submit queue work, poll native pack files or reload LabPBR assets. The remaining direct WGPU pack builder/install calls are not yet an object-safe GLES2 interface. OIT float render targets and several post effects are still not part of the GLES2 baseline; they must not silently fall back while claiming parity.",
       "evidence": [
         "upstream/horizon-078/crates/horizon-client-render/src/gfx/oit.rs",
