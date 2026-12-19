@@ -89,7 +89,7 @@ REQUIRED_EVIDENCE = [
     "android5-patcher-map.json",
     "android5-migration-sequence.json",
     "vendored_git_tree",
-    "3273a2cbc2c8a454f94935c55da28408c772366f",
+    "819f64ef75987b4c4bdd0440b7d9b93d63861b1f",
     "upstream_git_tree",
     "b7d09a67bb39b52ae14643e753e0982767c293a0",
     "ordinary tracked working snapshot with port overlays, not a gitlink",
@@ -796,7 +796,7 @@ def check_migration_sequence() -> int:
     if [item.get("order") for item in steps] != list(range(1, len(steps) + 1)):
         fail("migration sequence order must be contiguous and explicit")
     order = {item["id"]: item["order"] for item in steps}
-    states = {"completed-static", "pending", "authorization-required"}
+    states = {"completed-static", "pending", "authorization-required", "authorized"}
     for step in steps:
         sid = step["id"]
         if step.get("state") not in states:
@@ -810,8 +810,10 @@ def check_migration_sequence() -> int:
                 fail(f"migration sequence is not topological: {sid} precedes dependency {dependency}")
     if not any("hotbar" in item.lower() for item in data.get("invariants", [])):
         fail("migration sequence lost the explicit hotbar exclusion")
-    if steps[-2].get("state") != "authorization-required" or steps[-1].get("state") != "authorization-required":
-        fail("ARMv7 build and physical device acceptance must remain authorization-gated")
+    if steps[-2].get("state") not in {"authorization-required", "authorized"} or steps[-1].get("state") != "authorization-required":
+        fail("ARMv7 build must remain authorization-gated or explicitly authorized; physical device acceptance must remain authorization-gated")
+    if steps[-2].get("state") == "authorized" and not steps[-2].get("authorization"):
+        fail("ARMv7 build is marked authorized without a recorded user authorization")
     return len(steps)
 
 def main() -> None:
