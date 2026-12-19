@@ -792,7 +792,9 @@ else:
         'Some("HUD background blur boundary")',
         "else if frame_hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
-        "else if frame.pack.biome != 0 || frame.pack.biome_known",
+        "fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool",
+        "else if shader_pack_inputs_unsupported(&frame.pack)",
+        "fn shader_pack_inputs_fail_closed_before_frame_clear()",
         'Some("active shader-pack uniforms and custom render stages")',
         "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
         "let frame_title = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)?;",
@@ -2098,10 +2100,10 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
-        blockers.append("Game has not adopted the object-safe renderer backend after migrating direct WGPU consumers")
-    if "renderer: Option<Renderer>" in game_struct or "GameBackendHandle<" in game_struct:
-        blockers.append("Game renderer still owns a concrete WGPU implementation instead of the backend contract")
+    if "renderer: Option<Renderer>" in game_struct:
+        blockers.append("Game deliberately retains its concrete WGPU owner while WGPU-only diagnostics, shader-pack and split-window consumers remain unmigrated")
+    elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
+        blockers.append("Game renderer owner is neither the staged concrete WGPU owner nor the future object-safe backend")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
 game_backend_trait_start = game.find("trait GameRendererBackend:")
@@ -2296,8 +2298,11 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner.group(2):
-    blockers.append("Game must own the object-safe renderer backend after direct service migration")
+elif not (
+    "renderer: Option<Renderer>," in game_owner.group(2)
+    or "renderer: Option<Box<dyn GameRendererBackend>>," in game_owner.group(2)
+):
+    blockers.append("Game renderer owner is not a recognized staged backend type")
 if "game.renderer = Some(renderer);" not in game:
     blockers.append("The concrete WGPU fallback handoff is missing")
 if "render_terrain_and_hud(" in game:

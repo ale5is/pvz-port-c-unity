@@ -13,7 +13,7 @@
     },
     {
       "file": "tools/check_android5_opensl_audio.py",
-      "purpose": "Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+      "purpose": "Replays the API-22 patch \u2192 platform dependency split \u2192 OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
     }
   ],
   "diagnostic_workflow_order": [
@@ -102,7 +102,7 @@
       "depends_on": [
         "gles2-egl-diagnostics.py"
       ],
-      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed. Copies the bounded GLES2 field-40 glowing-entity outline renderer/contract into the Android native build; its four-vertex VBO is preflighted before frame clear and composited after the hand through silhouette, Sobel, separable blur, and alpha-blit passes."
+      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed. Copies the bounded GLES2 field-40 glowing-entity outline renderer/contract into the Android native build; its four-vertex VBO is preflighted before frame clear and composited after the hand through silhouette, Sobel, separable blur, and alpha-blit passes. Field-57 PackInputs now use a pure fail-closed predicate before GLES2 begin_frame/frame clear; generated Rust regressions cover vanilla defaults and active packs with unknown/known biome metadata."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -325,7 +325,7 @@
       "depends_on": [
         "renderer-frame-contract.py"
       ],
-      "reason": "Generates schema-derived Rust Frame v1 serialization and layout assertions; invoked in audit and ARMv7 stages."
+      "reason": "Generates schema-derived Rust Frame v1 serialization and layout assertions; enforces the 256-quad field-56 cap in the encoder preflight and FrameArena validation before byte reservation/storage; invoked in audit and ARMv7 stages."
     },
     {
       "file": "renderer-frustum-api.py",
@@ -590,7 +590,7 @@
         "renderer-game-object.py",
         "renderer-game-screen-size.py"
       ],
-      "reason": "Consumes Frame v1 field 56 as bounded 200-byte screen quads, decodes the validated wire records, and draws a clip-space GLES2 alpha/vignette pass from the shared HudAtlas between hand and crosshair; preserves GL/texture state and uses a separate 50 KiB VBO."
+      "reason": "Consumes Frame v1 field 56 as bounded 200-byte screen quads, derives the Rust decoder cap from the wire schema max_count, decodes validated wire records, and draws a clip-space GLES2 alpha/vignette pass from the shared HudAtlas between hand and crosshair; preserves GL/texture state and uses a separately preallocated schema-sized VBO."
     },
     {
       "file": "renderer-game-trait-object.py",
@@ -599,7 +599,7 @@
         "renderer-game-object.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; installs explicit Box<T> forwarding for RenderBackend, NativeTerrainStreamBackend, NativeLodStreamBackend and every GameRendererBackend method so Box<dyn GameRendererBackend> satisfies its supertraits without losing backend overrides. Recomputes Loading::finish source offsets after trait edits so the preceding Android GLES2 Loading::draw submission/presentation is preserved. The Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
+      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy Renderer fields and methods are not fully abstracted. Prepares the object-safe GameRendererBackend capability contract and WGPU adapter, preserving Loading::draw and WGPU context recreation. Loading retains its isolated WGPU fallback; GLES2 Loading-to-Game transfer remains fail-closed before Loading state is consumed until the full native Frame pass graph and every Game/launcher consumer are complete."
     }
   ],
   "module_sources": [
@@ -614,7 +614,7 @@
       "file": "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
       "test": "cargo test -p horizon-client-render --lib gles2_frame_v1::tests",
       "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
-      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1–10, and rejects truncated/overflow descriptors."
+      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1\u201310, and rejects truncated/overflow descriptors."
     },
     {
       "file": "crates/horizon-client-render/src/clouds.rs",
@@ -734,17 +734,22 @@
     {
       "file": "test_android5_screen_pass_patcher.py",
       "runs_after": "gles2-screen-pass.py",
-      "purpose": "Exercises the Frame v1 field-56 patcher against generated-source fixtures, verifies shader-string extraction, idempotence and fail-fast behavior."
+      "purpose": "Exercises the Frame v1 field-56 patcher against generated-source fixtures, verifies the schema-derived max_count, shader-string extraction, idempotence and fail-fast behavior."
+    },
+    {
+      "file": "check_android5_frame_v1_abi_patch.py",
+      "runs_after": "renderer-frame-v1-abi.py",
+      "purpose": "Checks the generated Rust module against the pinned source and verifies field 56's schema-derived max_count is enforced before encoder reservation and FrameArena storage, matching native C++ caps."
     },
     {
       "file": "test_android5_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
-      "purpose": "Exercises the generated Game Box<dyn GameRendererBackend> forwarding and native supertrait forwarding, verifies Loading::draw remains intact, and requires byte-for-byte idempotence on the second run."
+      "purpose": "Exercises the staged Game backend capability contract, verifies Game retains its concrete WGPU Renderer until legacy consumers are migrated, checks the fail-closed GLES2 Loading-to-Game guard and preserved Loading::draw, and requires byte-for-byte idempotence on the second run."
     },
     {
       "file": "check_android5_screen_pass.py",
       "runs_after": "gles2-screen-pass.py",
-      "purpose": "Checks Rust/C++ 200-byte ABI layout, 256-quad bounds, shared HudAtlas/VBO ownership, pass ordering, GL state restoration, fragment precision fallback and GLSL ES 1.00 shader compilation."
+      "purpose": "Checks Rust/C++ 200-byte ABI layout, schema-derived field-56 quad bounds, shared HudAtlas/VBO ownership, pass ordering, GL state restoration, fragment precision fallback and GLSL ES 1.00 shader compilation."
     }
   ]
 }

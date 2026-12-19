@@ -8,8 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "patches/horizon-078/android5-frame-v1-wire-schema.json"
 HEADER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"
 RUST_ABI_PATCHER = ROOT / "patches/horizon-078/renderer-frame-v1-abi.py"
+SCREEN_PASS_PATCHER = ROOT / "patches/horizon-078/gles2-screen-pass.py"
 CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
+CPP_HUD_RENDERER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp"
 FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 UPSTREAM_GFX = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
 UPSTREAM_FRAME = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/frame.rs"
@@ -58,6 +60,38 @@ def main() -> None:
     upstream_occlusion = UPSTREAM_OCCLUSION.read_text(encoding="utf-8")
     upstream_mesher = UPSTREAM_MESHER.read_text(encoding="utf-8")
     fields = schema["fields"]
+    screen_field = next((field for field in fields if field.get("id") == 56), None)
+    max_screen_quads = screen_field.get("max_count") if screen_field else None
+    if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
+        raise SystemExit("Frame v1 field 56 must define a positive max_count")
+    rust_abi_patcher = RUST_ABI_PATCHER.read_text(encoding="utf-8")
+    screen_pass_patcher = SCREEN_PASS_PATCHER.read_text(encoding="utf-8")
+    native_hud_renderer = CPP_HUD_RENDERER.read_text(encoding="utf-8")
+    if (
+        'screen_field = next((field for field in fields if field.get("id") == 56), None)' not in rust_abi_patcher
+        or 'max_screen_quads = screen_field.get("max_count") if screen_field else None' not in rust_abi_patcher
+        or "pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};" not in rust_abi_patcher
+    ):
+        raise SystemExit("Rust Frame v1 encoder cap is not generated from field 56 max_count")
+    screen_preflight = "preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;"
+    screen_reserve = "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;"
+    screen_encode = "encode_screen_quads(&mut bytes, frame.screen);"
+    if not (screen_preflight in rust_abi_patcher and screen_reserve in rust_abi_patcher and screen_encode in rust_abi_patcher):
+        raise SystemExit("Rust Frame v1 field-56 encoder preflight/reservation/serialization path is incomplete")
+    if not (rust_abi_patcher.index(screen_preflight) < rust_abi_patcher.index(screen_reserve) < rust_abi_patcher.index(screen_encode)):
+        raise SystemExit("Rust Frame v1 field-56 encoder must reject oversized quads before reserving or serializing payload bytes")
+    if (
+        'screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)' not in screen_pass_patcher
+        or
+        'max_screen_quads = screen_field.get("max_count") if screen_field else None' not in screen_pass_patcher
+        or "if field.element_count > __MAX_SCREEN_QUADS__" not in screen_pass_patcher
+        or 'decoder = decoder.replace("__MAX_SCREEN_QUADS__", str(max_screen_quads))' not in screen_pass_patcher
+    ):
+        raise SystemExit("Rust Frame v1 screen decoder cap differs from field 56 max_count")
+    if f"n / 200u > {max_screen_quads}u" not in header:
+        raise SystemExit("native Frame v1 validator screen-quad cap differs from field 56 max_count")
+    if f"quad_count > {max_screen_quads}u" not in native_hud_renderer:
+        raise SystemExit("native GLES2 screen renderer cap differs from field 56 max_count")
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
     if composite_ids != [35, 47, 48, 58, 71]:
         raise SystemExit("composite field IDs differ from the nested wire schema")
@@ -723,8 +757,12 @@ def main() -> None:
         "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
         "fn checked_wire_count(count: usize)",
         "fn checked_wire_bytes(count: usize, stride: usize)",
+        "pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};",
         "fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize)",
         "fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize)",
+        "fn preflight_screen_quads(total_payload_bytes: usize, count: usize)",
+        "if count > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}",
+        "if bytes.len() / 200 > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}",
         "out.try_reserve_exact(additional)",
         "self.bytes.try_reserve_exact(aligned - self.bytes.len())",
         "self.bytes.try_reserve_exact(bytes.len())",
@@ -738,8 +776,13 @@ def main() -> None:
         "let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;",
         "let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;",
         "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
+        "preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;",
+        "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;",
+        "encode_screen_quads(&mut bytes, frame.screen);",
         "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;",
         "checked_wire_counts_and_byte_lengths_reject_overflow_and_caps",
+        "screen_quad_count_is_capped_before_wire_reservation",
+        "frame_arena_rejects_257_screen_quads_before_payload_storage",
         "pub fn decode_hud_batch_payload(bytes: &[u8])",
         "fn encode_hud_batch(hud: &crate::hud::HudBatch)",
         "hud_v1_nested(bytes, 0, 36)",
@@ -790,7 +833,9 @@ def main() -> None:
         'Some("HUD background blur boundary")',
         "else if frame_hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
-        "else if frame.pack.biome != 0 || frame.pack.biome_known",
+        "fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool",
+        "else if shader_pack_inputs_unsupported(&frame.pack)",
+        "fn shader_pack_inputs_fail_closed_before_frame_clear()",
         'Some("active shader-pack uniforms and custom render stages")',
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",

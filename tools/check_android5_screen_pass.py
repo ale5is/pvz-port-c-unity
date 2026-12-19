@@ -3,6 +3,7 @@
 from pathlib import Path
 import argparse
 import ast
+import json
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,11 @@ def main() -> None:
     parser.add_argument("--upstream-root", type=Path, default=ROOT / "upstream/horizon-078")
     parser.add_argument("--require-glslang", action="store_true")
     args = parser.parse_args()
+    schema = json.loads((PATCHES / "android5-frame-v1-wire-schema.json").read_text(encoding="utf-8"))
+    screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)
+    max_screen_quads = screen_field.get("max_count") if screen_field else None
+    if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
+        raise SystemExit("Frame v1 field 56 must define a positive max_count")
     header = (CPP / "gles2_hud_renderer.h").read_text(encoding="utf-8")
     renderer = (CPP / "gles2_hud_renderer.cpp").read_text(encoding="utf-8")
     bridge_h = (CPP / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
@@ -96,7 +102,7 @@ def main() -> None:
     require(abi, (
         "struct ScreenVertexV1", "struct ScreenQuadV1",
         "sizeof(ScreenVertexV1) == 48", "sizeof(ScreenQuadV1) == 200",
-        "inline bool validate_screen_quads", "n / 200u > 256u", "read_u32_le(b + at, 192) > 1",
+        "inline bool validate_screen_quads", f"n / 200u > {max_screen_quads}u", "read_u32_le(b + at, 192) > 1",
     ), "Frame v1 ABI")
     require(bridge_h, ("using PavoGles2ScreenQuad", "pavo_gles2_draw_screen_quads("), "C bridge declaration")
     require(bridge_cpp, (
@@ -106,7 +112,7 @@ def main() -> None:
 
     draw = function_body(renderer, "bool Gles2HudRenderer::draw_screen_quads(", "native screen draw")
     require(draw, (
-        "check_owner_thread", "quad_count > 256u", "quad.blend_tag > 1", "quad.sampling & ~std::uint32_t{3}",
+        "check_owner_thread", f"quad_count > {max_screen_quads}u", "quad.blend_tag > 1", "quad.sampling & ~std::uint32_t{3}",
         "std::isfinite", "HudDrawState", "HudDrawTextureState",
         "HudTextureParametersState", "screen_vertex_buffer_", "glBufferSubData",
         "atlas_texture_", "GL_TEXTURE_MIN_FILTER",
@@ -120,7 +126,7 @@ def main() -> None:
         raise SystemExit("Screen pass must reuse its preallocated bounded VBO, not resize it during a frame")
     initialize = function_body(renderer, "bool Gles2HudRenderer::initialize(", "HUD/screen initialization")
     require(initialize, (
-        "glGenBuffers(1, &screen_vertex_buffer_)", "256u * sizeof(Gles2ScreenQuad)",
+        "glGenBuffers(1, &screen_vertex_buffer_)", f"{max_screen_quads}u * sizeof(Gles2ScreenQuad)",
         "glBufferData(GL_ARRAY_BUFFER", "HudArrayBufferState",
     ), "bounded screen VBO initialization")
     release = function_body(renderer, "void Gles2HudRenderer::release()", "HUD/screen release")
@@ -182,7 +188,9 @@ def main() -> None:
 
     require(patcher, (
         "decode_frame_v1_screen_quads", "frame_v1_field_bytes(field, 56, 200)",
-        "ScreenQuadV1::default()", "field.element_count > 256", "blend > 1", "sampling & !3",
+        "ScreenQuadV1::default()", "if field.element_count > __MAX_SCREEN_QUADS__", "blend > 1", "sampling & !3",
+        'screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)',
+        'max_screen_quads = screen_field.get("max_count") if screen_field else None',
         "pavo_gles2_draw_screen_quads", "draw_screen_quads(&frame_screen_quads",
         "post-processing or menu blur",
     ), "screen pass patcher")

@@ -637,7 +637,8 @@
       "value_type": "SLICE_SCREEN_QUAD_V1",
       "optional": false,
       "empty_count_means_none": false,
-      "value_type_id": 33
+      "value_type_id": 33,
+      "max_count": 256
     },
     {
       "id": 57,

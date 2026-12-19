@@ -583,7 +583,7 @@ Do not substitute a newer upstream revision without regenerating all anchors.
 
 | Existing source | Replace / extend | Concrete target behavior | Must run after |
 |---|---|---|---|
-| `crates/horizon-client/src/game.rs::Game.renderer` | Existing `Option<Box<dyn GameRendererBackend + 'a>>` field installed by `renderer-game-object.py` | Keep this as the sole Game renderer owner. Extend the trait with every operation listed in §10.2; implement it for WGPU `Renderer` and GLES2 `Runtime`. The WGPU impl delegates to existing methods; Runtime delegates to its event-thread native backend. Do not add a second renderer field. | backend API, frame family, native backend composition |
+| `crates/horizon-client/src/game.rs::Game.renderer` | Existing concrete `Option<Renderer>` owner | Keep the WGPU owner concrete while any Game callsite still needs WGPU-only diagnostics, shader-pack, compositor, split-window or renderer-internal state. Migrate those consumers behind explicit backend capabilities (or keep them desktop-only) before changing this field to `Option<Box<dyn GameRendererBackend + 'a>>`. Then implement the complete trait for WGPU `Renderer` and GLES2 Runtime and transfer the single event-thread Runtime from Loading. Do not add a second renderer field or box the owner prematurely. | backend API, frame family, native backend composition, full Game consumer inventory |
 | `game.rs::build_renderer` / `loading_renderer` | Existing construction sites currently construct concrete WGPU `Renderer` | Split construction by `GraphicsApi`: desktop path remains exactly the current WGPU constructor; Android GLES2 path constructs `Runtime` on the window event thread after EGL is current. Build the atlas/pack CPU assets before selecting the GPU owner. | Runtime constructor and CPU asset conversion |
 | `game.rs::Loading` renderer and transition to `Game` | `renderer-loading-gles2.py` loading owner and transition block | Store the GLES2 Runtime in a single-use handoff slot. At transition, move—not recreate—the owner into Game. Keep WGPU fallback handoff only for non-Android. Reject duplicate transfer and mismatched `WindowGeneration`. | Game backend trait + Runtime owner |
 | `game.rs::ApplicationHandler for Game` | Existing normal frame call, five loading-frame calls, lifecycle calls, direct renderer services | Route live Game frame only through `render_game_frame`; route lifecycle, metrics, queries, screenshots, section/LOD streaming and capabilities through trait methods. Keep Loading-only rendering on its own HUD operation. | trait method inventory and all API adapters |
@@ -6945,3 +6945,20 @@ Rust host tests, compiles both embedded border shaders with glslang, compiles th
 border renderer as host C++ against GLES2 headers, and builds/runs the C++ Frame
 validator fixtures. These checks are source/host validation only; they do not
 establish an ARMv7/API-22 Rust build, APK, or Mali-450 visual result.
+
+## Current ownership correction (2026-12-19)
+
+The ARMv7/API-22 GitHub compile exposed 78 remaining `Game` callsites that still
+consume concrete WGPU diagnostics, shader-pack state, compositor/split-window
+operations and renderer-internal fields. A premature `Box<dyn
+GameRendererBackend>` owner therefore does not compile and must not be treated
+as the current architecture. The active `renderer-game-trait-object.py` now
+keeps `Game.renderer: Option<Renderer>`, while retaining the object-safe
+`GameRendererBackend` contract and its WGPU/GLES2 adapters as preparation for
+the next migration slices. `renderer_for` and `Loading::finish` continue to
+hand off the concrete WGPU renderer; the separate EGL Runtime stays in Loading
+and the Loading-to-Game GLES2 guard remains fail-closed. The remaining Game
+consumer inventory must be migrated or explicitly desktop-gated before the
+field can become a trait object. The host compile is the acceptance gate for
+each subsequent slice; no placeholder methods or fake success paths are
+permitted.

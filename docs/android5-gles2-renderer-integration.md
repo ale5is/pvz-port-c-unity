@@ -50,8 +50,15 @@ The branch already contains:
 - a separate NativeActivity prototype that draws synthetic quads.
 - an event-thread EGL/GLES2 Runtime connected to the Android Launcher → Loading ownership path, with generation checks and context recovery;
 - a bounded Frame v1 field-40 glowing-entity outline pass using four-vertex quads, a shared entity atlas, silhouette/Sobel/separable-blur/composite stages;
+- a Frame v1 field-56 screen-effects pass using 200-byte quad records and the shared HUD atlas, ordered after hand and before crosshair/HUD;
 - Loading HUD batch submission and EGL presentation through the native Runtime, with draw failures propagated as fatal Loading errors;
 - additional Frame v1 consumers for terrain/LOD, sprite animation, sky, stars, weather, lightning, screen effects, world border, crumbling overlays, hand and the existing HUD path.
+
+Field 56 now has the same 256-quad limit at every boundary: Rust encoder preflight rejects 257 before byte reservation, `FrameArena` rejects it before arena storage, and the generated decoder/native validator/GLES2 VBO enforce the same cap. Generated Rust tests accept 256 and reject 257, including a storage-gate assertion. Menu blur and custom post-effect chains remain unsupported and fail closed; this does not lower display resolution or chunk distance.
+
+Frame field 57 `PackInputs` also has a pure fail-closed predicate before `begin_frame`: vanilla/default inputs are accepted, while active packs with unknown or known biome metadata are rejected before the framebuffer is cleared. The regression covers the active-pack biome sentinel with mod parameters as well, so unsupported shader-pack stages cannot be silently dropped.
+
+The native EGL Loading path is not yet a native Game-world renderer. `Game` deliberately retains its concrete WGPU `Renderer` while legacy Game consumers still access Renderer-specific fields and methods. `Loading::finish` rejects the GLES2 Loading-to-Game handoff before consuming Loading state whenever the native Runtime is present. This keeps startup recoverable and prevents claiming Android GLES2 world support before the complete Frame pass graph and Game consumer migration are verified.
 
 The Android Loading path now uses the native Runtime, and the Runtime contains a growing subset of real Frame v1 consumers. The complete 71-field transaction is not finished, and the native Runtime is deliberately not transferred into Game yet. Loading → Game remains fail-closed. The prototype's synthetic atlas and geometry must not be mistaken for the game's assets or world.
 
@@ -59,7 +66,7 @@ The Android Loading path now uses the native Runtime, and the Runtime contains a
 
 The NativeActivity renderer remains an isolated GLES2 proof of concept, while the separate Android EGL Runtime is now connected to Launcher/Loading. The eight gates below remain open at different levels: several have source implementations and static checks, but none is a playable-release gate. The current change adds a host C++ contract test and includes the entity-outline translation unit in both the Android Cargo build and prototype CMake target.
 
-1. **Backend ownership boundary — partial:** Game now owns an object-safe backend contract with the existing wgpu adapter; Loading retains its separate wgpu fallback. Native Loading → Game ownership transfer remains fail-closed.
+1. **Backend ownership boundary — partial:** `GameRendererBackend` and its WGPU/GLES2 adapters are prepared, but `Game.renderer` deliberately remains the concrete WGPU `Renderer` while diagnostics, shader-pack, compositor and split-window consumers still access WGPU-owned state. Loading retains its separate WGPU fallback; native Loading → Game ownership transfer remains fail-closed.
 2. **Android EGL backend lifecycle — source integrated:** Launcher → Loading transfers one event-thread EGL Runtime; resize, suspend/resume, generation checks and context-loss recovery pass static lifecycle checks. ARMv7 compilation and device validation remain pending.
 3. **Real resource bridge — partial:** packed 2D atlas, lightmap, animated sprite layers, bounded caches and context recovery are connected. Font/glyph, glint/portal and every remaining texture/material consumer still need completion and verification.
 4. **Real section residency — source integrated:** section upload/eviction, bounded queues, LOD revisions, cutout policy and recovery are connected to the native Runtime. Game does not consume that Runtime until the complete frame transaction is ready.

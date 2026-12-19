@@ -199,9 +199,13 @@ REQUIRED_FILES = [
     "tools/check_gles2_terrain_renderer.py",
     "tools/test_android5_entity_outline_contract.py",
     "tools/test_android5_game_trait_object_patcher.py",
+    "tools/check_android5_game_renderer_object.py",
+    "tools/check_android5_game_backend_dispatch.py",
+    "tools/check_android5_frame_v1_abi.py",
+    "tools/check_android5_frame_v1_abi_patch.py",
+    "tools/test_android5_frame_v1_abi_patcher.py",
+    "patches/horizon-078/renderer-frame-v1-abi.py",
     "patches/horizon-078/renderer-game-trait-object.py",
-    "patches/horizon-078/game/boxed_native_api_forwarding.rs",
-    "patches/horizon-078/game/boxed_game_backend_forwarding.rs",
     "patches/horizon-078/gles2-native-build.py",
     "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_contract.h",
     "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_renderer.h",
@@ -864,6 +868,13 @@ def main() -> None:
     build_at = source_job.find("Build the ARMv7 API-22 Android native library (no APK)")
     if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at:
         fail("the optional ARMv7 library build must run only after the live-renderer source gate")
+    live_gate_start = source_job.find("- name: Check live GLES2 integration readiness (non-blocking for compile)")
+    live_gate_end = source_job.find("\n      - name:", live_gate_start + 1) if live_gate_start >= 0 else -1
+    live_gate_step = source_job[live_gate_start:live_gate_end] if live_gate_start >= 0 and live_gate_end > live_gate_start else ""
+    if "id: live_renderer_gate" not in live_gate_step or "continue-on-error: true" not in live_gate_step:
+        fail("the live-renderer gate must remain fail-closed but non-blocking for compile validation")
+    if "steps.live_renderer_gate.outcome == 'failure'" not in source_job or "Report incomplete live GLES2 integration without blocking compile" not in source_job:
+        fail("the compile workflow must report, not hide, an incomplete live GLES2 integration gate")
     if "VALIDATION_MODE: static-only" not in source_job or "VALIDATION_MODE=armv7-api22-library" not in source_job:
         fail("pushes must remain static-only while an explicitly requested library build reports its own mode")
     apk_build_markers = (

@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Install the Frame v1 screen-quad consumer and its GLES2 draw dispatch."""
 import argparse
+import json
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
+repo_root = Path(__file__).resolve().parents[2]
+schema = json.loads((repo_root / "patches/horizon-078/android5-frame-v1-wire-schema.json").read_text(encoding="utf-8"))
+screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)
+max_screen_quads = screen_field.get("max_count") if screen_field else None
+if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
+    raise SystemExit("Frame v1 field 56 must define a positive max_count")
 native = root / "crates/horizon-android/gles2_native.rs"
 runtime = root / "crates/horizon-client/src/android/gles2_egl.rs"
 if not native.is_file() or not runtime.is_file():
@@ -31,8 +38,8 @@ decoder = r'''/// Decode Frame v1 field 56 into owned, ABI-identical screen quad
 pub(crate) fn decode_frame_v1_screen_quads(
     field: &NativeFrameFieldViewV1,
 ) -> Result<Vec<horizon_client_render::gles2_frame_v1::ScreenQuadV1>, String> {
-    if field.element_count > 256 {
-        return Err("Frame v1 screen quad count exceeds the GLES2 per-frame limit of 256".to_owned());
+    if field.element_count > __MAX_SCREEN_QUADS__ {
+        return Err("Frame v1 screen quad count exceeds the GLES2 per-frame limit of __MAX_SCREEN_QUADS__".to_owned());
     }
     let bytes = frame_v1_field_bytes(field, 56, 200)?;
     let mut output = Vec::new();
@@ -80,14 +87,129 @@ pub(crate) fn decode_frame_v1_screen_quads(
     }
     Ok(output)
 }
-
 '''
-native_source = once(
-    native_source,
-    "pub(crate) fn decode_frame_v1_f64x6_records(\n",
-    decoder + "pub(crate) fn decode_frame_v1_f64x6_records(\n",
-    "Frame v1 screen quad decoder",
-)
+decoder = decoder.replace("__MAX_SCREEN_QUADS__", str(max_screen_quads))
+
+decoder_tests = r'''#[cfg(test)]
+mod frame_v1_screen_quad_decoder_tests {
+    use super::*;
+
+    fn field(bytes: &[u8], count: u32) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: 56,
+            value_type: 0,
+            element_count: count,
+            element_stride: 200,
+            element_type: 0,
+            payload_bytes: bytes.len() as u32,
+            data: if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() },
+        }
+    }
+
+    fn valid_record() -> Vec<u8> {
+        let mut bytes = vec![0u8; 200];
+        for vertex in 0..4 {
+            let values = [
+                vertex as f32 + 0.1, vertex as f32 + 0.2,
+                vertex as f32 + 0.3, vertex as f32 + 0.4,
+                0.1, 0.2, 0.8, 0.9,
+                0.5, 0.6, 0.7, 0.8,
+            ];
+            for (component, value) in values.into_iter().enumerate() {
+                let offset = vertex * 48 + component * 4;
+                bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        bytes[192..196].copy_from_slice(&1u32.to_le_bytes());
+        bytes[196..200].copy_from_slice(&3u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn decodes_all_four_vertices_and_preserves_blend_and_sampling() {
+        let bytes = valid_record();
+        let decoded = decode_frame_v1_screen_quads(&field(&bytes, 1)).unwrap();
+        assert_eq!(decoded.len(), 1);
+        let quad = &decoded[0];
+        assert_eq!(quad.vertices[0].pos, [0.1, 0.2]);
+        assert_eq!(quad.vertices[0].uv, [0.3, 0.4]);
+        assert_eq!(quad.vertices[0].rect, [0.1, 0.2, 0.8, 0.9]);
+        assert_eq!(quad.vertices[0].color, [0.5, 0.6, 0.7, 0.8]);
+        assert_eq!(quad.vertices[3].pos, [3.1, 3.2]);
+        assert_eq!(quad.blend_tag, 1);
+        assert_eq!(quad.sampling, 3);
+        assert!(decode_frame_v1_screen_quads(&field(&[], 0)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_bad_descriptors_and_oversized_batches_before_reading_payload() {
+        let bytes = valid_record();
+        let mut wrong_id = field(&bytes, 1);
+        wrong_id.field_id = 57;
+        assert!(decode_frame_v1_screen_quads(&wrong_id).err().unwrap().contains("unexpected ID or stride"));
+
+        let mut wrong_stride = field(&bytes, 1);
+        wrong_stride.element_stride = 196;
+        assert!(decode_frame_v1_screen_quads(&wrong_stride).err().unwrap().contains("unexpected ID or stride"));
+
+        let oversized = field(&[], 257);
+        assert!(decode_frame_v1_screen_quads(&oversized).err().unwrap().contains("per-frame limit"));
+
+        let mismatched = field(&[], 1);
+        assert!(decode_frame_v1_screen_quads(&mismatched).err().unwrap().contains("payload length"));
+    }
+
+    #[test]
+    fn rejects_nonfinite_vertices_unknown_tags_and_invalid_atlas_rectangles() {
+        let mut nonfinite = valid_record();
+        nonfinite[188..192].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        assert!(decode_frame_v1_screen_quads(&field(&nonfinite, 1)).err().unwrap().contains("non-finite"));
+
+        let mut blend = valid_record();
+        blend[192..196].copy_from_slice(&2u32.to_le_bytes());
+        assert!(decode_frame_v1_screen_quads(&field(&blend, 1)).err().unwrap().contains("unsupported blend"));
+
+        let mut sampling = valid_record();
+        sampling[196..200].copy_from_slice(&4u32.to_le_bytes());
+        assert!(decode_frame_v1_screen_quads(&field(&sampling, 1)).err().unwrap().contains("unsupported blend"));
+
+        let mut outside_rect = valid_record();
+        outside_rect[24..28].copy_from_slice(&1.1f32.to_le_bytes());
+        assert!(decode_frame_v1_screen_quads(&field(&outside_rect, 1)).err().unwrap().contains("atlas rectangle"));
+
+        let mut inconsistent_rect = valid_record();
+        inconsistent_rect[48 + 16..48 + 20].copy_from_slice(&0.15f32.to_le_bytes());
+        assert!(decode_frame_v1_screen_quads(&field(&inconsistent_rect, 1)).err().unwrap().contains("atlas rectangle"));
+    }
+}
+'''
+
+decoder_signature = "pub(crate) fn decode_frame_v1_screen_quads(\n"
+decoder_count = native_source.count(decoder_signature)
+if decoder_count == 0:
+    native_source = once(
+        native_source,
+        "pub(crate) fn decode_frame_v1_f64x6_records(\n",
+        decoder + "pub(crate) fn decode_frame_v1_f64x6_records(\n",
+        "Frame v1 screen quad decoder",
+    )
+elif decoder_count != 1:
+    raise SystemExit(f"Frame v1 screen quad decoder: expected zero or one definition, found {decoder_count}")
+
+decoder_tests_marker = "mod frame_v1_screen_quad_decoder_tests {"
+decoder_tests_count = native_source.count(decoder_tests_marker)
+if decoder_tests_count == 0:
+    native_source = once(
+        native_source,
+        "pub(crate) fn decode_frame_v1_f64x6_records(\n",
+        decoder_tests + "pub(crate) fn decode_frame_v1_f64x6_records(\n",
+        "Frame v1 screen quad decoder tests",
+    )
+elif decoder_tests_count != 1:
+    raise SystemExit(f"Frame v1 screen quad decoder tests: expected zero or one module, found {decoder_tests_count}")
+
+if native_source.count(decoder_signature) != 1 or native_source.count(decoder_tests_marker) != 1:
+    raise SystemExit("Frame v1 screen decoder and test module must each be installed exactly once")
 
 ffi_decl = r'''    fn pavo_gles2_draw_screen_quads(
         handle: *mut c_void,

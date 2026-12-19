@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the Game trait-object migration and its idempotent rerun."""
+"""Exercise the staged Game backend contract without prematurely boxing WGPU."""
 import shutil
 import subprocess
 import sys
@@ -16,52 +16,47 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     patch_dir = temp / "patches/horizon-078"
     game_path = horizon / "crates/horizon-client/src/game.rs"
     backend_path = horizon / "crates/horizon-client/src/android/gles2_game_backend.rs"
-    render_api_path = horizon / "crates/horizon-render-api/src/lib.rs"
     game_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
-    render_api_path.parent.mkdir(parents=True)
     patch_dir.mkdir(parents=True)
     (patch_dir / "game").mkdir()
     shutil.copy2(source_root / "crates/horizon-client/src/game.rs", game_path)
     shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_game_backend.rs", backend_path)
-    shutil.copy2(source_root / "crates/horizon-render-api/src/lib.rs", render_api_path)
     for relative in (
         "loading_finish_backend.rs",
         "renderer_for_backend.rs",
         "gles2_game_backend.rs",
-        "boxed_native_api_forwarding.rs",
-        "boxed_game_backend_forwarding.rs",
     ):
         shutil.copy2(repo / "patches/horizon-078/game" / relative, patch_dir / "game" / relative)
     shutil.copy2(patcher, patch_dir / patcher.name)
 
     original = game_path.read_text(encoding="utf-8")
-    if original.count("renderer: Option<Box<dyn GameRendererBackend>>,") != 1:
-        raise SystemExit("fixture must start with exactly one Game trait-object owner")
+    if original.count("renderer: Option<Renderer>,") < 2 or "renderer: Option<Box<dyn GameRendererBackend>>" in original:
+        raise SystemExit("fixture must start with the concrete WGPU owner while legacy consumers remain")
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)
     migrated = game_path.read_text(encoding="utf-8")
-    if migrated == original:
-        raise SystemExit("patcher did not install Box<dyn GameRendererBackend> forwarding")
-    if "Gles2GameBackend::new(runtime, window.clone())" not in migrated:
-        raise SystemExit("patcher lost the native GLES2 Loading handoff")
-    if "GameRendererBackend::recreate(" not in migrated:
-        raise SystemExit("patcher lost backend-specific window recreation")
+    game_start = migrated.find("struct Game<'a> {")
+    game_end = migrated.find("\n}", game_start)
+    game_owner = migrated[game_start:game_end]
+    if "renderer: Option<Renderer>," not in game_owner or "Box<dyn GameRendererBackend>" in game_owner:
+        raise SystemExit("Game must retain concrete WGPU ownership until every legacy consumer is migrated")
+    if "let renderer = build_wgpu_renderer!();" not in migrated:
+        raise SystemExit("Loading::finish must hand a concrete WGPU renderer to Game")
+    renderer_for_start = migrated.find("fn renderer_for(")
+    renderer_for_end = migrated.find("\n    fn apply_settings(", renderer_for_start)
+    renderer_for = migrated[renderer_for_start:renderer_for_end]
     for marker in (
-        "impl<T: GameRendererBackend + ?Sized> GameRendererBackend for Box<T>",
-        "(**self).render_game_frame(frame, hud, atlas, gamma, fullbright, framebuffer_size)",
-        "(**self).queue_lods(meshes, removed, cutout)",
+        "fn renderer_for(\n        &self,",
+        ") -> Result<Renderer>",
+        "self.renderer.as_ref()",
+        "build_renderer(",
     ):
-        if marker not in migrated:
-            raise SystemExit("patcher failed to install GameRendererBackend Box forwarding: " + marker)
-    native_api = render_api_path.read_text(encoding="utf-8")
-    for marker in (
-        "impl<Frame, T> RenderBackend<Frame> for Box<T>",
-        "impl<Mesh, T> NativeTerrainStreamBackend<Mesh> for Box<T>",
-        "impl<Mesh, T> NativeLodStreamBackend<Mesh> for Box<T>",
-        "(**self).upload_queued_native_lods(generation, budget)",
-    ):
-        if marker not in native_api:
-            raise SystemExit("patcher failed to install native backend supertrait Box forwarding: " + marker)
+        if marker not in renderer_for:
+            raise SystemExit("patcher failed to preserve concrete WGPU renderer recreation: " + marker)
+    if "Gles2GameBackend::new(runtime, window.clone())" in renderer_for:
+        raise SystemExit("Game renderer recreation must not select GLES2 before all legacy consumers are migrated")
+    if "impl GameRendererBackend for Renderer" not in migrated or "fn recreate(" not in migrated:
+        raise SystemExit("patcher lost the prepared WGPU backend capability contract")
     loading_impl = migrated.find("impl Loading {")
     loading_draw_start = migrated.find("fn draw(&mut self)", loading_impl)
     loading_finish_start = migrated.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
@@ -80,11 +75,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         raise SystemExit("Loading::draw is missing its closing brace after the GLES2 submission")
 
     before_second_run = migrated
-    api_before_second_run = native_api
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)
     if game_path.read_text(encoding="utf-8") != before_second_run:
         raise SystemExit("second patcher run changed the already-migrated Game source")
-    if render_api_path.read_text(encoding="utf-8") != api_before_second_run:
-        raise SystemExit("second patcher run changed the already-migrated native Box forwarding API")
 
-print("Android 5 Game trait-object patcher conversion and idempotence: PASS")
+print("Android 5 staged Game backend contract, concrete WGPU owner and idempotence: PASS")

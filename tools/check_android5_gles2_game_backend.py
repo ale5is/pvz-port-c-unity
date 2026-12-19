@@ -128,8 +128,10 @@ finish_end = game.find("enum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end > finish_start else ""
 guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
-if guard < 0 or consume < 0 or guard > consume or "let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());" not in finish:
-    raise SystemExit("Loading::finish must fail closed before consuming Loading state or handing off WGPU")
+handoff = finish.find("let renderer = build_wgpu_renderer!();")
+game_handoff = finish.find("game.renderer = Some(renderer);")
+if guard < 0 or consume < 0 or guard > consume or handoff < 0 or game_handoff < handoff:
+    raise SystemExit("Loading::finish must fail closed before consuming Loading state and hand off only the concrete WGPU fallback")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:

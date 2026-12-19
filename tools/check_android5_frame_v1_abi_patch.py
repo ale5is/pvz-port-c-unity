@@ -50,6 +50,9 @@ if actual_table_ids != expected_table_ids:
         f"unexpected={sorted(actual_table_ids - expected_table_ids)}"
     )
 fields_by_id = {field["id"]: field for field in schema["fields"]}
+screen_max_count = fields_by_id.get(56, {}).get("max_count")
+if not isinstance(screen_max_count, int) or screen_max_count <= 0:
+    raise SystemExit("Frame v1 field 56 must define a positive max_count")
 for field_id_text, entry in finite.items():
     field_id = int(field_id_text)
     field = fields_by_id.get(field_id)
@@ -82,6 +85,12 @@ native_header_path = repo_root / "tools/gles2-hud-prototype/app/src/main/cpp/hor
 native_header = native_header_path.read_text(encoding="utf-8")
 native_test_path = repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 native_test = native_test_path.read_text(encoding="utf-8")
+native_hud_renderer_path = repo_root / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp"
+native_hud_renderer = native_hud_renderer_path.read_text(encoding="utf-8")
+if f"n / 200u > {screen_max_count}u" not in native_header:
+    raise SystemExit("native Frame v1 validator screen-quad cap differs from field 56 max_count")
+if f"quad_count > {screen_max_count}u" not in native_hud_renderer:
+    raise SystemExit("native GLES2 screen renderer cap differs from field 56 max_count")
 schema_spans = []
 for field_id_text, entry in sorted(finite.items(), key=lambda item: int(item[0])):
     for span in entry["spans"]:
@@ -127,6 +136,10 @@ if not ("#![deny(unsafe_code)]" in lib_text or "#![forbid(unsafe_code)]" in lib_
 for marker in (
     "struct AlignedBytes", "base.wrapping_add(offsets[index])",
     "payload.value_type == 6", "frame_arena_rejects_noncanonical_empty_optional_payloads",
+    f"pub const MAX_SCREEN_QUADS: usize = {screen_max_count};",
+    "fn preflight_screen_quads(", "fn validate_screen_quads(",
+    "screen_quad_count_is_capped_before_wire_reservation",
+    "frame_arena_rejects_257_screen_quads_before_payload_storage",
 ):
     if marker not in source:
         raise SystemExit(f"Safe Rust Frame v1 arena is missing {marker}")
@@ -145,6 +158,10 @@ encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
     raise SystemExit("Frame v1 source encoder body is missing or unterminated")
 encoder = frame_abi_patcher[encoder_start:encoder_end]
+screen_preflight_at = encoder.find("preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?")
+screen_reserve_at = encoder.find("let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?")
+if screen_preflight_at < 0 or screen_reserve_at < 0 or screen_preflight_at > screen_reserve_at:
+    raise SystemExit("Frame v1 field-56 count cap must run before screen byte reservation")
 direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),", encoder)]
 loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
 encoded_ids = direct_ids + loop_ids

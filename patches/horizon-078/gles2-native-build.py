@@ -3478,6 +3478,10 @@ pub(crate) struct Runtime {
     retiring_lods: std::collections::HashMap<[i32; 3], (CachedLod, Instant)>,
 }
 
+fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool {
+    pack.biome != 0 || pack.biome_known
+}
+
 impl Runtime {
     pub(crate) fn new(window: &Window) -> Result<Self, String> {
         let egl = EglOwner::new(window)?;
@@ -4663,7 +4667,7 @@ impl Runtime {
             Some("HUD background blur boundary")
         } else if frame_hud.has_custom_text_shader {
             Some("resource-pack core/text shader")
-        } else if frame.pack.biome != 0 || frame.pack.biome_known {
+        } else if shader_pack_inputs_unsupported(&frame.pack) {
             // Game::shader_pack_inputs returns PackInputs::default only when no pack is picked;
             // an active pack sets biome=-1 when unknown or biome_known=true when resolved.
             Some("active shader-pack uniforms and custom render stages")
@@ -5423,7 +5427,46 @@ impl Runtime {
 #[cfg(test)]
 mod detail_coverage_tests {
     use super::Runtime;
+    use horizon_client_render::frame::PackInputs;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn shader_pack_inputs_fail_closed_before_frame_clear() {
+        assert!(
+            !super::shader_pack_inputs_unsupported(&PackInputs::default()),
+            "default PackInputs represents no selected shader pack",
+        );
+
+        let active_unknown_biome = PackInputs {
+            biome: -1,
+            biome_known: false,
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_unknown_biome),
+            "an active pack with an unavailable biome must be rejected",
+        );
+
+        let active_known_zero_biome = PackInputs {
+            biome: 0,
+            biome_known: true,
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_known_zero_biome),
+            "a known biome with registry ID zero must still reject an active pack",
+        );
+
+        let active_pack_with_mod_params = PackInputs {
+            biome: -1,
+            mod_params: [[1.0, 2.0, 3.0, 4.0]; 8],
+            ..PackInputs::default()
+        };
+        assert!(
+            super::shader_pack_inputs_unsupported(&active_pack_with_mod_params),
+            "mod shader parameters from an active pack must remain behind the same guard",
+        );
+    }
 
     #[test]
     fn frame_sequence_is_monotonic_and_never_wraps() {

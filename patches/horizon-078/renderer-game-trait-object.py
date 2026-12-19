@@ -14,10 +14,7 @@ template_path = Path(__file__).resolve().parent / "game/loading_finish_backend.r
 renderer_for_template_path = Path(__file__).resolve().parent / "game/renderer_for_backend.rs"
 backend_path = root / "crates/horizon-client/src/android/gles2_game_backend.rs"
 backend_template_path = Path(__file__).resolve().parent / "game/gles2_game_backend.rs"
-render_api_path = root / "crates/horizon-render-api/src/lib.rs"
-native_box_template_path = Path(__file__).resolve().parent / "game/boxed_native_api_forwarding.rs"
-game_box_template_path = Path(__file__).resolve().parent / "game/boxed_game_backend_forwarding.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, render_api_path, native_box_template_path, game_box_template_path)):
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path)):
     raise SystemExit("Missing Game source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -26,29 +23,6 @@ template = template_path.read_text(encoding="utf-8").rstrip("\n")
 renderer_for_template = renderer_for_template_path.read_text(encoding="utf-8").rstrip("\n")
 backend_source = backend_path.read_text(encoding="utf-8")
 backend_template = backend_template_path.read_text(encoding="utf-8")
-render_api_source = render_api_path.read_text(encoding="utf-8")
-native_box_template = native_box_template_path.read_text(encoding="utf-8").rstrip("\n")
-game_box_template = game_box_template_path.read_text(encoding="utf-8").rstrip("\n")
-
-# Box does not automatically implement a trait object’s supertraits. Forward
-# the complete native backend contracts so Box<dyn GameRendererBackend> can be
-# passed to generic Game helpers without unboxing at every call site.
-native_box_marker = "impl<Frame, T> RenderBackend<Frame> for Box<T>"
-if native_box_marker not in render_api_source:
-    api_anchor = "#[cfg(test)]\nmod tests {"
-    if render_api_source.count(api_anchor) != 1:
-        raise SystemExit("Could not locate horizon-render-api test module for Box forwarding")
-    render_api_source = render_api_source.replace(
-        api_anchor, native_box_template + "\n\n" + api_anchor, 1,
-    )
-else:
-    for marker in (
-        "impl<Mesh, T> NativeTerrainStreamBackend<Mesh> for Box<T>",
-        "impl<Mesh, T> NativeLodStreamBackend<Mesh> for Box<T>",
-        "fn upload_queued_native_lods(&mut self, generation: WindowGeneration, budget: std::time::Duration)",
-    ):
-        if marker not in render_api_source:
-            raise SystemExit("Existing horizon-render-api Box forwarding is incomplete: " + marker)
 
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
@@ -58,11 +32,15 @@ if game_start < 0 or game_end < 0 or loading_start < 0:
 game_fields = source[game_start:game_end]
 concrete_field = "renderer: Option<Renderer>,"
 boxed_field = "renderer: Option<Box<dyn GameRendererBackend>> ,".replace("> ,", ">,")
-if boxed_field not in game_fields:
-    if game_fields.count(concrete_field) != 1:
-        raise SystemExit("Game renderer field is neither concrete WGPU nor the object-safe backend")
-    game_fields = game_fields.replace(concrete_field, boxed_field, 1)
+if boxed_field in game_fields:
+    if game_fields.count(boxed_field) != 1:
+        raise SystemExit("Game renderer object owner is ambiguous")
+    game_fields = game_fields.replace(boxed_field, concrete_field, 1)
     source = source[:game_start] + game_fields + source[game_end:]
+elif game_fields.count(concrete_field) != 1:
+    raise SystemExit("Game must retain exactly one concrete WGPU renderer until legacy consumers are migrated")
+if source[game_start:source.find("\n}", game_start)].count(concrete_field) != 1:
+    raise SystemExit("Game renderer owner must remain concrete WGPU during the staged backend migration")
 
 loading_start = source.find("struct Loading {")
 loading_impl = source.find("impl Loading {", loading_start)
@@ -103,13 +81,13 @@ renderer_end = finish.find(renderer_end_marker, renderer_start)
 if renderer_start < 0 or renderer_end < 0:
     raise SystemExit("Could not isolate Loading::finish renderer construction")
 existing_renderer = finish[renderer_start:renderer_end]
-if "let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());" not in existing_renderer:
+if "let renderer = build_wgpu_renderer!();" not in existing_renderer:
     finish = finish[:renderer_start] + template + "\n" + finish[renderer_end:]
 else:
-    # Idempotence: require the WGPU staging backend; the guard was checked above.
-    for marker in ("let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());",):
+    # Idempotence: retain a concrete WGPU owner until every legacy consumer is migrated.
+    for marker in ("let renderer = build_wgpu_renderer!();",):
         if marker not in existing_renderer:
-            raise SystemExit("Existing trait-object handoff is incomplete: " + marker)
+            raise SystemExit("Existing concrete WGPU handoff is incomplete: " + marker)
 
 # The live Game must recreate whichever backend it already owns. WGPU keeps
 # its background context; GLES2 creates a new EGL Runtime on the event thread.
@@ -167,18 +145,6 @@ if "fn recreate(\n        &self,\n        window: Arc<Window>," not in wgpu_impl
 if "Some(self)," not in source[wgpu_start:source.find("\n}\n", wgpu_start)]:
     raise SystemExit("WGPU recreation must preserve its previous background context")
 
-game_box_marker = "impl<T: GameRendererBackend + ?Sized> GameRendererBackend for Box<T>"
-if game_box_marker not in source:
-    source = source[:wgpu_start] + game_box_template + "\n\n" + source[wgpu_start:]
-else:
-    for marker in (
-        "fn render_game_frame(\n        &mut self,\n        frame: &horizon_client_render::frame::Frame<'_>,",
-        "(**self).render_game_frame(frame, hud, atlas, gamma, fullbright, framebuffer_size)",
-        "(**self).queue_lods(meshes, removed, cutout)",
-    ):
-        if marker not in source:
-            raise SystemExit("Existing GameRendererBackend Box forwarding is incomplete: " + marker)
-
 native_recreate = """    fn recreate(
         &self,
         window: Arc<Window>,
@@ -230,16 +196,16 @@ renderer_for_end = source.find("    fn apply_settings(&mut self) {", renderer_fo
 if renderer_for_start < 0 or renderer_for_end < 0:
     raise SystemExit("Could not isolate Game renderer recreation methods")
 renderer_for = source[renderer_for_start:renderer_for_end]
-if "fn renderer_for(\n        &self," not in renderer_for or "Result<Box<dyn GameRendererBackend>>" not in renderer_for:
+if "fn renderer_for(\n        &self," not in renderer_for or "Result<Renderer>" not in renderer_for:
     source = source[:renderer_for_start] + renderer_for_template + "\n" + source[renderer_for_end:]
 else:
     for marker in (
-        "GameRendererBackend::recreate(",
-        "Gles2GameBackend::new(runtime, window.clone())",
-        "Ok(Box::new(renderer))",
+        "fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer>",
+        "self.renderer.as_ref()",
+        "build_renderer(",
     ):
         if marker not in renderer_for:
-            raise SystemExit("Existing Game renderer recreation is incomplete: " + marker)
+            raise SystemExit("Existing concrete WGPU renderer recreation is incomplete: " + marker)
 
 updated_loading_start = source.find("struct Loading {")
 updated_loading_impl = source.find("impl Loading {", updated_loading_start)
@@ -271,13 +237,4 @@ for path, contents in ((backend_template_path, backend_template), (backend_path,
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-if render_api_path.read_text(encoding="utf-8") != render_api_source:
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", newline="", dir=render_api_path.parent,
-        prefix=render_api_path.name + ".", suffix=".tmp", delete=False,
-    ) as temporary:
-        temporary.write(render_api_source)
-        temporary_path = Path(temporary.name)
-    os.replace(temporary_path, render_api_path)
-
-print("Game owns the object-safe renderer backend; Loading keeps the native transfer fail-closed until the complete Frame graph is ready.")
+print("Game retains its concrete WGPU renderer while the object-safe backend contract is prepared; Loading-to-Game GLES2 transfer remains fail-closed until all legacy Game consumers are migrated.")

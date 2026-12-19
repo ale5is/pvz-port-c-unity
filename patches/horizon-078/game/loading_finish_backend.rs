@@ -39,4 +39,4 @@
                 }
             }};
         }
-        let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());
+        let renderer = build_wgpu_renderer!();

@@ -39,7 +39,7 @@ backend_trait_end = game.find("\n}\n", backend_trait_start)
 backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_start >= 0 and backend_trait_end > backend_trait_start else ""
 
 required = {
-    "Game owns the object-safe renderer backend": "renderer: Option<Box<dyn GameRendererBackend>>" in game_owner and "renderer: Option<Renderer>" not in game_owner,
+    "Game retains concrete WGPU ownership until legacy consumers are migrated": "renderer: Option<Renderer>" in game_owner and "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner,
     "The backend contract exposes a recreation capability for the future native owner": "fn recreate(\n        &self,\n        window: Arc<Window>," in backend_trait and "fn recreate(\n        &self,\n        window: Arc<Window>," in wgpu_impl and "fn recreate(\n        &self,\n        window: Arc<Window>," in gles2_backend,
     "WGPU recreation preserves its previous background context": "fn recreate(\n        &self,\n        window: Arc<Window>," in wgpu_impl and "Some(self)," in wgpu_impl,
     "GLES2 recreation creates a new EGL Runtime on the event thread": "fn recreate(\n        &self,\n        window: Arc<Window>," in gles2_backend and "super::gles2_egl::Runtime::new(&window)" in gles2_backend,
@@ -67,16 +67,16 @@ required = {
     "Options applies renderer settings through GameRendererBackend": "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);" in options,
     "Options uses backend framebuffer size instead of WGPU config": "r.config.width" not in options and "r.config.height" not in options and (options.count("renderer.screen_size()") + options.count("super::GameRendererBackend::screen_size(renderer)") == 5),
     "Options routes HDR calibration through the backend-neutral contract": "super::GameRendererBackend::set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
-    "WGPU implements the backend capability boundary": "impl GameRendererBackend for Renderer" in game and "renderer: Option<Box<dyn GameRendererBackend>>" in game_owner,
-    "Game recreates its existing backend and can create native GLES2 on Android OpenGL": "GameRendererBackend::recreate(" in game and "Gles2GameBackend::new(runtime, window.clone())" in game and "Result<Box<dyn GameRendererBackend>>" in game,
+    "WGPU implements the prepared backend capability boundary": "impl GameRendererBackend for Renderer" in game and "fn recreate(" in wgpu_impl,
+    "Game renderer recreation preserves the concrete WGPU context until the native handoff is ready": "fn renderer_for(\n        &self," in game and ") -> Result<Renderer>" in game and "self.renderer.as_ref()" in game and "Gles2GameBackend::new(runtime, window.clone())" not in game,
     "Loading retains the fail-closed native handoff guard": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game and "if self.gles2.is_some()" in game,
     "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
-    "All build/loading HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 5,
+    "All current build/loading HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 4,
     "Game no longer accesses WGPU HUD/device fields directly": "renderer.hud" not in game and "renderer.device" not in game,
     "Sprite-layout reuse is queried through the backend capability": game.count("GameRendererBackend::matches_sprite_layout(\n                        renderer,\n                        loaded.pack.render.texture_layers,") == 1,
-    "Loading and native recreation install world assets through the backend capability": game.count("GameRendererBackend::set_world_assets(") == 2,
+    "Loading installs world assets through the backend capability while native recreation remains deferred": game.count("GameRendererBackend::set_world_assets(") == 1,
     "Menu blur invalidation is backend-dispatched": game.count("GameRendererBackend::invalidate_menu_blur(renderer);") == 1,
     "Menu blur cache queries are backend-dispatched": game.count("GameRendererBackend::has_cached_menu_blur(renderer, r)") == 1,
     "Pass timing is backend-dispatched": game.count("GameRendererBackend::set_pass_timing(renderer, self.debug);") == 1,
@@ -117,13 +117,12 @@ if "fn lod_distance_capped(&self, distance: u32) -> u32;" in backend_trait:
     failed.append("GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
     print("FAIL: GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
 
-# Game now owns the object-safe interface; Loading retains its separate
-# concrete WGPU staging owner until the native Frame graph is complete.
-if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner:
-    failed.append("Game has not adopted the object-safe renderer backend")
-    print("FAIL: Game has not adopted the object-safe renderer backend")
+# Keep the WGPU owner concrete while direct WGPU-only Game services remain.
+if "renderer: Option<Renderer>" not in game_owner or "renderer: Option<Box<dyn GameRendererBackend>>" in game_owner:
+    failed.append("Game must keep its concrete WGPU owner until all legacy consumers are migrated")
+    print("FAIL: Game must keep its concrete WGPU owner until all legacy consumers are migrated")
 else:
-    print("PASS: Game owns the object-safe renderer backend while Loading retains its WGPU fallback")
+    print("PASS: Game keeps its concrete WGPU owner while the backend contract is prepared")
 
 options_settings_start = options.find("pub(super) fn apply_ui_settings(&mut self)")
 options_settings_end = options.find("\n    }", options_settings_start)
@@ -152,12 +151,12 @@ consume = finish.find("self.options.take()")
 handoff = finish.find("game.renderer = Some(renderer);")
 guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
-wgpu_fallback = finish.find("let renderer: Box<dyn GameRendererBackend> = Box::new(build_wgpu_renderer!());")
+wgpu_fallback = finish.find("let renderer = build_wgpu_renderer!();")
 if guard < 0 or consume < 0 or guard > consume or wgpu_fallback < 0 or handoff < 0:
-    failed.append("Loading::finish must reject incomplete GLES2 before consuming state or falling back to WGPU")
-    print("FAIL: Loading::finish must fail closed before consuming Loading state or handing off WGPU")
+    failed.append("Loading::finish must reject incomplete GLES2 before consuming state and retain a concrete WGPU fallback")
+    print("FAIL: Loading::finish must fail closed before consuming Loading state and retain a concrete WGPU fallback")
 else:
-    print("PASS: Loading::finish rejects incomplete GLES2 before state consumption and retains the WGPU staging fallback")
+    print("PASS: Loading::finish rejects incomplete GLES2 before state consumption and hands off a concrete WGPU renderer")
 
 if failed:
     raise SystemExit("Game renderer object boundary is incomplete: " + "; ".join(failed))

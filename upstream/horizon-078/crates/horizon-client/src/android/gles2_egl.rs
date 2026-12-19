@@ -2399,10 +2399,8 @@ impl Runtime {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
             Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
-        } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
-            || frame.menu_blur.is_some()
-        {
-            Some("screen effects, post-processing, or menu blur")
+        } else if !frame.post_effects.effects.is_empty() || frame.menu_blur.is_some() {
+            Some("post-processing or menu blur")
         } else if frame.water_plane.is_some() {
             Some("shader-pack water-plane reflection pass")
         } else if !frame.colored_lights.is_empty() || !frame.emissive_layers.is_empty() {
@@ -2434,6 +2432,7 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        let frame_screen_quads = super::gles2_native::decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;
         let hud_field = native_frame_fields.field(35)?;
         let frame_hud_batch = super::gles2_native::decode_frame_v1_hud_batch(hud_field)?;
         if frame_hud_batch.blur_at != 0 {
@@ -2995,6 +2994,9 @@ impl Runtime {
                 false, frame_nether_lighting,
             )?;
         }
+        // gfx.rs Screen effects: preserve clip-space positions and sample the
+        // same HudAtlas after the hand, before the debug crosshair and HUD.
+        self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;
         // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
         // debug crosshair after the hand/screen effects and before the HUD.
         self.renderer.draw_lines(
