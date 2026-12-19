@@ -787,14 +787,18 @@ else:
     if "self.renderer.ensure_hud_initialized(&frame_hud)?" not in runtime_frame:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
+        "fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool",
+        "fn shader_pack_inputs_fail_closed_before_frame_clear()",
+    ):
+        if marker not in egl:
+            blockers.append("GLES2 PackInputs fail-closed helper/test is missing from the EGL runtime: " + marker)
+    for marker in (
         "let unsupported = if frame.title",
         "else if frame.hud.blur_at != 0",
         'Some("HUD background blur boundary")',
         "else if frame_hud.has_custom_text_shader",
         'Some("resource-pack core/text shader")',
-        "fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool",
         "else if shader_pack_inputs_unsupported(&frame.pack)",
-        "fn shader_pack_inputs_fail_closed_before_frame_clear()",
         'Some("active shader-pack uniforms and custom render stages")',
         "let frame_chunk_fade = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(70)?, 70)?;",
         "let frame_title = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(20)?, 20)?;",

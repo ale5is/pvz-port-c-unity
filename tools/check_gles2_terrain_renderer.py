@@ -495,11 +495,14 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 22:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 22 solid/translucent shader uniforms, including section visibility, celestial and crumbling selectors")
+if source.count("glGetUniformLocation(") != 25:
+    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 25 solid/translucent shader uniforms, including section visibility, celestial, crumbling and colored-light selectors")
 for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lod_level"),
                        ("u_section_visibility", "section_visibility"), ("u_celestial", "celestial"),
-                       ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite")):
+                       ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite"),
+                       ("u_colored_light_count", "colored_light_count"),
+                       ("u_colored_light_position_radius[0]", "colored_light_position_radius"),
+                       ("u_colored_light_color_intensity[0]", "colored_light_color_intensity")):
     if f'uniforms->{field} = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached shader uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:

@@ -204,6 +204,7 @@ REQUIRED_FILES = [
     "tools/check_android5_frame_v1_abi.py",
     "tools/check_android5_frame_v1_abi_patch.py",
     "tools/test_android5_frame_v1_abi_patcher.py",
+    "tools/android5_glsl_contract.py",
     "patches/horizon-078/renderer-frame-v1-abi.py",
     "patches/horizon-078/renderer-game-trait-object.py",
     "patches/horizon-078/gles2-native-build.py",

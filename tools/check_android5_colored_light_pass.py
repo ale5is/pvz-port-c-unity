@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_glsl_contract import prepare_fragment_shader
 
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -176,6 +178,13 @@ for label, source in (("Frame v1 C++ ABI validator", frame_abi_h), ("Frame v1 C+
             blockers.append(f"{label} is missing the empty-collection/max-16 field-45 contract: {marker}")
 
 for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer template", template_cpp)):
+    for marker in (
+        'has_gl_extension(extensions, "GL_OES_standard_derivatives")',
+        '"#extension GL_OES_standard_derivatives : enable\\n"',
+        '"#define PAVO_NO_STANDARD_DERIVATIVES 1\\n"',
+    ):
+        if marker not in source:
+            blockers.append(f"{label} does not preserve both runtime derivative capability variants: {marker}")
     vertex_shader = raw_glsl(source, "kVertexShader")
     if "varying mediump vec3 v_colored_light;" not in vertex_shader:
         blockers.append(f"{label} shared vertex shader does not export interpolated colored light")
@@ -287,18 +296,21 @@ if validator:
             vertex_path = temp / (label + "_colored_lights.vert")
             vertex_path.write_text(raw_glsl(source, "kVertexShader"), encoding="utf-8")
             for name in fragment_names:
-                fragment_path = temp / (label + "_" + name + ".frag")
-                fragment_path.write_text(raw_glsl(source, name), encoding="utf-8")
-                result = subprocess.run(
-                    [validator, "-l", str(vertex_path), str(fragment_path)],
-                    capture_output=True,
-                    text=True,
-                )
-                if result.returncode != 0:
-                    raise SystemExit(
-                        f"BLOCKED: {label} GLES2 {name} does not link with the colored-light vertex shader:\n"
-                        + result.stdout + result.stderr
+                for derivatives in (True, False):
+                    variant = "derivatives" if derivatives else "fallback"
+                    fragment_path = temp / (label + "_" + name + "_" + variant + ".frag")
+                    fragment = prepare_fragment_shader(raw_glsl(source, name), derivatives=derivatives)
+                    fragment_path.write_text(fragment, encoding="utf-8")
+                    result = subprocess.run(
+                        [validator, "-l", str(vertex_path), str(fragment_path)],
+                        capture_output=True,
+                        text=True,
                     )
+                    if result.returncode != 0:
+                        raise SystemExit(
+                            f"BLOCKED: {label} GLES2 {name} ({variant}) does not link with the colored-light vertex shader:\n"
+                            + result.stdout + result.stderr
+                        )
 
 print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 remains fail-closed.")
 if validator:
