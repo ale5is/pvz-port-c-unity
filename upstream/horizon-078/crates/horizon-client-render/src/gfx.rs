@@ -10311,7 +10311,7 @@ impl Renderer {
         true
     }
 
-    pub fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>> {
+    pub fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> {
         self.screenshot_result.take()
     }
 

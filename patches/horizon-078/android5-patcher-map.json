@@ -599,7 +599,7 @@
         "renderer-game-object.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; recomputes Loading::finish source offsets after trait edits so the preceding Android GLES2 Loading::draw submission/presentation is preserved. The Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
+      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; installs explicit Box<T> forwarding for RenderBackend, NativeTerrainStreamBackend, NativeLodStreamBackend and every GameRendererBackend method so Box<dyn GameRendererBackend> satisfies its supertraits without losing backend overrides. Recomputes Loading::finish source offsets after trait edits so the preceding Android GLES2 Loading::draw submission/presentation is preserved. The Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
     }
   ],
   "module_sources": [
@@ -735,6 +735,11 @@
       "file": "test_android5_screen_pass_patcher.py",
       "runs_after": "gles2-screen-pass.py",
       "purpose": "Exercises the Frame v1 field-56 patcher against generated-source fixtures, verifies shader-string extraction, idempotence and fail-fast behavior."
+    },
+    {
+      "file": "test_android5_game_trait_object_patcher.py",
+      "runs_after": "renderer-game-trait-object.py",
+      "purpose": "Exercises the generated Game Box<dyn GameRendererBackend> forwarding and native supertrait forwarding, verifies Loading::draw remains intact, and requires byte-for-byte idempotence on the second run."
     },
     {
       "file": "check_android5_screen_pass.py",

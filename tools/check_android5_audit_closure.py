@@ -23,7 +23,8 @@ VENDOR_PIN = ROOT / "patches/horizon-078/android5-upstream-vendor.json"
 SOURCE_MAP = ROOT / "patches/horizon-078/android5-migration-source-map.json"
 PATCHER_MAP = ROOT / "patches/horizon-078/android5-patcher-map.json"
 MIGRATION_SEQUENCE = ROOT / "patches/horizon-078/android5-migration-sequence.json"
-PIN = load_vendor_pin()["commit"]
+VENDOR_MANIFEST = load_vendor_pin()
+PIN = VENDOR_MANIFEST["commit"]
 WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 
 REQUIRED_SECTIONS = [
@@ -89,9 +90,9 @@ REQUIRED_EVIDENCE = [
     "android5-patcher-map.json",
     "android5-migration-sequence.json",
     "vendored_git_tree",
-    "819f64ef75987b4c4bdd0440b7d9b93d63861b1f",
+    VENDOR_MANIFEST["vendored_git_tree"],
     "upstream_git_tree",
-    "b7d09a67bb39b52ae14643e753e0982767c293a0",
+    VENDOR_MANIFEST["upstream_git_tree"],
     "ordinary tracked working snapshot with port overlays, not a gitlink",
     "closure is not declared",
     "shader migration ledger",
@@ -199,6 +200,8 @@ REQUIRED_FILES = [
     "tools/test_android5_entity_outline_contract.py",
     "tools/test_android5_game_trait_object_patcher.py",
     "patches/horizon-078/renderer-game-trait-object.py",
+    "patches/horizon-078/game/boxed_native_api_forwarding.rs",
+    "patches/horizon-078/game/boxed_game_backend_forwarding.rs",
     "patches/horizon-078/gles2-native-build.py",
     "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_contract.h",
     "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_renderer.h",

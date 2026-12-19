@@ -24,7 +24,22 @@ def main() -> None:
             "Vendored horizon-client-render/src/gfx.rs does not end at a Rust block boundary."
         )
 
-    print("PASS: vendored Horizon gfx.rs ends at a valid Rust block boundary.")
+    text = source.decode("utf-8")
+    required_screenshot_result = (
+        "pub fn take_screenshot_result(&mut self) -> "
+        "Option<std::result::Result<[u32; 2], String>>"
+    )
+    if required_screenshot_result not in text:
+        raise SystemExit(
+            "Vendored Renderer::take_screenshot_result must use the two-parameter "
+            "std::result::Result type, matching the screenshot_result field and backend trait."
+        )
+    if "pub fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>>" in text:
+        raise SystemExit(
+            "Vendored Renderer::take_screenshot_result still resolves Result through the one-parameter Horizon alias."
+        )
+
+    print("PASS: vendored Horizon gfx.rs has a valid block ending and screenshot result signature.")
 
 
 if __name__ == "__main__":

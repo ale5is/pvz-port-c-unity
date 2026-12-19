@@ -781,7 +781,7 @@ def main() -> None:
         "entity_scratch_capacity_for_batches(",
         "counts: [usize; 6]",
         "entity_scratch_capacity_is_checked_before_frame_clear",
-        "partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits",
+        "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
 
@@ -797,6 +797,8 @@ def main() -> None:
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)",
+        "frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",

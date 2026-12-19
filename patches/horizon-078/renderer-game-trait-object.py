@@ -14,7 +14,10 @@ template_path = Path(__file__).resolve().parent / "game/loading_finish_backend.r
 renderer_for_template_path = Path(__file__).resolve().parent / "game/renderer_for_backend.rs"
 backend_path = root / "crates/horizon-client/src/android/gles2_game_backend.rs"
 backend_template_path = Path(__file__).resolve().parent / "game/gles2_game_backend.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path)):
+render_api_path = root / "crates/horizon-render-api/src/lib.rs"
+native_box_template_path = Path(__file__).resolve().parent / "game/boxed_native_api_forwarding.rs"
+game_box_template_path = Path(__file__).resolve().parent / "game/boxed_game_backend_forwarding.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, render_api_path, native_box_template_path, game_box_template_path)):
     raise SystemExit("Missing Game source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -23,6 +26,29 @@ template = template_path.read_text(encoding="utf-8").rstrip("\n")
 renderer_for_template = renderer_for_template_path.read_text(encoding="utf-8").rstrip("\n")
 backend_source = backend_path.read_text(encoding="utf-8")
 backend_template = backend_template_path.read_text(encoding="utf-8")
+render_api_source = render_api_path.read_text(encoding="utf-8")
+native_box_template = native_box_template_path.read_text(encoding="utf-8").rstrip("\n")
+game_box_template = game_box_template_path.read_text(encoding="utf-8").rstrip("\n")
+
+# Box does not automatically implement a trait object’s supertraits. Forward
+# the complete native backend contracts so Box<dyn GameRendererBackend> can be
+# passed to generic Game helpers without unboxing at every call site.
+native_box_marker = "impl<Frame, T> RenderBackend<Frame> for Box<T>"
+if native_box_marker not in render_api_source:
+    api_anchor = "#[cfg(test)]\nmod tests {"
+    if render_api_source.count(api_anchor) != 1:
+        raise SystemExit("Could not locate horizon-render-api test module for Box forwarding")
+    render_api_source = render_api_source.replace(
+        api_anchor, native_box_template + "\n\n" + api_anchor, 1,
+    )
+else:
+    for marker in (
+        "impl<Mesh, T> NativeTerrainStreamBackend<Mesh> for Box<T>",
+        "impl<Mesh, T> NativeLodStreamBackend<Mesh> for Box<T>",
+        "fn upload_queued_native_lods(&mut self, generation: WindowGeneration, budget: std::time::Duration)",
+    ):
+        if marker not in render_api_source:
+            raise SystemExit("Existing horizon-render-api Box forwarding is incomplete: " + marker)
 
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
@@ -141,6 +167,18 @@ if "fn recreate(\n        &self,\n        window: Arc<Window>," not in wgpu_impl
 if "Some(self)," not in source[wgpu_start:source.find("\n}\n", wgpu_start)]:
     raise SystemExit("WGPU recreation must preserve its previous background context")
 
+game_box_marker = "impl<T: GameRendererBackend + ?Sized> GameRendererBackend for Box<T>"
+if game_box_marker not in source:
+    source = source[:wgpu_start] + game_box_template + "\n\n" + source[wgpu_start:]
+else:
+    for marker in (
+        "fn render_game_frame(\n        &mut self,\n        frame: &horizon_client_render::frame::Frame<'_>,",
+        "(**self).render_game_frame(frame, hud, atlas, gamma, fullbright, framebuffer_size)",
+        "(**self).queue_lods(meshes, removed, cutout)",
+    ):
+        if marker not in source:
+            raise SystemExit("Existing GameRendererBackend Box forwarding is incomplete: " + marker)
+
 native_recreate = """    fn recreate(
         &self,
         window: Arc<Window>,
@@ -232,5 +270,14 @@ for path, contents in ((backend_template_path, backend_template), (backend_path,
             temporary.write(contents)
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
+
+if render_api_path.read_text(encoding="utf-8") != render_api_source:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="", dir=render_api_path.parent,
+        prefix=render_api_path.name + ".", suffix=".tmp", delete=False,
+    ) as temporary:
+        temporary.write(render_api_source)
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, render_api_path)
 
 print("Game owns the object-safe renderer backend; Loading keeps the native transfer fail-closed until the complete Frame graph is ready.")
