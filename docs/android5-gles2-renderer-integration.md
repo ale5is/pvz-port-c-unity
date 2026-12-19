@@ -1,6 +1,6 @@
 # Horizon 0.7.8 Android 5 GLES2 renderer integration
 
-Status: architecture investigation; no claim of a playable GLES2 client.
+Status: implementation in progress; the static live-renderer gate passes on the pinned source. ARMv7/API-22 CI compilation and physical-device acceptance remain pending; this is not a playable-client claim.
 
 Pinned upstream source:
 - Repository: https://github.com/starling-client/starling
@@ -46,23 +46,27 @@ The branch already contains:
 - Horizon quad-to-triangle conversion, material/emission extraction and `Sides` visibility-range conversion;
 - translucent quad sorting helper;
 - GLSL ES 1.00 terrain shaders;
-- a 48-byte Rust/C++ vertex ABI contract;
+- separate 24-byte `TerrainVertexV1`/`HorizonTerrainVertex` FFI, 48-byte Rust CPU staging and 60-byte native VBO layouts, with explicit conversion between them;
 - a separate NativeActivity prototype that draws synthetic quads.
+- an event-thread EGL/GLES2 Runtime connected to the Android Launcher → Loading ownership path, with generation checks and context recovery;
+- a bounded Frame v1 field-40 glowing-entity outline pass using four-vertex quads, a shared entity atlas, silhouette/Sobel/separable-blur/composite stages;
+- Loading HUD batch submission and EGL presentation through the native Runtime, with draw failures propagated as fatal Loading errors;
+- additional Frame v1 consumers for terrain/LOD, sprite animation, sky, stars, weather, lightning, screen effects, world border, crumbling overlays, hand and the existing HUD path.
 
-These pieces are useful building blocks, but they are not yet wired into Horizon's real `Renderer::upload` / frame path. The prototype's synthetic atlas and geometry must not be mistaken for the game's assets or world.
+The Android Loading path now uses the native Runtime, and the Runtime contains a growing subset of real Frame v1 consumers. The complete 71-field transaction is not finished, and the native Runtime is deliberately not transferred into Game yet. Loading → Game remains fail-closed. The prototype's synthetic atlas and geometry must not be mistaken for the game's assets or world.
 
 ## Remaining integration milestones and completion count
 
-The NativeActivity renderer remains an isolated GLES2 proof of concept. The current CI addition compiles its Android 5 ARMv7 C++ target with the NDK; it does not connect the renderer to Horizon's game loop. After the current adapter/build-validation batch, eight integration milestones remain:
+The NativeActivity renderer remains an isolated GLES2 proof of concept, while the separate Android EGL Runtime is now connected to Launcher/Loading. The eight gates below remain open at different levels: several have source implementations and static checks, but none is a playable-release gate. The current change adds a host C++ contract test and includes the entity-outline translation unit in both the Android Cargo build and prototype CMake target.
 
-1. **Backend ownership boundary:** introduce a game-facing renderer owner and a backend contract; keep wgpu as the unchanged PC implementation and move direct wgpu field access behind typed operations.
-2. **Android EGL backend lifecycle:** attach GLES2 context creation, surface replacement, pause/resume, resize and context-loss recovery to Horizon's actual Android launcher, not the standalone NativeActivity prototype.
-3. **Real resource bridge:** extract Horizon's actual terrain sprite layers, atlas metadata, lightmap and material data; validate pixel format, channel order, UV scale, texture limits and memory use on GLES2.
-4. **Real section residency:** route Horizon section mesh creation, upload, replacement, eviction and unload through the GLES2 backend, including section world origins and bounded CPU/GPU memory.
-5. **World camera and opaque pass:** connect the live camera/projection, viewport, depth state, face visibility and fog; render actual solid sections from a loaded world.
-6. **Translucency correctness:** globally order visible translucent section/quad data, apply blending and depth writes correctly, and verify water/glass ordering while the camera moves.
-7. **Remaining game rendering:** port or deliberately provide fallbacks for block entities, animated textures, sky, weather, particles, HUD, fonts, menus and screenshots; no silent placeholder rendering.
-8. **Target-device acceptance and APK:** build the integrated client, install it on the Philips QM152E, load a real world, test repeated frames and pause/resume, inspect EGL/GLES logs, and tune memory/performance on Mali-450. Only this gate permits calling the APK playable.
+1. **Backend ownership boundary — partial:** Game now owns an object-safe backend contract with the existing wgpu adapter; Loading retains its separate wgpu fallback. Native Loading → Game ownership transfer remains fail-closed.
+2. **Android EGL backend lifecycle — source integrated:** Launcher → Loading transfers one event-thread EGL Runtime; resize, suspend/resume, generation checks and context-loss recovery pass static lifecycle checks. ARMv7 compilation and device validation remain pending.
+3. **Real resource bridge — partial:** packed 2D atlas, lightmap, animated sprite layers, bounded caches and context recovery are connected. Font/glyph, glint/portal and every remaining texture/material consumer still need completion and verification.
+4. **Real section residency — source integrated:** section upload/eviction, bounded queues, LOD revisions, cutout policy and recovery are connected to the native Runtime. Game does not consume that Runtime until the complete frame transaction is ready.
+5. **World camera and opaque pass — partial:** camera-relative terrain and the opaque/visibility path exist in the Runtime; a complete 71-field transaction and real-world Game handoff are still missing.
+6. **Translucency correctness — partial:** entity/material groups and ordering infrastructure exist, but every vanilla overlay, block entity, particle and water/glass case still requires parity validation.
+7. **Remaining game rendering — partial:** field 40 glowing outline, screen, sky, stars, weather, lightning, border, crumbling, hand and Loading HUD paths are wired. Remaining block entities, particles, fonts, menus, screenshots, optional features and the full HUD contract must not be silently omitted.
+8. **Target-device acceptance and APK — not started:** APK packaging and installation on the Philips QM152E require separate authorization. After authorization, load a real world, test repeated frames and pause/resume, inspect EGL/GLES logs, and tune memory/performance on Mali-450. Only this gate permits calling the APK playable.
 
 A milestone may contain several code commits and CI iterations. The count is eight major integration gates, not eight guaranteed small edits. Device acceptance depends on the physical TV and cannot be completed by CI alone.
 
@@ -100,7 +104,7 @@ The HUD setup and screen-size accesses have already been partially moved behind 
 4. Keep section upload/removal, LOD residency and surface lifecycle as explicit operations on the renderer owner; do not collapse them into a generic byte-buffer API.
 5. Only after the wgpu implementation passes the same call-site tests should the Android EGL/GLES2 implementation be selected by the Android launcher.
 
-This inventory is based on the exact upstream revision above. It is an architectural map, not a claim that a backend trait or GLES2 game-loop integration has already been implemented.
+This inventory is based on the exact upstream revision above. The object-safe backend boundary and Launcher → Loading GLES2 path now exist; Game's native world-render handoff remains fail-closed until the complete Frame graph is consumed.
 
 ## Follow-up boundary reduction: adapter policy
 
@@ -153,3 +157,11 @@ The 2026-12-18 static integration run reached the fail-closed gate after the spr
 - The ordered-frame checker identifies the completed cloud preparation by its returned draw payload (`Some((uniform, clouds.uv))`), not by the generic Rust closure terminator `})?;`, which can occur in unrelated stages and produce a false duplicate-stage failure.
 
 The gate checker now tests those actual invariants and reports missing, duplicated or out-of-order frame transaction stages separately. This is a correction to validation logic, not evidence that the complete renderer is playable. The next CI run must still identify any genuine missing transaction stage; Loading → Game remains fail-closed, and no ARMv7 cross-compile, APK or device test is implied by host/static success.
+
+## 2026-12-19: Frame field 40 and Loading HUD integration
+
+Frame v1 field 40 (`glowing`) now has a direct Rust decoder from its 44-byte wire records into the 60-byte native VBO vertex layout. It preserves four-vertex quad topology, validates finite positions/UVs, per-quad material metadata and reserved layer bits, and caps the batch at 65,536 vertices. The outline MVP, VBO capacity and bounded FBO targets are prepared before the frame clear; the silhouette/Sobel/separable-blur/composite pass runs after the first-person hand and before the crosshair. The renderer reuses the shared entity atlas and has explicit release/abandon context-loss paths.
+
+The Android-only `Loading::draw` path submits the loading HUD batch through the same EGL Runtime and presents it. GLES2 draw/present failures are stored as fatal Loading errors rather than being reduced to log messages. A separate patcher bug was also fixed: the Game trait-object patcher now recomputes `Loading::finish` offsets after editing the source, preserving the preceding native Loading draw/present method. Its regression test asserts that the GLES2 submission, presentation, span cleanup and method boundary survive the patch.
+
+Verification on 2026-12-19: the exact pinned upstream source passed 124 Python commands from the API-22 workflow, including the static live-renderer integration gate, EGL lifecycle checker, native GLES2 source/link inventory and Game trait-object regression test. The local machine has no host C++ compiler, so the new C++ contract test was skipped locally; GitHub CI is configured to require and run it, syntax-check the full outline renderer, and perform the ARMv7/API-22 Rust/native build. No ARMv7 build, APK, or physical-device test has been completed yet. The user explicitly authorized the GitHub ARMv7/API-22 compilation; APK packaging and device testing remain separate gates.

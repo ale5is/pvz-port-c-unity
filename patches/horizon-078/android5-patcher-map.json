@@ -102,7 +102,7 @@
       "depends_on": [
         "gles2-egl-diagnostics.py"
       ],
-      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed."
+      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed. Copies the bounded GLES2 field-40 glowing-entity outline renderer/contract into the Android native build; its four-vertex VBO is preflighted before frame clear and composited after the hand through silhouette, Sobel, separable blur, and alpha-blit passes."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -599,7 +599,7 @@
         "renderer-game-object.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; the Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
+      "reason": "Keeps Game renderer ownership object-safe while retaining the WGPU fallback; recomputes Loading::finish source offsets after trait edits so the preceding Android GLES2 Loading::draw submission/presentation is preserved. The Android GLES2 handoff remains fail-closed until the full native Frame pass graph and every Game/launcher consumer are complete."
     }
   ],
   "module_sources": [
@@ -627,6 +627,12 @@
       "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp",
       "workflow": ".github/workflows/pavohorizon-gles2-native-checks.yml",
       "reason": "Pure host-testable classifier for the exact alpha-bearing lightning vertex signature; mutation tests cover overlay, tier, tint, material flags, emission, light, atlas bounds, glint UV and malformed batches."
+    },
+    {
+      "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_contract.h",
+      "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_entity_outline_contract_test.cpp",
+      "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
+      "reason": "Host-tests field-40 outline quad topology, 65,536-vertex bound, finite vertex/MVP inputs, and framebuffer dimension/pixel/byte limits without requiring an EGL device."
     }
   ],
   "validation_tools": [
@@ -634,6 +640,11 @@
       "file": "test_android5_gles2_cloud_mesh.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Checks bounded compact cloud mesh allocation and ushort-safe GLES2 index batching."
+    },
+    {
+      "file": "test_android5_entity_outline_contract.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Compiles and executes the host C++ field-40 outline contract test; GitHub CI requires a C++ compiler."
     },
     {
       "file": "check_android5_gles2_lod_cutout.py",

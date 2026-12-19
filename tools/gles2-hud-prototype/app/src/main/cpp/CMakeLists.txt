@@ -7,6 +7,7 @@ add_library(
     gles2_hud_renderer.cpp
     gles2_weather_renderer.cpp
     gles2_border_renderer.cpp
+    gles2_entity_outline_renderer.cpp
     gles2-stars-renderer.cpp
     gles2-line-renderer.cpp
     gles2_terrain_renderer.cpp

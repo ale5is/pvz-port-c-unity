@@ -203,7 +203,17 @@ else:
         if marker not in renderer_for:
             raise SystemExit("Existing Game renderer recreation is incomplete: " + marker)
 
-updated = source[:finish_start] + finish + source[finish_end:]
+updated_loading_start = source.find("struct Loading {")
+updated_loading_impl = source.find("impl Loading {", updated_loading_start)
+updated_finish_start = source.find(
+    "    fn finish(&mut self, loaded: Loaded)", updated_loading_impl,
+)
+updated_finish_end = source.find(
+    "\n    }\n}\n\n/// The application", updated_finish_start,
+)
+if updated_loading_impl < 0 or updated_finish_start < 0 or updated_finish_end < 0:
+    raise SystemExit("Could not re-isolate Loading::finish after backend trait edits")
+updated = source[:updated_finish_start] + finish + source[updated_finish_end:]
 if updated != original_source:
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,

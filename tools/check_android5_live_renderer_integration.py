@@ -812,7 +812,7 @@ else:
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
-        "partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits",
+        "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
         "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
@@ -2351,7 +2351,12 @@ else:
         "else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
         "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "frame.entities.iter().any(|vertex|",
-        "!frame.glowing.is_empty()",
+        "frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)",
+        "decode_frame_v1_entity_outline_vertices_into(",
+        "native_frame_fields.field(40)?, &mut self.glowing_scratch",
+        "self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;",
+        "self.renderer.draw_entity_outline(&native_mvp)?;",
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
@@ -2447,8 +2452,110 @@ else:
     line_draw_positions = [runtime_frame.find(marker) for marker in line_draw_order]
     if any(position < 0 for position in line_draw_positions) or line_draw_positions != sorted(line_draw_positions):
         blockers.append("Frame v1 outline/debug draws must follow gfx.rs opaque/debug/translucent/deferred-outline/crosshair/HUD order")
-    if "!frame.glowing.is_empty()" not in partial_frame or "!frame.outline.is_empty()" in partial_frame:
-        blockers.append("Glowing must remain fail-closed while the implemented outline/debug fields 29–34 are consumed")
+    glowing_prepare = partial_frame.find("self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;")
+    glowing_clear = partial_frame.find("let framebuffer_size = self.begin_frame(generation, frame_clear)?;")
+    hand_draw = partial_frame.find("&self.entity_scratch, &hand_mvp")
+    glowing_draw = partial_frame.find("self.renderer.draw_entity_outline(&native_mvp)?;")
+    crosshair_draw = partial_frame.find("&frame_debug_crosshair, &crosshair_mvp")
+    if min(glowing_prepare, glowing_clear, hand_draw, glowing_draw, crosshair_draw) < 0 or not (
+        glowing_prepare < glowing_clear < hand_draw < glowing_draw < crosshair_draw
+    ):
+        blockers.append("Frame v1 field 40 outline resources must be prepared before clear and composited after the hand but before the crosshair")
+
+    outline_cpp = read("crates/horizon-android/gles2-native/gles2_entity_outline_renderer.cpp")
+    outline_header = read("crates/horizon-android/gles2-native/gles2_entity_outline_renderer.h")
+    outline_contract = read("crates/horizon-android/gles2-native/gles2_entity_outline_contract.h")
+    outline_contract_test = read_repo("tools/gles2-hud-prototype/app/src/test/cpp/gles2_entity_outline_contract_test.cpp")
+    outline_host_test = read_repo("tools/test_android5_entity_outline_contract.py")
+    outline_runtime_markers = (
+        "pub(crate) const MAX_GLOWING_OUTLINE_VERTICES: usize = 65_536;",
+        "pub(crate) fn decode_frame_v1_entity_outline_vertices_into(",
+        "native.color = color.to_le_bytes();",
+        "pub(crate) fn prepare_entity_outline(",
+        "pub(crate) fn draw_entity_outline(",
+        "fn pavo_gles2_prepare_entity_outline(",
+        "fn pavo_gles2_draw_entity_outline(",
+    )
+    missing_outline_runtime = [marker for marker in outline_runtime_markers if marker not in line_native_rs]
+    if missing_outline_runtime:
+        blockers.append("Frame v1 field 40 Rust decoder/FFI is incomplete: " + ", ".join(missing_outline_runtime))
+    outline_egl_markers = (
+        "frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES",
+        "!super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)",
+        "native_frame_fields.field(40)?, &mut self.glowing_scratch",
+        "self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;",
+        "self.renderer.draw_entity_outline(&native_mvp)?;",
+    )
+    missing_outline_egl = [marker for marker in outline_egl_markers if marker not in egl]
+    if missing_outline_egl:
+        blockers.append("Frame v1 field 40 runtime consumption/preflight is incomplete: " + ", ".join(missing_outline_egl))
+    for symbol in ("pavo_gles2_prepare_entity_outline", "pavo_gles2_draw_entity_outline"):
+        if symbol not in line_bridge_header or f'extern "C" int {symbol}' not in line_bridge:
+            blockers.append("Native GLES2 entity-outline C ABI is missing " + symbol)
+    outline_bridge_lifecycle = (
+        "pavo::Gles2EntityOutlineRenderer entity_outline_renderer;",
+        "handle->entity_outline_renderer.initialize()",
+        "handle->entity_outline_renderer.prepare(",
+        "handle->entity_outline_renderer.draw(mvp)",
+        "handle->entity_outline_renderer.release()",
+        "handle->entity_outline_renderer.abandon_context()",
+        "shared_entity_atlas_texture()",
+        "shared_entity_atlas_width()",
+        "shared_entity_atlas_height()",
+        "const float* entity_mvp",
+        "drawable_width, drawable_height, entity_mvp",
+    )
+    missing_outline_bridge = [marker for marker in outline_bridge_lifecycle if marker not in line_bridge]
+    if missing_outline_bridge:
+        blockers.append("Native GLES2 entity-outline bridge lifecycle is incomplete: " + ", ".join(missing_outline_bridge))
+    outline_contract_markers = (
+        "kEntityOutlineMaxVertices =",
+        "kEntityOutlineMaxTargetPixels = 4ull * 1024ull * 1024ull",
+        "gles2_entity_outline_vertices_valid",
+        "gles2_entity_outline_size",
+        "gles2_entity_outline_matrix_valid",
+    )
+    missing_outline_contract = [marker for marker in outline_contract_markers if marker not in outline_contract]
+    if missing_outline_contract:
+        blockers.append("GLES2 entity-outline CPU contract is incomplete: " + ", ".join(missing_outline_contract))
+    rust_outline_limit = re.search(r"MAX_GLOWING_OUTLINE_VERTICES:\s*usize\s*=\s*([0-9_]+)", line_native_rs)
+    cpp_outline_limit = re.search(r"kEntityOutlineMaxVertices\s*=\s*([0-9'_,]+)", outline_contract)
+    if not rust_outline_limit or not cpp_outline_limit:
+        blockers.append("Rust/C++ field-40 outline vertex limits are not both declared")
+    else:
+        rust_limit = int(rust_outline_limit.group(1).replace("_", ""))
+        cpp_limit = int(re.sub(r"[^0-9]", "", cpp_outline_limit.group(1)))
+        if rust_limit != cpp_limit:
+            blockers.append(f"Rust/C++ field-40 outline vertex limits differ ({rust_limit} vs {cpp_limit})")
+    outline_renderer_markers = (
+        "bool Gles2EntityOutlineRenderer::initialize()",
+        "bool Gles2EntityOutlineRenderer::prepare(",
+        "gles2_entity_outline_matrix_valid(entity_mvp)",
+        "bool Gles2EntityOutlineRenderer::draw(",
+        "bool Gles2EntityOutlineRenderer::create_targets(",
+        "glCheckFramebufferStatus(GL_FRAMEBUFFER)",
+        "GL_FRAMEBUFFER_COMPLETE",
+        "glDrawElements(GL_TRIANGLES",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE)",
+        "void Gles2EntityOutlineRenderer::release()",
+        "void Gles2EntityOutlineRenderer::abandon_context() noexcept",
+    )
+    missing_outline_renderer = [marker for marker in outline_renderer_markers if marker not in outline_cpp]
+    if missing_outline_renderer:
+        blockers.append("GLES2 entity-outline renderer is missing bounded GL pipeline/lifecycle behavior: " + ", ".join(missing_outline_renderer))
+    if "Gles2EntityOutlineRenderer" not in outline_header or "gles2_entity_outline_vertices_valid" not in outline_contract_test:
+        blockers.append("GLES2 entity-outline native type or host contract test is missing")
+    if "--require-compiler" not in outline_host_test or "subprocess.run(command, check=True)" not in outline_host_test:
+        blockers.append("GLES2 entity-outline host contract test does not compile and execute on CI")
+    outline_build_markers = (
+        '"gles2_entity_outline_contract.h"',
+        '"gles2_entity_outline_renderer.h"',
+        '"gles2_entity_outline_renderer.cpp"',
+        '.file(native.join("gles2_entity_outline_renderer.cpp"))',
+    )
+    missing_outline_build = [marker for marker in outline_build_markers if marker not in line_build_rs]
+    if missing_outline_build:
+        blockers.append("Android native build.rs does not copy/compile the GLES2 entity-outline sources: " + ", ".join(missing_outline_build))
     hand_helpers = (
         "pub(crate) fn hand_layers_supported(",
         "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",

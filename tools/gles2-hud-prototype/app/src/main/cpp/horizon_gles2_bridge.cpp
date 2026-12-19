@@ -19,6 +19,7 @@ struct PavoGles2Handle {
     pavo::Gles2LineRenderer line_renderer;
     pavo::Gles2WeatherRenderer weather_renderer;
     pavo::Gles2BorderRenderer border_renderer;
+    pavo::Gles2EntityOutlineRenderer entity_outline_renderer;
     pavo::Gles2CloudRenderer cloud_renderer;
     pavo::Gles2TerrainAtlas atlas;
     std::string error;
@@ -105,6 +106,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     if (!handle) return;
     // release() is safe before initialization and after partial initialization:
     // it frees every GL name allocated before a later setup step failed.
+    handle->entity_outline_renderer.release();
     handle->renderer.release();
     handle->hud_renderer.release();
     handle->line_renderer.release();
@@ -117,6 +119,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
 extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     if (!handle) return;
     handle->renderer.abandon_context();
+    handle->entity_outline_renderer.abandon_context();
     handle->hud_renderer.abandon_context();
     handle->line_renderer.abandon_context();
     handle->weather_renderer.abandon_context();
@@ -197,6 +200,13 @@ extern "C" int pavo_gles2_initialize(
             handle->atlas.pixels.data(), handle->atlas.width, handle->atlas.height,
             lightmap_rgba, lightmap_width, lightmap_height, sprite_size)) {
         set_error(handle, handle->renderer.last_error());
+        handle->renderer.release();
+        handle->atlas = {};
+        return 0;
+    }
+    if (!handle->entity_outline_renderer.initialize()) {
+        set_error(handle, handle->entity_outline_renderer.last_error());
+        handle->entity_outline_renderer.release();
         handle->renderer.release();
         handle->atlas = {};
         return 0;
@@ -411,6 +421,44 @@ extern "C" int pavo_gles2_draw_entity_batch(
             additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0,
             entity_shadow != 0, translucent_item != 0, nether_lighting != 0)) {
         set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_prepare_entity_outline(
+    PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices,
+    std::size_t vertex_count, int drawable_width, int drawable_height,
+    const float* entity_mvp) {
+    if (!handle || !handle->initialized || (vertex_count && !vertices) ||
+        drawable_width <= 0 || drawable_height <= 0 || !entity_mvp ||
+        (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() ||
+                          handle->hud_renderer.shared_entity_atlas_width() <= 0 ||
+                          handle->hud_renderer.shared_entity_atlas_height() <= 0))) {
+        set_error(handle, "Invalid or uninitialized GLES2 entity-outline preparation");
+        return 0;
+    }
+    if (!handle->entity_outline_renderer.prepare(
+            vertices, vertex_count,
+            handle->hud_renderer.shared_entity_atlas_texture(),
+            handle->hud_renderer.shared_entity_atlas_width(),
+            handle->hud_renderer.shared_entity_atlas_height(),
+            drawable_width, drawable_height, entity_mvp)) {
+        set_error(handle, handle->entity_outline_renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_entity_outline(PavoGles2Handle* handle, const float mvp[16]) {
+    if (!handle || !handle->initialized || !mvp) {
+        set_error(handle, "Invalid or uninitialized GLES2 entity-outline draw");
+        return 0;
+    }
+    if (!handle->entity_outline_renderer.draw(mvp)) {
+        set_error(handle, handle->entity_outline_renderer.last_error());
         return 0;
     }
     handle->error.clear();
@@ -700,5 +748,7 @@ extern "C" void pavo_gles2_hud_release(PavoGles2Handle* handle) {
 extern "C" const char* pavo_gles2_last_error(const PavoGles2Handle* handle) {
     if (!handle) return "GLES2 bridge handle is null";
     if (!handle->error.empty()) return handle->error.c_str();
+    const char* outline_error = handle->entity_outline_renderer.last_error();
+    if (outline_error && outline_error[0] != '\0') return outline_error;
     return handle->renderer.last_error();
 }

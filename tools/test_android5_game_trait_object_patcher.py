@@ -41,6 +41,22 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         raise SystemExit("patcher lost the native GLES2 Loading handoff")
     if "GameRendererBackend::recreate(" not in migrated:
         raise SystemExit("patcher lost backend-specific window recreation")
+    loading_impl = migrated.find("impl Loading {")
+    loading_draw_start = migrated.find("fn draw(&mut self)", loading_impl)
+    loading_finish_start = migrated.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
+    if loading_impl < 0 or loading_draw_start < 0 or loading_finish_start < 0:
+        raise SystemExit("patcher damaged the Loading draw/finish method boundaries")
+    loading_draw = migrated[loading_draw_start:loading_finish_start]
+    for marker in (
+        "renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)",
+        ".and_then(|()| renderer.present(generation))",
+        "Horizon GLES2 loading HUD frame failed",
+        "let _ = horizon_client::spans::take();",
+    ):
+        if marker not in loading_draw:
+            raise SystemExit("patcher truncated or removed the Android Loading::draw path: " + marker)
+    if not loading_draw.rstrip().endswith("}"):
+        raise SystemExit("Loading::draw is missing its closing brace after the GLES2 submission")
 
     before_second_run = migrated
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)

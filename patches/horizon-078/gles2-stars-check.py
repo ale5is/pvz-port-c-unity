@@ -137,7 +137,7 @@ struct Runtime {
 impl Runtime {
     fn new() -> Self {
         Self {
-            cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, entity_scratch: Vec::new(), glowing_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),

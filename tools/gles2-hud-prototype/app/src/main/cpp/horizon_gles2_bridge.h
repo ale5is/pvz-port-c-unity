@@ -6,6 +6,7 @@
 #include "gles2_hud_renderer.h"
 #include "gles2_weather_renderer.h"
 #include "gles2_border_renderer.h"
+#include "gles2_entity_outline_renderer.h"
 #include "gles2-line-renderer.h"
 #include "horizon_gles2_frame_v1.h"
 
@@ -117,6 +118,12 @@ int pavo_gles2_draw_entity_batch(
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
     int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+// Prepare the field-40 outline batch and its bounded targets before the back-buffer clear.
+int pavo_gles2_prepare_entity_outline(PavoGles2Handle* handle,
+    const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
+    int drawable_width, int drawable_height, const float* entity_mvp);
+// Draw the already-prepared outline after the first-person hand and before the crosshair.
+int pavo_gles2_draw_entity_outline(PavoGles2Handle* handle, const float mvp[16]);
 int pavo_gles2_draw_celestial_batch(
     PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3], int nether_lighting);

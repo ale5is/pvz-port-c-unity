@@ -210,7 +210,11 @@ for draw in (
     "self.renderer.draw_lines(\n            &frame_debug_crosshair",
 ):
     require(native_build, draw, "runtime GLES2 line draw call")
-require(native_build, "if !frame.glowing.is_empty()", "glowing fail-closed guard")
+require(native_build, "pub(crate) const MAX_GLOWING_OUTLINE_VERTICES: usize = 65_536;", "bounded Frame v1 field-40 outline budget")
+require(native_build, "decode_frame_v1_entity_outline_vertices_into(", "direct four-vertex Frame v1 field-40 decoder")
+require(native_build, "native_frame_fields.field(40)?, &mut self.glowing_scratch", "Frame v1 field-40 native outline decode")
+require(native_build, "self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;", "pre-clear field-40 outline resource/VBO preparation")
+require(native_build, "self.renderer.draw_entity_outline(&native_mvp)?;", "post-hand field-40 outline composite")
 require(native_build, "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)", "hand quad metadata preflight")
 require(native_build, "!super::gles2_native::hand_layers_supported(frame.hand)", "unsupported hand material preflight")
 require(native_build, "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays", "hand material regression tests")
@@ -297,8 +301,14 @@ ordered(native_build, [
     "if !frame_hand.is_empty()",
     "self.renderer.clear_depth_for_hand()?;",
     "&self.entity_scratch, &hand_mvp",
+    "self.renderer.draw_entity_outline(&native_mvp)?;",
     "&frame_debug_crosshair, &crosshair_mvp",
 ], "Runtime deferred outline after translucent particles")
+ordered(native_build, [
+    "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+    "self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;",
+    "self.begin_frame(generation, frame_clear)?;",
+], "field-40 outline allocation/upload before the frame clear")
 ordered(native_build, [
     "native_frame_fields.field(55)",
     "let hand_projection = glam::Mat4::from_cols_array(",
@@ -309,4 +319,4 @@ build_list = native_build[native_build.find('for name in ('):native_build.find('
 require(build_list, '"gles2-line-renderer.cpp"', "native source copy list")
 require(native_build, '.file(native.join("gles2-line-renderer.cpp"))', "Android C++ build source")
 
-print("GLES2 Frame v1 outline/debug, first-person hand, End sky/flash source, ABI, FFI, shader/blend/depth formulas and Runtime pass-order checks passed.")
+print("GLES2 Frame v1 glowing outline/debug, first-person hand, End sky/flash source, ABI, FFI, shader/blend/depth formulas and Runtime pass-order checks passed.")

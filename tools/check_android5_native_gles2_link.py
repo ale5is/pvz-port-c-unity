@@ -19,6 +19,9 @@ required = (
     "gles2_weather_renderer.cpp",
     "gles2_border_renderer.h",
     "gles2_border_renderer.cpp",
+    "gles2_entity_outline_contract.h",
+    "gles2_entity_outline_renderer.h",
+    "gles2_entity_outline_renderer.cpp",
     "gles2-stars-renderer.h",
     "gles2-stars-renderer.cpp",
     "gles2-line-renderer.h",
@@ -64,6 +67,9 @@ if "pavo_gles2_atlas_preflight" not in bridge_header or "pavo_gles2_atlas_prefli
 for symbol in ("pavo_gles2_prepare_stars", "pavo_gles2_draw_stars"):
     if symbol not in bridge_header or symbol not in bridge_cpp:
         raise SystemExit(f"FAIL: GLES2 night-stars bridge is missing {symbol}")
+for symbol in ("pavo_gles2_prepare_entity_outline", "pavo_gles2_draw_entity_outline"):
+    if symbol not in bridge_header or symbol not in bridge_cpp:
+        raise SystemExit(f"FAIL: GLES2 field-40 entity-outline bridge is missing {symbol}")
 if "pavo_gles2_upload_hud_patches" not in bridge_header or "pavo_gles2_upload_hud_patches" not in bridge_cpp:
     raise SystemExit("FAIL: shared HudAtlas pre-world patch upload is not exposed through the C++ bridge")
 print("PASS: Frame v1 descriptor header and validation bridge are part of the Android cdylib source set")
@@ -105,6 +111,9 @@ for marker in (
     '.file(native.join("gles2_hud_renderer.cpp"))',
     '.file(native.join("gles2_weather_renderer.cpp"))',
     '.file(native.join("gles2_border_renderer.cpp"))',
+    '"gles2_entity_outline_contract.h",',
+    '"gles2_entity_outline_renderer.h",',
+    '.file(native.join("gles2_entity_outline_renderer.cpp"))',
     '.file(native.join("horizon_terrain_adapter.cpp"))',
     '.file(native.join("gles2-stars-renderer.cpp"))',
     '.file(native.join("gles2-line-renderer.cpp"))',
@@ -115,7 +124,9 @@ for marker in (
     print(f"PASS: {marker}")
 if ('for file in [' not in text or 'native.join(file)' not in text
         or '"horizon_gles2_frame_v1.h",' not in text
-        or '"gles2_border_renderer.h",' not in text):
+        or '"gles2_border_renderer.h",' not in text
+        or '"gles2_entity_outline_contract.h",' not in text
+        or '"gles2_entity_outline_renderer.h",' not in text):
     raise SystemExit("FAIL: Frame v1 and border headers must trigger incremental native C++ rebuilds")
 print("PASS: Frame v1 and world-border headers participate in Cargo native rebuild tracking")
 
@@ -128,7 +139,7 @@ cmake = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/sr
 if "gles2-line-renderer.cpp" not in cmake:
     raise SystemExit("FAIL: GLES2 prototype CMake target omits the outline/debug renderer")
 print("PASS: GLES2 prototype CMake target includes the outline/debug renderer")
-for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp", "gles2_border_renderer.cpp", "gles2-stars-renderer.cpp"):
+for source in ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp", "gles2_border_renderer.cpp", "gles2_entity_outline_renderer.cpp", "gles2-stars-renderer.cpp"):
     if source not in cmake:
         raise SystemExit(f"FAIL: GLES2 prototype CMake target omits {source}")
     print(f"PASS: GLES2 prototype CMake target includes {source}")
@@ -167,6 +178,8 @@ for marker in (
     "fn pavo_gles2_clear_depth_for_hand(",
     "fn pavo_gles2_draw_celestial_batch(",
     "fn pavo_gles2_draw_crumbling_batch(",
+    "fn pavo_gles2_prepare_entity_outline(",
+    "fn pavo_gles2_draw_entity_outline(",
     "fn pavo_gles2_atlas_preflight(",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
@@ -176,6 +189,8 @@ for marker in (
     "pub(crate) fn clear_depth_for_hand(",
     "pub(crate) fn draw_celestial_batch(",
     "pub(crate) fn draw_crumbling_batch(",
+    "pub(crate) fn prepare_entity_outline(",
+    "pub(crate) fn draw_entity_outline(",
     "pub(crate) fn preflight_atlas(",
     "handle, sprite_pixel_bytes, layers, sprite_size, &mut packed_bytes,",
     "horizon_client_render::gles2_frame_v1::PavoGles2FrameV1",
@@ -197,6 +212,9 @@ for marker in (
     "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
     "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
     "counts: [usize; 6]",
+    "pub(crate) const MAX_GLOWING_OUTLINE_VERTICES: usize = 65_536;",
+    "pub(crate) fn decode_frame_v1_entity_outline_vertices_into(",
+    "native.color = color.to_le_bytes();",
 ):
     if marker not in native_patcher:
         raise SystemExit(f"FAIL: generated GLES2 hand pass is missing {marker}")
@@ -229,7 +247,7 @@ egl_rust = root / "crates/horizon-client/src/android/gles2_egl.rs"
 if not egl_rust.is_file():
     raise SystemExit("FAIL: missing Rust EGL owner")
 egl_text = egl_rust.read_text(encoding="utf-8")
-for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", "pavo_egl_suspend", "pavo_egl_resume", "pavo_egl_context_generation", "pub(crate) fn suspend", "pub(crate) fn resume", "pub(crate) fn clear_sections", "context_generation", "initialized: bool", "RawWindowHandle::AndroidNdk"):
+for marker in ("pub(crate) struct Runtime", "pavo_egl_create", "pavo_egl_swap", "pavo_egl_suspend", "pavo_egl_resume", "pavo_egl_context_generation", "pub(crate) fn suspend", "pub(crate) fn resume", "pub(crate) fn clear_sections", "context_generation", "initialized: bool", "RawWindowHandle::AndroidNdk", "glowing_scratch: Vec<super::gles2_native::Gles2EntityVertex>", "self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;", "self.renderer.draw_entity_outline(&native_mvp)?;"):
     if marker not in egl_text:
         raise SystemExit(f"FAIL: Rust EGL owner missing {marker}")
     print(f"PASS: Rust EGL {marker}")
@@ -295,7 +313,9 @@ for marker in (
     "visible_key_count: usize",
     "apply_visibility: i32",
     "visible_keys: &[[i32; 3]], apply_visibility: bool,",
-    "visible_keys.as_ptr(), visible_keys.len(), i32::from(apply_visibility)",
+    "let visible_keys_ptr = if visible_keys.is_empty()",
+    "else { visible_keys.as_ptr() }",
+    "visible_keys_ptr, visible_keys.len(), i32::from(apply_visibility)",
 ):
     if marker not in ffi_text:
         raise SystemExit(f"FAIL: Rust GLES2 FFI cave-culling handoff is incomplete: {marker}")

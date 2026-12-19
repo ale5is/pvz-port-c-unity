@@ -600,7 +600,7 @@ require(
     generator_text,
     "Generated terrain adapter forwards the same window generation after CPU staging",
     (
-        "self.upload_section(generation, key, solid, translucent, ranges, sprite_layers, block_entities)",
+        "self.upload_section(\n            generation, key, solid, translucent, ranges, sprite_layers, block_entities,\n            mesh.visibility,\n        )",
     ),
 )
 require(
@@ -657,7 +657,7 @@ require(
         "solid: Vec<super::gles2_native::HorizonTerrainVertex>",
         "translucent: Vec<super::gles2_native::HorizonTerrainVertex>",
         "ranges: Vec<u32>",
-        "let replacement = CachedSection {\n            solid, translucent, ranges, sprite_layers, block_entities,\n            uploaded_at: std::time::Instant::now(),\n        };",
+        "let replacement = CachedSection {\n            solid, translucent, ranges, sprite_layers, block_entities, visibility,\n            uploaded_at: std::time::Instant::now(),\n        };",
         "self.renderer.upload_section(key, &replacement.solid, &replacement.translucent, &replacement.ranges)?;",
         "self.cached_sections.insert(key, replacement);",
     ),

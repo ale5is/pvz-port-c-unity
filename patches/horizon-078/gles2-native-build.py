@@ -26,6 +26,9 @@ for name in (
     "gles2_weather_renderer.cpp",
     "gles2_border_renderer.h",
     "gles2_border_renderer.cpp",
+    "gles2_entity_outline_contract.h",
+    "gles2_entity_outline_renderer.h",
+    "gles2_entity_outline_renderer.cpp",
     "gles2-line-renderer.h",
     "gles2-line-renderer.cpp",
     "horizon_terrain_adapter.h",
@@ -204,6 +207,9 @@ fn main() {
         "gles2_weather_renderer.cpp",
         "gles2_border_renderer.h",
         "gles2_border_renderer.cpp",
+        "gles2_entity_outline_contract.h",
+        "gles2_entity_outline_renderer.h",
+        "gles2_entity_outline_renderer.cpp",
         "gles2-line-renderer.h",
         "gles2-line-renderer.cpp",
         "horizon_terrain_adapter.h",
@@ -225,6 +231,7 @@ fn main() {
         .file(native.join("gles2_hud_renderer.cpp"))
         .file(native.join("gles2_weather_renderer.cpp"))
         .file(native.join("gles2_border_renderer.cpp"))
+        .file(native.join("gles2_entity_outline_renderer.cpp"))
         .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
@@ -283,6 +290,9 @@ if build_rs.exists():
             ('        "gles2_section_visibility.h",\n', '        "gles2_terrain_renderer.h",\n', "section visibility header"),
             ('        "gles2_border_renderer.h",\n', '        "gles2_weather_renderer.cpp",\n', "border renderer header"),
             ('        "gles2_border_renderer.cpp",\n', '        "gles2_border_renderer.h",\n', "border renderer source"),
+            ('        "gles2_entity_outline_contract.h",\n', '        "gles2_border_renderer.cpp",\n', "entity outline contract header"),
+            ('        "gles2_entity_outline_renderer.h",\n', '        "gles2_border_renderer.cpp",\n', "entity outline renderer header"),
+            ('        "gles2_entity_outline_renderer.cpp",\n', '        "gles2_entity_outline_renderer.h",\n', "entity outline renderer source"),
         ):
             if marker not in existing_build:
                 if existing_build.count(anchor) != 1:
@@ -298,6 +308,14 @@ if build_rs.exists():
             existing_build = existing_build.replace(anchor, anchor + "\n        " + border_source, 1)
         if existing_build.count(border_source) != 1:
             raise SystemExit("Border renderer translation unit appears more than once in the Android build")
+        outline_source = '.file(native.join("gles2_entity_outline_renderer.cpp"))'
+        if outline_source not in existing_build:
+            anchor = '.file(native.join("gles2_border_renderer.cpp"))'
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add entity outline renderer translation unit to the Android build")
+            existing_build = existing_build.replace(anchor, anchor + "\n        " + outline_source, 1)
+        if existing_build.count(outline_source) != 1:
+            raise SystemExit("Entity outline renderer translation unit appears more than once in the Android build")
         build_rs.write_text(existing_build, encoding="utf-8")
 else:
     build_rs.write_text(build_source, encoding="utf-8")
@@ -552,6 +570,56 @@ pub(crate) fn decode_frame_v1_entity_vertices(field: &NativeFrameFieldViewV1, ex
     let bytes = frame_v1_field_bytes(field, expected_id, 44)?;
     horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 entity field {expected_id} decode failed: {error:?}"))
+}
+
+// Frame field 40 is the vanilla glowing-entity outline quad stream. Keep its
+// four-vertex topology: the GLES2 outline renderer owns the same [0,1,2,0,2,3]
+// index pattern as the upstream WGPU entity pass. Expanding to six vertices
+// would waste CPU/GPU memory and violate the native outline VBO contract.
+pub(crate) const MAX_GLOWING_OUTLINE_VERTICES: usize = 65_536;
+
+pub(crate) fn decode_frame_v1_entity_outline_vertices_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut Vec<Gles2EntityVertex>,
+) -> Result<(), String> {
+    output.clear();
+    let bytes = frame_v1_field_bytes(field, 40, 44)?;
+    let vertex_count = field.element_count as usize;
+    if vertex_count > MAX_GLOWING_OUTLINE_VERTICES || vertex_count % 4 != 0 {
+        return Err(format!(
+            "Frame v1 glowing outline field 40 must contain complete quads within the {MAX_GLOWING_OUTLINE_VERTICES}-vertex GLES2 budget"
+        ));
+    }
+    output.try_reserve_exact(vertex_count)
+        .map_err(|_| "Not enough memory to reserve Frame v1 glowing-outline vertices before frame clear".to_owned())?;
+
+    let read_f32 = |record: &[u8], offset: usize| {
+        f32::from_le_bytes(record[offset..offset + 4].try_into().unwrap())
+    };
+    let mut quad_layer = 0u32;
+    for (index, record) in bytes.chunks_exact(44).enumerate() {
+        let position = [read_f32(record, 0), read_f32(record, 4), read_f32(record, 8)];
+        let uv = [read_f32(record, 12), read_f32(record, 16)];
+        let layer = u32::from_le_bytes(record[20..24].try_into().unwrap());
+        let color = u32::from_le_bytes(record[24..28].try_into().unwrap());
+        if !position.iter().chain(uv.iter()).all(|value| value.is_finite()) {
+            return Err(format!("Frame v1 glowing outline vertex {index} contains a non-finite position or UV"));
+        }
+        if layer & 0xfe00_0000 != 0 {
+            return Err(format!("Frame v1 glowing outline vertex {index} contains reserved entity layer bits"));
+        }
+        if index % 4 == 0 {
+            quad_layer = layer;
+        } else if layer != quad_layer {
+            return Err(format!("Frame v1 glowing outline quad {} mixes entity material metadata", index / 4));
+        }
+        let mut native = Gles2EntityVertex::default();
+        native.position = position;
+        native.uv = uv;
+        native.color = color.to_le_bytes();
+        output.push(native);
+    }
+    Ok(())
 }
 
 pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
@@ -1978,6 +2046,11 @@ unsafe extern "C" {
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
     ) -> i32;
+    fn pavo_gles2_prepare_entity_outline(
+        handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
+        drawable_width: i32, drawable_height: i32, entity_mvp: *const f32,
+    ) -> i32;
+    fn pavo_gles2_draw_entity_outline(handle: *mut c_void, mvp: *const f32) -> i32;
     fn pavo_gles2_draw_celestial_batch(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, nether_lighting: i32,
@@ -2383,6 +2456,33 @@ impl Backend {
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
             )
         };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn prepare_entity_outline(
+        &mut self,
+        vertices: &[Gles2EntityVertex],
+        drawable_size: [u32; 2],
+        entity_mvp: &[f32; 16],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let drawable_width = i32::try_from(drawable_size[0])
+            .map_err(|_| "GLES2 entity-outline drawable width exceeds the native i32 range".to_owned())?;
+        let drawable_height = i32::try_from(drawable_size[1])
+            .map_err(|_| "GLES2 entity-outline drawable height exceeds the native i32 range".to_owned())?;
+        let vertices_ptr = if vertices.is_empty() { std::ptr::null() } else { vertices.as_ptr() };
+        let ok = unsafe {
+            pavo_gles2_prepare_entity_outline(
+                handle, vertices_ptr, vertices.len(), drawable_width, drawable_height,
+                entity_mvp.as_ptr(),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_entity_outline(&mut self, mvp: &[f32; 16]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_draw_entity_outline(handle, mvp.as_ptr()) };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
@@ -3344,6 +3444,8 @@ pub(crate) struct Runtime {
     cached_assets: Option<CachedAssets>,
     /// Reused CPU staging allocation for normal and additive entity batches.
     entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
+    /// Four-vertex Frame v1 field-40 outline quads; the native EBO expands them.
+    glowing_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Seeded vanilla lightning expanded into a camera-relative additive triangle batch.
     lightning_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Frame v1 weather quads, CPU-animated before the EGL back buffer is cleared.
@@ -3391,7 +3493,7 @@ impl Runtime {
             hud_animation_states: Vec::new(),
             sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker::default(),
             sprite_animation_updates: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, entity_scratch: Vec::new(), glowing_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),
@@ -4578,8 +4680,11 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.hand)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)
+            || !super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)
         {
-            Some("partial entity/celestial quads, mixed per-quad material metadata, or reserved entity layer bits")
+            Some("partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits")
+        } else if frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES {
+            Some("glowing entity outline exceeds the bounded GLES2 four-vertex quad budget")
         } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10)) {
             // End portal overlays 9/10 consume the animated sprite stack in Frame field 61.
             Some("world End portal material overlays (Frame field 61)")
@@ -4594,8 +4699,6 @@ impl Runtime {
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
             Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
-        } else if !frame.glowing.is_empty() {
-            Some("glowing entity outline/composite pass")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -4701,6 +4804,11 @@ impl Runtime {
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
+        // Decode field 40 directly into the four-vertex native outline layout.
+        // This avoids a temporary Vec<Vertex> plus six-vertex triangle expansion.
+        super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
+            native_frame_fields.field(40)?, &mut self.glowing_scratch,
+        )?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
@@ -4888,6 +4996,9 @@ impl Runtime {
             self.update_sprite_animations(frame_ticks)?;
         }
         self.renderer.ensure_hud_initialized(&frame_hud)?;
+        // Compile/allocate the bounded outline targets and upload the four-vertex
+        // field-40 batch before begin_frame clears the presentable back buffer.
+        self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;
         // Build/upload the exact upstream cloud mesh before begin_frame. The
         // cached Mesh only rebuilds when its camera/range/texture key changes.
         let cloud_draw = if let Some(clouds) = frame_clouds.as_ref() {
@@ -5135,6 +5246,11 @@ impl Runtime {
                 frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
                 false, frame_nether_lighting,
             )?;
+        }
+        // Horizon's glowing-entity silhouette/Sobel/blur/composite follows the
+        // first-person hand and precedes the depth-cleared debug crosshair pass.
+        if !self.glowing_scratch.is_empty() {
+            self.renderer.draw_entity_outline(&native_mvp)?;
         }
         // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
         // debug crosshair after the hand/screen effects and before the HUD.
