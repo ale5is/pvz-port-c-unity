@@ -155,6 +155,53 @@ def main() -> None:
         game = (target / files[0]).read_text(encoding="utf-8")
         control = (target / files[1]).read_text(encoding="utf-8")
         backend = (target / files[2]).read_text(encoding="utf-8")
+        require("pub(crate) struct GameRendererDiagnostics" in game,
+                "The Game renderer diagnostics snapshot is missing")
+        require("fn diagnostics(&self) -> GameRendererDiagnostics;" in game,
+                "GameRendererBackend must expose a backend-neutral diagnostics snapshot")
+        wgpu_start = game.index("impl GameRendererBackend for Renderer {")
+        wgpu_end = game.index("\n}\n", wgpu_start)
+        wgpu = game[wgpu_start:wgpu_end]
+        native_start = backend.index("impl GameRendererBackend for Gles2GameBackend {")
+        native_end = backend.index("\n}\n", native_start)
+        native = backend[native_start:native_end]
+        require("fn diagnostics(&self) -> GameRendererDiagnostics" in wgpu,
+                "WGPU must publish its detailed diagnostics through the backend contract")
+        for marker in (
+            "self.device.generate_allocator_report()",
+            "self.info.vendor",
+            "self.config.present_mode",
+            "self.lod_quads()",
+            "self.lod_levels()",
+        ):
+            require(marker in wgpu, "WGPU diagnostics lost an existing status field: " + marker)
+        require("fn diagnostics(&self) -> GameRendererDiagnostics" in native,
+                "GLES2 must provide a truthful diagnostics snapshot")
+        require("RenderBackend::backend_info(self)" in native and "RenderBackend::metrics(self)" in native,
+                "GLES2 diagnostics must use backend-neutral identity and metrics")
+        status_start = control.index("fn control_status(&self) -> Value {")
+        status_end = control.index("\n    fn ", status_start + 1)
+        status = control[status_start:status_end]
+        require("GameRendererBackend::diagnostics(r)" in status,
+                "Control status must query diagnostics through GameRendererBackend")
+        require("GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)" in game,
+                "Terrain mesh uploads must use the backend-neutral section upload contract")
+        require("GameRendererBackend::section_lod_revision(renderer)" in game,
+                "LOD coverage invalidation must use the backend-neutral section revision")
+        require("renderer.upload_section(key, mesh, eye_in_section)" not in game,
+                "Game must not call the concrete WGPU section upload method")
+        require("renderer.section_lod_revision()" not in game,
+                "Game must not call the concrete WGPU section revision method")
+        require('"resident_quads": renderer_diagnostics.as_ref().map_or(Some(0), |d| d.lod_quads)' in status,
+                "Unavailable native LOD quad counts must remain null rather than being reported as zero")
+        require('"levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone())' in status,
+                "Unavailable native LOD levels must remain null rather than being reported as empty")
+        for stale in (
+            "r.device.", "r.info.", "r.config.", "r.drawn_sections", "r.section_draws",
+            "r.section_draw_calls", "r.terrain_pass_draws", "r.uploaded_bytes",
+            "r.lod_quads()", "r.lod_levels()",
+        ):
+            require(stale not in status, "Control status still reads concrete WGPU state: " + stale)
         methods = (
             "set_flat_draws", "flat_draws", "set_indirect_draws", "indirect_draws",
             "set_late_sky", "set_settled_terrain", "set_static_cutout",
@@ -206,7 +253,7 @@ def main() -> None:
                     "Control socket does not dispatch through backend capability: " + method)
         require("r.multi_draw" not in control, "Control socket still reads WGPU multi_draw directly")
 
-    print("Android 5 Game renderer debug-control patcher and idempotence: PASS")
+    print("Android 5 Game renderer debug-control/diagnostics patcher and idempotence: PASS")
 
 
 if __name__ == "__main__":

@@ -2105,7 +2105,7 @@ if game_struct_start < 0 or game_struct_end < 0:
 else:
     game_struct = game[game_struct_start:game_struct_end]
     if "renderer: Option<Renderer>" in game_struct:
-        blockers.append("Game deliberately retains its concrete WGPU owner while WGPU-only diagnostics, shader-pack and split-window consumers remain unmigrated")
+        blockers.append("Game deliberately retains its concrete WGPU owner while WGPU-only shader-pack and split-window consumers remain unmigrated")
     elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
         blockers.append("Game renderer owner is neither the staged concrete WGPU owner nor the future object-safe backend")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:

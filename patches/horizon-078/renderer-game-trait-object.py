@@ -26,6 +26,42 @@ backend_source = backend_path.read_text(encoding="utf-8")
 backend_template = backend_template_path.read_text(encoding="utf-8")
 control_source = control_path.read_text(encoding="utf-8")
 
+diagnostics_struct = """/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
+#[derive(Default)]
+pub(crate) struct GameRendererDiagnostics {
+    gpu: Option<String>,
+    vendor: Option<u32>,
+    driver: Option<String>,
+    device_type: Option<String>,
+    backend: Option<String>,
+    world_render_size: Option<[u32; 2]>,
+    size: Option<[u32; 2]>,
+    present_mode: Option<String>,
+    drawn_sections: Option<usize>,
+    section_draws: Option<usize>,
+    section_draw_calls: Option<usize>,
+    terrain_pass_draws: Option<[u32; 3]>,
+    culled_sections: Option<([usize; 2], f32)>,
+    uploaded_bytes: Option<u64>,
+    resident_sections: Option<usize>,
+    arena_bytes: Option<u64>,
+    section_vertex_bytes: Option<u64>,
+    gpu_allocated_bytes: Option<u64>,
+    gpu_reserved_bytes: Option<u64>,
+    lod_quads: Option<u64>,
+    lod_levels: Option<Vec<[u64; 2]>>,
+    suspended: Option<bool>,
+}
+"""
+diagnostics_struct_marker = "pub(crate) struct GameRendererDiagnostics {"
+if diagnostics_struct_marker not in source:
+    trait_anchor = "/// Renderer operations owned by the live Game event loop.\n"
+    if source.count(trait_anchor) != 1:
+        raise SystemExit("Could not locate GameRendererBackend diagnostics insertion point")
+    source = source.replace(trait_anchor, diagnostics_struct + "\n" + trait_anchor, 1)
+elif source.count(diagnostics_struct_marker) != 1 or "lod_levels: Option<Vec<[u64; 2]>>" not in source:
+    raise SystemExit("GameRendererDiagnostics is duplicated or incomplete")
+
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
 loading_start = source.find("struct Loading {", game_start)
@@ -98,6 +134,18 @@ trait_end = source.find("\n}\n", trait_start)
 if trait_start < 0 or trait_end < 0:
     raise SystemExit("Could not isolate GameRendererBackend trait")
 trait = source[trait_start:trait_end]
+diagnostics_signature = "    fn diagnostics(&self) -> GameRendererDiagnostics;\n"
+if diagnostics_signature not in trait:
+    anchor = "    fn screen_size(&self) -> [u32; 2];\n"
+    if trait.count(anchor) != 1:
+        raise SystemExit("Could not locate backend screen-size capability for diagnostics")
+    trait = trait.replace(anchor, anchor + diagnostics_signature, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    trait = source[trait_start:trait_end]
+elif trait.count(diagnostics_signature) != 1:
+    raise SystemExit("GameRendererBackend diagnostics capability is duplicated")
 trait_method = """    /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
     fn recreate(
@@ -244,6 +292,54 @@ if not any(wgpu_has_debug_controls):
 elif not all(wgpu_has_debug_controls):
     raise SystemExit("WGPU GameRendererBackend has a partial debug-control forwarding set")
 
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_diagnostics = """    fn diagnostics(&self) -> GameRendererDiagnostics {
+        let [arena_bytes, section_vertex_bytes] = self.section_vertex_bytes();
+        let memory = self.device.generate_allocator_report();
+        GameRendererDiagnostics {
+            gpu: Some(self.info.name.clone()),
+            vendor: Some(self.info.vendor),
+            driver: Some(format!("{} {}", self.info.driver, self.info.driver_info).trim().to_owned()),
+            device_type: Some(match self.info.device_type {
+                wgpu::DeviceType::IntegratedGpu => "integrated",
+                wgpu::DeviceType::DiscreteGpu => "discrete",
+                wgpu::DeviceType::VirtualGpu => "virtual",
+                wgpu::DeviceType::Cpu => "cpu",
+                wgpu::DeviceType::Other => "other",
+            }.to_owned()),
+            backend: Some(format!("{:?}", self.info.backend)),
+            world_render_size: Some(self.world_render_size()),
+            size: Some(Renderer::screen_size(self)),
+            present_mode: Some(format!("{:?}", self.config.present_mode)),
+            drawn_sections: Some(self.drawn_sections),
+            section_draws: Some(self.section_draws),
+            section_draw_calls: Some(self.section_draw_calls),
+            terrain_pass_draws: self.terrain_pass_draws,
+            culled_sections: self.culled_sections(),
+            uploaded_bytes: Some(self.uploaded_bytes),
+            resident_sections: Some(self.resident_sections()),
+            arena_bytes: Some(arena_bytes),
+            section_vertex_bytes: Some(section_vertex_bytes),
+            gpu_allocated_bytes: memory.as_ref().map(|m| m.total_allocated_bytes),
+            gpu_reserved_bytes: memory.as_ref().map(|m| m.total_reserved_bytes),
+            lod_quads: Some(self.lod_quads()),
+            lod_levels: Some(self.lod_levels()),
+            suspended: Some(self.suspended),
+        }
+    }
+
+"""
+if "fn diagnostics(&self) -> GameRendererDiagnostics" not in wgpu_impl:
+    anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU recreation adapter for diagnostics insertion")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_diagnostics + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif wgpu_impl.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
+    raise SystemExit("WGPU GameRendererBackend diagnostics method is duplicated")
+
 native_recreate = """    fn recreate(
         &self,
         window: Arc<Window>,
@@ -328,6 +424,27 @@ for label, path, current in (
         if impl_text.count(anchor) != 1:
             raise SystemExit("Could not locate GLES2 screen-size adapter in " + label)
         impl_text = impl_text.replace(anchor, anchor + "\n" + native_recreate, 1)
+    native_diagnostics = """    fn diagnostics(&self) -> GameRendererDiagnostics {
+        let info = horizon_render_api::RenderBackend::backend_info(self);
+        let metrics = horizon_render_api::RenderBackend::metrics(self);
+        GameRendererDiagnostics {
+            gpu: Some(info.name),
+            backend: Some(info.backend_name),
+            size: Some([metrics.width, metrics.height]),
+            drawn_sections: metrics.drawn_sections,
+            suspended: Some(metrics.suspended),
+            ..GameRendererDiagnostics::default()
+        }
+    }
+
+"""
+    if "fn diagnostics(&self) -> GameRendererDiagnostics" not in impl_text:
+        anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate GLES2 recreation adapter for diagnostics insertion in " + label)
+        impl_text = impl_text.replace(anchor, native_diagnostics + anchor, 1)
+    elif impl_text.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
+        raise SystemExit(label + " diagnostics method is duplicated")
     current = current[:impl_start] + impl_text + current[impl_end:]
     if label == "GLES2 backend template":
         backend_template = current
@@ -445,6 +562,82 @@ if "r.multi_draw" in control_source or any(
 ):
     raise SystemExit("Control socket still accesses WGPU-only renderer debug state directly")
 
+# Keep the control socket's existing WGPU diagnostics while making unavailable
+# native-backend values explicit nulls instead of reading concrete WGPU fields.
+renderer_start = control_source.find("        let renderer = self.renderer.as_ref().map(|r| {")
+renderer_end = control_source.find("\n        // The keyboard as the OS reports it", renderer_start)
+renderer_diagnostics = """        let renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));
+        let renderer = renderer_diagnostics.as_ref().map(|d| {
+            json!({
+                "gpu": d.gpu.as_deref(),
+                "vendor": d.vendor.map(vendor_name),
+                "driver": d.driver.as_deref(),
+                "device_type": d.device_type.as_deref(),
+                "backend": d.backend.as_deref(),
+                "world_render_size": d.world_render_size,
+                "size": d.size,
+                "present_mode": d.present_mode.as_deref(),
+                "drawn_sections": d.drawn_sections,
+                "section_draws": d.section_draws,
+                "section_draw_calls": d.section_draw_calls,
+                "terrain_pass_draws": d.terrain_pass_draws,
+                "culled_sections": d.culled_sections,
+                "uploaded_bytes": d.uploaded_bytes,
+                "resident_sections": d.resident_sections,
+                "arena_bytes": d.arena_bytes,
+                "section_vertex_bytes": d.section_vertex_bytes,
+                "gpu_allocated_bytes": d.gpu_allocated_bytes,
+                "gpu_reserved_bytes": d.gpu_reserved_bytes,
+            })
+        });"""
+if "let renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));" not in control_source:
+    if renderer_start < 0 or renderer_end < 0:
+        raise SystemExit("Could not isolate concrete control-status renderer diagnostics")
+    control_source = control_source[:renderer_start] + renderer_diagnostics + control_source[renderer_end:]
+old_lod_diagnostics = '''            "resident_quads": self.renderer.as_ref().map_or(0, |r| r.lod_quads()),
+            "levels": self.renderer.as_ref().map_or_else(Vec::new, |r| r.lod_levels()),'''
+new_lod_diagnostics = '''            "resident_quads": renderer_diagnostics.as_ref().map_or(Some(0), |d| d.lod_quads),
+            "levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone()),'''
+if old_lod_diagnostics in control_source:
+    control_source = control_source.replace(old_lod_diagnostics, new_lod_diagnostics, 1)
+elif new_lod_diagnostics not in control_source:
+    raise SystemExit("Control status LOD diagnostics are neither concrete nor backend-neutral")
+status_start = control_source.find("    fn control_status(&self) -> Value {")
+status_end = control_source.find("\n    fn ", status_start + 1)
+if status_start < 0 or status_end < 0:
+    raise SystemExit("Could not isolate backend-neutral control status")
+status = control_source[status_start:status_end]
+if "GameRendererBackend::diagnostics(r)" not in status or any(
+    marker in status for marker in (
+        "r.device.", "r.info.", "r.config.", "r.drawn_sections", "r.section_draws",
+        "r.section_draw_calls", "r.terrain_pass_draws", "r.uploaded_bytes",
+        "r.lod_quads()", "r.lod_levels()",
+    )
+):
+    raise SystemExit("Control status still reads concrete WGPU renderer diagnostics")
+
+# The terrain stream already has backend-neutral upload/revision capabilities.
+# Route the two Game callsites through that contract instead of inherent WGPU
+# methods so the native backend owns the same section lifecycle.
+for old, new, label in (
+    (
+        "renderer.upload_section(key, mesh, eye_in_section)",
+        "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)",
+        "section mesh upload",
+    ),
+    (
+        "renderer.section_lod_revision()",
+        "GameRendererBackend::section_lod_revision(renderer)",
+        "section LOD revision",
+    ),
+):
+    if old in source:
+        if source.count(old) != 1:
+            raise SystemExit("Game " + label + " callsite is ambiguous")
+        source = source.replace(old, new, 1)
+    elif source.count(new) != 1:
+        raise SystemExit("Game " + label + " is not dispatched through GameRendererBackend")
+
 # Preserve the existing WGPU context-reuse behavior when Game has a previous
 # renderer; otherwise select GLES2 only for the Android OpenGL API preference.
 renderer_for_start = source.find("    /// The renderer for the window, with the current block sprites, GUI")
@@ -497,4 +690,4 @@ for path, contents in (
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer; renderer debug controls dispatch through fallible backend capabilities and GLES2 rejects unsupported controls; Loading-to-Game remains fail-closed.")
+print("Game retains its concrete WGPU renderer; debug controls and status diagnostics dispatch through backend capabilities, unavailable GLES2 metrics stay explicit, and Loading-to-Game remains fail-closed.")

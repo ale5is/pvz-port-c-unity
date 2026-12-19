@@ -37,6 +37,9 @@ wgpu_impl = game[wgpu_impl_start:wgpu_impl_end] if wgpu_impl_start >= 0 and wgpu
 backend_trait_start = game.find("trait GameRendererBackend:")
 backend_trait_end = game.find("\n}\n", backend_trait_start)
 backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_start >= 0 and backend_trait_end > backend_trait_start else ""
+control_status_start = control.find("fn control_status(&self) -> Value {")
+control_status_end = control.find("\n    fn ", control_status_start + 1)
+control_status = control[control_status_start:control_status_end] if control_status_start >= 0 and control_status_end > control_status_start else ""
 
 required = {
     "Game retains concrete WGPU ownership until legacy consumers are migrated": "renderer: Option<Renderer>" in game_owner and "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner,
@@ -171,6 +174,27 @@ required = {
             "set_section_sides", "section_sides",
         )
     ),
+    "GameRendererBackend exposes a backend-neutral diagnostics snapshot": "fn diagnostics(&self) -> GameRendererDiagnostics;" in backend_trait and "pub(crate) struct GameRendererDiagnostics" in game,
+    "WGPU diagnostics preserve the existing allocator, adapter, draw and LOD measurements": all(
+        marker in wgpu_impl
+        for marker in (
+            "self.device.generate_allocator_report()", "self.info.vendor", "self.info.driver_info",
+            "self.config.present_mode", "self.drawn_sections", "self.section_draw_calls",
+            "self.terrain_pass_draws", "self.culled_sections()", "self.uploaded_bytes",
+            "self.section_vertex_bytes()", "self.lod_quads()", "self.lod_levels()",
+        )
+    ),
+    "GLES2 diagnostics use backend-neutral identity and leave unavailable WGPU metrics absent": "fn diagnostics(&self) -> GameRendererDiagnostics" in gles2_backend and "RenderBackend::backend_info(self)" in gles2_backend and "RenderBackend::metrics(self)" in gles2_backend and "..GameRendererDiagnostics::default()" in gles2_backend,
+    "Control status reads renderer diagnostics only through GameRendererBackend": "GameRendererBackend::diagnostics(r)" in control_status and all(
+        marker not in control_status
+        for marker in (
+            "r.device.", "r.info.", "r.config.", "r.drawn_sections", "r.section_draws",
+            "r.section_draw_calls", "r.terrain_pass_draws", "r.uploaded_bytes",
+            "r.lod_quads()", "r.lod_levels()",
+        )
+    ),
+    "Game section uploads and LOD revision checks use backend-neutral stream methods": "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)" in game and "GameRendererBackend::section_lod_revision(renderer)" in game and "renderer.upload_section(key, mesh, eye_in_section)" not in game and "renderer.section_lod_revision()" not in game,
+    "Control status reports unsupported native LOD diagnostics as null": '"resident_quads": renderer_diagnostics.as_ref().map_or(Some(0), |d| d.lod_quads)' in control_status and '"levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone())' in control_status,
 }
 for label, passed in required.items():
     print(("PASS: " if passed else "FAIL: ") + label)
@@ -180,7 +204,7 @@ for method in (
     "configure_hud", "screen_size", "display_changed", "wants_water_plane",
     "set_pass_timing", "native_shadow", "invalidate_menu_blur",
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
-    "set_hdr_calibration", "render_game_frame", "clear_sections",
+    "set_hdr_calibration", "render_game_frame", "clear_sections", "diagnostics",
     "visible_block_entities", "block_entity_revision", "visit_block_entities", "matches_sprite_layout", "set_world_assets",
 ):
     if f"fn {method}(" not in wgpu_impl:

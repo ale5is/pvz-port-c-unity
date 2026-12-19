@@ -94,6 +94,8 @@ REQUIRED_EVIDENCE = [
     "upstream_git_tree",
     VENDOR_MANIFEST["upstream_git_tree"],
     "ordinary tracked working snapshot with port overlays, not a gitlink",
+    "GameRendererDiagnostics",
+    "native LOD absence is not reported as zero",
     "closure is not declared",
     "shader migration ledger",
     "shader source inventory",

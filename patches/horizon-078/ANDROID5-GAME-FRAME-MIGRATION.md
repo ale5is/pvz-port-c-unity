@@ -12,6 +12,18 @@ the GLES2 adapter implements its frame/terrain/LOD/metrics contract, but the
 Runtime still rejects required Frame passes that have no GLES2 implementation.
 Keep this guard until those passes and the world-asset transfer are complete.
 
+## Backend-neutral Game diagnostics (2026-12-19)
+
+`GameRendererBackend` now exposes a `GameRendererDiagnostics` snapshot used by
+`game/control.rs::control_status`. The WGPU adapter preserves its existing
+adapter/vendor/driver/device, allocator, draw, section-memory and LOD values.
+The GLES2 adapter reports its backend identity, framebuffer size and suspension
+state through `RenderBackend`, while WGPU-only values remain unavailable rather
+than being fabricated. Native LOD quad/level fields serialize as null when the
+backend cannot report them; the no-renderer case retains its prior zero/empty
+defaults. The Game owner intentionally remains concrete WGPU until shader-pack,
+compositor, split-window and other renderer-internal consumers are migrated.
+
 The partial Runtime now has a supported daytime Overworld sky slice: the
 vanilla sky background/sunrise pass runs before the shared Frame field-52
 sun/moon celestial draw. Sky-blocked frames still suppress sky/celestial draws;
