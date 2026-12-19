@@ -228,6 +228,29 @@ with tempfile.TemporaryDirectory(prefix="android5-game-screen-size-") as temp:
 
     run([sys.executable, str(patcher), str(root)])
     run([sys.executable, str(checker), str(root)])
+    # The ordered CI chain checks a clean-upstream intermediate before the
+    # later metrics migration may replace this call with RendererDiagnostics.
+    # Recreate that exact state from the vendored final snapshot and verify
+    # the patcher emits one backend screen_size read in control.rs.
+    intermediate = root / "without-control-diagnostics"
+    intermediate_game = intermediate / "crates/horizon-client/src/game"
+    intermediate_game.mkdir(parents=True)
+    shutil.copy2(upstream / "crates/horizon-client/src/game.rs", intermediate / "crates/horizon-client/src/game.rs")
+    for name in modules:
+        shutil.copy2(upstream / game_rel / f"{name}.rs", intermediate_game / f"{name}.rs")
+    control_path = intermediate_game / "control.rs"
+    control_text = control_path.read_text(encoding="utf-8")
+    diagnostics_line = "        let renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));\n"
+    if control_text.count(diagnostics_line) != 1 or control_text.count('"size": d.size,') != 1:
+        raise SystemExit("Fixture setup expected one final control diagnostics binding and d.size field")
+    control_text = control_text.replace(diagnostics_line, "", 1)
+    control_text = control_text.replace('"size": d.size,', '"size": [r.config.width, r.config.height],', 1)
+    control_path.write_text(control_text, encoding="utf-8")
+    run([sys.executable, str(patcher), str(intermediate)])
+    run([sys.executable, str(checker), str(intermediate)])
+    intermediate_control = control_path.read_text(encoding="utf-8")
+    if intermediate_control.count("super::GameRendererBackend::screen_size(r)") != 1:
+        raise SystemExit("FAIL: clean metrics intermediate must migrate control status to one backend screen_size call")
     game_text = game_rs.read_text(encoding="utf-8")
     event_start = game_text.index("pub(super) fn handle_window_event(")
     event_next = re.search(r"\n    (?:pub(?:\([^)]*\))? )?fn \w+", game_text[event_start + len("pub(super) fn handle_window_event("):])

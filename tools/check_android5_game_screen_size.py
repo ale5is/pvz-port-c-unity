@@ -70,7 +70,7 @@ reject(game, "winit::dpi::PhysicalSize::new(r.config.width, r.config.height)", "
 reject(game, "HudBatch::new([renderer.config.width, renderer.config.height])", "loading overlays")
 
 expected = {
-    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4, "control": 0,
+    "agent": 2, "android_input": 1, "block_editor": 2, "chat": 4,
     "command_blocks": 1, "debug_options": 2, "loom": 1, "mount_menu": 1,
     "native_hooks": 2, "native_panel": 1, "options": 5, "pad_menu": 1,
     "recipe_book": 1, "remote": 1, "saving": 1, "screens": 3,
@@ -99,9 +99,16 @@ for name, count in expected.items():
     reject(text, ".config.height", f"game/{name}.rs")
 
 control = source("control")
-require(control, "renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));",
-        "control status backend diagnostics")
-require(control, '"size": d.size,', "control status backend framebuffer size")
+if "renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));" in control:
+    require(control, '"size": d.size,', "control status backend diagnostics framebuffer size")
+    require(control, "super::GameRendererBackend::screen_size(", "control backend framebuffer calls", 0)
+else:
+    # The clean upstream patcher chain has not moved this status payload to
+    # RendererDiagnostics yet. Its intermediate contract is one backend size
+    # call, which a later metrics migration may replace with d.size.
+    require(control, "super::GameRendererBackend::screen_size(", "control backend framebuffer calls", 1)
+    reject(control, ".config.width", "control backend framebuffer dimensions")
+    reject(control, ".config.height", "control backend framebuffer dimensions")
 
 # These are the exact pre-migration fallbacks: backend absence must keep the
 # original default, early return, or window-size fallback at each callsite.
