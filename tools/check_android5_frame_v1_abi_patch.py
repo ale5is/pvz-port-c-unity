@@ -224,7 +224,7 @@ for marker in (
 render_start = native_patcher.find("pub(crate) fn render_terrain_and_hud(")
 if render_start < 0:
     raise SystemExit("GLES2 Runtime frame entry point is missing")
-render_end = native_patcher.find("pub(crate) fn update_lightmap_from_frame(", render_start)
+render_end = native_patcher.find("pub(crate) fn update_lightmap(", render_start)
 render_body = native_patcher[render_start:render_end]
 encode_at = render_body.find("horizon_client_render::gles2_frame_v1::encode_frame(")
 validate_at = render_body.find("self.renderer.validate_frame_v1(packet.descriptor(), generation)?;")
