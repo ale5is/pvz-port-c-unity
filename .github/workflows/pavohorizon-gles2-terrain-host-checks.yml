@@ -65,7 +65,7 @@ jobs:
           CARGO_BUILD_JOBS: 2
         run: |
           python3 "$GITHUB_WORKSPACE/patches/horizon-078/gles2-terrain-adapter.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
-          cargo test -p horizon-client-render gles2_terrain::tests
+          cargo test -p horizon-client-render --lib gles2_terrain::tests
 
       - name: Test native opaque/cutout partition and range remapping
         run: |

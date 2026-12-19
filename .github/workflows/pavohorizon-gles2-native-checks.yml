@@ -51,7 +51,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-contract.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
           python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-v1-abi.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
           python3 "$GITHUB_WORKSPACE/patches/horizon-078/gles2-lightning-module.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
-          cargo test -p horizon-client-render gles2_lightning::tests
+          cargo test -p horizon-client-render --lib gles2_lightning::tests
 
       - name: Check the vanilla Frame v1 lightning GLES2 pass
         run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root upstream/horizon-078

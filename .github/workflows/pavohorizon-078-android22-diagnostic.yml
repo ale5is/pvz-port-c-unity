@@ -432,7 +432,7 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
-        run: cargo test -p horizon-client-render gles2_lightning::tests
+        run: cargo test -p horizon-client-render --lib gles2_lightning::tests
 
       - name: Verify and host-test the Frame v1 field58 world-border pass
         working-directory: ${{ runner.temp }}/horizon-078
