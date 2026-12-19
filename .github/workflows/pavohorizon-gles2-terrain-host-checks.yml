@@ -5,6 +5,7 @@ on:
     branches:
       - port/android-5-low-end
     paths:
+      - ".github/workflows/pavohorizon-gles2-terrain-host-checks.yml"
       - "patches/horizon-078/gles2-terrain-adapter.py"
       - "patches/horizon-078/gles2-native-build.py"
       - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
