@@ -130,6 +130,8 @@ def make_fixture(root):
             None
         };
         let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
+        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
+        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;
         let resolved_frame_fog = native_frame_fog(frame_fog_data, frame_underwater, frame_environment_fog, frame_water_fog, frame_sky.fog_color, frame_distance);
@@ -190,6 +192,12 @@ def check_fixture():
                        "&sky_sunrise_fan, sky_fog_end, cloud_fog_end, true",
                        "if draw_dark_disc"):
             require(marker in runtime, "runtime missing validated sky input " + marker)
+        for marker in (
+            "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;",
+            "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;",
+        ):
+            require(runtime.count(marker) == 1,
+                    "sky patcher must preserve exactly one existing base decoder: " + marker)
         for marker in ("pavo_gles2_initialize_sky_background", "pavo_gles2_draw_sky_background"):
             require(marker in native and marker in bridge, "FFI bridge missing " + marker)
         require("handle->line_renderer.release();" in bridge and "handle->weather_renderer.release();" in bridge

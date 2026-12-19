@@ -2820,6 +2820,14 @@ else:
     missing_sky_runtime = [marker for marker in sky_runtime_contract if marker not in egl]
     if missing_sky_runtime:
         blockers.append("Vanilla GLES2 sky Frame/runtime integration is incomplete: " + ", ".join(missing_sky_runtime))
+    for label, marker in (
+        ("sky_blocked field 21", "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;"),
+        ("skybox field 22", "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;"),
+        ("underwater field 17", "let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;"),
+    ):
+        count = egl.count(marker)
+        if count != 1:
+            blockers.append(f"GLES2 Runtime must decode {label} exactly once; found {count}")
     sky_init_at = egl.find("self.renderer.ensure_sky_initialized()?")
     sky_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     sky_draw_at = egl.find("self.renderer.draw_sky_background(")

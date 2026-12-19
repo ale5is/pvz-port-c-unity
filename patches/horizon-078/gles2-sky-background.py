@@ -118,11 +118,28 @@ rt = once(rt, 'impl Runtime {\n', helper + 'impl Runtime {\n', "sunrise fan help
 # The background and sunrise pass supports daytime Overworld frames. The
 # generated Runtime skips sky/celestial passes when sky_blocked and submits the
 # dark-disc pass after the stars pass, matching the upstream order.
-if "let frame_underwater =" not in rt:
+if rt.count("let frame_underwater =") == 0:
     rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
               '        let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n', "underwater visibility flag")
-rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
-          '        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;\n        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;\n        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n        let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;\n', "sky flags")
+elif rt.count("let frame_underwater =") != 1:
+    raise SystemExit("underwater visibility flag: expected one decoder, found duplicates")
+
+sky_visibility = (
+    "        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;\n",
+    "        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;\n",
+)
+visibility_counts = tuple(rt.count(line) for line in sky_visibility)
+if visibility_counts == (0, 0):
+    end_sky = '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n'
+    rt = once(rt, end_sky, "".join(sky_visibility) + end_sky, "sky visibility flags")
+elif visibility_counts != (1, 1):
+    raise SystemExit(f"sky visibility flags: expected one decoder each, found {visibility_counts}")
+dark_disc = "        let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;\n"
+if rt.count(dark_disc) == 0:
+    rt = once(rt, '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n',
+              dark_disc + '        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;\n', "dark-disc flag")
+elif rt.count(dark_disc) != 1:
+    raise SystemExit("dark-disc flag: expected one decoder, found duplicates")
 rt = once(rt, "let frame_clear = if frame_end_sky && !frame_sky_blocked",
           "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked",
           "underwater End clear")

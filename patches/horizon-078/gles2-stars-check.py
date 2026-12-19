@@ -146,6 +146,8 @@ impl Runtime {
     }
     fn render() {
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
+        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
+        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         self.renderer.prepare_weather(&self.weather_scratch)?;
@@ -167,6 +169,12 @@ def check_fixture():
         second = subprocess.run(command, capture_output=True, text=True)
         require(second.returncode == 0, "stars patcher is not idempotent: " + second.stdout + second.stderr)
         runtime = (fixture / "crates/horizon-client/src/android/gles2_egl.rs").read_text(encoding="utf-8")
+        for marker in (
+            "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;",
+            "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;",
+        ):
+            require(runtime.count(marker) == 1,
+                    "stars patcher must reuse the existing sky decoder exactly once: " + marker)
         native = (fixture / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
         build = (fixture / "crates/horizon-android/build.rs").read_text(encoding="utf-8")
         sky = runtime.index("self.begin_frame(generation, frame_clear)?")
