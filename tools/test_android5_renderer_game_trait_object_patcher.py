@@ -70,6 +70,8 @@ def main() -> None:
             "",
             1,
         )
+        require("shader_packs_supported" not in game,
+                "fixture setup must remove the WGPU capability method before first insertion")
         game_path.write_text(game, encoding="utf-8")
 
         backend = backend_path.read_text(encoding="utf-8")
@@ -82,6 +84,8 @@ def main() -> None:
             "",
             1,
         )
+        require("shader_packs_supported" not in backend,
+                "fixture setup must remove the GLES2 capability method before first insertion")
         backend_path.write_text(backend, encoding="utf-8")
 
         shader_path = target / files[3]
