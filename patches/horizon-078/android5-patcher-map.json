@@ -34,6 +34,10 @@
     {
       "file": "tools/test_android5_game_clear_shader_packs_patcher.py",
       "purpose": "TDD red/green, both callsites, WGPU cleanup parity, GLES2 no-op, idempotence and duplicate-callsite fixture."
+    },
+    {
+      "file": "tools/test_android5_game_active_shader_pack_patcher.py",
+      "purpose": "TDD red/green, both callsites, WGPU state parity, GLES2 false, idempotence and duplicate-query fixture."
     }
   ],
   "diagnostic_workflow_order": [
@@ -87,6 +91,7 @@
     "renderer-game-detailed-gpu-timing.py",
     "renderer-game-shader-pack-dimension.py",
     "renderer-game-clear-shader-packs.py",
+    "renderer-game-active-shader-pack.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -675,6 +680,14 @@
         "renderer-game-shader-pack-dimension.py"
       ],
       "reason": "Routes both Game shader-pack cleanup callsites through GameRendererBackend. WGPU forwards Renderer::drop_shader_packs; GLES2 keeps an explicit no-op behind the existing shader_packs_supported guard."
+    },
+    {
+      "file": "renderer-game-active-shader-pack.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-clear-shader-packs.py"
+      ],
+      "reason": "Routes both Game active shader-pack state queries through GameRendererBackend. WGPU forwards Renderer::has_active_shader_pack; GLES2 returns false behind the existing shader_packs_supported guard."
     }
   ],
   "module_sources": [
@@ -927,6 +940,11 @@
       "file": "tools/check_android5_game_clear_shader_packs.py",
       "runs_after": "renderer-game-clear-shader-packs.py",
       "purpose": "Verifies both shader-pack cleanup calls use the backend contract and remain behind the existing support gate."
+    },
+    {
+      "file": "tools/check_android5_game_active_shader_pack.py",
+      "runs_after": "renderer-game-active-shader-pack.py",
+      "purpose": "Verifies both active shader-pack state queries use the backend contract and remain behind the support gate."
     }
   ]
 }

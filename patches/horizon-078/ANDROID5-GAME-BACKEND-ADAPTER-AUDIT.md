@@ -175,6 +175,13 @@ Both callsites remain inside their existing `shader_packs_supported` guards.
 This removes another concrete method call without enabling or silently
 accepting shader packs on GLES2.
 
+The two post-install state checks now use
+`GameRendererBackend::has_active_shader_pack`. WGPU forwards the existing
+`Renderer::has_active_shader_pack` result; GLES2 reports `false`. Both checks
+remain behind the existing `shader_packs_supported` guard, so this does not
+make shader-pack compilation or installation available to GLES2. The patcher
+fixture covers both callsites and verifies the backend-specific result.
+
 The Game event-loop's detailed GPU timestamp toggle is now dispatched through
 `GameRendererBackend::set_detailed_gpu_timing`. The WGPU adapter still calls
 `Renderer::set_detailed_gpu_timing` unchanged; GLES2's implementation remains
