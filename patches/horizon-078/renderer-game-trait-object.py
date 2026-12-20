@@ -662,6 +662,28 @@ shader_inputs_end = shader_packs_source.find("\n    }", shader_inputs_start)
 if shader_inputs_start < 0 or shader_inputs_end < 0:
     raise SystemExit("Could not isolate shader_pack_inputs for backend capability gating")
 shader_inputs = shader_packs_source[shader_inputs_start:shader_inputs_end]
+borrowed_pick = """        let picked = active_pack(
+            dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
+            &self.settings.mods,
+        );"""
+owned_pick = """        let picked = active_pack(
+            dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
+            &self.settings.mods,
+        ).to_owned();"""
+if borrowed_pick in shader_inputs:
+    if shader_inputs.count(borrowed_pick) != 1:
+        raise SystemExit("Shader-pack selection borrow anchor is duplicated")
+    shader_inputs = shader_inputs.replace(borrowed_pick, owned_pick, 1)
+elif shader_inputs.count(owned_pick) != 1:
+    raise SystemExit("Could not preserve an owned shader-pack selection across Game cache invalidation")
+borrowed_native_pick = "super::native_shaders::NativeShaders::picking(picked)"
+owned_native_pick = "super::native_shaders::NativeShaders::picking(&picked)"
+if borrowed_native_pick in shader_inputs:
+    if shader_inputs.count(borrowed_native_pick) != 1:
+        raise SystemExit("Native shader selection call is duplicated")
+    shader_inputs = shader_inputs.replace(borrowed_native_pick, owned_native_pick, 1)
+elif shader_inputs.count(owned_native_pick) != 1:
+    raise SystemExit("Native shader selection must borrow the owned pack name")
 if "if !picked.is_empty()" not in shader_inputs:
     picked_start = shader_inputs.find("        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();")
     picked_end = shader_inputs.find("        if self.native_shaders.picked != picked {", picked_start)
@@ -679,6 +701,8 @@ if "if !picked.is_empty()" not in shader_inputs:
     )
 if "if !picked.is_empty()" not in shader_inputs or shader_inputs.index("if !picked.is_empty()") > shader_inputs.index("let pack_lighting"):
     raise SystemExit("Unsupported shader-pack preflight must precede all frame lighting/pick mutations")
+if owned_pick not in shader_inputs or owned_native_pick not in shader_inputs:
+    raise SystemExit("Shader-pack selection must own its name before mutating Game section state")
 unsupported_start = shader_inputs.index("if !picked.is_empty()")
 unsupported_end = shader_inputs.index("return PackInputs::default();", unsupported_start)
 unsupported_guard = shader_inputs[unsupported_start:unsupported_end]

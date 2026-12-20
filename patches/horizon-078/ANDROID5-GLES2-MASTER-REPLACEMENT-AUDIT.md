@@ -6884,6 +6884,14 @@ parse-checks the actual generated Game and GLES2 backend modules before Cargo.
 The full pinned-source patcher chain through native LOD cutout now parses both
 modules successfully. CI compile/test acceptance is still pending.
 
+The same patcher now makes `shader_pack_inputs` own the selected pack name
+(`active_pack(...).to_owned()`) before calling `all_sections_changed()`, and
+passes `&picked` to `NativeShaders::picking`. This resolves the E0502 borrow
+reported by run 1822 when the old borrowed name was used after mutating Game
+section state. The patcher regression checks both ownership anchors and
+parse-checks `shader_packs.rs`; the next CI run must confirm the Cargo borrow
+checker result.
+
 The Frame v1 generator output is not committed into `upstream/horizon-078/`:
 that directory is the immutable vendored snapshot pinned by
 `android5-upstream-vendor.json`. The allocation-free layout regression parses

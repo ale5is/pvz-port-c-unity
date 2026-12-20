@@ -56,7 +56,8 @@
 - [x] Reproduce the Game consumer compile failure on a fresh pinned Horizon checkout; fix `renderer-game-trait-object.py` to recompute trait byte offsets after shader-pack method insertion.
 - [x] Extend the trait-object patcher regression to assert intact `queue_lods`/`upload_lods` method boundaries and parse the generated Game Rust with `rustfmt` after both patcher passes.
 - [x] Parse-check the actual Game and GLES2 backend files after the patcher in the diagnostic workflow; replay the pinned-source patcher chain through native LOD cutout locally and confirm both modules parse.
-- [ ] Verify the trait-object fix in CI and confirm the Game WGPU consumer boundary tests advance past compilation.
+- [x] Fix the next Cargo error exposed by the corrected trait: own the selected shader-pack name before `all_sections_changed()` and pass `&picked` to `NativeShaders::picking`; extend the patcher regression and parse-check `shader_packs.rs`.
+- [ ] Verify the Game trait and shader-pack borrow fixes in CI and confirm the Game WGPU consumer boundary tests advance past compilation.
 - [x] Reconcile the source map against the immutable pinned tree: correct the 325/32/195 module counts, move Frame/BorderDraw/EntitySpan/LightningBolt/LightningInput/PackInputs ownership to `frame.rs`, update backend-dispatch/screenshot callers, and classify existing patcher targets separately from genuinely generated files.
 - [x] Run `tools/check_android5_audit_closure.py --upstream-root upstream/horizon-078` and `tools/check_android5_vendor_source_integrity.py`; source-map integrity passes while the migration audit correctly remains open.
 - [x] Correct the Frame v1 compile-fixture stubs to mirror `crate::border_render::BorderTransforms` and the `crate::gfx::lightning::Bolt` re-export; local static/parser checks pass, pending CI Cargo verification.

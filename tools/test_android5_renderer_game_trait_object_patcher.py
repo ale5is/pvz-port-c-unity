@@ -371,6 +371,11 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
+        subprocess.run(
+            [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / "crates/horizon-client/src/game/shader_packs.rs")],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
 
         def hashes() -> dict[str, str]:
             return {
@@ -384,6 +389,11 @@ def main() -> None:
         require(first_hashes == hashes(), "Game renderer trait patcher changed generated files on its second pass")
         subprocess.run(
             [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / "crates/horizon-client/src/game.rs")],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / "crates/horizon-client/src/game/shader_packs.rs")],
             check=True,
             stdout=subprocess.DEVNULL,
         )
@@ -433,6 +443,11 @@ def main() -> None:
             require(marker in wgpu, "WGPU diagnostics lost an existing status field: " + marker)
         require("fn diagnostics(&self) -> GameRendererDiagnostics" in native,
                 "GLES2 must provide a truthful diagnostics snapshot")
+        require(
+            "let picked = active_pack(\n            dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),\n            &self.settings.mods,\n        ).to_owned();" in shader_packs
+            and "super::native_shaders::NativeShaders::picking(&picked)" in shader_packs,
+            "shader_pack_inputs must own the selected pack name before mutating Game section state",
+        )
         require("fn shader_packs_supported(&self) -> bool" in native and "\n        false\n" in native,
                 "GLES2 must explicitly refuse WGPU shader-pack pipelines")
         require("RenderBackend::backend_info(self)" in native and "RenderBackend::metrics(self)" in native,
