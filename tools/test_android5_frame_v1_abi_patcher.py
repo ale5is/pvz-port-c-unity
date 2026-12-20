@@ -122,6 +122,11 @@ pub mod post_chain {
             pub menu_blur_radius: f32, pub globals: Globals,
     }
 }
+pub mod border_render {
+    pub struct BorderTransforms {
+        pub color: [f32; 4], pub model_offset: [f32; 3], pub texture_offset: f32,
+    }
+}
 pub mod gfx {
     use crate::{clouds, environment, fog, glam, hud, mesher, post_chain, screen_effects, weather};
         pub mod lightning {
@@ -145,12 +150,9 @@ pub mod gfx {
         }
     }
     use self::pack_uniforms::PackInputs;
-    pub struct BorderTransforms {
-        pub color: [f32; 4], pub model_offset: [f32; 3], pub texture_offset: f32,
-    }
     pub struct BorderDraw {
         pub vertices: [[f32; 5]; 16], pub rebuilt: bool,
-        pub transforms: BorderTransforms, pub sides: Vec<usize>,
+        pub transforms: crate::border_render::BorderTransforms, pub sides: Vec<usize>,
     }
     pub struct Frame<'a> {
         pub camera: glam::DVec3, pub yaw: f32, pub pitch: f32, pub fov_degrees: f32,

@@ -2078,7 +2078,7 @@ mod tests {{
         let (cloud_count, cloud_bytes) = encode_clouds(Some(&clouds)).unwrap();
         assert_eq!(clouds_payload_layout(Some(&clouds)).unwrap(), (cloud_count as usize, cloud_bytes.len()));
 
-        let bolts = [crate::frame::LightningBolt {{ at: [1.0, 2.0, 3.0], seed: 7 }}];
+        let bolts = [crate::gfx::lightning::Bolt {{ at: [1.0, 2.0, 3.0], seed: 7 }}];
         let lightning = crate::gfx::lightning::Input {{ bolts: &bolts, uv: [0.25, 0.75] }};
         assert_eq!(lightning_payload_len(&lightning).unwrap(), encode_lightning(&lightning).unwrap().len());
 
