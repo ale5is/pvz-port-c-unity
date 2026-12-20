@@ -6836,33 +6836,34 @@ test and C++ runner results for the new commit.
 
 ## 98. Frame v1 encoder peak-memory blocker (2026-12-17)
 
-The production `encode_frame` path remains unchanged and is **not** proven to
-fit the 16 MiB ARMv7 budget as a peak-memory bound. It still builds 71
-`OwnedFrameField` payloads, including temporary `Vec<u8>` buffers for flat
-collections and nested composite builders for fields 35, 47, 48, 58 and 71;
-`FrameArena::new` then reserves a second aligned storage allocation and copies
-all source payloads into it while those source allocations remain live. The
-wire-size preflight therefore bounds the final packet, not the transient
-encoder peak. A direct writer requires a separate sizing pass for every field
-and nested offset, an aggregate preflight including descriptor allocations,
-and a second pass that writes all 71 payloads directly into one final aligned
-allocation. No partial conversion or reduced cap is accepted as a substitute.
+The production `encode_frame` path now has an allocation-free first pass:
+`frame_layout_for_frame` fills a fixed `[FrameFieldLayout; 71]` stack array with
+each field's element count, byte length and aligned offset. It sizes all five
+nested payloads (HUD, clouds, lightning, border and post effects), validates
+their nested count/length rules, and accounts for final arena alignment plus
+the field and top-level descriptors against the 16 MiB cap before creating the
+payload `Vec`s. The encoded `FrameArena` metadata is checked against that plan,
+and composite size helpers are compared with the existing nested encoders.
 
-This direct-writer conversion remains unimplemented, but the earlier toolchain
-blocker is no longer current: the shared Windows environment now has Cargo and
-rustc 1.100.1 installed under `C:\Users\Administrator\.cargo\bin` (not on
-PATH), so host Rust tests can be run locally. The five composite layouts still
-need byte-for-byte differential coverage against the legacy encoder. Keep the
-legacy `FrameArena::new(Vec<OwnedFrameField>)` implementation as the oracle
-until the full writer, exact-16-MiB/reject-before-write tests, allocation-failure
-tests, and peak-requested-byte accounting test can land together. Do not
-describe the 16 MiB wire cap as a 16 MiB peak-memory guarantee before that work
-is complete.
+This is only the sizing/preflight half, not the direct writer. The second pass
+still builds the 71 `OwnedFrameField` payloads and nested temporary buffers;
+`FrameArena::new` still allocates a second aligned arena and copies the bytes
+while the source allocations remain live. The change therefore rejects
+over-budget frames before payload allocation but does **not** yet reduce the
+successful-frame peak-memory footprint or establish a 16 MiB peak-memory
+guarantee. The next slice must write all 71 payloads directly into the one
+preallocated aligned arena. Keep the legacy encoder as the byte-for-byte oracle
+until all five composite layouts, exact-limit/reject-before-write behavior,
+allocation failures and peak-requested-byte accounting are covered.
+
+The shared Windows environment has Cargo/rustc 1.100.1 and Visual Studio's
+linker, but no Windows SDK `kernel32.lib`; local Cargo host tests therefore
+cannot link their build scripts. Use the Linux CI Rust jobs for compile/test
+acceptance. Do not claim a Rust test result from the failed local attempt.
 
 The Rust→C++ fixture now refers to the extracted CPU contract types at their
 actual paths, `crate::frame::LightningInput` and `crate::frame::PackInputs`;
-the patcher mock re-exports those same names. This path correction does not
-change the production encoder or resolve the peak-memory blocker.
+the patcher mock re-exports those same names.
 
 ## 99. Game framebuffer-size accessor migration (2026-12-17)
 

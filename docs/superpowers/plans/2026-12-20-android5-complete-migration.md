@@ -66,7 +66,9 @@
 - [ ] For each field, record producer → encoder → ABI descriptor → native decoder → consumer → pass → ordering → bounds → failure behavior.
 - [ ] Complete canonical camera, projection, eye, view, fog and dimension inputs from the actual Game Frame; remove caller-supplied substitute values.
 - [ ] Keep nested-span validation, finite-value validation, canonical BOOL32, arena preflight and borrowed-view lifetime checks paired between Rust and C++.
-- [ ] Replace the per-frame `Vec<OwnedFrameField>` plus second aligned-arena copy with a two-pass direct Frame writer: size every field and nested payload first, include 71 descriptors and final alignment in the 16 MiB aggregate preflight, then write all 71 payloads into one aligned allocation.
+- [x] Add the first allocation-free sizing pass: a fixed 71-entry stack layout computes counts, lengths and aligned offsets for every field and all five nested composites, including descriptor and final-padding overhead, before any payload `Vec` is allocated.
+- [x] Compare the planned layout against the legacy encoded `FrameArena` metadata and compare nested composite size formulas against their existing encoders; update the aggregate-budget regression to enforce preflight-before-payload-allocation.
+- [ ] Replace the second pass's per-frame `Vec<OwnedFrameField>` payloads and copy with direct writes into the one preallocated aligned arena, using the completed first-pass offsets.
 - [ ] Keep the legacy encoder as a test oracle until byte-for-byte differential tests cover all 71 fields and the five composite layouts (HUD, clouds, lightning, border and post effects); add exact-limit, reject-before-write, allocation-failure and peak-requested-byte tests before switching production.
 - [ ] Add one failing fixture for each uncovered field family before implementation; assert actual decoded/rendered behavior, not marker strings alone.
 - [ ] Run `tools/test_android5_frame_v1_aggregate_budget.py`, generated `cargo test -p horizon-client-render --lib gles2_frame_v1::tests`, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.

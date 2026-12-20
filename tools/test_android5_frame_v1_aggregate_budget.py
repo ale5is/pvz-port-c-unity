@@ -47,6 +47,21 @@ require("fn push_frame_field(" in generated and "*total_payload_bytes = next_tot
 encode_start = generated.index("pub fn encode_frame(")
 encode_end = generated.index("FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)", encode_start)
 encode_body = generated[encode_start:encode_end]
+layout_preflight = encode_body.index("let layout = frame_layout_for_frame(frame)?;")
+payload_vec_allocation = encode_body.index("let mut fields = Vec::new();")
+require(layout_preflight < payload_vec_allocation,
+        "the allocation-free 71-field layout and aggregate preflight must run before any payload Vec allocation")
+require("let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];" in generated
+        and "fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>)" in generated,
+        "the first pass must use fixed-size stack metadata for all 71 fields")
+require("fn hud_payload_len(" in generated and "fn clouds_payload_layout(" in generated
+        and "fn lightning_payload_len(" in generated and "fn border_payload_layout(" in generated
+        and "fn post_payload_len(" in generated,
+        "the first pass must calculate exact nested lengths for all five composite fields")
+require("let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes)" in generated,
+        "the first pass must include aligned arena storage and both descriptor allocations")
+require("verify_frame_arena_layout(&arena, &layout)?;" in generated,
+        "the first pass layout must be checked against the encoded packet metadata")
 require("let mut accumulated_payload_bytes = 0usize;" in encode_body,
         "encode_frame must track the accepted payload aggregate")
 require(encode_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,") == 65,
@@ -115,4 +130,4 @@ for field_descriptor_size in (28, 32):
     require(aligned_pair + descriptors > MAX_FRAME_BYTES,
             f"ARM pointer-size descriptor accounting ({field_descriptor_size}) must exceed 16 MiB")
 
-print("PASS: Frame v1 preflights aligned payload storage plus all descriptors against 16 MiB before reserve/copy.")
+print("PASS: Frame v1 preflights all 71 fields and five nested layouts on the stack before payload Vec allocation, then checks aligned storage plus descriptors against 16 MiB before reserve/copy.")
