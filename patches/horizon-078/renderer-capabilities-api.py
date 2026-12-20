@@ -429,30 +429,27 @@ m = m.replace(
     ".saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
 )
 
-loading_sample_anchor = """        if let Some(renderer) = &mut self.renderer {
-            match renderer.render(&frame) {"""
-loading_sample_new = """        if let Some(renderer) = &mut self.renderer {
-            match renderer.render(&frame) {"""
-if loading_sample_anchor in m:
-    # The GPU sample drain belongs after the render call and before frame stats.
-    pass
-m = m.replace(
-    "        if let Some(frame_ms) = frame_ms {\n            let cpu = now.elapsed()\n                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
-    "        let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n        if let Some(frame_ms) = frame_ms {\n            let cpu = now.elapsed()\n                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))",
-    1,
-)
+loading_start = m.find("impl Loading {")
+loading_sample_start = m.find("fn about_to_wait(", loading_start)
+loading_sample_end = m.find("\n    fn finish(", loading_sample_start)
+if loading_start < 0 or loading_sample_start < 0 or loading_sample_end < 0:
+    raise SystemExit("Could not isolate Loading::about_to_wait GPU timing sample")
+loading_sample = m[loading_sample_start:loading_sample_end]
+gpu_sample = "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n"
+if loading_sample.count(gpu_sample) == 0:
+    frame_stats_anchor = "            if let Some(frame_ms) = frame_ms {\n"
+    if loading_sample.count(frame_stats_anchor) != 1:
+        raise SystemExit("Loading::about_to_wait must contain one frame-stats anchor for the GPU sample")
+    if loading_sample.count("if let Some(renderer) = &mut self.renderer") != 1:
+        raise SystemExit("Loading::about_to_wait must contain one WGPU renderer sample owner")
+    loading_sample = loading_sample.replace(frame_stats_anchor, gpu_sample + frame_stats_anchor, 1)
+elif loading_sample.count(gpu_sample) != 1:
+    raise SystemExit("Loading::about_to_wait GPU sample drain is duplicated")
+if loading_sample.index(gpu_sample) > loading_sample.index("if let Some(frame_ms) = frame_ms {"):
+    raise SystemExit("Loading GPU samples must be drained before frame-graph recording")
+m = m[:loading_sample_start] + loading_sample + m[loading_sample_end:]
 m = m.replace("renderegpu_times.last().copied()", "gpu_times.last().copied()")
 m = m.replace("                renderer.gpu_times.clear();\n", "")
-m = m.replace(
-    "            if let Some(frame_ms) = frame_ms {\n                let cpu = now.elapsed()\n",
-    "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n            if let Some(frame_ms) = frame_ms {\n                let cpu = now.elapsed()\n",
-    1,
-)
-m = m.replace(
-    "            if let Some(frame_ms) = frame_ms {\n                let cpu = now\n",
-    "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n            if let Some(frame_ms) = frame_ms {\n                let cpu = now\n",
-    1,
-)
 
 required_game_calls=(
     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",

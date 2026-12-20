@@ -118,6 +118,25 @@ RenderBackend::metrics(r).last_encode_ns
             size: Some([64, 64]),
             scaled: false,
         });
+
+struct Loading {
+    renderer: Option<Renderer>,
+}
+
+impl Loading {
+    fn about_to_wait(&mut self) {
+        let frame_ms = Some(1.0);
+        if let Some(renderer) = &mut self.renderer {
+            if let Some(frame_ms) = frame_ms {
+                let cpu = now.elapsed()
+                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns));
+                self.frame_graph.record(frame_ms, cpu, renderegpu_times.last().copied());
+            }
+        }
+    }
+
+    fn finish(&mut self) {}
+}
 '''
 
 
@@ -151,6 +170,7 @@ def make_fixture(root: Path) -> None:
 def check_fields(root: Path, label: str) -> None:
     api = (root / FILES[0]).read_text(encoding="utf-8")
     gfx = (root / FILES[1]).read_text(encoding="utf-8")
+    game = (root / FILES[2]).read_text(encoding="utf-8")
     api_start = api.find("pub struct RendererMetrics {")
     api_end = api.find("\n}", api_start)
     require(api_start >= 0 and api_end >= 0, f"{label}: RendererMetrics API struct is missing")
@@ -175,6 +195,17 @@ def check_fields(root: Path, label: str) -> None:
         metrics_impl.count("last_encode_ns: self.last_encode.as_nanos()") == 1,
         f"{label}: last_encode_ns initializer is missing or duplicated in Renderer::metrics",
     )
+    loading_start = game.find("impl Loading {")
+    loading_about_start = game.find("fn about_to_wait(", loading_start)
+    loading_finish_start = game.find("\n    fn finish(", loading_about_start)
+    require(loading_start >= 0 and loading_about_start >= 0 and loading_finish_start >= 0,
+            f"{label}: could not isolate Loading::about_to_wait")
+    loading_about = game[loading_about_start:loading_finish_start]
+    gpu_sample = "let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
+    require(loading_about.count(gpu_sample) == 1,
+            f"{label}: Loading::about_to_wait must drain GPU samples exactly once")
+    require(loading_about.index(gpu_sample) < loading_about.index("if let Some(frame_ms) = frame_ms"),
+            f"{label}: Loading must drain GPU samples before frame-graph recording")
     run([sys.executable, str(CHECKER), str(root)], f"{label} capabilities checker")
 
 

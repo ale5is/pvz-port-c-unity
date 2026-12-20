@@ -57,6 +57,17 @@ if any(marker in game for marker in (
     "renderer.screenshot = Some(",
 )):
     raise SystemExit("FAIL: Game still uses the concrete WGPU screenshot request slot")
+loading_start = game.find("impl Loading {")
+loading_about_start = game.find("fn about_to_wait(", loading_start)
+loading_finish_start = game.find("\n    fn finish(", loading_about_start)
+if loading_start < 0 or loading_about_start < 0 or loading_finish_start < 0:
+    raise SystemExit("FAIL: could not isolate Loading::about_to_wait")
+loading_about = game[loading_about_start:loading_finish_start]
+gpu_sample = "let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
+if loading_about.count(gpu_sample) != 1:
+    raise SystemExit("FAIL: Loading::about_to_wait must drain GPU samples exactly once")
+if loading_about.index(gpu_sample) > loading_about.index("if let Some(frame_ms) = frame_ms"):
+    raise SystemExit("FAIL: Loading must drain GPU samples before frame-graph recording")
 for marker in ("RenderBackend::metrics(renderer).drawn_sections",
                "RenderBackend::metrics(renderer).screenshot_pending",
                "RenderBackend::metrics(r).last_wait_ns",
