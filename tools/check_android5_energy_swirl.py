@@ -79,7 +79,7 @@ require(CPP, (
     "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
     "!has_energy_swirl);",
     "current.material_flags != 34",
-    "current.emission[0] != 0 || current.emission[1] != 0",
+    "current.emission != 0",
     "pavo::gles2_energy_swirl::valid_sprite_rect(",
 ), "GLES2 shader, precision gate, validation and additive/no-depth-write state")
 

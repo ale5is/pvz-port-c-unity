@@ -2670,7 +2670,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                 const auto& current = vertices[quad + vertex];
                 if (std::fabs(current.opaque_layer - 34.0f) > 0.001f ||
                     current.entity_tier != 0.0f || current.material_flags != 34 ||
-                    current.emission[0] != 0 || current.emission[1] != 0 ||
+                    current.emission != 0 ||
                     current.light[0] != 0 || current.light[1] != 0 ||
                     current.atlas_origin[0] != 0.0f || current.atlas_origin[1] != 0.0f ||
                     current.atlas_scale[0] != 0.0f || current.atlas_scale[1] != 0.0f ||
