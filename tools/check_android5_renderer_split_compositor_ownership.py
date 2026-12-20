@@ -99,9 +99,63 @@ def main() -> None:
     if take_back.count("*spare = Some(") != 1:
         fail("Renderer::take_back must not overwrite or assign more than one spare Surface")
 
+    gfx_path = root / "crates/horizon-client-render/src/gfx.rs"
+    gfx = gfx_path.read_text(encoding="utf-8")
+    renderer_impl = gfx.find("impl Renderer {", gfx.find("pub struct Renderer"))
+    renderer_new_start = gfx.find("    pub async fn new(\n", renderer_impl)
+    renderer_new_end = gfx.find("\n    /// Build GPU resources without borrowing the renderer still drawing the menu.", renderer_new_start)
+    if min(renderer_impl, renderer_new_start, renderer_new_end) < 0:
+        fail("Renderer::new source boundary changed")
+    renderer_new = gfx[renderer_new_start:renderer_new_end]
+    context_selection = (
+        "previous.map(|renderer| {\n"
+        "                if offscreen {\n"
+        "                    renderer.background_context()\n"
+        "                } else {\n"
+        "                    renderer.replacement_context()\n"
+        "                }\n"
+        "            })"
+    )
+    if renderer_new.count(context_selection) != 1:
+        fail("Renderer::new must select background_context for offscreen and replacement_context for onscreen")
+
+    background_start = gfx.find("    pub fn background_context(&self) -> ReplacementContext {")
+    replacement_start = gfx.find("    fn replacement_context(&self) -> ReplacementContext {", background_start)
+    replacement_end = gfx.find("\n    /// Only the event thread transfers/configures", replacement_start)
+    if min(background_start, replacement_start, replacement_end) < 0:
+        fail("background_context/replacement_context ownership methods are missing or moved")
+    background = gfx[background_start:replacement_start]
+    replacement = gfx[replacement_start:replacement_end]
+    if "surface: None," not in background or "spare_surface" in background or ".take()" in background:
+        fail("background_context must clone GPU handles without consuming a spare or live Surface")
+    spare_lock = replacement.find(".spare_surface")
+    lock_call = replacement.find(".lock()", spare_lock)
+    take = replacement.find(".take()", lock_call)
+    if min(spare_lock, lock_call, take) < 0 or not spare_lock < lock_call < take:
+        fail("replacement_context must transfer the spare Surface only for the onscreen replacement path")
+
+    release_start = gfx.find("    pub fn release_surface(&mut self) {")
+    release_end = gfx.find("\n    /// Android destroys the native window", release_start)
+    if release_start < 0 or release_end < 0:
+        fail("Renderer::release_surface source boundary changed")
+    release = gfx[release_start:release_end]
+    release_lock = release.find("let mut spare = self")
+    release_field = release.find(".spare_surface", release_lock)
+    release_lock_call = release.find(".lock()", release_field)
+    empty_guard = release.find("if spare.is_none()")
+    transfer = release.find("*spare = self.surface.take();")
+    occupied_branch = release.find("} else {", empty_guard)
+    dual_guard = release.find("debug_assert!(\n                self.surface.is_none(),", occupied_branch)
+    if min(release_lock, release_field, release_lock_call, empty_guard, transfer, occupied_branch, dual_guard) < 0:
+        fail("Renderer::release_surface must lock, transfer only into an empty spare and retain both occupied states")
+    if not release_lock < release_field < release_lock_call < empty_guard < transfer < occupied_branch < dual_guard:
+        fail("Renderer::release_surface can overwrite an existing spare Surface")
+    if release.count("self.surface.take()") != 1 or "get_mut()" in release:
+        fail("Renderer::release_surface must perform one guarded, mutex-protected Surface transfer")
+
     print(
         "Splitscreen compositor ownership audit passed: capability/config validation precedes spare transfer; "
-        "take_back preserves an occupied spare and returns the incoming Compositor."
+        "take_back preserves an occupied spare; offscreen replacement keeps the Surface and onscreen replacement transfers it."
     )
 
 
