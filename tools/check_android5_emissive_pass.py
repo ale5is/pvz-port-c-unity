@@ -192,7 +192,7 @@ require(terrain_cpp, (
     "texture2D(u_terrain_atlas, emissive_uv)",
     "gles2_emissive_layers_highp_supported(\n            count, atlas_width_, atlas_height_, fragment_highp_available_)",
     "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_emissive_origin;\n#else\nvarying mediump vec2 v_emissive_origin;\n#endif",
-    "at most 74 vertex-uniform vectors",
+    "at most 92 vertex-uniform vectors",
     "glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT",
     "fragment_highp_available_ = precision_query_error == GL_NO_ERROR && fragment_highp_precision > 0;",
     "Frame v1 emissive layers require fragment highp for atlases larger than 512 px",
