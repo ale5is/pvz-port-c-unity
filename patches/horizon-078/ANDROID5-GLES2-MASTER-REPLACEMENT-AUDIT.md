@@ -2170,6 +2170,40 @@ against the pinned upstream behavior. Until that passes, any non-empty
 `glowing` list must cause a pre-clear unsupported-feature error unless its
 specific pass is implemented.
 
+### 21.4 Beacon beam overlay 6 — implemented subset (2026-12-20)
+
+Pinned `block_entity_render.rs::beam` emits both the rotating solid beam and
+the translucent glow as ordinary entity quads with `layer = 6`. The low u16 of
+`Vertex::light` stores the quantized atlas V origin and the high u16 stores the
+quantized sprite V height; the source UV's V coordinate scrolls beyond the
+sprite, so the entity shader wraps it with
+`origin + fract(v) * height`. The solid quad colour uses alpha 255 while the
+glow uses alpha 32. In the pinned `entity.wgsl`, overlay 6 is unlit and the
+sampled atlas texel is multiplied by the interpolated vertex colour, preserving
+that glow alpha for the ordinary entity blend.
+
+The GLES2 default entity batch now admits overlay 6. Before `begin_frame`, the
+native preflight validates complete uniform quads, a nonzero packed V height,
+an in-range origin-plus-height, identical packed metadata and colour across
+each quad, and zero normals. The converter keeps the two packed u16 values in
+the spare glint-UV attribute (no ninth GLES2 vertex attribute), clears the
+lightmap and normal slots, and preserves the original RGBA8 vertex colour.
+The fragment shader uses the exact WGPU fract-based V wrap before atlas
+sampling, treats the beam as unlit, and preserves `v_color.a` for overlay 6
+only; other direct-UV entity materials continue to normalize their packed
+alpha flags to one. The solid and glow remain in the upstream default entity
+group/order; HDR tiers, OIT and shader-pack entity spans are not enabled.
+
+The generated-source checker now compares the pinned WGPU wrap and colour
+multiplication, checks the GLES2 preflight/converter/filter/shader route, and
+runs a numeric UV-wrap oracle. The Rust converter fixture covers the 0.25/0.5
+packed V range, normalized spare-attribute values, zeroed light/normal slots,
+the glow alpha byte 32, and malformed mixed/empty/out-of-range metadata. The
+diagnostic workflow explicitly runs this Rust test on the host and the existing
+embedded-shader GLSL ES 1.00 checks. The local Windows host cannot execute the
+Cargo test because its MSVC linker/Windows SDK is unavailable; no Rust test or
+GLSL compile result is claimed until CI completes.
+
 ## 22. HUD, atlas, animation and resource-pack lifecycle
 
 ### 22.1 HUD contract

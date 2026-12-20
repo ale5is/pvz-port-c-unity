@@ -137,7 +137,7 @@
       "depends_on": [
         "gles2-native-build.py"
       ],
-      "reason": "Extends generated GLES2 Runtime preflight/default batching to admit vanilla hurt-red (1/8), primed-TNT flash (5), and creeper-swell (16..31) overlays. The native entity shader applies the exact OverlayTexture texel before lightmap and glint, without changing terrain materials."
+      "reason": "Extends generated GLES2 Runtime preflight/default batching to admit vanilla hurt-red (1/8), primed-TNT flash (5), creeper-swell (16..31), and beacon-beam (6) overlays. Beacon V-wrap is preserved in the spare glint-UV attribute and validated before clear; the native entity shader wraps the atlas V coordinate exactly like upstream."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -818,12 +818,12 @@
     {
       "file": "check_android5_entity_overlay.py",
       "runs_after": "gles2-entity-overlay-textures.py",
-      "purpose": "Checks exact upstream OverlayTexture hurt/white-alpha values, generated Runtime overlay admission/default batching, GLSL overlay ordering before lightmap/glint, and terrain isolation."
+      "purpose": "Checks exact upstream OverlayTexture hurt/white-alpha values, generated Runtime overlay admission/default batching, BeaconRenderer packed V-range validation and attribute transport, exact WGPU/GLES2 fract-based UV wrapping with a numeric oracle, unlit state, GLSL overlay ordering before lightmap/glint, and terrain isolation."
     },
     {
       "file": "test_android5_entity_overlay_patcher.py",
       "runs_after": "gles2-entity-overlay-textures.py",
-      "purpose": "TDD red/green, exact guard/filter replacement, byte-idempotence and conflict rejection for vanilla hurt/TNT/creeper entity overlay support."
+      "purpose": "TDD red/green, exact guard/filter replacement, byte-idempotence and conflict rejection for vanilla hurt/TNT/creeper/Beacon entity overlay support; the dedicated CI Rust converter test covers Beacon packed-range validation, UV/alpha preservation and malformed metadata rejection."
     },
     {
       "file": "test_android5_gles2_cloud_mesh.py",

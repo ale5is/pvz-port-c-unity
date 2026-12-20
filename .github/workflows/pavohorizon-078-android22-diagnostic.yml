@@ -507,6 +507,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgles2-mesa-dev glslang-tools
           cargo test -p horizon-android --lib weather_vertex_tests
+          cargo test -p horizon-android --lib beacon_overlay_wrap_is_validated_before_clear_and_preserved_in_glint_uv
           python3 "$GITHUB_WORKSPACE/tools/check_gles2_border_shaders.py" \
             "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp/gles2_border_renderer.cpp" \
             glslangValidator

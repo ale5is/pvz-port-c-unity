@@ -816,6 +816,12 @@ void main() {
             vec2 local = min(floor(fract(v_uv) * extent), extent - vec2(1.0));
             atlas_uv = (origin + local + vec2(0.5)) / u_atlas_size;
             // CRUMBLING_UV_END
+        } else if (overlay == 6.0) {
+            // BeaconRenderer packs the normalized sprite V origin/range in
+            // Vertex::light. The converter preserves it in the spare glint-UV
+            // attribute; match entity.wgsl's fract-based scrolling beam wrap.
+            atlas_uv = vec2(v_uv.x,
+                            v_glint_uv.x + fract(v_uv.y) * v_glint_uv.y);
         } else {
             atlas_uv = v_uv;
         }
@@ -879,11 +885,12 @@ void main() {
             light *= entity_directional_light(normal);
         }
     }
-    // Entity tint alpha is part of Horizon's vertex color; dropping it makes
-    // partially transparent entity materials render fully opaque.
-    // Horizon entity vertex alpha stores HDR flags, not tint opacity; its
-    // entity shader explicitly restores tint alpha to 1 before texturing.
-    float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
+    // Most direct-UV entity materials use vertex alpha for packed flags, so
+    // restore it to one. Beacon overlay 6 is the exception: BeaconRenderer
+    // encodes the translucent glow's 32/255 alpha in the vertex colour, and
+    // entity.wgsl multiplies that alpha through the sampled beam texel.
+    float tint_alpha = v_color.a;
+    if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;
     vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);
     // Horizon entity.wgsl discards entity texels below alpha 0.1; terrain keeps its 0.01 threshold.
     float alpha_cutoff = mix(0.01, 0.1, step(0.5, u_direct_uv));

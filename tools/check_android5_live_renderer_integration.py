@@ -565,7 +565,7 @@ else:
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
@@ -766,9 +766,11 @@ else:
             blockers.append(f"Frame module End sky geometry is missing: {marker}")
     if "NOT a complete Horizon Frame renderer" not in supported_frame:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
+    if "pub(crate) fn beacon_layers_supported(" not in native_build or "if !beacon_layers_supported(source)" not in native_build:
+        blockers.append("Beacon overlay 6 packed V-range must be validated in the native converter and before frame clear")
     if '"gles2_hud_runs.h"' not in native_build or "Could not uniquely add the HUD run header to the Cargo rerun list" not in native_build:
         blockers.append("Android native build must copy and rerun-track the HUD draw-run coverage header")
-    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36]" not in supported_frame:
+    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]" not in supported_frame:
         blockers.append("Default entity batch must retain armour-glint overlay 36")
     if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36]).unwrap();" not in native_build:
         blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
@@ -830,13 +832,14 @@ else:
         "end_portal_sprites_supported(",
         "frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,",
         "Frame v1 End portal requires two non-empty normalized sprites in the live shared atlas",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
         "&frame_end_portal_sprites, frame_shader_game_time",
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
         "crumbling_sprite_supported(frame_crumbling_sprite)",
         "entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
         "entity_quad_metadata_is_valid",
+        "beacon_layers_supported(frame.entities)",
         "entity_vertices_are_finite",
         "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
@@ -845,7 +848,7 @@ else:
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "!matches!(overlay, 0 | 1 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0",
+        "!matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter()",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
@@ -854,7 +857,7 @@ else:
         "entity_scratch_capacity_for_batches",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
-        "Some(\"entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials\")",
+        "Some(\"entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials\")",
         "energy_swirl_layers_supported(",
         "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
         "&frame_entities, &[], &mut self.entity_scratch, &[34]",
@@ -944,7 +947,7 @@ else:
         "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
         "entity_scratch: Vec::new()",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
-        "&[0, 7, 8, 9, 10, 36]",
+        "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
         "&[35]",
         "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
@@ -968,7 +971,7 @@ else:
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
         "offset_of!(Gles2EntityVertex, glint_uv) == 52",
-        "glint_uv: if packed_stage_sprite {",
+        "glint_uv: if packed_uv_metadata {",
         "(vertex.light & 0xffff) as f32 / 65535.0",
         "(vertex.light >> 16) as f32 / 65535.0",
         "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",

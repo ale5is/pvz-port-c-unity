@@ -33,6 +33,12 @@ def main() -> None:
         overlay_source = root / "crates/horizon-client-render/src/overlay.rs"
         overlay_source.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/overlay.rs", overlay_source)
+        beacon_source = root / "crates/horizon-client-render/src/block_entity_render.rs"
+        beacon_source.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/block_entity_render.rs", beacon_source)
+        entity_shader = root / "crates/horizon-client-render/src/entity.wgsl"
+        entity_shader.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/entity.wgsl", entity_shader)
         generated_shader = root / "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp"
         generated_shader.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp", generated_shader)
@@ -57,7 +63,7 @@ def main() -> None:
         conflict_file.write_text(patched + "\n" + patched.splitlines()[0], encoding="utf-8")
         run(sys.executable, str(PATCHER), str(conflict), success=False)
 
-    print("Entity OverlayTexture patcher TDD, exact replacements, idempotence and conflict rejection: PASS")
+    print("Entity OverlayTexture/Beacon admission patcher TDD, exact replacements, idempotence and conflict rejection: PASS")
 
 
 if __name__ == "__main__":

@@ -426,6 +426,28 @@ pub(crate) fn entity_quad_metadata_is_valid(
     })
 }
 
+/// Beacon overlay 6 stores its normalized atlas V origin/range in Vertex::light.
+/// Validate the packed per-quad payload before begin_frame can clear the last
+/// complete image; the converter repeats these checks at the upload boundary.
+pub(crate) fn beacon_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        if quad[0].layer & 0xffff != 6 { return true; }
+        let packed = quad[0].light;
+        let origin = packed & 0xffff;
+        let range = packed >> 16;
+        range != 0
+            && origin + range <= 65536
+            && quad.iter().all(|vertex| {
+                vertex.layer == quad[0].layer
+                    && vertex.light == packed
+                    && vertex.normal == [0; 4]
+                    && vertex.color == quad[0].color
+            })
+    })
+}
+
 /// Reject non-finite entity payloads before begin_frame clears the presentable
 /// back buffer. The converter repeats this check at upload, but that is too late
 /// to preserve the previous complete frame after a malformed Frame v1 record.
@@ -1261,6 +1283,9 @@ pub(crate) fn copy_entity_vertices_filtered_into(
     // Reuse the Runtime-owned allocation across the normal and specialized batches.
     // clear() retains capacity; try_reserve_exact is a no-op when it already fits.
     output.clear();
+    if !beacon_layers_supported(source) {
+        return Err("Beacon beam has invalid or mixed packed atlas V-range metadata".to_owned());
+    }
     // Match entity.wgsl: each dynamic source loses one block-light level
     // per block of distance; the result is stored in the vertex's 16x light units.
     let dynamic_lights = &dynamic_lights[..dynamic_lights.len().min(16)];
@@ -1285,9 +1310,21 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 return Err("Horizon entity vertex contains non-finite position, UV, or glint data".to_owned());
             }
             let overlay = vertex.layer & 0xffff;
+            let beacon = overlay == 6;
             let crumbling = matches!(overlay, 11 | 12);
             let energy_swirl = overlay == 34;
-            let packed_stage_sprite = crumbling || energy_swirl;
+            let packed_uv_metadata = crumbling || energy_swirl || beacon;
+            if beacon {
+                let origin = vertex.light & 0xffff;
+                let range = vertex.light >> 16;
+                if range == 0 || origin + range > 65536
+                    || vertex.normal != [0; 4]
+                    || vertex.color != quad[0].color
+                    || vertex.light != quad[0].light
+                {
+                    return Err("Beacon beam has invalid or mixed packed atlas V-range metadata".to_owned());
+                }
+            }
             if crumbling && overlay_filter.is_empty() {
                 return Err("Crumbling overlays require their dedicated ordered material pass".to_owned());
             }
@@ -1300,15 +1337,15 @@ pub(crate) fn copy_entity_vertices_filtered_into(
             if energy_swirl && (vertex.normal != [0; 4] || vertex.color != quad[0].color || vertex.light != quad[0].light) {
                 return Err("Energy-swirl overlay has mixed packed atlas-origin/size metadata or a non-zero normal".to_owned());
             }
-            let dynamic_block_light = if packed_stage_sprite { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
+            let dynamic_block_light = if packed_uv_metadata { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
                 let distance = (0..3).map(|axis| {
                     (vertex.pos[axis] - light[axis]).powi(2)
                 }).sum::<f32>().sqrt();
                 level.max(light[3] - distance)
             }).clamp(0.0, 15.0) * 16.0 };
             let packed_light = vertex.light as u16;
-            let sky = if packed_stage_sprite { 0 } else { (packed_light & 0xff) as u8 };
-            let block = if packed_stage_sprite { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
+            let sky = if packed_uv_metadata { 0 } else { (packed_light & 0xff) as u8 };
+            let block = if packed_uv_metadata { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
             vertices[index] = Gles2EntityVertex {
                 // Horizon entity vertices are already camera-relative. Adding
                 // the camera here would translate them twice and break view projection.
@@ -1317,11 +1354,11 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // Direct-UV entity draws do not consume terrain atlas bounds.
                 // Reuse those four floats to preserve Horizon's packed face normal
                 // without requiring attributes beyond GLES2's guaranteed 8 slots.
-                atlas_origin: if packed_stage_sprite { [0.0; 2] } else { [
+                atlas_origin: if packed_uv_metadata { [0.0; 2] } else { [
                     vertex.normal[0] as f32 / 127.0,
                     vertex.normal[1] as f32 / 127.0,
                 ] },
-                atlas_scale: if packed_stage_sprite { [0.0; 2] } else { [
+                atlas_scale: if packed_uv_metadata { [0.0; 2] } else { [
                     vertex.normal[2] as f32 / 127.0,
                     vertex.normal[3] as f32 / 127.0,
                 ] },
@@ -1337,11 +1374,10 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // these adjacent floats as vec2, avoiding a ninth GLES attribute.
                 opaque_layer: (vertex.layer & 0xffff) as f32,
                 entity_tier: ((vertex.layer >> 16) & 0xff) as f32,
-                // breaking::stage_light packs the per-destroy-stage atlas origin
-                // into both 16-bit halves of Vertex::light. Cracks are unlit, so
-                // move that exact normalized origin into the otherwise-unused
-                // glint UV slot instead of interpreting it as sky/block light.
-                glint_uv: if packed_stage_sprite {
+                // Beacon beams pack the sprite V origin/range; breaking stages
+                // pack the destroy-stage atlas origin. Both are unlit and reuse
+                // the otherwise-unused glint UV slot rather than lightmap bytes.
+                glint_uv: if packed_uv_metadata {
                     [
                         (vertex.light & 0xffff) as f32 / 65535.0,
                         (vertex.light >> 16) as f32 / 65535.0,
@@ -1807,6 +1843,48 @@ mod entity_vertex_tests {
         source[3].layer = source[0].layer | 0x0200_0000;
         assert!(!entity_quad_metadata_is_valid(&source));
         assert!(!entity_quad_metadata_is_valid(&source[..3]));
+    }
+
+    #[test]
+    fn beacon_overlay_wrap_is_validated_before_clear_and_preserved_in_glint_uv() {
+        let packed_wrap = 0x8000_4000u32; // v origin 0.25, v range 0.5.
+        let mut source = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 6,
+            color: 0xff20_80ff, light: packed_wrap, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        assert!(beacon_layers_supported(&source));
+        let mut output = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[6]).unwrap();
+        assert_eq!(output.len(), 6);
+        assert!((output[0].glint_uv[0] - 0.25).abs() < 0.00001);
+        assert!((output[0].glint_uv[1] - 0.5).abs() < 0.00001);
+        assert_eq!(output[0].light, [0, 0]);
+        assert_eq!(output[0].atlas_origin, [0.0; 2]);
+        assert_eq!(output[0].atlas_scale, [0.0; 2]);
+
+        // BeaconRenderer's solid beam uses alpha 255 and its glow uses 32.
+        // Unlike other direct-UV entity materials, overlay 6 must retain that
+        // alpha because the upstream entity shader multiplies it into texel.a.
+        let glow = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 6,
+            color: 0x2020_80ff, light: packed_wrap, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        copy_entity_vertices_filtered_into(&glow, &[], &mut output, &[6]).unwrap();
+        assert_eq!(output[0].color[3], 0x20);
+
+        source[3].light ^= 1;
+        assert!(!beacon_layers_supported(&source));
+        assert!(copy_entity_vertices_filtered_into(&source, &[], &mut output, &[6]).is_err());
+        source[3].light = packed_wrap;
+        source[0].normal[0] = 1;
+        assert!(!beacon_layers_supported(&source));
+        source[0].normal = [0; 4];
+        source[0].light = 0x0000_4000; // Empty V range.
+        assert!(!beacon_layers_supported(&source));
+        source[0].light = 0xffff_8000; // Origin + range exceeds the atlas.
+        assert!(!beacon_layers_supported(&source));
     }
 
     #[test]
@@ -5336,6 +5414,8 @@ impl Runtime {
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)
         {
             Some("partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits")
+        } else if !super::gles2_native::beacon_layers_supported(frame.entities) {
+            Some("beacon beam has invalid or mixed packed atlas V-range metadata")
         } else if frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES {
             Some("glowing entity outline exceeds the bounded GLES2 four-vertex quad budget")
         } else if !super::gles2_native::end_portal_layers_supported(frame.entities) {
@@ -5349,12 +5429,12 @@ impl Runtime {
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 34 && overlay != 35 && overlay != 36) || tier_or_oit != 0
+            !matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0
         }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, breaking cracks and vanilla energy swirls; HDR tiers or OIT materials")
+            Some("entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -5785,7 +5865,7 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
