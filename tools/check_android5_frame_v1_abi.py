@@ -838,7 +838,7 @@ def main() -> None:
         "const STRIDE: usize = 16;",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
         "entity_vertex_decoder_rejects_wrong_count_and_truncated_records",
-        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit",
         "pub const MAX_DYNAMIC_LIGHTS: usize = {max_dynamic_lights};",
         "fn preflight_dynamic_light_count(count: usize)",
         "fn checked_wire_count(count: usize)",

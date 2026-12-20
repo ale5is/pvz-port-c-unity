@@ -160,7 +160,7 @@ for label, candidate, markers in [
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
-        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit",
         "decode_frame_v1_f32(native_frame_fields.field(36)?, 36)",
         "decode_frame_v1_f32(native_frame_fields.field(37)?, 37)",
         "decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)",

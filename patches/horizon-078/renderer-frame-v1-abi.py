@@ -2685,16 +2685,18 @@ mod tests {{
     }}
 
     #[test]
-    fn dynamic_light_decoder_caps_to_the_native_sixteen_light_limit() {{
+    fn dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit() {{
         let mut bytes = Vec::new();
-        for index in 0..20u32 {{
+        for index in 0..17u32 {{
             for value in [index as f32, 2.0, 3.0, 15.0] {{ bytes.extend_from_slice(&value.to_le_bytes()); }}
         }}
-        let decoded = decode_dynamic_lights(&bytes, 20).unwrap();
+        assert_eq!(decode_dynamic_lights(&bytes, 17).unwrap_err(), FrameError::FieldTooLarge);
+        let maximum_payload = &bytes[..16 * 16];
+        let decoded = decode_dynamic_lights(maximum_payload, 16).unwrap();
         assert_eq!(decoded.len(), 16);
         assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
         assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
-        assert_eq!(decode_dynamic_lights(&bytes[..bytes.len() - 1], 20).unwrap_err(), FrameError::InvalidStride);
+        assert_eq!(decode_dynamic_lights(&maximum_payload[..maximum_payload.len() - 1], 16).unwrap_err(), FrameError::InvalidStride);
     }}
 
     #[test]

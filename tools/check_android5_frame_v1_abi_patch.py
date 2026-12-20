@@ -304,7 +304,7 @@ for marker in (
     "pub fn decode_bool32(",
     "pub fn decode_optional_f32x4(",
     "entity_vertex_decoder_round_trips_the_complete_wire_record",
-    "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+    "dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit",
     "frame_v1_scalar_decoders_validate_finite_values_and_canonical_bool32",
     "pub fn decode_optional_f32x2(",
     "pub fn decode_f32x3(",

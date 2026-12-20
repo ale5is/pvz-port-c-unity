@@ -728,7 +728,7 @@ else:
         "pub fn decode_dynamic_lights(",
         "const STRIDE: usize = 16;",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
-        "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit",
         "pub fn decode_f32_array<const N: usize>(",
         "pub fn decode_atlas_rects<const N: usize>(",
         "atlas_rect_decoder_accepts_missing_and_normalized_sprites_only",
