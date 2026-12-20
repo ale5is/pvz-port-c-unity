@@ -38,8 +38,28 @@ def migrate(start_marker: str, end_marker: str, label: str) -> None:
 migrate("    fn inventory_drag_move(&mut self) {", "    fn inventory_target(&self)", "inventory drag")
 migrate("    fn inventory_target(&self)", "    fn screen_button(", "inventory target")
 
+capture_start = source.find("    fn capture(&mut self, capture: bool) {")
+capture_end = source.find("    fn apply_cursor_icon(", capture_start)
+if capture_start < 0 or capture_end < 0:
+    raise SystemExit("Could not isolate Game::capture cursor viewport sizing")
+capture = source[capture_start:capture_end]
+active_size = "Self::game_backend_from(&self.renderer, &self.native_backend).map_or_else("
+if active_size in capture:
+    if "self.renderer.as_ref().map_or_else(" in capture:
+        raise SystemExit("Game cursor capture has duplicate concrete and active backend size reads")
+else:
+    old_size = "self.renderer.as_ref().map_or_else("
+    if capture.count(old_size) != 1:
+        raise SystemExit(f"Game capture cursor viewport size: expected one concrete read, found {capture.count(old_size)}")
+    capture = capture.replace(old_size, active_size, 1)
+    source = source[:capture_start] + capture + source[capture_end:]
+
 if "self.renderer.as_ref()" in source[source.find("    fn inventory_drag_move("):source.find("    fn screen_button(")]:
     raise SystemExit("Inventory/touch viewport code still reads the concrete WGPU owner")
+capture_start = source.find("    fn capture(&mut self, capture: bool) {")
+capture_end = source.find("    fn apply_cursor_icon(", capture_start)
+if "self.renderer.as_ref().map_or_else(" in source[capture_start:capture_end]:
+    raise SystemExit("Cursor capture still reads the concrete WGPU framebuffer size")
 
 original = game_path.read_text(encoding="utf-8")
 if source != original:

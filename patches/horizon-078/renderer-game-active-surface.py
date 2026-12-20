@@ -18,9 +18,12 @@ initial_impl = source.find("impl ApplicationHandler for Game<'_> {")
 initial_end = source.find("\nimpl ", initial_impl + 1)
 initial_handler = source[initial_impl:initial_end]
 active_suspend = "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            horizon_render_api::RenderBackend::suspend_surface(renderer);"
+active_idle = "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            GameRendererBackend::set_detailed_gpu_timing(renderer, "
 if (
     initial_handler.count(active_suspend) == 1
     and initial_handler.count("RenderBackend::suspend_surface(renderer);") == 1
+    and active_idle in source
+    and "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)" in source
 ):
     print("Game active surface/event dispatch is already installed; no changes needed.")
     raise SystemExit(0)
@@ -105,6 +108,26 @@ remaining = [line.strip() for line in event_handler.splitlines() if "self.render
 if remaining:
     raise SystemExit("Game window-event handler retains unclassified concrete renderer access: " + " | ".join(remaining))
 updated = updated[:event_start] + event_handler + updated[event_end:]
+
+idle_start = updated.find("    pub(super) fn idle(&mut self, event_loop: &dyn EventLoopCtl) {")
+idle_end = updated.find("    fn new(", idle_start)
+if idle_start < 0 or idle_end < 0:
+    raise SystemExit("Could not isolate Game::idle between frames")
+idle = updated[idle_start:idle_end]
+idle_old = "if let Some(renderer) = &mut self.renderer {\n            renderer.set_detailed_gpu_timing("
+idle_new = "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            GameRendererBackend::set_detailed_gpu_timing(renderer, "
+if idle.count(idle_old) != 1:
+    raise SystemExit(f"Game idle detailed GPU timing: expected one concrete callsite, found {idle.count(idle_old)}")
+idle = idle.replace(idle_old, idle_new, 1)
+idle_old_suspended = "self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)"
+idle_new_suspended = "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)"
+if idle.count(idle_old_suspended) != 1:
+    raise SystemExit(f"Game idle Android suspended check: expected one concrete callsite, found {idle.count(idle_old_suspended)}")
+idle = idle.replace(idle_old_suspended, idle_new_suspended, 1)
+remaining_idle = [line.strip() for line in idle.splitlines() if "self.renderer" in line and "Self::game_backend_mut_from" not in line and "Self::game_backend_from" not in line]
+if remaining_idle:
+    raise SystemExit("Game idle retains unclassified concrete renderer access: " + " | ".join(remaining_idle))
+updated = updated[:idle_start] + idle + updated[idle_end:]
 
 original = game_path.read_text(encoding="utf-8")
 if updated != original:

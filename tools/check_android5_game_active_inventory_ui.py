@@ -18,5 +18,12 @@ if "HudBatch::new(GameRendererBackend::screen_size(r))" not in methods:
     raise SystemExit("Inventory drag must use the active backend's physical framebuffer size")
 if "GameRendererBackend::screen_size(r)" not in methods:
     raise SystemExit("Inventory target must retain the active backend's screen-size query")
+capture_start = game.index("    fn capture(&mut self, capture: bool) {")
+capture_end = game.index("    fn apply_cursor_icon(", capture_start)
+capture = game[capture_start:capture_end]
+if "self.renderer.as_ref().map_or_else(" in capture:
+    raise SystemExit("Cursor capture still reads the concrete WGPU framebuffer size")
+if "Self::game_backend_from(&self.renderer, &self.native_backend).map_or_else(" not in capture:
+    raise SystemExit("Cursor capture must size the viewport through the active backend")
 
 print("Inventory drag and target hit-testing active backend sizing: PASS")

@@ -790,3 +790,5 @@ physical framebuffer dimensions used by `HudBatch` and the existing slot
 selection rules. This removes two concrete WGPU renderer reads from Android
 inventory/touch interactions without changing inventory semantics. Focused
 TDD covers the transition, sizing parity, idempotence and duplicate dispatch.
+The same patcher also routes mouse-capture cursor warp coordinates through the
+active backend framebuffer size, keeping pointer centering correct on GLES2.
