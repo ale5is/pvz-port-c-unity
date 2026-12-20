@@ -26,18 +26,6 @@
     {
       "file": "tools/test_android5_game_detailed_gpu_timing_patcher.py",
       "purpose": "TDD red/green, WGPU parity, GLES2 no-op and idempotence fixture for Game::idle backend dispatch."
-    },
-    {
-      "file": "tools/test_android5_game_shader_pack_dimension_patcher.py",
-      "purpose": "TDD red/green, WGPU parity, GLES2 unsupported result, idempotence and duplicate-callsite fixture."
-    },
-    {
-      "file": "tools/test_android5_game_clear_shader_packs_patcher.py",
-      "purpose": "TDD red/green, both callsites, WGPU cleanup parity, GLES2 no-op, idempotence and duplicate-callsite fixture."
-    },
-    {
-      "file": "tools/test_android5_game_active_shader_pack_patcher.py",
-      "purpose": "TDD red/green, both callsites, WGPU state parity, GLES2 false, idempotence and duplicate-query fixture."
     }
   ],
   "diagnostic_workflow_order": [
@@ -89,9 +77,6 @@
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
-    "renderer-game-shader-pack-dimension.py",
-    "renderer-game-clear-shader-packs.py",
-    "renderer-game-active-shader-pack.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -664,30 +649,6 @@
         "renderer-game-menu-blur-capability.py"
       ],
       "reason": "Routes Game::idle detailed-GPU-timing toggle through the existing GameRendererBackend capability; WGPU keeps timestamp collection and GLES2 remains an explicit no-op."
-    },
-    {
-      "file": "renderer-game-shader-pack-dimension.py",
-      "status": "active-diagnostic-workflow",
-      "depends_on": [
-        "renderer-game-detailed-gpu-timing.py"
-      ],
-      "reason": "Moves the Game shader-pack dimension query behind GameRendererBackend. WGPU forwards Renderer::shader_pack_dimension unchanged; GLES2 reports None and continues to reject custom WGPU shader packs."
-    },
-    {
-      "file": "renderer-game-clear-shader-packs.py",
-      "status": "active-diagnostic-workflow",
-      "depends_on": [
-        "renderer-game-shader-pack-dimension.py"
-      ],
-      "reason": "Routes both Game shader-pack cleanup callsites through GameRendererBackend. WGPU forwards Renderer::drop_shader_packs; GLES2 keeps an explicit no-op behind the existing shader_packs_supported guard."
-    },
-    {
-      "file": "renderer-game-active-shader-pack.py",
-      "status": "active-diagnostic-workflow",
-      "depends_on": [
-        "renderer-game-clear-shader-packs.py"
-      ],
-      "reason": "Routes both Game active shader-pack state queries through GameRendererBackend. WGPU forwards Renderer::has_active_shader_pack; GLES2 returns false behind the existing shader_packs_supported guard."
     }
   ],
   "module_sources": [
@@ -930,21 +891,6 @@
       "file": "check_android5_game_detailed_gpu_timing.py",
       "runs_after": "renderer-game-detailed-gpu-timing.py",
       "purpose": "Verifies Game::idle no longer calls the concrete WGPU setter while WGPU timing and GLES2 unsupported behavior remain explicit."
-    },
-    {
-      "file": "check_android5_game_shader_pack_dimension.py",
-      "runs_after": "renderer-game-shader-pack-dimension.py",
-      "purpose": "Verifies shader-pack dimension is queried through GameRendererBackend and the WGPU/GLES2 implementations retain their intended behavior."
-    },
-    {
-      "file": "check_android5_game_clear_shader_packs.py",
-      "runs_after": "renderer-game-clear-shader-packs.py",
-      "purpose": "Verifies both shader-pack cleanup calls use the backend contract and remain behind the existing support gate."
-    },
-    {
-      "file": "check_android5_game_active_shader_pack.py",
-      "runs_after": "renderer-game-active-shader-pack.py",
-      "purpose": "Verifies both active shader-pack state queries use the backend contract and remain behind the support gate."
     }
   ]
 }
