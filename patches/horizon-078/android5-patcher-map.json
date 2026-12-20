@@ -80,6 +80,8 @@
     "renderer-game-native-slot.py",
     "renderer-game-active-frame.py",
     "renderer-game-active-stream.py",
+    "renderer-game-active-entities.py",
+    "renderer-game-active-surface.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -674,6 +676,23 @@
       "reason": "Routes world/dimension section clears, LOD distance/clear/queue/update, headless mesh readiness, pending column eviction, section upload budget and terrain upload through the active backend. Preserves the existing WGPU upload-wait feedback and retry/memory budgets."
     },
     {
+      "file": "renderer-game-active-entities.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py",
+        "renderer-game-native-shadow.py"
+      ],
+      "reason": "Routes Game entity-shadow capability selection and vanilla/mod block-entity visibility/extraction through the active backend, preserving chunk-fade visibility, frustum/off-screen exceptions, culling, mod geometry and breaking overlays."
+    },
+    {
+      "file": "renderer-game-active-surface.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py"
+      ],
+      "reason": "Routes Android Game suspend/resume/recreate, both window resize paths, touch/cursor viewport sizing, backend diagnostics, frame metrics/GPU-time collection and detailed timing through the active backend while retaining WGPU fallback behavior."
+    },
+    {
       "file": "renderer-game-resolution-scale.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -952,6 +971,26 @@
       "file": "test_android5_game_active_stream_patcher.py",
       "runs_after": "renderer-game-active-stream.py",
       "purpose": "TDD red/green, WGPU stream/LOD parity, exact section clear count, byte-idempotence and conflicting active-backend rejection fixture."
+    },
+    {
+      "file": "check_android5_game_active_entities.py",
+      "runs_after": "renderer-game-active-entities.py",
+      "purpose": "Checks entity shadows and both vanilla/mod block-entity extraction paths use active backend capabilities without losing fade, culling or break-stage geometry."
+    },
+    {
+      "file": "test_android5_game_active_entities_patcher.py",
+      "runs_after": "renderer-game-active-entities.py",
+      "purpose": "TDD red/green, exact active-backend owner migration, vanilla/mod behavior preservation, idempotence and conflict rejection fixture."
+    },
+    {
+      "file": "check_android5_game_active_surface.py",
+      "runs_after": "renderer-game-active-surface.py",
+      "purpose": "Checks Android surface suspend/resume/recreate, display-scale and physical resize, both WindowEvent resize paths, and active touch/cursor sizing."
+    },
+    {
+      "file": "test_android5_game_active_surface_patcher.py",
+      "runs_after": "renderer-game-active-surface.py",
+      "purpose": "TDD red/green, WGPU lifecycle preservation, active surface/resize routing, byte-idempotence and conflicting dispatch rejection fixture."
     },
     {
       "file": "check_android5_game_resolution_scale.py",

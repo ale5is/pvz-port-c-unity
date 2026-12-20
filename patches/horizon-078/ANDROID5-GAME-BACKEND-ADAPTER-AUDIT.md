@@ -756,3 +756,28 @@ WGPU call behavior remain unchanged. The patcher/checker/TDD fixture pass, and
 the combined generated Game source passes rustfmt parsing. This still does not
 populate `native_backend`; block-entity/frustum/input dispatch, surface
 resize/recreation and the Loading Runtime handoff remain separate work.
+
+## 2026-12-20 active entity extraction dispatch
+
+`renderer-game-active-entities.py` moves `Game::entity_geometry`'s native
+shader-pack shadow capability and block-entity renderer visibility source to
+the active backend slot. Both vanilla and mod block-entity scans retain the
+existing chunk-fade visibility, frustum and off-screen exceptions, per-entity
+culling, mod geometry submission and breaking overlays. The WGPU implementation
+still forwards to its original renderer methods; the GLES2 backend supplies
+its retained block-entity list. The focused TDD fixture proves red/green,
+idempotence and conflict rejection. Entity vertex/pass policy outside block
+entities, input, surface recreation and native Runtime installation remain
+unmigrated, so the Loading guard stays closed.
+
+## 2026-12-20 active Game surface lifecycle
+
+`renderer-game-active-surface.py` routes Android Game suspend, resume, surface
+recreation, display-scale/physical resize and both normal/file-fixer
+`WindowEvent::Resized` paths through the active backend. Touch and cursor
+viewport sizing, backend diagnostics, frame metrics/GPU-time collection and
+detailed GPU timing also use the active slot. WGPU remains first in the dual
+owner and its existing lifecycle methods are preserved. TDD covers the
+concrete-to-active transition, idempotence and duplicate dispatch rejection.
+This is callsite routing only: it does not prove EGL context-generation
+recovery under device loss, and the native backend slot remains empty.
