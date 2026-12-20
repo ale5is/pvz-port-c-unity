@@ -2337,7 +2337,7 @@ elif ("renderer: Option<GameRenderer>," not in game_owner.group(2)
       or '#[cfg(target_os = "android")]\ntype GameRenderer = Box<dyn GameRendererBackend>;' not in game):
     blockers.append("Game renderer owner must be target-specific: concrete WGPU on desktop, boxed backend on Android")
 if "game.renderer = Some(renderer);" not in game:
-    blockers.append("The concrete WGPU fallback handoff is missing")
+    blockers.append("The target-specific Game renderer handoff is missing")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
@@ -3013,9 +3013,6 @@ else:
 
 if "renderer.resume(generation, window)" not in game_code or "renderer.suspend(generation)" not in game_code:
     blockers.append("Loading EGL surface is not detached and restored across Android lifecycle")
-if "if self.gles2.is_some()" not in game_code or "Game still lacks the complete native Frame pass graph and event-thread backend handoff" not in game_code:
-    blockers.append("Loading-to-Game handoff does not fail closed before WGPU fallback")
-
 prepare_start = game_code.find("fn prepare_renderer(&mut self)")
 prepare_end = game_code.find("fn resumed(", prepare_start)
 if prepare_start < 0 or prepare_end < 0:
@@ -3036,11 +3033,17 @@ if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
     finish_code = game_code[finish_start:finish_end]
-    handoff_guard = finish_code.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+    handoff_guard = finish_code.find("if self.gles2.is_some()")
     consume_options = finish_code.find("self.options.take()")
     renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
-    if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
-        blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off the renderer")
+    if handoff_guard >= 0:
+        blockers.append("Loading::finish still blocks native GLES2 world entry; the complete Frame graph and Runtime handoff are not ready")
+    elif "Gles2GameBackend::new(runtime, window.clone())" not in finish_code:
+        blockers.append("Loading-to-Game no longer has its guard but still does not construct the native GLES2 Game backend")
+    if consume_options < 0 or renderer_handoff < 0:
+        blockers.append("Loading::finish must consume its state and hand off exactly one target-specific renderer")
+    if handoff_guard >= 0 and (handoff_guard > consume_options or handoff_guard > renderer_handoff):
+        blockers.append("Loading::finish must keep its GLES2 guard before consuming Loading state")
     if ("GameRendererBackend::recreate(" not in game
             or "Gles2GameBackend::new(runtime, window.clone())" not in game
             or "GameRendererBackend::set_world_assets(&mut backend, &loaded.pack, loaded.renderer_cpu)?;" not in game

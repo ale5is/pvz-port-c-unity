@@ -94,7 +94,8 @@
 - [ ] Freeze the pass graph and GL state contract: clear/depth, sky/background, celestial/stars, terrain, entities/block entities, weather/clouds/lightning, water, hand/items, outlines, screen overlays, debug and HUD.
 - [ ] Finish water surface and underwater fog/depth behavior.
 - [ ] Finish entity, block-entity, hand and held-item material groups, including supported glint/translucency; keep unsupported variants fail-closed.
-- [ ] Finish selection/glow outlines and world-border/effect interactions with correct depth, blend and ordering.
+- [x] Implement the Frame v1 field58 vanilla world-border pass with bounded pre-clear VBO preparation, retained forcefield mip resources, EGL context recovery and verified ordering after weather/before see-through text.
+- [ ] Finish remaining selection/glow outline variants and their interactions with other effects using correct depth, blend and ordering.
 - [ ] Implement post-processing, menu blur and portal/screen-effect stages or reject their non-default inputs before clear.
 - [ ] Keep HDR, OIT and WGPU shader-pack custom stages unsupported until real GLES2 equivalents and their resource lifetimes exist.
 - [ ] For each pass, add deterministic CPU fixtures, GLSL ES 1.00 compile/link checks, native C++ tests and visual reference scenes where possible.
@@ -108,9 +109,9 @@
 **Primary source areas:** `renderer-game-trait-object.py`, `renderer-native-game-backend.py`, `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`, `renderer-loading-gles2.py`, `launcher-gles2-ui.py`, `launcher-gles2-runtime-handoff.py`, `crates/horizon-client/src/game.rs` and `src/game/`.
 
 - [x] Route shader-pack and native-shader operations through `GameRendererBackend`; GLES2 rejects unsupported pack operations before WGPU allocation/worker submission. The patcher regression and CI #1825 Game consumer compile pass.
-- [ ] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type.
-- [ ] Change Game renderer ownership only after the split consumer is isolated: desktop keeps `Option<Renderer>`; Android owns `Option<Box<dyn GameRendererBackend>>`. Route recreation through the backend's `recreate` method.
-- [ ] Prepare the Android Loading-to-Game native backend assignment, but keep the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
+- [x] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type. Local patcher and Rust parser checks pass; CI verification is pending.
+- [x] Select target-specific Game renderer ownership: desktop keeps concrete `Renderer`; Android owns `Box<dyn GameRendererBackend>`. Route recreation through the backend's `recreate` method. The owner patcher and idempotence fixture pass locally; Android ARMv7 compile verification is pending.
+- [x] Prepare the Android Loading-to-Game native backend assignment and install world assets/HUD through the backend, while retaining the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
 - [ ] Audit remaining Game callsites for direct WGPU field access (screen/world size, multi-draw, gamma/present mode) and route them through existing or narrowly added backend capabilities.
 - [ ] Preserve desktop WGPU adapter behavior and run its regression tests after every migration slice.
 - [ ] Connect the actual Game Frame, world assets, HUD, textures, lightmap, forcefield and sprite animation to the GLES2 Runtime.
