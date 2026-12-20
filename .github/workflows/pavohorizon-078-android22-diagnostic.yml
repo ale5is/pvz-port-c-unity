@@ -534,6 +534,9 @@ jobs:
           python3 tools/check_gles2_embedded_shaders.py \
             tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
             glslangValidator
+          python3 tools/check_gles2_entity_outline_shaders.py \
+            tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_renderer.cpp \
+            glslangValidator
           python3 tools/check_android5_screen_pass.py \
             --upstream-root "$RUNNER_TEMP/horizon-078" --require-glslang
 

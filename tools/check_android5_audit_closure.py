@@ -203,6 +203,7 @@ REQUIRED_FILES = [
     "tools/check_gles2_terrain_shaders.py",
     "tools/check_gles2_terrain_renderer.py",
     "tools/check_gles2_embedded_shaders.py",
+    "tools/check_gles2_entity_outline_shaders.py",
     "tools/test_android5_entity_outline_contract.py",
     "tools/test_android5_game_trait_object_patcher.py",
     "tools/check_android5_game_renderer_object.py",
