@@ -2389,7 +2389,7 @@ else:
         blockers.append("Game must preserve its concrete WGPU sidecar for desktop-only renderer services")
     if "native_backend: Option<Box<dyn GameRendererBackend>>," not in owner_fields:
         blockers.append("Game must own a separate event-thread native backend alongside its desktop WGPU sidecar")
-    if "fn game_backend(&self) -> Option<&dyn GameRendererBackend>" not in game or "fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + '_)>" not in game:
+    if "fn game_backend(&self) -> Option<&dyn GameRendererBackend>" not in game or "fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + 'static)>" not in game:
         blockers.append("Game dual-owner accessors are missing for active native/WGPU dispatch")
 if ('#[cfg(not(target_os = "android"))]\n    fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {' not in game
         or '#[cfg(not(target_os = "android"))]\n    fn renderer_for(' not in game
