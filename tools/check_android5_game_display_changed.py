@@ -12,7 +12,8 @@ gles2 = (root / "crates/horizon-client/src/android/gles2_game_backend.rs").read_
 
 old = "self.renderer.as_mut().is_some_and(|r| r.display_changed())"
 new = "self.renderer.as_mut().is_some_and(|renderer| GameRendererBackend::display_changed(renderer))"
-if old in game or game.count(new) != 1:
+active = "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend).is_some_and(|renderer| GameRendererBackend::display_changed(renderer))"
+if old in game or game.count(new) + game.count(active) != 1:
     raise SystemExit("Game display-change detection must use exactly one backend-neutral display_changed query")
 trait_start = game.index("pub(crate) trait GameRendererBackend:")
 trait_end = game.index("impl GameRendererBackend for Renderer {", trait_start)

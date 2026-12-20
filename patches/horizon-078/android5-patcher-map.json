@@ -973,8 +973,8 @@
     },
     {
       "file": "check_android5_game_display_changed.py",
-      "runs_after": "renderer-game-display-changed.py",
-      "purpose": "Checks the unique backend-neutral display-change callsite, unchanged WGPU forwarding, and GLES2 physical drawable-size comparison/cache update."
+      "runs_after": "renderer-game-active-surface.py",
+      "purpose": "Checks the unique backend-neutral/active-backend display-change callsite after surface routing, unchanged WGPU forwarding, and GLES2 physical drawable-size comparison/cache update."
     },
     {
       "file": "test_android5_game_display_changed_patcher.py",
