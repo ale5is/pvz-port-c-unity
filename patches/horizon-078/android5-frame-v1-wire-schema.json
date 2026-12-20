@@ -529,7 +529,8 @@
       "value_type": "SLICE_F32X4",
       "optional": false,
       "empty_count_means_none": false,
-      "value_type_id": 27
+      "value_type_id": 27,
+      "max_count": 16
     },
     {
       "id": 45,

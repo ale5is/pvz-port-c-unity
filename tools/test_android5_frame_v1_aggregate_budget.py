@@ -87,7 +87,7 @@ require(encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated
         "all 71 fields (including grouped fields) must use budgeted pushes")
 
 import re
-dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+)\)\?;", encode_fields_body))
+dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+|MAX_DYNAMIC_LIGHTS)\)\?;", encode_fields_body))
 require(len(dynamic_reservations) == 11,
         "all 11 dynamic record reservations must be visible to the incremental checker")
 for match in dynamic_reservations:

@@ -66,6 +66,9 @@ def main() -> None:
     max_screen_quads = screen_field.get("max_count") if screen_field else None
     if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
         raise SystemExit("Frame v1 field 56 must define a positive max_count")
+    dynamic_lights_field = next((field for field in fields if field.get("id") == 44), None)
+    if not dynamic_lights_field or dynamic_lights_field.get("max_count") != 16:
+        raise SystemExit("Frame v1 field 44 must define max_count=16")
     colored_lights_field = next((field for field in fields if field.get("id") == 45), None)
     if not colored_lights_field or colored_lights_field.get("max_count") != 16:
         raise SystemExit("Frame v1 field 45 must define max_count=16")
@@ -104,6 +107,14 @@ def main() -> None:
         or "pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};" not in rust_abi_patcher
     ):
         raise SystemExit("Rust Frame v1 encoder cap is not generated from field 56 max_count")
+    if (
+        'dynamic_lights_field = next((field for field in fields if field.get("id") == 44), None)' not in rust_abi_patcher
+        or 'max_dynamic_lights = dynamic_lights_field.get("max_count") if dynamic_lights_field else None' not in rust_abi_patcher
+        or "pub const MAX_DYNAMIC_LIGHTS: usize = {max_dynamic_lights};" not in rust_abi_patcher
+        or "fn preflight_dynamic_light_count(count: usize)" not in rust_abi_patcher
+        or "preflight_dynamic_light_count(frame.dynamic_lights.len())?;" not in rust_abi_patcher
+    ):
+        raise SystemExit("Rust Frame v1 field-44 encoder cap is not generated from schema max_count")
     screen_preflight = "preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;"
     screen_reserve = "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;"
     screen_encode = "encode_screen_quads(&mut bytes, frame.screen);"
@@ -828,6 +839,8 @@ def main() -> None:
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
         "entity_vertex_decoder_rejects_wrong_count_and_truncated_records",
         "dynamic_light_decoder_caps_to_the_native_sixteen_light_limit",
+        "pub const MAX_DYNAMIC_LIGHTS: usize = {max_dynamic_lights};",
+        "fn preflight_dynamic_light_count(count: usize)",
         "fn checked_wire_count(count: usize)",
         "fn checked_wire_bytes(count: usize, stride: usize)",
         "pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};",
@@ -845,7 +858,8 @@ def main() -> None:
         "let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;",
         "let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;",
         "let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;",
-        "let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?;",
+        "preflight_dynamic_light_count(frame.dynamic_lights.len())?;",
+        "let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;",
         "let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;",
         "let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;",
         "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",

@@ -29,11 +29,11 @@ impl Gles2GameBackend {
         }
     }
 
-    /// Install the block atlas and a placeholder lightmap before the first
-    /// world frame. The frame path replaces the lightmap from its live Sky,
-    /// gamma, darkness and vision inputs before clearing the framebuffer.
-    pub(crate) fn initialize_world_assets(
-        &mut self,
+    /// Prepare the Loading-owned Runtime in place before it is moved into Game.
+    /// A failure leaves the Runtime in Loading so the transition can report the
+    /// error without losing the current EGL owner.
+    pub(crate) fn initialize_runtime_world_assets(
+        runtime: &mut super::gles2_egl::Runtime,
         pack: &PackResources,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
         const INITIAL_LIGHTMAP: [u8; 16 * 16 * 4] = [0; 16 * 16 * 4];
@@ -47,8 +47,8 @@ impl Gles2GameBackend {
                 "Native GLES2 sprite layer count exceeds usize",
             )
         })?;
-        let generation = self.runtime.window_generation();
-        self.runtime
+        let generation = runtime.window_generation();
+        runtime
             .initialize(
                 generation,
                 &pack.render.pixels,
@@ -66,6 +66,16 @@ impl Gles2GameBackend {
             .map_err(horizon_render_api::RenderBackendError::new)?;
 
         Ok(())
+    }
+
+    /// Install the block atlas and a placeholder lightmap before the first
+    /// world frame. The frame path replaces the lightmap from its live Sky,
+    /// gamma, darkness and vision inputs before clearing the framebuffer.
+    pub(crate) fn initialize_world_assets(
+        &mut self,
+        pack: &PackResources,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Self::initialize_runtime_world_assets(&mut self.runtime, pack)
     }
 }
 

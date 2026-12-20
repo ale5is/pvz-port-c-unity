@@ -85,6 +85,7 @@
     "renderer-game-active-inventory-ui.py",
     "renderer-game-active-world-icon.py",
     "renderer-game-desktop-wgpu-fallback.py",
+    "renderer-loading-game-handoff.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -360,7 +361,7 @@
       "depends_on": [
         "renderer-frame-contract.py"
       ],
-      "reason": "Generates schema-derived Rust Frame v1 serialization and layout assertions; enforces the 256-quad field-56 cap in the encoder preflight and FrameArena validation before byte reservation/storage; invoked in audit and ARMv7 stages."
+      "reason": "Generates schema-derived Rust Frame v1 serialization and layout assertions; enforces field-44 dynamic-light max_count=16, field-45/46 schema caps and the 256-quad field-56 limit in encoder preflight and FrameArena validation before byte reservation/storage; invoked in audit and ARMv7 stages."
     },
     {
       "file": "renderer-frustum-api.py",
@@ -491,7 +492,7 @@
         "gles2-hud-adapter.py",
         "renderer-native-game-backend.py"
       ],
-      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and rejects world handoff until the complete Game Frame backend exists."
+      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and prevents WGPU replacement preparation while that Runtime is owned by Loading; renderer-loading-game-handoff.py performs the later validated transfer into Game."
     },
     {
       "file": "renderer-lod-api.py",
@@ -719,6 +720,17 @@
         "renderer-game-active-surface.py"
       ],
       "reason": "Keeps the concrete WGPU Game factories and automatic window fallback desktop-only. Android refuses to create a WGPU Game renderer and fails closed if Loading has not transferred the native GLES2 backend, preserving desktop WGPU and preventing accidental Android fallback."
+    },
+    {
+      "file": "renderer-loading-game-handoff.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-loading-gles2.py",
+        "renderer-gles2-game-backend.py",
+        "renderer-game-native-slot.py",
+        "renderer-game-desktop-wgpu-fallback.py"
+      ],
+      "reason": "Preinitializes world assets on Loading's existing EGL Runtime before consuming Loading state, then transfers that same Runtime exactly once into Game's native backend after start_game succeeds. Android Game keeps renderer=None; desktop retains the WGPU renderer path."
     },
     {
       "file": "renderer-game-resolution-scale.py",
@@ -1051,6 +1063,16 @@
       "purpose": "TDD red/green, desktop WGPU construction preservation, Android fail-closed behavior, byte-idempotence and conflict rejection fixture."
     },
     {
+      "file": "check_android5_loading_game_handoff.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks Loading initializes world assets on its existing Runtime before state consumption, transfers EGL ownership once after Game creation, and preserves the desktop WGPU handoff."
+    },
+    {
+      "file": "test_android5_loading_game_handoff_patcher.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "TDD red/green, single EGL ownership, Android native backend installation, desktop WGPU preservation, idempotence and conflict rejection."
+    },
+    {
       "file": "check_android5_game_resolution_scale.py",
       "runs_after": "renderer-game-resolution-scale.py",
       "purpose": "Checks the installed GameRendererBackend declaration, exact WGPU world-post forwarding, GLES2 unsupported result, backend-neutral menu dispatch and unchanged settings/blur/persistence ordering."
@@ -1068,7 +1090,7 @@
     {
       "file": "check_android5_colored_light_pass.py",
       "runs_after": "gles2-native-build.py",
-      "purpose": "Checks Frame v1 field-45 bounds and pre-clear Runtime/bridge flow, pinned WGPU terrain/entity/shadow lighting semantics, prototype/vendored GLES2 shader parity, and GLSL ES 1.00 links for solid, translucent and entity-shadow programs across highp/mediump precision and derivative/fallback variants."
+      "purpose": "Checks bounded Frame v1 field-44 dynamic block lights and field-45 colored lights from schema/ABI through pre-clear Runtime/native bridge into GLES2 terrain/entity/entity-shadow paths, pinned WGPU lighting semantics, prototype/vendored shader parity, C++17 contract tests and GLSL ES 1.00 highp/mediump derivative/fallback links."
     },
     {
       "file": "check_android5_emissive_pass.py",

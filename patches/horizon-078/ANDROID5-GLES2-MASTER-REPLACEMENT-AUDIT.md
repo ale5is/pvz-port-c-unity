@@ -95,17 +95,17 @@ Every field must be consumed by a real pass or cause a capability validation err
 
 These components still require full call-site integration and feature parity. Existing standalone checks are not proof of Game integration.
 
-## Required implementation order after this audit
+## Remaining work at the 2026-12-20 checkpoint
 
-1. Finish the neutral renderer contract and Android-only factory/owner shared by Launcher and Game; keep WGPU desktop path unchanged.
-2. Implement the full Runtime backend surface: frame, lifecycle, metrics/capabilities, resource upload/reload and screenshot policy.
-3. Connect Game Loading creation and same-thread Runtime transfer to Game; remove the fail-closed handoff only after all required frame passes are implemented.
-4. Extract and migrate real Game section streaming and LOD policy without changing ordering, budgets or mesh ownership.
-5. Initialize/reload world assets, block atlas, GUI atlas, lightmap, sprite animation, models and pack data on the EGL owner.
-6. Implement and wire the complete world frame in upstream render order: camera/sky/fog, terrain, entities/block entities, water, weather/particles/clouds, outlines, hand, screen effects and HUD.
-7. Implement explicit capability negotiation for HDR/OIT/shader packs/post effects; reject unsupported combinations before drawing.
-8. Add static checks that inspect real dispatch/call sites and prove no direct WGPU use remains on the Android GLES2 execution path.
-9. Run CPU/unit/native checks after each implementation block. Do not build a diagnostic APK. Only after the entire integration gate passes, perform the single playable ARMv7/API22 build and then real Philips device validation.
+The earlier implementation order below this audit has been superseded by the current migration state. The neutral backend contract, desktop-only WGPU factories/fallback, Game section streaming/LOD dispatch, single-window Android split adapter, event-thread GLES2 Game backend and Loading→Game EGL Runtime transfer are now installed. Loading initializes world assets on its existing Runtime before consuming state, then transfers that exact Runtime once after `start_game` succeeds. The static 59-patcher clean-upstream chain and live-renderer integration gate pass. Desktop WGPU and the shared HUD are retained.
+
+Frame coverage is still partial, not full Horizon parity. Native consumers now include bounded field-44 dynamic block lights, field-45 colored lights, field-46 emissive terrain layers, field-56 screen quads, EnergySwirl overlay 34 and Beacon overlay 6, in addition to the previously integrated terrain/entity/weather/cloud/water-mask/outline/hand/HUD paths. Unsupported `entity_spans`, `shadow_only`, HDR/OIT, post-processing, optional shader-pack water-plane reflection, title/panorama, remaining entity/hand materials, generic particles and other unimplemented Frame families still fail closed before framebuffer clear.
+
+Remaining work:
+
+1. Implement and validate the remaining Frame v1 pass families and their producer/consumer contracts, one complete pass at a time; preserve fail-closed rejection until each path is implemented.
+2. Run the mandatory host Rust, C++17 and GLSL ES 1.00 CI checks. This Windows host lacks `link.exe`, a C++ compiler and `glslangValidator`, so the Rust link-dependent and C++/GLSL compile tests have not been executed locally.
+3. Run the ARMv7/API22 native-library build and then real Philips/Mali-450 gameplay validation when authorized. No APK or device test has been performed here; do not claim a playable Android build from static checks alone.
 
 ## Non-goals / safeguards
 

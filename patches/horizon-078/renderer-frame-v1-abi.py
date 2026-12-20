@@ -16,6 +16,10 @@ def rust_source(schema: dict) -> str:
     max_screen_quads = screen_field.get("max_count") if screen_field else None
     if not isinstance(max_screen_quads, int) or max_screen_quads <= 0:
         raise SystemExit("Frame v1 field 56 must define a positive max_count in the wire schema")
+    dynamic_lights_field = next((field for field in fields if field.get("id") == 44), None)
+    max_dynamic_lights = dynamic_lights_field.get("max_count") if dynamic_lights_field else None
+    if max_dynamic_lights != 16:
+        raise SystemExit("Frame v1 field 44 must define max_count=16 to match native_dynamic_light::MAX")
     colored_lights_field = next((field for field in fields if field.get("id") == 45), None)
     max_colored_lights = colored_lights_field.get("max_count") if colored_lights_field else None
     if max_colored_lights != 16:
@@ -66,6 +70,7 @@ pub const MAX_FIELD_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_DRAWABLE_DIMENSION: u32 = 16384;
 pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};
+pub const MAX_DYNAMIC_LIGHTS: usize = {max_dynamic_lights};
 pub const MAX_EMISSIVE_LAYERS: usize = {max_emissive_layers};
 
 #[repr(C)]
@@ -1206,8 +1211,9 @@ pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f3
     let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
     if bytes.len() != expected {{ return Err(FrameError::InvalidStride); }}
     let mut output = Vec::new();
-    output.try_reserve_exact(count.min(16)).map_err(|_| FrameError::FieldTooLarge)?;
-    for record in bytes.chunks_exact(STRIDE).take(16) {{
+    if count > MAX_DYNAMIC_LIGHTS {{ return Err(FrameError::FieldTooLarge); }}
+    output.try_reserve_exact(count.min(MAX_DYNAMIC_LIGHTS)).map_err(|_| FrameError::FieldTooLarge)?;
+    for record in bytes.chunks_exact(STRIDE).take(MAX_DYNAMIC_LIGHTS) {{
         let read_f32 = |offset: usize| {{ let mut raw = [0u8; 4]; raw.copy_from_slice(&record[offset..offset + 4]); f32::from_le_bytes(raw) }};
         output.push([read_f32(0), read_f32(4), read_f32(8), read_f32(12)]);
     }}
@@ -1662,6 +1668,11 @@ fn preflight_colored_light_count(count: usize) -> Result<(), FrameError> {{
     Ok(())
 }}
 
+fn preflight_dynamic_light_count(count: usize) -> Result<(), FrameError> {{
+    if count > MAX_DYNAMIC_LIGHTS {{ return Err(FrameError::FieldTooLarge); }}
+    Ok(())
+}}
+
 // Fixed-size, allocation-free first pass. It computes every top-level field's
 // exact wire length and aligned arena offset before encode_frame allocates the
 // final arena or begins constructing individual field payloads.
@@ -2001,6 +2012,7 @@ fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, 
     fixed!(36, 1); fixed!(37, 1); fixed!(38, 1);
     fixed!(39, frame.entities.len()); fixed!(40, frame.glowing.len());
     fixed!(41, frame.entity_spans.len()); fixed!(42, frame.weather.len());
+    preflight_dynamic_light_count(frame.dynamic_lights.len())?;
     fixed!(43, 1); fixed!(44, frame.dynamic_lights.len());
     preflight_colored_light_count(frame.colored_lights.len())?;
     fixed!(45, frame.colored_lights.len());
@@ -2185,8 +2197,9 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(42, weather_count, std::mem::take(&mut bytes))?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(43, 1, frame.weather_time.values.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
     bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), 16)?;
-    let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?;
+    preflight_dynamic_light_count(frame.dynamic_lights.len())?;
+    preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;
+    let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;
     for v in frame.dynamic_lights {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(44, dynamic_light_count, std::mem::take(&mut bytes))?)?;
     bytes.clear();
@@ -2291,6 +2304,15 @@ fn encode_frame_legacy(
 #[cfg(test)]
 mod tests {{
     use super::*;
+
+    #[test]
+    fn dynamic_light_encoder_accepts_sixteen_and_rejects_seventeen() {{
+        assert!(preflight_dynamic_light_count(MAX_DYNAMIC_LIGHTS).is_ok());
+        assert_eq!(
+            preflight_dynamic_light_count(MAX_DYNAMIC_LIGHTS + 1),
+            Err(FrameError::FieldTooLarge),
+        );
+    }}
 
     #[test]
     fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen() {{
