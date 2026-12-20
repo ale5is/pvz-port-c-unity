@@ -44,7 +44,8 @@
 - [x] Align the platform dependency checker with the exact ARMv7 feature set; keep its WGPU target-isolation and narrator checks intact.
 - [x] Run Python syntax compilation for the modified scripts and replay the API-22 bootstrap against an isolated copy of the vendored source.
 - [x] Replay API-22 bootstrap → platform dependency split → platform dependency checker in an isolated fixture; all checks pass.
-- [ ] Run `python3 tools/test_android5_opensl_audio_patcher.py` on the supported Python version.
+- [x] Run `python3 tools/test_android5_opensl_audio_patcher.py` on Python 3.12; the isolated fixture reports pass and explicitly states that no Android compilation was performed.
+- [x] Run `python3 tools/check_android5_opensl_audio.py`; API-22 bootstrap → platform dependency split → OpenSL patcher, CPAL target gating, mixer callback and idempotence/overwrite fixtures pass.
 - [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
 - [ ] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; report skipped steps as skipped, not passed.
 
