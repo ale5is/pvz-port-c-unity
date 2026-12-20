@@ -34,14 +34,16 @@
 
 ## Workstream 0 — Reproducible patcher chain (current blocker)
 
-**Files:** `tools/android5_patch.py`, `tools/check_android5_opensl_audio.py`, `patches/horizon-078/android-opensl-audio.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
+**Files:** `tools/android5_patch.py`, `tools/check_android5_platform_dependencies.py`, `tools/check_android5_opensl_audio.py`, `patches/horizon-078/android-opensl-audio.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
 
 **Interfaces:** the API-22 bootstrap accepts the pinned source's original build-feature line or the exact already-configured ARMv7 `audio,android5-low-memory` line. The final Android build still enables the intended audio and low-memory features.
 
 - [x] Identify the CI failure: the OpenSL checker replayed the API-22 bootstrap against a vendored `android_build.py` whose ARMv7 feature line already included `android5-low-memory`; the old anchor did not match.
 - [x] Update the bootstrap to accept the exact target line without removing `android5-low-memory`.
 - [x] Add a regression assertion that the ARMv7 feature line retains both `audio` and `android5-low-memory`.
-- [x] Run Python syntax compilation for the two modified scripts and replay the API-22 bootstrap against an isolated copy of the vendored source.
+- [x] Align the platform dependency checker with the exact ARMv7 feature set; keep its WGPU target-isolation and narrator checks intact.
+- [x] Run Python syntax compilation for the modified scripts and replay the API-22 bootstrap against an isolated copy of the vendored source.
+- [x] Replay API-22 bootstrap → platform dependency split → platform dependency checker in an isolated fixture; all checks pass.
 - [ ] Run `python3 tools/test_android5_opensl_audio_patcher.py` on the supported Python version.
 - [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
 - [ ] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; report skipped steps as skipped, not passed.

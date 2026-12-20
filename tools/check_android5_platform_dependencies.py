@@ -49,10 +49,10 @@ if '"gles"' not in android_base:
 print("PASS: Android cdylib excludes Vulkan, Metal and Direct3D")
 print("PASS: wgpu GLES remains a transitional backend; native GLES2 is not yet the game renderer")
 
-expected_audio_features = "features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else"
-if expected_audio_features not in android_build:
-    raise SystemExit("FAIL: ARMv7/API22 build must explicitly enable the OpenSL ES audio feature while keeping other defaults disabled")
-print("PASS: ARMv7/API22 build configuration enables only the explicit audio feature on top of no-default-features")
+expected_armv7_features = "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else"
+if expected_armv7_features not in android_build:
+    raise SystemExit("FAIL: ARMv7/API22 build must explicitly enable OpenSL ES audio and android5-low-memory while keeping other defaults disabled")
+print("PASS: ARMv7/API22 build configuration enables OpenSL ES audio and the low-memory feature on top of no-default-features")
 
 narrator_policy = 'return Err("Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated".to_owned().into());'
 if '#[cfg(target_os = "android")]' not in narrator_speech or narrator_policy not in narrator_speech:

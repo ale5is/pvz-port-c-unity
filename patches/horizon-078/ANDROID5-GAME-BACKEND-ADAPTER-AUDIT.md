@@ -4,7 +4,7 @@ Status: **partial; Game's section-upload policy is extracted, but the native Run
 
 ## Explicitly not done
 
-- The complete Frame v1 camera/projection decoder and canonical shared view construction are not connected to the live Game frame. The current Runtime still receives some camera/projection inputs from its caller.
+- The partial Runtime now decodes camera/projection, eye, fog and distance values from the validated Frame v1 packet and builds the shared `gfx::View::screen` projection. The remaining gap is that the live Game render callsite and complete Frame/pass graph are not connected to that Runtime; this is not a playable Game handoff.
 - The full vanilla pass graph is not implemented: water/underwater, complete entity and hand material parity, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear. Frame field 58 now has a dedicated GLES2 border owner with PackResources forcefield handoff, context-loss restoration, pre-clear VBO preparation and ordered draw after weather/before see-through. Vanilla lightning has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
 - The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
 - The native C++ GLES2 renderer and embedded GLSL ES 1.00 compile for the ARMv7/API-22 target passed in CI at `89273a1f` (run `49599127166`); this is not the full Rust Android client/cdylib build. The first full Game consumer Rust compile exposed that replacing `Game.renderer` with a trait object was premature; the patcher now retains the concrete WGPU owner until its direct service consumers are migrated. The corrected Game consumer compile and full Rust ARMv7/API-22 client library build are still pending. No APK packaging or Android 5.1 Mali-450 device validation has been performed.
@@ -181,9 +181,11 @@ The final playable build and Android 5.1/Mali-450 acceptance remain later
 milestones after the unsupported Frame passes and world-resource handoff are
 implemented.
 
-## Frame v1 camera, projection and distance are not yet canonical in GLES2
+## Frame v1 camera, projection and distance are decoded by the partial Runtime
 
-The wire schema already carries the complete camera/projection inputs:
+The wire schema carries the complete camera/projection inputs, and the current
+`gles2-native-build.py` Runtime transaction now decodes and consumes the
+supported vanilla values from its validated Frame v1 table:
 
 | Field | ID | Wire type | Upstream Rust type |
 |---|---:|---|---|
@@ -196,11 +198,17 @@ The wire schema already carries the complete camera/projection inputs:
 | detail distance / distant terrain | 14 / 15 | F32 / BOOL32 | `f32` / `bool` |
 | depth far | 16 | F32 | `f32` |
 
-The current partial Runtime decodes field 13, but its entry point still accepts
-`camera`, `mvp` and `max_distance` from its caller. It does not decode fields
-1–4, 8–9, 14–16. This leaves a second, external camera/projection source beside
-the validated Frame v1 packet. It is a correctness blocker, not just an API
-cleanup.
+`Runtime::render_terrain_and_hud` now accepts the source `Frame` for
+preflight/serialization, but no longer accepts duplicate external `camera`,
+`mvp`, `fog_color`, `fog_range` or `max_distance` arguments. After native
+descriptor validation it decodes field 1 as `f64`, fields 2–4 as yaw/pitch/FOV,
+fields 8–9 as column-major bob/spin matrices, fields 13–16 as render/detail/
+distant-terrain/depth inputs, and fields 5–7 as a typed player-camera snapshot.
+The camera is retained as `f64` through section/LOD origin subtraction and is
+also used for camera-relative lightning and outline conversion. Fog is built
+from decoded fields 10, 13, 17 and 25–27. The current blocker is the missing
+live Game callsite and incomplete pass/asset handoff, not a second external
+camera parameter.
 
 The pinned WGPU reference is:
 
@@ -214,26 +222,28 @@ The pinned WGPU reference is:
    `camera::view_matrix(yaw, pitch)`; matrix data is column-major and the
    projection uses reversed depth.
 
-The GLES2 implementation should add checked decoders for F64X3 and MAT4,
-decode fields 1–4, 8–9 and 13–16, and move the exact screen-view construction
-into a backend-neutral helper shared with WGPU. Do not hand-maintain a second
-projection formula. The current native path already preserves this precision: `Backend::draw_sections` and the FFI use `&[f64; 3]` / `const double[3]`; `Gles2TerrainRenderer::draw_sections` computes section and LOD world origins in f64, subtracts the camera in f64, and only then casts camera-relative origins to f32 for the shader. The shader receives a zero relative-camera uniform. Preserve this design. The remaining mismatch is the source: `Runtime::render_terrain_and_hud` accepts `camera: &[f64; 3]` from its caller instead of decoding field 1 (F64X3) from the validated Frame v1 table. The Game adapter must bind it to the validated Frame field.
+The existing implementation uses checked F64X3/F32-array decoders and the
+same `gfx::View::screen` helper as WGPU; keep this shared formula rather than
+adding a second projection implementation. `Backend::draw_sections` and the
+FFI use `&[f64; 3]` / `const double[3]`; `Gles2TerrainRenderer::draw_sections`
+computes section and LOD world origins in f64, subtracts the decoded camera in
+f64, and only then casts camera-relative origins to f32 for the shader. The
+shader receives a zero relative-camera uniform. Preserve this precision path.
 
-Use decoded `frame.distance` for render-distance fog and the terrain draw
-limit, `frame.detail_distance` for detail/LOD policy, `frame.distant_terrain`
-to gate distant terrain, and `frame.depth_far` for projection. Do not use the
-separate `max_distance` parameter as a substitute for the Frame field.
+Use decoded `frame.distance` for render-distance fog, `frame.detail_distance`
+for the conservative GLES2 section/fog culling policy, `frame.distant_terrain`
+to gate distant terrain, and `frame.depth_far` for projection. Preserve the
+configured chunk distance; fog/section culling must be proven conservative and
+must not become a user-visible render-distance cap.
 
-Fog and clear also have a precise WGPU source: fog color/ranges are selected
-from `frame.fog`, underwater water fog, or `frame.sky.fog_color` plus
-`frame.environment_fog` and `frame.distance`. The clear is the shader-pack
-sky clear when an active pack supplies one, black for title or visible End sky,
-otherwise the computed fog color. Since the partial GLES2 preflight rejects
-title, active shader packs and underwater frames, its supported path can derive
-clear directly from decoded fog color (or black for End sky). The existing
-external `fog_range` argument is redundant; the current method already builds
-the four native fog endpoints from Frame fields. Remove the external clear,
-fog-color and fog-range inputs when the shared Frame helper is wired.
+Fog and clear follow the WGPU source: fog color/ranges are selected from
+`frame.fog`, underwater water fog, or `frame.sky.fog_color` plus
+`frame.environment_fog` and `frame.distance`. The partial GLES2 preflight still
+rejects title, active shader packs and underwater frames, so its accepted path
+uses decoded supported fog data (or black for End sky). The native fog helper
+and tests cover explicit fog precedence, underwater defaults and normal
+environment/render-distance fog. Keep shader-pack clear and unsupported
+underwater paths fail-closed until their complete passes exist.
 
 Gamma and fullbright remain renderer configuration rather than Frame v1
 fields; keep them in an explicit typed backend render-settings value. They
