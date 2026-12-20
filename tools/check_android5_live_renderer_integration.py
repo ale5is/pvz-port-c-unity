@@ -388,7 +388,10 @@ for marker in (
     "0.7 * f32(4u - min(in.tier, 4u)) / 4.0",
     "overlay 36 transforms model UVs with the `globals.time.w` scroll clock",
     "`Vertex::glint_uv`",
-    "distinct opaque, cutout, translucent, additive",
+    "opaque solid quads",
+    "alpha-tested cutout solid quads",
+    "translucent quads",
+    "additive geometry",
 ):
     if marker not in frame_contract:
         blockers.append("Android 5 Game frame migration contract is missing " + marker)
