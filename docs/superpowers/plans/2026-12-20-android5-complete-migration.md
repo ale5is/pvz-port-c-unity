@@ -1,0 +1,147 @@
+# Horizon 0.7.8 Android 5.1 GLES2 Complete Migration Plan
+
+> **For agentic workers:** Execute each workstream as a small, independently reviewed change. Follow `ANDROID5_CONTINUATION_RULES.md`, the pinned `upstream/horizon-078/AGENTS.md`, and the TDD/verification skills. Use the existing audit files as the source of exact callsites and ABI contracts.
+
+**Goal:** Deliver a playable Horizon 0.7.8 Android 5.1 client on ARMv7/GLES2 while retaining the desktop WGPU renderer unchanged.
+
+**Architecture:** Keep WGPU as the desktop renderer and add the independent native GLES2/EGL backend for Android. Share CPU-side frame, mesh, resource and gameplay contracts; keep backend-specific GPU resources and lifecycle ownership separate. Keep Loading → Game fail-closed until the full Frame graph and Game/asset handoff are complete.
+
+**Tech Stack:** Rust, C++17, Android NDK, API 22, ARMv7, EGL, OpenGL ES 2.0, GLSL ES 1.00, Python patchers/checkers, GitHub Actions.
+
+**Spec:** `docs/superpowers/specs/2026-12-20-android5-complete-migration-design.md`
+
+## Global Constraints
+
+- Upstream source is exactly `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+- Android target is Android 5.1 / API 22 / `armeabi-v7a` / GLES2 / GLSL ES 1.00.
+- Desktop keeps its WGPU renderer and existing behavior.
+- Preserve 1280×720 output and the user's configured chunk distance; do not lower either to improve FPS.
+- Low-effects mode is optional and explicit; normal mode does not silently remove effects.
+- Keep the HUD/hotbar unchanged.
+- No APK build or physical-device test without explicit authorization.
+- Loading → Game remains fail-closed until every required Frame pass, Game consumer, asset and lifecycle transfer is implemented.
+- Distinguish static checks, host tests, C++ compilation, Rust host compilation, ARMv7/API-22 library build, APK packaging and device testing.
+
+## Review Focus
+
+- A clean pinned source tree versus a source tree that already contains a later Android policy edit: patchers must reject unknown states and preserve intentional feature flags.
+- A Frame field with a valid ABI descriptor but no native pass: reject before clear rather than silently omit it.
+- A failed upload or context-generation change: retain the exact CPU source and retry without double-accounting or losing resources.
+- A resource-pack reload that exceeds memory or fails halfway: retain the prior live pack and release staged allocations.
+- Desktop-only diagnostics, shader packs, compositor and splitscreen paths reached from Android: reject or gate explicitly without changing WGPU desktop behavior.
+
+---
+
+## Workstream 0 — Reproducible patcher chain (current blocker)
+
+**Files:** `tools/android5_patch.py`, `tools/check_android5_opensl_audio.py`, `patches/horizon-078/android-opensl-audio.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
+
+**Interfaces:** the API-22 bootstrap accepts the pinned source's original build-feature line or the exact already-configured ARMv7 `audio,android5-low-memory` line. The final Android build still enables the intended audio and low-memory features.
+
+- [x] Identify the CI failure: the OpenSL checker replayed the API-22 bootstrap against a vendored `android_build.py` whose ARMv7 feature line already included `android5-low-memory`; the old anchor did not match.
+- [x] Update the bootstrap to accept the exact target line without removing `android5-low-memory`.
+- [x] Add a regression assertion that the ARMv7 feature line retains both `audio` and `android5-low-memory`.
+- [x] Run Python syntax compilation for the two modified scripts and replay the API-22 bootstrap against an isolated copy of the vendored source.
+- [ ] Run `python3 tools/test_android5_opensl_audio_patcher.py` on the supported Python version.
+- [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
+- [ ] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; report skipped steps as skipped, not passed.
+
+**Acceptance:** the OpenSL checker passes on the real workflow source root; the Android 5 bootstrap preserves the low-memory feature; desktop CPAL remains available off Android; OpenSL is selected only for Android; no ARMv7 build claim is made by a static-only run.
+
+## Workstream 1 — Shared CPU contracts and Frame v1 completeness
+
+**Primary audits:** `patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md`, `patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md`, `patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md`.
+
+**Primary source areas:** `horizon-render-api`, `horizon-render-types`, `horizon-client-render/src/frame.rs`, Frame v1 encoder/arena patchers, `crates/horizon-android/gles2-native`.
+
+- [ ] Reconcile the 71-field schema against the latest pinned-source producers and the current generated Rust/C++ descriptors.
+- [ ] For each field, record producer → encoder → ABI descriptor → native decoder → consumer → pass → ordering → bounds → failure behavior.
+- [ ] Complete canonical camera, projection, eye, view, fog and dimension inputs from the actual Game Frame; remove caller-supplied substitute values.
+- [ ] Keep nested-span validation, finite-value validation, canonical BOOL32, arena preflight and borrowed-view lifetime checks paired between Rust and C++.
+- [ ] Add one failing fixture for each uncovered field family before implementation; assert actual decoded/rendered behavior, not marker strings alone.
+- [ ] Run the relevant Frame schema/ABI Rust tests, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.
+
+**Acceptance:** every field is either consumed by its correct native pass or explicitly rejected before frame clear; no ABI pointer outlives its arena; WGPU uses the same CPU frame identity without importing GLES2 implementation details.
+
+## Workstream 2 — GLES2 pass graph and vanilla rendering parity
+
+**Primary audits:** master replacement audit §§20–22 and the current Game frame migration ledger.
+
+**Primary source areas:** `patches/horizon-078/gles2-native-build.py`, `gles2-screen-pass.py`, `gles2-weather-pass-check.py`, native GLES2 renderer sources, generated Frame v1 consumers and GLSL ES 1.00 shaders.
+
+- [ ] Freeze the pass graph and GL state contract: clear/depth, sky/background, celestial/stars, terrain, entities/block entities, weather/clouds/lightning, water, hand/items, outlines, screen overlays, debug and HUD.
+- [ ] Finish water surface and underwater fog/depth behavior.
+- [ ] Finish entity, block-entity, hand and held-item material groups, including supported glint/translucency; keep unsupported variants fail-closed.
+- [ ] Finish selection/glow outlines and world-border/effect interactions with correct depth, blend and ordering.
+- [ ] Implement post-processing, menu blur and portal/screen-effect stages or reject their non-default inputs before clear.
+- [ ] Keep HDR, OIT and WGPU shader-pack custom stages unsupported until real GLES2 equivalents and their resource lifetimes exist.
+- [ ] For each pass, add deterministic CPU fixtures, GLSL ES 1.00 compile/link checks, native C++ tests and visual reference scenes where possible.
+
+**Acceptance:** no Frame field silently disappears; all accepted passes have verified shader, state, resource and ordering behavior; unsupported settings fail before clear/present.
+
+## Workstream 3 — Game and Launcher integration
+
+**Primary audits:** `ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md`, `ANDROID5_RENDERER_OWNERSHIP.md`, master replacement audit §§15 and 38–39.
+
+**Primary source areas:** `renderer-game-trait-object.py`, `renderer-native-game-backend.py`, `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`, `renderer-loading-gles2.py`, `launcher-gles2-ui.py`, `launcher-gles2-runtime-handoff.py`, `crates/horizon-client/src/game.rs` and `src/game/`.
+
+- [ ] Inventory and migrate every remaining Game callsite that directly reads WGPU diagnostics, device/queue state, shader-pack builders, compositor, screenshot/framebuffer and split-window internals.
+- [ ] Keep `Game.renderer: Option<Renderer>` concrete until all those callsites compile against neutral services or are explicitly desktop-only; do not repeat the premature trait-object conversion.
+- [ ] Preserve desktop WGPU adapter behavior and run its regression tests after every migration slice.
+- [ ] Connect the actual Game Frame, world assets, HUD, textures, lightmap, forcefield and sprite animation to the GLES2 Runtime.
+- [ ] Migrate normal world, world startup/open, pending entry, resource-pack reload, menu, screenshot and HUD paths.
+- [ ] Keep unsupported desktop-only features explicit on GLES2; no fake compositor, fake device or fabricated metrics.
+
+**Acceptance:** Game host compilation passes with the concrete WGPU owner preserved until the final ownership slice; WGPU behavior is unchanged; Android uses the native backend without reaching WGPU-only operations.
+
+## Workstream 4 — Streaming, LOD, resource packs and memory
+
+**Primary audit:** `patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md` and master replacement audit §§18–19, 22.
+
+**Primary source areas:** `game-stream-upload-drain.py`, `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`, `gles2-native-lod-cutout.py`, `android5-sprite-policy.py`, terrain/atlas adapters and their tests.
+
+- [ ] Preserve queue merge, stale/unloaded filtering, nearest-first ordering, frame budget and `Streaming::free` semantics.
+- [ ] Verify generation-aware upload/delete, bounded queue admission, in-flight accounting, retry identity and retained CPU recovery data.
+- [ ] Connect complete-column layout/revision metadata and LOD queries to live Game dispatch.
+- [ ] Complete atlas, texture, mip/sprite animation, font/model and resource-pack reload lifetimes.
+- [ ] Make pack replacement transactional and prove rollback on decode, allocation, upload and context-loss failures.
+- [ ] Track peak CPU, staging, atlas, GPU texture, VBO and FBO memory; tune allocations and worker scheduling without reducing output resolution or chunk distance.
+
+**Acceptance:** no lost meshes or stale-generation uploads; every budget failure is bounded and recoverable; failed pack reload retains the previous live pack; memory peaks are measured rather than inferred from isolated caps.
+
+## Workstream 5 — EGL lifecycle and API-22 platform closure
+
+**Primary audits:** `ANDROID5_RENDERER_OWNERSHIP.md`, `ANDROID5-EGL-LIFECYCLE-CONTRACT.md`, `ANDROID5-PLATFORM-AUDIO-INPUT-AUDIT.md`.
+
+**Primary source areas:** `renderer-loading-gles2.py`, `launcher-gles2-runtime-handoff.py`, `gles2-native-build.py`, `android-api22-input.py`, `android-opensl-audio.py`, Android manifest/build scripts and NDK link configuration.
+
+- [ ] Prove one EGL Runtime owner across Launcher → Loading → Game and startup rollback.
+- [ ] Verify surface destruction/recreation, suspend/resume, context loss, generation invalidation and resource re-upload on the owning thread.
+- [ ] Complete API-22 permission, storage, WindowInsets, haptics, touch, gamepad and Back-key behavior.
+- [ ] Compile/link OpenSL ES and confirm mixer lifecycle, queue failure recovery and desktop CPAL target gating.
+- [ ] Remove Android runtime dependency on unsupported API levels and isolate desktop GPU dependencies without changing desktop target features.
+- [ ] Keep narrator and shader-pack features explicitly unavailable on Android until their compatible implementations exist.
+
+**Acceptance:** full Rust Android native library builds for ARMv7/API 22; native dependencies and ELF symbols meet API 22; no unsafe surface/context ownership; APK packaging remains a separate authorized stage.
+
+## Workstream 6 — Acceptance, optimization and device validation
+
+- [ ] Run the complete desktop WGPU regression suite and compare desktop behavior against the pre-port baseline.
+- [ ] Run host Rust tests, C++ syntax/behavior tests, GLSL ES 1.00 compiler checks, patcher chain and static contract checkers.
+- [ ] Run the ARMv7/API-22 native-library build in its explicitly requested CI mode; record exact source SHA and workflow steps.
+- [ ] Only after explicit authorization, package an APK and test installation/launch on Android 5.1.
+- [ ] Only after explicit authorization, validate the Philips QM152E: launcher, world entry, terrain, entities, water, HUD, packs, audio, input, suspend/resume, context loss and long-session stability.
+- [ ] Measure frame-time percentiles, CPU/GPU time where available, RSS/PSS, memory peaks, draw calls, uploads, thermals and sustained FPS at 1280×720 and the configured chunk distance.
+- [ ] Tune batching, culling, queue scheduling, buffer reuse, shader complexity and optional low-effects settings. Do not lower resolution or chunk distance.
+
+**Acceptance:** 60 FPS is reported only if sustained device measurements support it; every unavailable feature is listed; static CI, ARMv7 build, APK and device results remain separate.
+
+---
+
+## Integration policy
+
+- Work on one bounded slice at a time; write the failing behavior test first, observe the expected failure, implement the smallest correction, rerun the focused test and relevant suite, then commit.
+- Re-run the ordered patcher chain from a fresh copy of the exact pinned upstream source whenever a patcher or dependency changes.
+- Keep the patcher map, workflow, source map, audit and migration status synchronized with interface or ordering changes.
+- Integrate parallel work only after the shared interface and owner are stable; do not parallelize edits to the same patcher, Frame schema or pass-order file.
+- Before each commit, inspect `git status`, `git diff --check`, the full diff and the expected branch HEAD. Use a compare-and-swap ref update when pushing through GitHub APIs.

@@ -26,7 +26,7 @@ La versión 0.7.8 incluye una compilación ARMv7 experimental. Su propio script 
 1. **Android API:** Horizon 0.7.8 establece `minSdk=27` para ARMv7. Android 5.1 es API 22. Hay que auditar y reemplazar APIs Java/Android, permisos, servicios y bibliotecas nativas que no existían en API 22. En el adaptador SAF ya se identificó un caso concreto: `DocumentsProvider.findDocumentPath` y `DocumentsContract.Path` son API 26; esa implementación opcional debe retirarse o aislarse antes de cargar el provider en API 22.
 2. **Gráficos:** el manifiesto de 0.7.8 declara OpenGL ES 3.0 obligatorio. La Mali-450 de referencia solo informa GLES 2.0. El renderer, shaders, formatos, extensiones y límites de textura deben adaptarse; cambiar el manifiesto no crea soporte GLES2.
 3. **Audio:** el cliente Android usa AAudio. Debe evaluarse un backend disponible en API 22, como OpenSL ES, o una compilación de diagnóstico sin audio mientras se implementa el backend.
-4. **Memoria:** la compilación ARMv7 de 0.7.8 no garantiza que el juego quepa en 1 GB. Hay que reducir atlas, resolución, chunks, workers, cachés y buffers de audio/GPU y medir el pico real.
+4. **Memoria:** la compilación ARMv7 de 0.7.8 no garantiza que el juego quepa en 1 GB. Hay que presupuestar atlas, workers, cachés y buffers de audio/GPU y medir el pico real. La resolución de salida 1280×720 y la distancia de chunks solicitada se conservan: no se permite reducirlas para alcanzar FPS. Se admite un modo opcional de efectos reducidos.
 5. **Dependencias:** Rust, NDK, wgpu/winit y crates nativos deben compilar y enlazar para ARMv7 con un nivel mínimo API 22. Se comprobarán símbolos ELF y llamadas a APIs nuevas.
 
 ## Compilación de referencia
@@ -51,10 +51,10 @@ El workflow `.github/workflows/pavohorizon-078-armv7-baseline.yml` reproduce el 
 - Probar en Mali-450 real; no aceptar una compilación exitosa como prueba de renderizado.
 
 ### 4. Gama baja
-- Aplicar presets de baja memoria y baja resolución.
-- Limitar distancia de renderizado y workers.
-- Reducir memoria temporal de atlas, chunks, texturas y audio.
-- Medir RAM, FPS, tiempos de frame, cierres y temperatura.
+- Aplicar presupuestos de memoria y un modo opcional de efectos reducidos, sin cambiar la resolución de salida ni la distancia de renderizado.
+- Optimizar scheduling, workers, culling, batching, uploads y reutilización de buffers; no ocultar trabajo reduciendo la distancia de chunks.
+- Reducir memoria temporal de atlas, chunks, texturas y audio sin perder recursos activos ni provocar recargas incompletas.
+- Medir RAM, FPS, percentiles de tiempo de frame, cierres y temperatura.
 
 ### 5. Entrega
 - Generar APK `armeabi-v7a` con `minSdkVersion 22`.

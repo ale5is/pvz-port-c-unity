@@ -14,6 +14,17 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
         raise SystemExit(f"{label}: expected exactly one match, found {count}")
     path.write_text(source.replace(old, new), encoding="utf-8")
 
+
+def replace_once_or_already(path: Path, old: str, new: str, label: str) -> None:
+    """Accept the exact Android 5 build setting when a later policy added it first."""
+    source = path.read_text(encoding="utf-8")
+    target_count = source.count(new)
+    if target_count == 1:
+        return
+    if target_count > 1:
+        raise SystemExit(f"{label}: target setting appears more than once")
+    replace_once(path, old, new, label)
+
 provider = root / "packaging/android/java/dev/horizon/android/HorizonDocumentsProvider.java"
 old_provider = """    @Override public DocumentsContract.Path findDocumentPath(String parent, String child)
             throws FileNotFoundException {
@@ -34,10 +45,10 @@ replace_once(
     "    min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)\n",
     "Set ARMv7 native API floor to 22",
 )
-replace_once(
+replace_once_or_already(
     build,
     "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n",
-    "    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n",
+    "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n",
     "Enable API-22 OpenSL ES audio while keeping other default features disabled",
 )
 

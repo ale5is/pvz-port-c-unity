@@ -99,13 +99,12 @@ Add entities, block entities, particles, weather, sky, hand, fonts, GUI and tran
 
 ## Performance constraints for the 1 GB TV
 
-- Start with 640x360 internal resolution, upscale to 1280x720; compare quality and frame time before increasing.
-- Start with render distance 2 chunks; expose a low cap rather than inheriting desktop defaults.
-- Use a strict texture/atlas memory budget and release staging buffers after upload.
-- Limit worker threads based on available cores and memory; do not assume more workers improve performance.
-- Prefer static/dynamic VBO reuse and batch draws; avoid per-frame allocation.
-- Keep optional visual systems disabled initially: HDR, shader packs, distant terrain, GPU occlusion, frame generation, expensive post-processing and high-cost transparency.
-- Record peak process RSS/PSS and frame-time percentiles on hardware; CI build success is not performance evidence.
+- Preserve the 1280x720 output resolution and the configured chunk distance. The earlier 640x360 internal target and two-chunk starting cap are superseded; neither may be used as an FPS shortcut.
+- Use a strict texture/atlas memory budget and release staging buffers after upload without dropping live resources.
+- Limit worker threads based on measured CPU contention and memory pressure, not by reducing visible world distance.
+- Prefer static/dynamic VBO reuse, bounded queues and batched draws; avoid per-frame allocation and redundant uploads.
+- Provide an explicit optional low-effects mode for expensive visual effects. Keep feature availability honest and do not silently disable effects in the normal mode.
+- Record peak process RSS/PSS, GPU/resource budgets and frame-time percentiles on hardware; CI build success is not performance evidence.
 
 ## Risks and open questions
 

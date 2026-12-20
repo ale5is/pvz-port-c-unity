@@ -171,6 +171,11 @@ def main() -> None:
             [sys.executable, str(API22_PATCH), str(root)], text=True, capture_output=True
         )
         require(api22.returncode == 0, f"API22 baseline patch failed:\n{api22.stdout}\n{api22.stderr}")
+        android_build = (root / "tools/android_build.py").read_text(encoding="utf-8")
+        require(
+            "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a'" in android_build,
+            "API22 baseline patch must preserve the ARMv7 low-memory feature alongside OpenSL audio",
+        )
         split = subprocess.run(
             [sys.executable, str(DEPENDENCY_SPLIT), str(root)], text=True, capture_output=True
         )

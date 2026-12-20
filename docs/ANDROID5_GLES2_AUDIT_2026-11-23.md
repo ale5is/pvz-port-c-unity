@@ -88,14 +88,13 @@ The supplied probe verifies Depth16 attachment and actual depth testing. It does
 
 The device reports a 192 MB Java memory class and 192 MB maximum Java heap. This does not expose total native/GPU memory available, but it is enough to justify conservative initial limits.
 
-Initial prototype defaults:
-- 640x360 internal render target, scaled to the 1280x720 display only if the target surface path requires it.
-- One small atlas page, dimension capped at 2048 initially (not the 4096 hardware maximum).
-- Reuse vertex buffers; grow capacity in bounded steps and avoid per-frame allocations.
-- No post-processing, multisample render targets, shader packs, or large transient textures.
+Historical prototype defaults (superseded by the current acceptance constraints):
+- The earlier 640x360 internal render target is not permitted for the final port. Keep the 1280x720 output resolution and the user's configured chunk distance; do not trade either for FPS.
+- Keep a bounded atlas budget (2048 px initial cap unless later device evidence justifies a change), reuse vertex buffers, grow capacity in bounded steps and avoid per-frame allocations.
+- Expensive effects may be disabled only through an explicit optional low-effects mode; the normal mode must not silently discard effects or reduce render distance.
 - Log frame time, Java heap, native heap/PSS where available, and GL errors during sustained testing.
 
-These are starting limits for measurement, not claims of final performance.
+The memory limits are tuning constraints, not permission to reduce output resolution or chunk distance.
 
 ## Recommended implementation sequence
 
