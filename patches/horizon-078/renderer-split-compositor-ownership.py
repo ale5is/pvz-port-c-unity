@@ -40,10 +40,58 @@ def main() -> None:
 
     root = Path(sys.argv[1])
     compositor_path = root / "crates/horizon-client-render/src/gfx/compositor.rs"
+    gfx_path = root / "crates/horizon-client-render/src/gfx.rs"
     if not compositor_path.is_file():
         raise SystemExit("Missing Horizon crates/horizon-client-render/src/gfx/compositor.rs source")
+    if not gfx_path.is_file():
+        raise SystemExit("Missing Horizon crates/horizon-client-render/src/gfx.rs source")
 
     compositor = compositor_path.read_text(encoding="utf-8")
+    gfx = gfx_path.read_text(encoding="utf-8")
+
+    old_previous_context = "            previous.map(Self::replacement_context),\n"
+    new_previous_context = (
+        "            previous.map(|renderer| {\n"
+        "                if offscreen {\n"
+        "                    renderer.background_context()\n"
+        "                } else {\n"
+        "                    renderer.replacement_context()\n"
+        "                }\n"
+        "            }),\n"
+    )
+    gfx = replace_once(
+        gfx, old_previous_context, new_previous_context,
+        "Renderer::new offscreen/onscreen replacement Surface ownership",
+    )
+
+    old_release_surface = """    pub fn release_surface(&mut self) {
+        *self
+            .spare_surface
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = self.surface.take();
+    }
+"""
+    new_release_surface = """    pub fn release_surface(&mut self) {
+        let mut spare = self
+            .spare_surface
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if spare.is_none() {
+            *spare = self.surface.take();
+        } else {
+            // A repeated release is a no-op. If both slots are occupied, retain both
+            // Surfaces rather than destroying the spare or the renderer's live Surface.
+            debug_assert!(
+                self.surface.is_none(),
+                "spare and live Surface are both occupied"
+            );
+        }
+    }
+"""
+    gfx = replace_once(
+        gfx, old_release_surface, new_release_surface,
+        "Renderer::release_surface idempotent Surface transfer",
+    )
 
     old_compositor_struct = """pub struct Compositor {
     surface: wgpu::Surface<'static>,
@@ -250,6 +298,7 @@ struct PreparedCompositor {
 """
     compositor = replace_once(compositor, old_constructor, new_constructor, "Compositor::new capability/config preparation")
 
+    write_if_changed(gfx_path, gfx)
     write_if_changed(compositor_path, compositor)
     print(
         "Splitscreen compositor Surface ownership patched: validate/configure before spare transfer; "
