@@ -94,8 +94,9 @@
 - [ ] Run `tools/test_android5_frame_v1_aggregate_budget.py`, generated `cargo test -p horizon-client-render --lib gles2_frame_v1::tests`, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.
 - [x] Extend the real Rust-produced Frame fixture with a non-empty field-46 record `[3, 9, 0, 0]`; the C++ `FrameViewV1` reader now verifies field ID 46's count, 16-byte stride and exact base/overlay/reserved bytes. The patcher fixture test checks both generated Rust and C++ fixture contracts.
 - [x] Factor the fragment-highp atlas eligibility rule into a pure C++ helper and add host-contract cases for empty mappings, the exact 512 px boundary, either dimension above the boundary, invalid dimensions and highp-supported large atlases. The setter's decode → highp gate → change detection → state commit order is statically enforced.
-- [x] Centralize GLSL ES 1.00 test-source preparation so both colored-light and emissive link checks inject `PAVO_FRAGMENT_HIGHP` into vertex and fragment stages after `#version`/extensions, and exercise highp/mediump plus derivative/fallback variants.
-- [ ] Execute the Rust fixture and C++ field-46 contract tests on CI; run GLSL ES 1.00 link variants with `glslangValidator`. Local Windows checks intentionally skipped Cargo and lack a C++/GLSL compiler.
+- [x] Centralize GLSL ES 1.00 test-source preparation so colored-light/emissive link checks and the exact embedded-shader compiler inject `PAVO_FRAGMENT_HIGHP` into vertex and fragment stages after `#version`/extensions, and exercise highp/mediump plus derivative/fallback variants.
+- [x] CI run `50650361427` passed the Rust-to-C++ Frame v1 fixture (step 23), colored-light/emissive GLSL ES 1.00 links across highp/mediump and derivative/fallback variants, and the spherical/cylindrical fog checker (step 63).
+- [ ] Re-run step 63 after correcting the shader-contract unit test's expected precision-define order; then reach the C++ field-46 contract test and native C++ syntax check. This Windows host has no `glslangValidator` or C++ compiler.
 
 **Acceptance:** every field is either consumed by its correct native pass or explicitly rejected before frame clear; no ABI pointer outlives its arena; WGPU uses the same CPU frame identity without importing GLES2 implementation details.
 
@@ -105,8 +106,9 @@
 
 **Primary source areas:** `patches/horizon-078/gles2-native-build.py`, `gles2-screen-pass.py`, `gles2-weather-pass-check.py`, native GLES2 renderer sources, generated Frame v1 consumers and GLSL ES 1.00 shaders.
 
-- [ ] Freeze the pass graph and GL state contract: clear/depth, sky/background, celestial/stars, terrain, entities/block entities, weather/clouds/lightning, water, hand/items, outlines, screen overlays, debug and HUD.
-- [ ] Finish water surface and underwater fog/depth behavior.
+- [ ] Freeze the pass graph and GL state contract: clear/depth, sky/background, celestial/stars, terrain, entities/block entities, weather/clouds/lightning, vanilla translucent water and underwater fog, optional water-plane reflection (fail-closed), hand/items, outlines, screen overlays, debug and HUD.
+- [x] Vanilla water surfaces use the translucent terrain path, boat-water depth writes use the dedicated overlay-13 water-mask material, and underwater fog uses the same biome water-fog colour and `[-8, 96]` ranges as WGPU.
+- [x] Keep optional shader-pack water-plane reflection fail-closed before clear; it remains unsupported until a bounded GLES2 mirror FBO/pass and its resource lifetime are implemented.
 - [ ] Finish entity, block-entity, hand and held-item material groups, including supported glint/translucency; keep unsupported variants fail-closed.
 - [x] Implement the Frame v1 field58 vanilla world-border pass with bounded pre-clear VBO preparation, retained forcefield mip resources, EGL context recovery and verified ordering after weather/before see-through text.
 - [ ] Finish remaining selection/glow outline variants and their interactions with other effects using correct depth, blend and ordering.

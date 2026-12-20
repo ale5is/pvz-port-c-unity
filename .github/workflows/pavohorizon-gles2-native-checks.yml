@@ -93,6 +93,7 @@ jobs:
           python3 tools/check_gles2_embedded_shaders.py \
             tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
             "$(command -v glslangValidator)"
+          python3 tools/test_android5_colored_light_shader_contract.py
 
       - name: Compile and compare exact GLES2 HUD shaders and blend modes
         run: |

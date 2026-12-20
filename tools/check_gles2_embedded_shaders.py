@@ -5,6 +5,8 @@ import re
 import subprocess
 import sys
 import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_glsl_contract import prepare_fragment_shader, prepare_precision_shader
 
 if len(sys.argv) != 3:
     raise SystemExit("usage: check_gles2_embedded_shaders.py <renderer.cpp> <glslangValidator>")
@@ -30,7 +32,7 @@ if "varying mediump vec2 v_glint_uv;" not in shaders["kVertexShader"]:
 with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
     root = Path(directory)
     for name, stage in expected.items():
-        variants = [("base", shaders[name])]
+        variants = []
         if stage == "frag":
             shader_source = shaders[name]
             if name == "kSolidFragmentShader" and ("dFdx(v_local)" not in shader_source or "dFdy(v_local)" not in shader_source or "#ifdef PAVO_NO_STANDARD_DERIVATIVES" not in shader_source):
@@ -101,17 +103,23 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range", "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));"):
                     if marker not in shader_source:
                         raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
-            version_end = shader_source.find("\n")
-            if version_end < 0:
-                raise SystemExit(f"{name} is missing its GLSL version line")
-            variants = [
-                ("derivatives", shader_source[:version_end + 1] +
-                 "#extension GL_OES_standard_derivatives : enable\n" +
-                 shader_source[version_end + 1:]),
-                ("fallback", shader_source[:version_end + 1] +
-                 "#define PAVO_NO_STANDARD_DERIVATIVES 1\n" +
-                 shader_source[version_end + 1:]),
-            ]
+            for highp in (True, False):
+                precision = "highp" if highp else "mediump"
+                for derivatives in (True, False):
+                    derivative = "derivatives" if derivatives else "fallback"
+                    variants.append((
+                        precision + "-" + derivative,
+                        prepare_fragment_shader(
+                            shader_source, derivatives=derivatives, fragment_highp=highp
+                        ),
+                    ))
+        else:
+            for highp in (True, False):
+                precision = "highp" if highp else "mediump"
+                variants.append((
+                    precision,
+                    prepare_precision_shader(shaders[name], fragment_highp=highp),
+                ))
         for variant, shader_source in variants:
             path = root / f"{name}-{variant}.{stage}"
             path.write_text(shader_source, encoding="utf-8")

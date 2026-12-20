@@ -804,7 +804,7 @@
     {
       "file": "test_android5_colored_light_shader_contract.py",
       "runs_after": "gles2-native-build.py",
-      "purpose": "Runs independent numeric CPU oracles for the WGPU add-then-clamp colored-light contract and Frame v1 weather field-44 max/falloff, per-vertex bilinear lightmap sampling and UV clamps; checks the 56-byte Rust/C++ weather ABI and pre-clear staging order."
+      "purpose": "Runs independent numeric CPU oracles for the WGPU add-then-clamp colored-light contract and Frame v1 weather field-44 max/falloff, per-vertex bilinear lightmap sampling and UV clamps; checks the 56-byte Rust/C++ weather ABI, pre-clear staging order and runtime-matching highp/mediump GLSL define insertion."
     }
   ]
 }

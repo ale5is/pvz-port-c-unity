@@ -5,7 +5,7 @@ Status: **partial; Game's section-upload policy is extracted, but the native Run
 ## Explicitly not done
 
 - The partial Runtime now decodes camera/projection, eye, fog and distance values from the validated Frame v1 packet and builds the shared `gfx::View::screen` projection. The remaining gap is that the live Game render callsite and complete Frame/pass graph are not connected to that Runtime; this is not a playable Game handoff.
-- The full vanilla pass graph is not implemented: water/underwater, complete entity and hand material parity, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear. Frame field 58 now has a dedicated GLES2 border owner with PackResources forcefield handoff, context-loss restoration, pre-clear VBO preparation and ordered draw after weather/before see-through. Vanilla lightning has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
+- Vanilla water surfaces and underwater fog are implemented: water quads use the translucent terrain pass, boat-water depth writes use the dedicated overlay-13 water-mask material, and `native_frame_fog` selects the biome water-fog colour with Horizon's `[-8, 96]` ranges while underwater. The remaining water-related gap is optional shader-pack water-plane reflection, which is rejected before frame clear when `Frame.water_plane` is present. Complete entity/hand material parity, generic particles, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed. Frame field 58 has a dedicated GLES2 border owner with PackResources forcefield handoff, context-loss restoration, pre-clear VBO preparation and ordered draw after weather/before see-through. Vanilla lightning has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
 - The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
 - CI #1825 completed both jobs successfully. The host job passed the Frame v1 Rust validator/C++ `FrameViewV1` fixture and HUD adapter tests; the source-integration job passed the Game consumer Rust compile, section-upload tests and cloud VBO EGL-generation tests. The optional ARMv7/API-22 client library build was skipped, so this is not Android target compilation. No APK packaging or Android 5.1 Mali-450 device validation has been performed.
 - CI #1827 passed the host audit and source-integration tests, including the Android split adapter, Game consumer host compile and cloud VBO EGL-generation tests. Its first ARMv7/API-22 client-library compile of the boxed Android Game owner failed with 389 errors, primarily trait dispatch on `Box<dyn GameRendererBackend>` and direct WGPU-only Game consumers. The boxed-owner patcher was removed from the active workflow; the concrete WGPU owner remains until those consumers are migrated. This is a real Android target compile failure, not an APK or device result.
@@ -383,11 +383,12 @@ ARMv7 cross-build. That corrected compile and the ARMv7/API-22 library build
 remain pending. No APK or device gameplay validation has run.
 
 `Loading::finish` remains fail-closed. The adapter is implemented but is not
-yet installed into a live Game because lightning, water/underwater, full entity
+yet installed into a live Game because water-plane reflection, full entity/hand
 material parity, generic particles, post effects and shader-pack stages remain
 unsupported, and the world-asset transfer still needs its final single-owner
-handoff. The Frame v1 field58 world-border pass has since been completed with
-forcefield retention and EGL recovery (see the field58 section below). The
+handoff. Vanilla water surfaces, underwater fog, lightning and world-border
+passes now have bounded native paths; those do not imply custom reflection,
+OIT/HDR or complete entity-material parity. The
 concrete WGPU owner must remain isolated from the future Android Game path until
 the remaining capability migrations are complete.
 
