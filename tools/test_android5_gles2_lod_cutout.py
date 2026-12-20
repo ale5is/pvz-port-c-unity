@@ -84,6 +84,10 @@ with tempfile.TemporaryDirectory(prefix="android5-lod-cutout-") as temporary:
             patched_native_cpp = (fixture / relative[4]).read_text(encoding="utf-8")
             if final_near_fade not in patched_native_cpp or final_retiring_state not in patched_native_cpp:
                 raise SystemExit("LOD patcher did not restore near-section fade-in and retirement reset")
+            backend = (fixture / relative[1]).read_text(encoding="utf-8")
+            queue_result = "-> std::result::Result<(), GameLodQueueFailure>"
+            if backend.count(queue_result) != 2 or "-> Result<(), GameLodQueueFailure>" in backend:
+                raise SystemExit("The GameRendererBackend queue method and native helper must use the std Result with GameLodQueueFailure")
         else:
             subprocess.run([sys.executable, str(patcher), str(fixture)], check=True)
             changed = [item for item in relative if (fixture / item).read_bytes() != snapshot[item]]

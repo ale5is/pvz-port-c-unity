@@ -243,10 +243,13 @@ A complete integration must demonstrate all of the following in source:
 At the current revision, the Android single-window adapter is installed, but
 `Game.renderer` remains the concrete WGPU owner. The boxed-owner experiment was
 reverted after ARMv7 exposed 389 compile errors from direct WGPU consumers and
-trait dispatch on `Box<dyn GameRendererBackend>`. The remaining consumers must
-be migrated before changing ownership. Loading still refuses the Runtime
-handoff because the complete Frame/pass graph is not ready. No playable Game
-handoff, final build, APK or TV gameplay validation is claimed.
+trait dispatch on `Box<dyn GameRendererBackend>`. With that owner restored, the
+latest ARMv7 compile reached only 8 errors in two LOD queue Result signatures;
+the patcher now repairs existing generated signatures and avoids duplicate
+insertion, with local idempotence tests passing. The remaining direct WGPU
+consumers must still be migrated before changing ownership. Loading still
+refuses the Runtime handoff because the complete Frame/pass graph is not ready.
+No playable Game handoff, final build, APK or TV gameplay validation is claimed.
 
 
 ## Frame v1 HUD consistency gate (partial)

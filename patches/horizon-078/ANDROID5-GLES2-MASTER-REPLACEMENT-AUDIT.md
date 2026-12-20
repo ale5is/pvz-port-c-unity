@@ -7042,12 +7042,14 @@ boxed Android Game owner failed with 389 errors: 273 trait-dispatch failures on
 `Box<dyn GameRendererBackend>`, plus direct WGPU field/method access across
 gameplay, diagnostics, packs, settings and UI. The boxed-owner patcher was
 removed from the active workflow; do not retry it until those consumers compile
-against the backend contract. Independent GLES2 backend compile errors also
-remain (trait Result signatures, missing `sprite_layout_matches`, Frame/HUD
-bridge mismatches and the Android split options path). `Loading::finish`
-continues to fail closed; the EGL Runtime remains in Loading and no Runtime is
-handed to Game. Host and source-integration jobs passed in CI #1827, but the
-ARMv7/API-22 library build failed. No APK or device validation is claimed.
+against the backend contract. With the concrete owner restored, CI #1829 reduced
+the native adapter compile to 8 errors, all from existing `queue_lods` methods
+using the wrong one-parameter `Result<T>` alias. The LOD cutout patcher now
+normalizes those signatures and avoids duplicate insertion; its local
+idempotence fixture passes. `Loading::finish` continues to fail closed; the EGL
+Runtime remains in Loading and no Runtime is handed to Game. Host and source
+integration passed in CI #1829, while ARMv7/API-22 is pending the corrected LOD
+patcher. No APK or device validation is claimed.
 
 ## Android5 sprite-policy fixture correction (2026-12-20)
 
