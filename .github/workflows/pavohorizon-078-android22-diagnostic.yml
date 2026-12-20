@@ -183,6 +183,11 @@ jobs:
             -o "$RUNNER_TEMP/gles2-contract-tests"
           "$RUNNER_TEMP/gles2-contract-tests"
           python3 tools/test_android5_entity_outline_contract.py --require-compiler
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_energy_swirl_contract_test.cpp \
+            -o "$RUNNER_TEMP/gles2-energy-swirl-contract-test"
+          "$RUNNER_TEMP/gles2-energy-swirl-contract-test"
 
       - name: Extract backend-neutral Frame contract into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream

@@ -53,6 +53,7 @@ def main() -> None:
             "",
             1,
         )
+        game = game.replace("    fn diagnostics(&self) -> GameRendererDiagnostics;\n", "", 1)
         trait_methods_start = game.index("    fn set_flat_draws(", trait_start)
         trait_methods_end = game.index("    fn display_changed(", trait_methods_start)
         game = game[:trait_methods_start] + game[trait_methods_end:]

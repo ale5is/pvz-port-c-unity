@@ -232,9 +232,16 @@ elif any(trait.count(signature) != 1 for signature in (
 )):
     raise SystemExit("GameRendererBackend F3 present/lightmap capabilities are duplicated")
 if system_info_signature not in trait:
-    if trait.count(diagnostics_signature) != 1:
-        raise SystemExit("Could not locate GameRendererBackend diagnostics capability for cheap system-info insertion")
-    trait = trait.replace(diagnostics_signature, system_info_signature + diagnostics_signature, 1)
+    if trait.count(diagnostics_signature) == 1:
+        system_info_anchor = diagnostics_signature
+    else:
+        # On the first clean patcher pass, diagnostics is inserted later in
+        # this file. Use the pre-existing screen-size method as the stable
+        # anchor rather than depending on a capability that does not exist yet.
+        system_info_anchor = "    fn screen_size(&self) -> [u32; 2];\n"
+        if trait.count(system_info_anchor) != 1:
+            raise SystemExit("Could not locate GameRendererBackend screen-size capability for cheap system-info insertion")
+    trait = trait.replace(system_info_anchor, system_info_signature + system_info_anchor, 1)
     source = source[:trait_start] + trait + source[trait_end:]
     trait_start = source.find("trait GameRendererBackend:")
     trait_end = source.find("\n}\n", trait_start)
