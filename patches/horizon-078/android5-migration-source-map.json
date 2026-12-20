@@ -664,7 +664,7 @@
       "id": "game-loop",
       "classification": "reuse",
       "scope": "baseline",
-      "migration_state": "partial-backend-neutral-operations; SetResolutionScale, menu blur, detailed GPU timing and shader-pack dimension queries use GameRendererBackend; WGPU behavior is preserved and GLES2 reports unsupported shader-pack dimension/timing; Game still owns concrete WGPU Renderer and Loading::finish blocks live GLES2 handoff.",
+      "migration_state": "partial-backend-neutral-operations; SetResolutionScale, menu blur, detailed GPU timing, shader-pack dimension and both shader-pack cleanup callsites use GameRendererBackend; WGPU behavior is preserved and GLES2 explicitly rejects custom packs; Game still owns concrete WGPU Renderer and Loading::finish blocks live GLES2 handoff.",
       "coverage_scopes": [
         "android-game-entry",
         "game-feature-modules"
@@ -787,7 +787,10 @@
         "tools/test_android5_game_detailed_gpu_timing_patcher.py",
         "patches/horizon-078/renderer-game-shader-pack-dimension.py",
         "tools/check_android5_game_shader_pack_dimension.py",
-        "tools/test_android5_game_shader_pack_dimension_patcher.py"
+        "tools/test_android5_game_shader_pack_dimension_patcher.py",
+        "patches/horizon-078/renderer-game-clear-shader-packs.py",
+        "tools/check_android5_game_clear_shader_packs.py",
+        "tools/test_android5_game_clear_shader_packs_patcher.py"
       ],
       "dependencies": [
         "frame-v1-full-consumer",

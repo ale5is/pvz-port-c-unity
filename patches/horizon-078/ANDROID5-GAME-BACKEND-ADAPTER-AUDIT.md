@@ -167,6 +167,14 @@ before CPU/GPU pack work; this query migration does not enable shader-pack
 execution or change pack selection. Its fixture covers first install,
 idempotence, duplicate callsites and the two backend results.
 
+The two shader-pack cleanup callsites (pack selection changes and shader-options
+save) now use `GameRendererBackend::clear_shader_packs`. WGPU still forwards to
+`Renderer::drop_shader_packs`; GLES2 implements an explicit no-op because its
+support capability remains false and it never installs WGPU shader pipelines.
+Both callsites remain inside their existing `shader_packs_supported` guards.
+This removes another concrete method call without enabling or silently
+accepting shader packs on GLES2.
+
 The Game event-loop's detailed GPU timestamp toggle is now dispatched through
 `GameRendererBackend::set_detailed_gpu_timing`. The WGPU adapter still calls
 `Renderer::set_detailed_gpu_timing` unchanged; GLES2's implementation remains
