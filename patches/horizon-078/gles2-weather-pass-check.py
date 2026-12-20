@@ -157,7 +157,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     ), "Rust Frame v1 weather consumer")
     hud_frame_patcher = repo["patches/horizon-078/gles2-frame-v1-hud-check.py"]
     _tokens(errors, hud_frame_patcher, (
-        "let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;",
+        "let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, frame_hud)?;",
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
         "self.renderer.upload_hud_patches(&frame_hud)?;",
         "frame_hud.patches.clear();",

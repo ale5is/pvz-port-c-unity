@@ -592,7 +592,7 @@ else:
         "pub(crate) fn decode_frame_v1_hud_batch(",
         "decode_frame_v1_hud_batch(hud_field)?;",
         "frame_hud_batch.blur_at != 0",
-        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "rebind_frame_v1(frame_hud_batch, frame_hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
         "self.renderer.upload_hud_patches(&frame_hud)?;",
@@ -617,7 +617,7 @@ else:
         blockers.append("GLES2 HUD adapter does not own/rebind Frame v1 draw data safely: " + ", ".join(missing_hud_adapter))
     hud_runtime_order = (
         "decode_frame_v1_hud_batch(hud_field)?;",
-        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "rebind_frame_v1(frame_hud_batch, frame_hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
         "self.renderer.upload_hud_patches(&frame_hud)?;",
@@ -629,7 +629,7 @@ else:
         blockers.append("Frame v1 HUD decode, rebind, validation, initialization and draw order is invalid")
     for marker in (
         "decode_frame_v1_hud_batch(hud_field)?;",
-        "rebind_frame_v1(frame_hud_batch, hud)?;",
+        "rebind_frame_v1(frame_hud_batch, frame_hud)?;",
         "validate_frame_v1_hud_payload(hud_field, &frame_hud)?;",
         "self.renderer.upload_hud_patches(&frame_hud)?;",
         "frame_hud.patches.clear();",
@@ -2328,8 +2328,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Renderer>," not in game_owner.group(2):
-    blockers.append("Game must retain its concrete WGPU owner until the Android consumer migration is complete")
+elif "renderer: Option<Renderer>," in game_owner.group(2):
+    blockers.append("Game still selects its concrete WGPU renderer; Android native backend ownership is deferred until direct WGPU consumers are migrated")
+elif "renderer: Option<Box<dyn GameRendererBackend>>," not in game_owner.group(2):
+    blockers.append("Game renderer owner is not a recognized native backend owner")
 if "game.renderer = Some(renderer);" not in game:
     blockers.append("The existing WGPU Game renderer handoff is missing")
 if "render_terrain_and_hud(" in game:
