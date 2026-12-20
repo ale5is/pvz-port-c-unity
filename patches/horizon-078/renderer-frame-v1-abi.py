@@ -939,13 +939,14 @@ fn encode_screen_quads(
     }}
 }}
 
-fn push_frame_field(
-    fields: &mut Vec<OwnedFrameField>,
+#[cfg(any(target_os = "android", test))]
+fn push_frame_field<S: FrameFieldSink>(
+    fields: &mut S,
     total_payload_bytes: &mut usize,
     field: OwnedFrameField,
 ) -> Result<(), FrameError> {{
     let next_total = preflight_frame_payload(*total_payload_bytes, field.bytes.len())?;
-    fields.push(field);
+    fields.push_field(field)?;
     *total_payload_bytes = next_total;
     Ok(())
 }}
@@ -1646,8 +1647,8 @@ fn preflight_colored_light_count(count: usize) -> Result<(), FrameError> {{
 }}
 
 // Fixed-size, allocation-free first pass. It computes every top-level field's
-// exact wire length and aligned arena offset before encode_frame allocates any
-// field payload. The next migration slice will write directly into these spans.
+// exact wire length and aligned arena offset before encode_frame allocates the
+// final arena or begins constructing individual field payloads.
 #[cfg(any(target_os = "android", test))]
 #[derive(Clone, Copy, Default)]
 struct FrameFieldLayout {{
@@ -1657,10 +1658,200 @@ struct FrameFieldLayout {{
 }}
 
 #[cfg(any(target_os = "android", test))]
+#[derive(Clone, Copy)]
 struct FrameLayout {{
     fields: [FrameFieldLayout; FIELD_COUNT],
     storage_bytes: usize,
     aggregate_bytes: usize,
+}}
+
+#[cfg(any(target_os = "android", test))]
+struct FrameArenaWriter {{
+    window_generation: u32,
+    frame_id: u64,
+    drawable_width: u32,
+    drawable_height: u32,
+    layout: FrameLayout,
+    storage: Vec<AlignedBytes>,
+    fields: Vec<PavoFrameFieldV1>,
+    next_field: usize,
+}}
+
+#[cfg(any(target_os = "android", test))]
+trait FrameFieldSink {{
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError>;
+}}
+
+#[cfg(any(target_os = "android", test))]
+impl<T: FrameFieldSink + ?Sized> FrameFieldSink for &mut T {{
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
+        (**self).push_field(field)
+    }}
+}}
+
+#[cfg(test)]
+impl FrameFieldSink for Vec<OwnedFrameField> {{
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
+        self.push(field);
+        Ok(())
+    }}
+}}
+
+#[cfg(any(target_os = "android", test))]
+impl FrameArenaWriter {{
+    fn new(
+        layout: FrameLayout,
+        window_generation: u32,
+        frame_id: u64,
+        drawable_width: u32,
+        drawable_height: u32,
+    ) -> Result<Self, FrameError> {{
+        if drawable_width == 0 || drawable_height == 0 ||
+            drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {{
+            return Err(FrameError::InvalidDimensions);
+        }}
+        if layout.aggregate_bytes as u64 > MAX_FRAME_BYTES ||
+            layout.storage_bytes % size_of::<AlignedBytes>() != 0 {{
+            return Err(FrameError::FrameTooLarge);
+        }}
+
+        // Reserve the small descriptor array before the single final payload arena.
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
+        let storage_len = layout.storage_bytes / size_of::<AlignedBytes>();
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
+        storage.resize(storage_len, AlignedBytes::default());
+
+        Ok(Self {{
+            window_generation,
+            frame_id,
+            drawable_width,
+            drawable_height,
+            layout,
+            storage,
+            fields,
+            next_field: 0,
+        }})
+    }}
+
+    fn write_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
+        let index = self.next_field;
+        if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
+        let id = index as u32 + 1;
+        if field.field_id != id {{ return Err(FrameError::FieldOrder); }}
+        if field.value_type != FIELD_VALUE_TYPES[index] {{ return Err(FrameError::WrongValueType); }}
+
+        let expected = self.layout.fields[index];
+        if field.element_count != expected.element_count {{ return Err(FrameError::InvalidCount); }}
+        if field.bytes.len() != expected.payload_bytes {{ return Err(FrameError::InvalidStride); }}
+        if field.bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        if expected.offset % 8 != 0 {{ return Err(FrameError::MisalignedPayload); }}
+
+        let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
+        if FIELD_OPTIONAL[index] && field.element_count > 1 {{
+            return Err(FrameError::InvalidCount);
+        }}
+        if !FIELD_OPTIONAL[index] && !is_collection && field.element_count != 1 {{
+            return Err(if field.element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
+        }}
+        let expected_bytes = (field.element_count as usize)
+            .checked_mul(FIELD_STRIDES[index] as usize)
+            .ok_or(FrameError::FieldTooLarge)?;
+        let composite = COMPOSITE_FIELD_IDS.contains(&id);
+        if (composite && expected_bytes > field.bytes.len()) ||
+            (!composite && expected_bytes != field.bytes.len()) {{
+            return Err(FrameError::InvalidStride);
+        }}
+        if field.element_count == 0 &&
+            !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
+            return Err(FrameError::NullPayload);
+        }}
+        if field.element_count == 0 && !field.bytes.is_empty() {{
+            return Err(FrameError::InvalidCount);
+        }}
+
+        // Match the legacy arena's content validation before copying this field.
+        if field.element_count != 0 && field.value_type == 6 &&
+            read_u32_le(&field.bytes, 0).map_or(true, |value| value > 1) {{
+            return Err(FrameError::InvalidCount);
+        }}
+        if composite && field.element_count != 0 {{
+            validate_composite_payload(id, &field.bytes)?;
+        }} else if id == 56 {{
+            validate_screen_quads(&field.bytes)?;
+        }} else {{
+            validate_finite_spans(id, &field.bytes, field.element_count, FIELD_STRIDES[index])?;
+        }}
+
+        let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?;
+        let end = expected.offset.checked_add(field.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
+        if end > storage_bytes {{ return Err(FrameError::FrameTooLarge); }}
+        if !field.bytes.is_empty() {{
+            // Write complete aligned chunks through the typed arena; the last
+            // partial chunk keeps its zero padding.
+            let first_chunk = expected.offset / size_of::<AlignedBytes>();
+            for (chunk_index, source) in field.bytes.chunks(size_of::<AlignedBytes>()).enumerate() {{
+                let destination = &mut self.storage[first_chunk + chunk_index].0;
+                destination[..source.len()].copy_from_slice(source);
+            }}
+        }}
+
+        let base = self.storage.as_ptr().cast::<u8>();
+        let data = if field.element_count == 0 {{
+            ptr::null()
+        }} else {{
+            base.wrapping_add(expected.offset).cast::<c_void>()
+        }};
+        self.fields.push(PavoFrameFieldV1 {{
+            field_id: field.field_id,
+            value_type: field.value_type,
+            payload: PavoSliceV1 {{
+                data,
+                element_count: field.element_count,
+                element_stride: FIELD_STRIDES[index],
+                element_type: field.value_type,
+                payload_bytes: u32::try_from(field.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?,
+            }},
+        }});
+        self.next_field += 1;
+        // `field` and its temporary payload Vec are dropped here, after this one
+        // payload has been copied into its final arena span.
+        Ok(())
+    }}
+
+    fn finish(self) -> Result<FrameArena, FrameError> {{
+        if self.next_field != FIELD_COUNT || self.fields.len() != FIELD_COUNT {{
+            return Err(FrameError::BadFieldCount);
+        }}
+        let descriptor = PavoGles2FrameV1 {{
+            struct_size: size_of::<PavoGles2FrameV1>() as u32,
+            abi_version: ABI_VERSION,
+            window_generation: self.window_generation,
+            frame_id: self.frame_id,
+            drawable_width: self.drawable_width,
+            drawable_height: self.drawable_height,
+            field_count: FIELD_COUNT as u32,
+            frame_flags: 0,
+            fields: self.fields.as_ptr(),
+        }};
+        #[cfg(test)]
+        let offsets = std::array::from_fn(|index| self.layout.fields[index].offset);
+        Ok(FrameArena {{
+            _storage: self.storage,
+            fields: self.fields,
+            descriptor,
+            #[cfg(test)] offsets,
+        }})
+    }}
+}}
+
+#[cfg(any(target_os = "android", test))]
+impl FrameFieldSink for FrameArenaWriter {{
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
+        self.write_field(field)
+    }}
 }}
 
 #[cfg(any(target_os = "android", test))]
@@ -1855,16 +2046,27 @@ pub fn encode_frame(
     drawable_height: u32,
     post_root_token: u32,
 ) -> Result<FrameArena, FrameError> {{
-    // Reject aggregate over-budget frames before creating any of the 71 field
-    // payload Vecs. This stack-only layout is also the offset map for the direct
-    // arena writer in the following migration slice.
+    // Reject aggregate over-budget frames before creating any field payload Vec.
     if drawable_width == 0 || drawable_height == 0 ||
         drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {{
         return Err(FrameError::InvalidDimensions);
     }}
     let layout = frame_layout_for_frame(frame)?;
-    let mut fields = Vec::new();
-    fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
+    let mut writer = FrameArenaWriter::new(
+        layout, window_generation, frame_id, drawable_width, drawable_height,
+    )?;
+    encode_frame_fields(frame, &mut writer, post_root_token)?;
+    let arena = writer.finish()?;
+    verify_frame_arena_layout(&arena, &layout)?;
+    Ok(arena)
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_frame_fields<S: FrameFieldSink>(
+    frame: &crate::gfx::Frame<'_>,
+    mut fields: S,
+    post_root_token: u32,
+) -> Result<(), FrameError> {{
     let mut bytes = Vec::new();
     let mut accumulated_payload_bytes = 0usize;
 
@@ -2042,6 +2244,26 @@ pub fn encode_frame(
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(70, 1, frame.chunk_fade.to_le_bytes().to_vec())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;
 
+    Ok(())
+}}
+
+#[cfg(test)]
+fn encode_frame_legacy(
+    frame: &crate::gfx::Frame<'_>,
+    window_generation: u32,
+    frame_id: u64,
+    drawable_width: u32,
+    drawable_height: u32,
+    post_root_token: u32,
+) -> Result<FrameArena, FrameError> {{
+    if drawable_width == 0 || drawable_height == 0 ||
+        drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {{
+        return Err(FrameError::InvalidDimensions);
+    }}
+    let layout = frame_layout_for_frame(frame)?;
+    let mut fields = Vec::new();
+    fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
+    encode_frame_fields(frame, &mut fields, post_root_token)?;
     let arena = FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)?;
     verify_frame_arena_layout(&arena, &layout)?;
     Ok(arena)
@@ -2165,8 +2387,17 @@ mod tests {{
                 globals: crate::post_chain::Globals::default(),
             }},
         }};
+        let legacy = encode_frame_legacy(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
         let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
+        let legacy_path = Path::new(&path).with_extension("legacy.bin");
+        legacy.write_test_fixture(&legacy_path).unwrap();
         arena.write_test_fixture(Path::new(&path)).unwrap();
+        assert_eq!(
+            std::fs::read(&legacy_path).unwrap(),
+            std::fs::read(&path).unwrap(),
+            "direct FrameArenaWriter must match the legacy 71-field packet byte-for-byte",
+        );
+        std::fs::remove_file(legacy_path).unwrap();
     }}
 
     fn hud_v1_put_u32(bytes: &mut [u8], offset: usize, value: u32) {{

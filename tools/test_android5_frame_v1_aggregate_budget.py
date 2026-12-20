@@ -55,15 +55,21 @@ require("fn preflight_screen_quads(total_payload_bytes: usize, count: usize)" in
         and "if count > MAX_SCREEN_QUADS" in generated
         and "preflight_wire_records(total_payload_bytes, count, 200)" in generated,
         "field 56 must apply its schema-derived quad cap and then the aggregate byte preflight")
-require("fn push_frame_field(" in generated and "*total_payload_bytes = next_total;" in generated,
+require("fn push_frame_field<" in generated and "*total_payload_bytes = next_total;" in generated,
         "a field must be budget-checked before it is retained")
 encode_start = generated.index("pub fn encode_frame(")
-encode_end = generated.index("FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)", encode_start)
+encode_end = generated.index("fn encode_frame_fields<", encode_start)
 encode_body = generated[encode_start:encode_end]
 layout_preflight = encode_body.index("let layout = frame_layout_for_frame(frame)?;")
-payload_vec_allocation = encode_body.index("let mut fields = Vec::new();")
-require(layout_preflight < payload_vec_allocation,
-        "the allocation-free 71-field layout and aggregate preflight must run before any payload Vec allocation")
+writer_allocation = encode_body.index("FrameArenaWriter::new(")
+field_encoder = encode_body.index("encode_frame_fields(frame, &mut writer, post_root_token)?;")
+require(layout_preflight < writer_allocation < field_encoder,
+        "the allocation-free 71-field layout must preflight before the final arena is allocated and payload encoding starts")
+require("let mut fields = Vec::new();" not in encode_body and "FrameArena::new(" not in encode_body,
+        "production encode_frame must not retain Vec<OwnedFrameField> or rebuild a second arena")
+fields_start = generated.index("fn encode_frame_fields<")
+fields_end = generated.index("fn encode_frame_legacy(", fields_start)
+encode_fields_body = generated[fields_start:fields_end]
 require("let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];" in generated
         and "fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>)" in generated,
         "the first pass must use fixed-size stack metadata for all 71 fields")
@@ -75,17 +81,17 @@ require("let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes)" in g
         "the first pass must include aligned arena storage and both descriptor allocations")
 require("verify_frame_arena_layout(&arena, &layout)?;" in generated,
         "the first pass layout must be checked against the encoded packet metadata")
-require("let mut accumulated_payload_bytes = 0usize;" in encode_body,
+require("let mut accumulated_payload_bytes = 0usize;" in encode_fields_body,
         "encode_frame must track the accepted payload aggregate")
-require(encode_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,") == 65,
+require(encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,") == 65,
         "all 71 fields (including grouped fields) must use budgeted pushes")
 
 import re
-dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+)\)\?;", encode_body))
+dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+)\)\?;", encode_fields_body))
 require(len(dynamic_reservations) == 11,
         "all 11 dynamic record reservations must be visible to the incremental checker")
 for match in dynamic_reservations:
-    prefix = encode_body[max(0, match.start() - 180):match.start()]
+    prefix = encode_fields_body[max(0, match.start() - 180):match.start()]
     count, stride = match.groups()
     if count == "frame.screen.len()" and stride == "200":
         require("preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;" in prefix,
@@ -93,12 +99,27 @@ for match in dynamic_reservations:
     else:
         require(f"preflight_wire_records(accumulated_payload_bytes, {count}, {stride})?;" in prefix,
                 f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
-field_41_preflight = encode_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
-field_41_reserve = encode_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
-field_41_push = encode_body.index("OwnedFrameField::new(41, entity_span_count", field_41_reserve)
-field_42_preflight = encode_body.index("preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;", field_41_push)
+field_41_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
+field_41_reserve = encode_fields_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
+field_41_push = encode_fields_body.index("OwnedFrameField::new(41, entity_span_count", field_41_reserve)
+field_42_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;", field_41_push)
 require(field_41_preflight < field_41_reserve < field_41_push < field_42_preflight,
         "field 41 budget failure must return before field 42 encoding begins")
+require("struct FrameArenaWriter" in generated
+        and "fn write_field(&mut self, field: OwnedFrameField)" in generated
+        and "fields.try_reserve_exact(FIELD_COUNT)" in generated
+        and "storage.try_reserve_exact(storage_len)" in generated
+        and "field.bytes.chunks(size_of::<AlignedBytes>())" in generated
+        and "destination[..source.len()].copy_from_slice(source)" in generated,
+        "FrameArenaWriter must reserve the descriptor/final aligned arena once and copy each field into its preflighted span")
+require("self.fields.as_ptr()" in generated
+        and "self.storage.as_ptr().cast::<u8>()" in generated
+        and "self.next_field != FIELD_COUNT" in generated,
+        "the final descriptor must reference stable arena storage and exactly 71 ordered field descriptors")
+require("impl FrameFieldSink for Vec<OwnedFrameField>" in generated
+        and "fn encode_frame_legacy(" in generated
+        and "direct FrameArenaWriter must match the legacy 71-field packet byte-for-byte" in generated,
+        "the legacy Vec encoder must remain available as a byte-for-byte differential oracle")
 
 budget_check = generated.index("if aggregate_bytes as u64 > MAX_FRAME_BYTES")
 content_scan = generated.index("validate_composite_payload(id, &payload.bytes)?;", budget_check)
