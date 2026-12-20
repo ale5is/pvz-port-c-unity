@@ -11,19 +11,34 @@ start = game.index("    fn tick_world_icon(&mut self) {")
 end = game.index("    fn render(&mut self) -> Result<bool> {", start)
 method = game[start:end]
 
-if method.count("let Some(renderer) = self.game_backend_mut() else {") != 1:
-    raise SystemExit("Game world-icon must acquire the active backend exactly once")
-if method.count("self.game_backend_mut()") != 1:
-    raise SystemExit("Game world-icon must not duplicate its active backend borrow")
+shared_owner = "let Some(renderer) = self.game_backend() else {"
+mutable_owner = "let Some(renderer) = self.game_backend_mut() else {"
+if method.count(shared_owner) != 1 or method.count(mutable_owner) != 1:
+    raise SystemExit("Game world-icon must acquire the active backend exactly once for metrics and screenshot request")
+if method.count("self.game_backend()") != 1 or method.count("self.game_backend_mut()") != 1:
+    raise SystemExit("Game world-icon must not duplicate its active backend borrows")
 if "self.renderer.as_mut()" in method:
     raise SystemExit("Game world-icon still reads the concrete WGPU owner")
+snapshot = "let Some((path, last_attempt)) = self.world_icon.as_ref().map(|icon| (icon.path.clone(), icon.last_attempt)) else {"
+if snapshot not in method or method.count("icon.path.clone()") != 1 or "if path.is_file()" not in method:
+    raise SystemExit("World-icon must snapshot the owned screenshot path and retry timestamp before backend access")
+if "if icon.path.is_file()" in method or "let path = icon.path.clone()" in method:
+    raise SystemExit("World-icon must not retain an immutable icon borrow across backend access")
 if method.count("RenderBackend::metrics(renderer).drawn_sections") != 1:
     raise SystemExit("World-icon must retain the rendered-section readiness threshold")
 if method.count("RenderBackend::metrics(renderer).screenshot_pending") != 1:
     raise SystemExit("World-icon must retain F2/agent screenshot arbitration")
 if method.count("RenderBackend::request_screenshot(") != 1:
     raise SystemExit("World-icon must request exactly one screenshot through RenderBackend")
+if method.index(snapshot) > method.index(shared_owner):
+    raise SystemExit("World-icon path snapshot must precede the shared metrics borrow")
+if method.index("RenderBackend::metrics(renderer).screenshot_pending") > method.index("self.world_icon.as_mut()"):
+    raise SystemExit("World-icon retry timestamp must not advance when another screenshot owns the frame")
+if method.index("self.world_icon.as_mut()") > method.index(mutable_owner):
+    raise SystemExit("World-icon retry timestamp must be updated before the mutable backend borrow")
+if method.index(mutable_owner) > method.index("RenderBackend::request_screenshot("):
+    raise SystemExit("World-icon screenshot request must use the separate mutable backend borrow")
 if "Some([64, 64])" not in method or "false," not in method:
     raise SystemExit("World-icon screenshot dimensions and HUD capture policy changed")
 
-print("Game automatic world-icon uses active backend metrics and preserves screenshot request policy: PASS")
+print("Game automatic world-icon uses borrow-safe active backend metrics and preserves screenshot request policy: PASS")
