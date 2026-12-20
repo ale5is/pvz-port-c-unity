@@ -7,6 +7,10 @@
 - Horizon source: `upstream/horizon-078`, pinned upstream commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`
 - Target: Android 5.1 / API 22, `armeabi-v7a`, GLES2 and GLSL ES 1.00, including Mali-450-class hardware.
 - Keep the HUD/hotbar unchanged; no hotbar redesign is part of this port.
+- Desktop keeps the existing WGPU renderer. Android GLES2 is an additive backend, not a replacement for WGPU.
+- Performance target: 60 FPS at 1280×720 and the configured chunk distance. Do not lower either setting; an explicit optional low-effects mode is allowed.
+- Master architecture: [`docs/superpowers/specs/2026-12-20-android5-complete-migration-design.md`](docs/superpowers/specs/2026-12-20-android5-complete-migration-design.md).
+- Master workstream plan: [`docs/superpowers/plans/2026-12-20-android5-complete-migration.md`](docs/superpowers/plans/2026-12-20-android5-complete-migration.md).
 
 ## Completed and statically verified
 
@@ -18,11 +22,12 @@
 - Backend-neutral Game service calls, object-safe `GameRendererBackend` contract, WGPU fallback, and staged event-thread GLES2 Game adapter. Shader-pack operations now dispatch through the contract: WGPU preserves its existing pipeline builder, while GLES2 rejects folder/native WGPU packs before allocation or worker submission. The native handoff is still guarded.
 - WGPU-only control-socket A/B renderer controls dispatch through fallible backend capabilities; native GLES2 explicitly rejects unsupported controls without changing Game.renderer ownership.
 - Native GLES2 launcher pages and single-owner Launcher → Loading EGL Runtime transfer, including rollback on failed startup.
-- The clean pinned-source local preflight applies the Android5 bootstrap plus the complete diagnostic source-patcher chain, including Frame v1 field 56, Game backend/trait-object, LOD cutout, Launcher handoff, API22 input, OpenSL audio, sprite policy and display backend. Weather/screen negative fixtures and the associated integration checks pass.
+- The partial Runtime decodes camera/projection, eye, fog and distance from the validated Frame v1 packet; `gfx::View::screen` is shared with WGPU, camera-relative section/LOD math remains f64 until the final shader coordinates, and the Runtime no longer accepts duplicate external camera/MVP/fog/distance arguments.
+- The API-22 bootstrap now preserves the ARMv7 `audio,android5-low-memory` feature set, and the platform-dependency checker requires both features while retaining its WGPU target-isolation checks.
 
 ## Still incomplete — do not remove the startup guard
 
-`Loading::finish` deliberately remains fail-closed for the native GLES2 path. The launcher can transfer its EGL Runtime into Loading, but world entry is not yet enabled.
+`Loading::finish` deliberately remains fail-closed for the native GLES2 path. The launcher can transfer its EGL Runtime into Loading, but world entry is not yet enabled. `Game.renderer` remains a concrete WGPU owner because the remaining Game service consumers, desktop compositor/splitscreen and full asset/runtime handoff are not migrated.
 
 The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Frame v1 field 45 colored lights and field 56 screen quads now have native consumers. Remaining gaps include post-processing/menu blur, water, glowing/entity outline behavior, unsupported entity and hand material cases, custom shader-pack execution (GLES2 rejects WGPU shader packs before GPU work), desktop splitscreen's WGPU-only compositor/session path, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
 
@@ -38,8 +43,9 @@ Next work should audit each remaining Frame v1 field against its producer, decod
 
 ## Validation boundary
 
-- Verified locally in this slice: audit closure against a separate clean pinned-upstream worktree; full diagnostic patcher chain and fixture checks; generated Runtime weather/screen integration; Game/backend/trait-object, LOD, Launcher, API22 input, OpenSL, sprite-policy and display-backend checks; Python syntax; and `git diff --check`.
+- Verified locally in this slice: `python3.12 -m py_compile` for the API22/OpenSL checker changes; isolated API22 bootstrap → platform dependency split → dependency checker; `tools/test_android5_opensl_audio_patcher.py`; `tools/check_android5_opensl_audio.py`; `tools/check_android5_frame_v1_abi.py`; and `git diff --check`. The OpenSL fixture explicitly reports static-only and no Android compilation.
+- GitHub run `50572947969` (1817): the host audit/contract job passed; the source-integration job failed at the stale platform feature checker before OpenSL. Commit `fcf44f013b7356164621ced7768507333f6af4b2` fixes that checker; run `50573093010` (1818) is queued to verify the correction.
 - GitHub run `50523598754` completed successfully in the default `static-only` push mode: host audit/contract tests, generated Frame v1 Rust validator tests, C++ `FrameViewV1` fixture, HUD CPU adapter, Game WGPU-consumer boundary tests and cloud VBO generation tests all passed. This run did not cross-compile ARMv7.
 - Commit `8306b0defb74cad0214606008193e18270674aa8` triggered the real NDK/API-22 ARMv7 native-library build. Run `50524108570` reached `armv7a-linux-androideabi22-clang++` and failed because `gles2_lightning_batch_contract.h` and `gles2_terrain_partition.h` were not copied into `crates/horizon-android/gles2-native`. The native-build patcher now copies both headers and tracks them in `build.rs`; the next tagged run must verify the fix before ARMv7 compilation is claimed.
-- Not claimed: ARMv7/API-22 native-library build, APK packaging, Android 5.1 installation, Mali-450 runtime behavior, or 60 FPS.
+- Not claimed: full current patcher-chain CI pass, ARMv7/API-22 native-library build, APK packaging, Android 5.1 installation, Mali-450 runtime behavior, or 60 FPS.
 - Follow `ANDROID5_CONTINUATION_RULES.md` and `upstream/horizon-078/AGENTS.md` before further changes.
