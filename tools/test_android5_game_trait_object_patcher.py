@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     game_path = horizon / "crates/horizon-client/src/game.rs"
     control_path = horizon / "crates/horizon-client/src/game/control.rs"
     backend_path = horizon / "crates/horizon-client/src/android/gles2_game_backend.rs"
+    shader_packs_path = horizon / "crates/horizon-client/src/game/shader_packs.rs"
+    native_shaders_path = horizon / "crates/horizon-client/src/game/native_shaders.rs"
     game_path.parent.mkdir(parents=True)
     control_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
@@ -25,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     shutil.copy2(source_root / "crates/horizon-client/src/game.rs", game_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/control.rs", control_path)
     shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_game_backend.rs", backend_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/shader_packs.rs", shader_packs_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/native_shaders.rs", native_shaders_path)
     for relative in (
         "loading_finish_backend.rs",
         "renderer_for_backend.rs",
@@ -94,6 +98,20 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     ):
         if marker not in migrated_backend:
             raise SystemExit("GLES2 must explicitly reject unsupported debug control: " + marker)
+    migrated_shader_packs = shader_packs_path.read_text(encoding="utf-8")
+    for marker in (
+        "GameRendererBackend::shader_pack_builder(renderer)",
+        "build_shader_pack(prepared.post, table)",
+        "GameRendererBackend::install_built_shader_pack(",
+        "built: super::BuiltShaderPack,",
+    ):
+        if marker not in migrated_shader_packs:
+            raise SystemExit("shader-pack worker is missing object-safe dispatch: " + marker)
+    if "renderer.shader_pack_build_context()" in migrated_shader_packs or "renderer.install_built_shader_pack(" in migrated_shader_packs:
+        raise SystemExit("shader-pack worker retains a concrete WGPU operation")
+    migrated_native_shaders = native_shaders_path.read_text(encoding="utf-8")
+    if "GameRendererBackend::set_native_shader_pack(" not in migrated_native_shaders or "renderer.set_native_shader_pack(" in migrated_native_shaders:
+        raise SystemExit("native shader-pack installation is not backend-dispatched")
     loading_impl = migrated.find("impl Loading {")
     loading_draw_start = migrated.find("fn draw(&mut self)", loading_impl)
     loading_finish_start = migrated.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
@@ -115,6 +133,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         game_path: game_path.read_text(encoding="utf-8"),
         control_path: migrated_control,
         backend_path: migrated_backend,
+        shader_packs_path: migrated_shader_packs,
+        native_shaders_path: migrated_native_shaders,
         patch_dir / "game/gles2_game_backend.rs": (patch_dir / "game/gles2_game_backend.rs").read_text(encoding="utf-8"),
     }
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)

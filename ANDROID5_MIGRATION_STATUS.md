@@ -15,7 +15,7 @@
 - Terrain section upload, bounded LOD queues, cutout-column visibility, cave-occlusion handoff, retirement fades, and CPU recovery staging.
 - Native sky background, celestial bodies/stars, weather, world border, and line/debug renderer integration.
 - Shared HUD atlas patch upload, animated sprite blending, retry-safe animation state, and native HUD buffer limits.
-- Backend-neutral Game service calls, object-safe `GameRendererBackend` contract, WGPU fallback, and staged event-thread GLES2 Game adapter; the native handoff is still guarded.
+- Backend-neutral Game service calls, object-safe `GameRendererBackend` contract, WGPU fallback, and staged event-thread GLES2 Game adapter. Shader-pack operations now dispatch through the contract: WGPU preserves its existing pipeline builder, while GLES2 rejects folder/native WGPU packs before allocation or worker submission. The native handoff is still guarded.
 - WGPU-only control-socket A/B renderer controls dispatch through fallible backend capabilities; native GLES2 explicitly rejects unsupported controls without changing Game.renderer ownership.
 - Native GLES2 launcher pages and single-owner Launcher → Loading EGL Runtime transfer, including rollback on failed startup.
 - The clean pinned-source local preflight applies the Android5 bootstrap plus the complete diagnostic source-patcher chain, including Frame v1 field 56, Game backend/trait-object, LOD cutout, Launcher handoff, API22 input, OpenSL audio, sprite policy and display backend. Weather/screen negative fixtures and the associated integration checks pass.
