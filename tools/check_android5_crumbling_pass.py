@@ -160,8 +160,11 @@ ordered(translucent_shader, (
     "vec2 local = min(floor(fract(v_uv) * extent), extent - vec2(1.0));",
     "atlas_uv = (origin + local + vec2(0.5)) / u_atlas_size;",
     "vec4 texel = texture2D(u_terrain_atlas, atlas_uv);",
-    "float environmental_span =",
 ), "entity overlay decode, crumbling UV, shared atlas sample and fog")
+crumbling_atlas_sample = translucent_shader.find("vec4 texel = texture2D(u_terrain_atlas, atlas_uv);")
+crumbling_fog = translucent_shader.find("float environmental_span =", crumbling_atlas_sample)
+if crumbling_atlas_sample < 0 or crumbling_fog < crumbling_atlas_sample:
+    raise SystemExit("FAIL: ordinary entity fog must remain after the crumbling/shared-atlas sample; ignore the earlier End portal fog branch")
 require(BUILD, "prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,", "Frame preflight stage-atlas preparation")
 require(BUILD, "assert_eq!(vertex.atlas_origin, [0.0; 2]);", "block-entity normal payload is discarded for unlit crack material")
 require(BUILD, "&frame_entities, &[], &mut self.entity_scratch, &[11, 12]", "pre-clear conversion of all breaking quads")
