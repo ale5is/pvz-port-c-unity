@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from android5_glsl_contract import prepare_fragment_shader
+from android5_glsl_contract import prepare_fragment_shader, prepare_precision_shader
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -43,15 +43,6 @@ def raw_glsl(source: str, name: str) -> str:
         raise SystemExit(f"BLOCKED: cannot extract GLES2 shader {name}")
     shader = match.group(1).strip()
     return shader if shader.startswith("#version") else "#version 100\n" + shader + "\n"
-
-
-def precision_variant(source: str, highp: bool) -> str:
-    lines = source.splitlines(keepends=True)
-    insert_at = 1
-    while insert_at < len(lines) and lines[insert_at].startswith("#extension"):
-        insert_at += 1
-    lines.insert(insert_at, "#define PAVO_FRAGMENT_HIGHP " + ("1\n" if highp else "0\n"))
-    return "".join(lines)
 
 
 schema = json.loads(read(ROOT, "patches/horizon-078/android5-frame-v1-wire-schema.json"))
@@ -273,13 +264,18 @@ if validator:
         temp = Path(temporary)
         for highp in (True, False):
             vertex_path = temp / ("emissive_highp.vert" if highp else "emissive_mediump.vert")
-            vertex_path.write_text(precision_variant(raw_glsl(terrain_cpp, "kVertexShader"), highp), encoding="utf-8")
+            vertex_path.write_text(
+                prepare_precision_shader(raw_glsl(terrain_cpp, "kVertexShader"), fragment_highp=highp),
+                encoding="utf-8",
+            )
             for name in ("kSolidFragmentShader", "kTranslucentFragmentShader", "kEntityShadowFragmentShader"):
                 for derivatives in (True, False):
                     variant = ("highp" if highp else "mediump") + ("_derivatives" if derivatives else "_fallback")
                     fragment_path = temp / f"{name}_{variant}.frag"
-                    fragment = prepare_fragment_shader(raw_glsl(terrain_cpp, name), derivatives=derivatives)
-                    fragment_path.write_text(precision_variant(fragment, highp), encoding="utf-8")
+                    fragment = prepare_fragment_shader(
+                        raw_glsl(terrain_cpp, name), derivatives=derivatives, fragment_highp=highp
+                    )
+                    fragment_path.write_text(fragment, encoding="utf-8")
                     result = subprocess.run([validator, "-l", str(vertex_path), str(fragment_path)], capture_output=True, text=True)
                     if result.returncode != 0:
                         raise SystemExit(f"BLOCKED: GLES2 {name} ({variant}) does not link with the field-46 vertex shader:\n{result.stdout}{result.stderr}")

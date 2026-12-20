@@ -1362,8 +1362,9 @@ print("PASS: LOD eviction, clear, EGL abandonment and renderer teardown maintain
 
 # Frame::view_proj contains projection, bob/spin and camera rotation, but no
 # camera translation. Horizon's section/LOD keys remain world-space, so both
-# clip-space transforms and AABB tests must subtract the frame camera. Keep
-# absolute origins for fog distance and stable section identity.
+# clip-space transforms and AABB tests must subtract the frame camera.
+# Keep absolute origins for stable section identity; shader fog derives both
+# distance metrics from the same camera-relative world position.
 for item in [
     "vec4 clip = u_mvp * vec4(world_position - u_camera_position, 1.0);",
     "clip.z = 2.0 * clip.z - clip.w;",
@@ -1377,7 +1378,10 @@ for item in [
     "const float relative_camera[3] = {0.0f, 0.0f, 0.0f};",
     "double distance_squared",
     "gles2_aabb_intersects_clip(mvp, relative_origin, entry.second.bounds)",
-    "v_distance = length(world_position - u_camera_position);",
+    "vec3 camera_relative_position = world_position - u_camera_position;",
+    "v_fog_distance = vec2(",
+    "length(camera_relative_position),",
+    "max(length(camera_relative_position.xz), abs(camera_relative_position.y)));",
 ]:
     if item not in source:
         raise SystemExit(f"FAIL: terrain/LOD must use camera-relative clip coordinates: missing {item}")
@@ -1407,5 +1411,5 @@ if source.count("relative_camera, fog_color") != 3:
     raise SystemExit("FAIL: terrain solid/translucent draws must use camera-relative fog distance after f64 subtraction")
 if "static_cast<float>(entry.first[0]) * kSectionSize" in source or "static_cast<float>(entry.first[1]) * kSectionSize" in source or "static_cast<float>(entry.first[2]) * kSectionSize" in source:
     raise SystemExit("FAIL: absolute section coordinates are narrowed to f32 before camera subtraction")
-print("PASS: near terrain and far LOD transform/cull relative to the live camera while retaining world-space fog distance")
+print("PASS: near terrain and far LOD transform/cull relative to the live camera while preserving camera-relative spherical/cylindrical fog metrics")
 

@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from android5_glsl_contract import prepare_fragment_shader
+from android5_glsl_contract import prepare_fragment_shader, prepare_precision_shader
 
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -209,7 +209,8 @@ for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer t
         "distance_to_light / position_radius.w",
         "color_intensity.rgb * falloff * color_intensity.a",
         "min(accumulated, vec3(1.0))",
-        "v_colored_light = native_colored_light(world_position - u_camera_position)",
+        "vec3 camera_relative_position = world_position - u_camera_position;",
+        "v_colored_light = native_colored_light(camera_relative_position)",
         "glUniform4fv(uniforms.colored_light_position_radius",
         "glUniform4fv(uniforms.colored_light_color_intensity",
         "uniforms.colored_lights_revision != colored_lights_revision_",
@@ -307,25 +308,33 @@ if validator:
     with tempfile.TemporaryDirectory(prefix="pavo-field45-glsl-") as temporary:
         temp = Path(temporary)
         for label, source in (("vendored", terrain_cpp), ("prototype", template_cpp)):
-            vertex_path = temp / (label + "_colored_lights.vert")
-            vertex_path.write_text(raw_glsl(source, "kVertexShader"), encoding="utf-8")
-            for name in fragment_names:
-                for derivatives in (True, False):
-                    variant = "derivatives" if derivatives else "fallback"
-                    fragment_path = temp / (label + "_" + name + "_" + variant + ".frag")
-                    fragment = prepare_fragment_shader(raw_glsl(source, name), derivatives=derivatives)
-                    fragment_path.write_text(fragment, encoding="utf-8")
-                    result = subprocess.run(
-                        [validator, "-l", str(vertex_path), str(fragment_path)],
-                        capture_output=True,
-                        text=True,
-                    )
-                    if result.returncode != 0:
-                        raise SystemExit(
-                            f"BLOCKED: {label} GLES2 {name} ({variant}) does not link with the colored-light vertex shader:\n"
-                            + result.stdout + result.stderr
+            for highp in (True, False):
+                precision = "highp" if highp else "mediump"
+                vertex_path = temp / (label + "_colored_lights_" + precision + ".vert")
+                vertex_path.write_text(
+                    prepare_precision_shader(raw_glsl(source, "kVertexShader"), fragment_highp=highp),
+                    encoding="utf-8",
+                )
+                for name in fragment_names:
+                    for derivatives in (True, False):
+                        derivative = "derivatives" if derivatives else "fallback"
+                        variant = precision + "_" + derivative
+                        fragment_path = temp / (label + "_" + name + "_" + variant + ".frag")
+                        fragment = prepare_fragment_shader(
+                            raw_glsl(source, name), derivatives=derivatives, fragment_highp=highp
                         )
+                        fragment_path.write_text(fragment, encoding="utf-8")
+                        result = subprocess.run(
+                            [validator, "-l", str(vertex_path), str(fragment_path)],
+                            capture_output=True,
+                            text=True,
+                        )
+                        if result.returncode != 0:
+                            raise SystemExit(
+                                f"BLOCKED: {label} GLES2 {name} ({variant}) does not link with the colored-light vertex shader:\n"
+                                + result.stdout + result.stderr
+                            )
 
 print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 has its own bounded terrain-overlay path.")
 if validator:
-    print("PASS: GLES2 prototype and vendored colored-light vertex/solid/translucent/entity-shadow shaders link with glslangValidator.")
+    print("PASS: GLES2 prototype and vendored colored-light vertex/solid/translucent/entity-shadow shaders link across highp/mediump and derivative/fallback variants.")

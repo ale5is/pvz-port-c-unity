@@ -211,6 +211,7 @@ REQUIRED_FILES = [
     "tools/android5_glsl_contract.py",
     "tools/check_android5_colored_light_pass.py",
     "tools/check_android5_emissive_pass.py",
+    "tools/check_android5_terrain_fog_metrics.py",
     "tools/test_android5_colored_light_shader_contract.py",
     "tools/test_android5_renderer_game_trait_object_patcher.py",
     "tools/test_android5_unified_lod_backend_patcher.py",

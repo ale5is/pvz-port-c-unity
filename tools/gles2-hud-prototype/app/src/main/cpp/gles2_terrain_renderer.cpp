@@ -308,7 +308,11 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_glint_uv;
 varying mediump vec2 v_opaque;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_local;
 varying mediump vec3 v_colored_light;
 #if PAVO_FRAGMENT_HIGHP
@@ -349,8 +353,11 @@ void main() {
     // draws bind the same slot as two floats containing Vertex::glint_uv.
     v_glint_uv = a_material;
     v_opaque = a_opaque;
-    v_distance = length(world_position - u_camera_position);
-    v_colored_light = native_colored_light(world_position - u_camera_position);
+    vec3 camera_relative_position = world_position - u_camera_position;
+    v_fog_distance = vec2(
+        length(camera_relative_position),
+        max(length(camera_relative_position.xz), abs(camera_relative_position.y)));
+    v_colored_light = native_colored_light(camera_relative_position);
     v_emissive_origin = vec2(-1.0);
     if (u_emissive_layer_count > 0 && u_sprite_size > 0.0 &&
         u_atlas_size.x > 0.0 && u_atlas_size.y > 0.0) {
@@ -395,7 +402,11 @@ varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_emissive_origin;
@@ -484,8 +495,8 @@ void main() {
     vec4 color = vec4(texel.rgb * v_color.rgb * light, 1.0);
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
     // terrain.wgsl fades section visibility first, then solid_finish applies
@@ -520,7 +531,11 @@ varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
 varying mediump vec2 v_light;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
 
 void main() {
@@ -547,8 +562,8 @@ void main() {
     color.rgb *= light;
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     // Unlike ordinary entities, shadow blobs deliberately do not alpha-discard.
@@ -598,7 +613,11 @@ varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
 varying mediump vec2 v_glint_uv;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
 uniform float u_nether_lighting;
 uniform float u_section_visibility;
@@ -718,8 +737,8 @@ void main() {
     }
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);

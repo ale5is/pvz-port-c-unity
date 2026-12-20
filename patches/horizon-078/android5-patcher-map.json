@@ -789,12 +789,17 @@
     {
       "file": "check_android5_colored_light_pass.py",
       "runs_after": "gles2-native-build.py",
-      "purpose": "Checks Frame v1 field-45 bounds and pre-clear Runtime/bridge flow, pinned WGPU terrain/entity/shadow lighting semantics, prototype/vendored GLES2 shader parity, and GLSL ES 1.00 links for solid, translucent and entity-shadow programs."
+      "purpose": "Checks Frame v1 field-45 bounds and pre-clear Runtime/bridge flow, pinned WGPU terrain/entity/shadow lighting semantics, prototype/vendored GLES2 shader parity, and GLSL ES 1.00 links for solid, translucent and entity-shadow programs across highp/mediump precision and derivative/fallback variants."
     },
     {
       "file": "check_android5_emissive_pass.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Checks Frame v1 field-46 schema/decoder bounds, the real Rust-to-C++ fixture bytes, atomic atlas/highp validation, fixed-storage state commit, shader texel clamping/pass order/translucent exclusion, and GLSL ES 1.00 highp/mediump links."
+    },
+    {
+      "file": "check_android5_terrain_fog_metrics.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks exact upstream spherical/cylindrical terrain fog distances in the GLES2 vertex and all three fogged fragment paths, highp/mediump varying parity, field-46 ordering and a numerical regression that distinguishes the old single-distance result."
     },
     {
       "file": "test_android5_colored_light_shader_contract.py",
