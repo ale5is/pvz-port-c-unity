@@ -781,3 +781,12 @@ owner and its existing lifecycle methods are preserved. TDD covers the
 concrete-to-active transition, idempotence and duplicate dispatch rejection.
 This is callsite routing only: it does not prove EGL context-generation
 recovery under device loss, and the native backend slot remains empty.
+
+## 2026-12-20 active inventory UI sizing
+
+`renderer-game-active-inventory-ui.py` routes both inventory drag hit-testing
+and inventory target selection through `game_backend_from`, retaining the
+physical framebuffer dimensions used by `HudBatch` and the existing slot
+selection rules. This removes two concrete WGPU renderer reads from Android
+inventory/touch interactions without changing inventory semantics. Focused
+TDD covers the transition, sizing parity, idempotence and duplicate dispatch.

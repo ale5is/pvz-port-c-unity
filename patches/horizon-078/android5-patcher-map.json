@@ -82,6 +82,7 @@
     "renderer-game-active-stream.py",
     "renderer-game-active-entities.py",
     "renderer-game-active-surface.py",
+    "renderer-game-active-inventory-ui.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -693,6 +694,14 @@
       "reason": "Routes Android Game suspend/resume/recreate, both window resize paths, touch/cursor viewport sizing, backend diagnostics, frame metrics/GPU-time collection and detailed timing through the active backend while retaining WGPU fallback behavior."
     },
     {
+      "file": "renderer-game-active-inventory-ui.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py"
+      ],
+      "reason": "Routes inventory drag hit-testing and inventory target selection through the active backend's framebuffer dimensions, preserving Android touch/inventory UI layout without requiring the concrete WGPU owner."
+    },
+    {
       "file": "renderer-game-resolution-scale.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -991,6 +1000,16 @@
       "file": "test_android5_game_active_surface_patcher.py",
       "runs_after": "renderer-game-active-surface.py",
       "purpose": "TDD red/green, WGPU lifecycle preservation, active surface/resize routing, byte-idempotence and conflicting dispatch rejection fixture."
+    },
+    {
+      "file": "check_android5_game_active_inventory_ui.py",
+      "runs_after": "renderer-game-active-inventory-ui.py",
+      "purpose": "Checks inventory drag and target hit-testing use the active backend framebuffer size, retaining HudBatch physical dimensions."
+    },
+    {
+      "file": "test_android5_game_active_inventory_ui_patcher.py",
+      "runs_after": "renderer-game-active-inventory-ui.py",
+      "purpose": "TDD red/green, inventory sizing parity, byte-idempotence and duplicate active-backend sizing rejection fixture."
     },
     {
       "file": "check_android5_game_resolution_scale.py",
