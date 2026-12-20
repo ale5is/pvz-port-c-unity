@@ -31,6 +31,7 @@ def main() -> None:
             "crates/horizon-client/src/game/saving.rs",
             "crates/horizon-client/src/game/android_input.rs",
             "crates/horizon-client/src/game/debug_keys.rs",
+            "crates/horizon-client/src/game/android_bundled/smartf3/native.rs",
         )
         for relative in files:
             destination = target / relative
@@ -45,6 +46,21 @@ def main() -> None:
         trait_methods_start = game.index("    fn set_flat_draws(", trait_start)
         trait_methods_end = game.index("    fn display_changed(", trait_methods_start)
         game = game[:trait_methods_start] + game[trait_methods_end:]
+        # The clean CI checkout reaches this patcher before either diagnostics
+        # struct exists. Recreate that first-install state rather than relying
+        # only on the already-generated vendored snapshot.
+        trait_comment = "/// Renderer operations owned by the live Game event loop.\n"
+        struct_comments = (
+            "/// Cheap adapter identity for the per-frame F3 System Specs overlay.\n",
+            "/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.\n",
+        )
+        struct_starts = [game.find(comment) for comment in struct_comments if game.find(comment) >= 0]
+        if struct_starts:
+            structs_start = min(struct_starts)
+            structs_end = game.find(trait_comment, structs_start)
+            require(structs_end > structs_start,
+                    "Could not recreate clean first-install state for renderer diagnostics structs")
+            game = game[:structs_start] + game[structs_end:]
         wgpu_start = game.index("impl GameRendererBackend for Renderer {")
         wgpu_methods_start = game.index("    fn set_flat_draws(", wgpu_start)
         wgpu_methods_end = game.index("    fn display_changed(", wgpu_methods_start)
@@ -379,6 +395,15 @@ def main() -> None:
         command = [sys.executable, str(PATCHER), str(target)]
         first = subprocess.run(command, capture_output=True, text=True)
         require(first.returncode == 0, "Game renderer trait patcher rejected fixture: " + first.stdout + first.stderr)
+        installed_game = game_path.read_text(encoding="utf-8")
+        system_info_at = installed_game.index("pub(crate) struct GameRendererSystemInfo {")
+        diagnostics_at = installed_game.index("pub(crate) struct GameRendererDiagnostics {")
+        trait_at = installed_game.index("pub(crate) trait GameRendererBackend:")
+        require(system_info_at < diagnostics_at < trait_at,
+                "Clean first install must place cheap system info, diagnostics and trait in dependency order")
+        require(installed_game.count("pub(crate) struct GameRendererSystemInfo {") == 1 and
+                installed_game.count("pub(crate) struct GameRendererDiagnostics {") == 1,
+                "Clean first install duplicated a renderer diagnostics struct")
         debug_lines = (target / files[5]).read_text(encoding="utf-8")
         debug_chunk_start = debug_lines.index("    fn debug_chunk_render_line(")
         debug_entity_start = debug_lines.index("    fn debug_entity_render_line(", debug_chunk_start)
@@ -415,7 +440,7 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        for relative in (files[3], files[7], files[8]):
+        for relative in (files[3], files[7], files[8], files[9]):
             subprocess.run(
                 [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
                 check=True,
@@ -442,7 +467,7 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        for relative in (files[3], files[7], files[8]):
+        for relative in (files[3], files[7], files[8], files[9]):
             subprocess.run(
                 [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
                 check=True,
@@ -608,6 +633,35 @@ def main() -> None:
         for stale in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)"):
             require(stale not in system_specs,
                     "F3 System Specs still reads concrete or heavyweight renderer diagnostics: " + stale)
+        performance_start = debug_keys.index("pub(super) fn debug_performance_lines(")
+        performance_end = debug_keys.index("\n    /// `DebugEntrySystemSpecs`", performance_start)
+        performance_lines = debug_keys[performance_start:performance_end]
+        require("GameRendererBackend::indirect_draws(r)" in performance_lines and 'Err(_) => "unknown"' in performance_lines,
+                "F3 must report unknown, not naive, when the backend does not expose indirect-draw state")
+        require("r.multi_draw" not in performance_lines,
+                "F3 performance line must not read concrete Renderer.multi_draw")
+        debug_lines = (target / files[5]).read_text(encoding="utf-8")
+        system_block_start = debug_lines.index('"system_specs" => {')
+        system_block_end = debug_lines.index('\n                "tps" =>', system_block_start)
+        system_block = debug_lines[system_block_start:system_block_end]
+        require("if self.debug" in system_block and "GameRendererBackend::shader_pass_times(r)" in system_block,
+                "F3 shader-pass timings must be optional and queried only while the overlay is enabled")
+        require("r.shader_pass_times()" not in system_block,
+                "F3 debug-lines must not call the concrete WGPU shader timing method")
+        smartf3 = (target / files[9]).read_text(encoding="utf-8")
+        smart_system_start = smartf3.index("fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {")
+        smart_system_end = smartf3.index("\n    /// `simple_performance_impactors`", smart_system_start)
+        smart_system = smartf3[smart_system_start:smart_system_end]
+        require("super::super::GameRendererBackend::system_info(r, false)" in smart_system and "r.info" not in smart_system,
+                "SmartF3 System Specs must use the shared backend adapter-identity capability")
+        smart_render_start = smartf3.index("fn smartf3_rendering(&self) -> Vec<String> {")
+        smart_render_end = smartf3.index("\n    /// The block at `pos`", smart_render_start)
+        smart_rendering = smartf3[smart_render_start:smart_render_end]
+        require("super::super::GameRendererBackend::indirect_draws(r)" in smart_rendering and
+                "super::super::GameRendererBackend::shader_pass_times(r)" in smart_rendering,
+                "SmartF3 performance lines must use backend-neutral indirect and shader timing capabilities")
+        require("r.multi_draw" not in smart_rendering and "r.shader_pass_times()" not in smart_rendering,
+                "SmartF3 performance lines must not read concrete WGPU state")
         for stale in (
             "r.device.", "r.info.", "r.config.", "r.drawn_sections", "r.section_draws",
             "r.section_draw_calls", "r.terrain_pass_draws", "r.uploaded_bytes",

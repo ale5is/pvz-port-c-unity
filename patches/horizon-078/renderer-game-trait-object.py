@@ -21,7 +21,8 @@ debug_lines_path = root / "crates/horizon-client/src/game/debug_lines.rs"
 saving_path = root / "crates/horizon-client/src/game/saving.rs"
 android_input_path = root / "crates/horizon-client/src/game/android_input.rs"
 debug_keys_path = root / "crates/horizon-client/src/game/debug_keys.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path, android_input_path, debug_keys_path)):
+smartf3_path = root / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path, android_input_path, debug_keys_path, smartf3_path)):
     raise SystemExit("Missing Game/debug-lines source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -37,6 +38,7 @@ debug_lines_source = debug_lines_path.read_text(encoding="utf-8")
 saving_source = saving_path.read_text(encoding="utf-8")
 android_input_source = android_input_path.read_text(encoding="utf-8")
 debug_keys_source = debug_keys_path.read_text(encoding="utf-8")
+smartf3_source = smartf3_path.read_text(encoding="utf-8")
 
 system_info_struct = """/// Cheap adapter identity for the per-frame F3 System Specs overlay.
 #[derive(Default)]
@@ -51,8 +53,16 @@ pub(crate) struct GameRendererSystemInfo {
 """
 system_info_marker = "pub(crate) struct GameRendererSystemInfo {"
 if system_info_marker not in source:
-    anchor = "/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.\n"
-    if source.count(anchor) != 1:
+    diagnostics_comment = "/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.\n"
+    trait_comment = "/// Renderer operations owned by the live Game event loop.\n"
+    if source.count(diagnostics_comment) == 1:
+        anchor = diagnostics_comment
+    elif source.count(trait_comment) == 1:
+        # First install: the diagnostics type is also new, so insert identity
+        # before the common trait anchor. The diagnostics block is inserted
+        # immediately after it below.
+        anchor = trait_comment
+    else:
         raise SystemExit("Could not locate GameRendererSystemInfo insertion point")
     source = source.replace(anchor, system_info_struct + "\n" + anchor, 1)
 elif source.count(system_info_marker) != 1 or "hdr_line: Option<String>" not in source:
@@ -190,6 +200,7 @@ if trait_start < 0 or trait_end < 0:
     raise SystemExit("Could not isolate GameRendererBackend trait")
 trait = source[trait_start:trait_end]
 system_info_signature = "    fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo;\n"
+shader_pass_times_signature = "    fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>;\n"
 diagnostics_signature = "    fn diagnostics(&self) -> GameRendererDiagnostics;\n"
 if system_info_signature not in trait:
     if trait.count(diagnostics_signature) != 1:
@@ -201,6 +212,16 @@ if system_info_signature not in trait:
     trait = source[trait_start:trait_end]
 elif trait.count(system_info_signature) != 1:
     raise SystemExit("GameRendererBackend system-info capability is duplicated")
+if shader_pass_times_signature not in trait:
+    if trait.count(system_info_signature) != 1:
+        raise SystemExit("Could not locate GameRendererBackend system-info capability for shader timing insertion")
+    trait = trait.replace(system_info_signature, system_info_signature + shader_pass_times_signature, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    trait = source[trait_start:trait_end]
+elif trait.count(shader_pass_times_signature) != 1:
+    raise SystemExit("GameRendererBackend shader-pass timing capability is duplicated")
 if diagnostics_signature not in trait:
     anchor = "    fn screen_size(&self) -> [u32; 2];\n"
     if trait.count(anchor) != 1:
@@ -574,6 +595,22 @@ if "fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo" not in w
     source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
 elif wgpu_impl.count("fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo") != 1:
     raise SystemExit("WGPU system-info capability is duplicated")
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_shader_times = """    fn shader_pass_times(&self) -> Option<Vec<(String, f32)>> {
+        Some(Renderer::shader_pass_times(self))
+    }
+
+"""
+if "fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>" not in wgpu_impl:
+    anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU recreation adapter for shader-pass timing insertion")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_shader_times + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif wgpu_impl.count("fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>") != 1:
+    raise SystemExit("WGPU shader-pass timing capability is duplicated")
 wgpu_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
         true
     }
@@ -778,6 +815,16 @@ for label, path, current in (
         impl_text = impl_text.replace(anchor, native_system_info + anchor, 1)
     elif impl_text.count("fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo") != 1:
         raise SystemExit(label + " system-info capability is duplicated")
+    native_shader_times = """    fn shader_pass_times(&self) -> Option<Vec<(String, f32)>> { None }
+
+"""
+    if "fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>" not in impl_text:
+        anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate " + label + " recreation adapter for shader-pass timing insertion")
+        impl_text = impl_text.replace(anchor, native_shader_times + anchor, 1)
+    elif impl_text.count("fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>") != 1:
+        raise SystemExit(label + " shader-pass timing capability is duplicated")
     native_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
         false
     }
@@ -1446,6 +1493,48 @@ for stale in ("r.section_vertex_bytes()", "r.device.", "r.info.", "r.config.", "
         raise SystemExit("Android performance context still reads concrete WGPU state: " + stale)
 android_input_source = android_input_source[:performance_start] + performance_method + android_input_source[performance_end:]
 
+# The standard F3 performance line must distinguish unsupported from a false
+# WGPU setting: GLES2 does not expose indirect-draw state, so never call it
+# "naive". The existing trait capability preserves WGPU's exact bool.
+performance_lines_start = debug_keys_source.find("    pub(super) fn debug_performance_lines(")
+performance_lines_end = debug_keys_source.find("\n    /// `DebugEntrySystemSpecs`", performance_lines_start)
+if performance_lines_start < 0 or performance_lines_end < 0:
+    raise SystemExit("Could not isolate F3 terrain-rendering performance line")
+performance_lines = debug_keys_source[performance_lines_start:performance_lines_end]
+new_performance_lines = '''    pub(super) fn debug_performance_lines(&self, d: &mut debug_overlay::Displayer) {
+        let s = &self.settings;
+        d.line(format!(
+            "{}{}B: {}",
+            if s.improved_transparency {
+                "improved-transparency "
+            } else {
+                ""
+            },
+            match s.clouds.as_str() {
+                "false" => "",
+                "fast" => "fast-clouds ",
+                _ => "fancy-clouds ",
+            },
+            s.biome_blend
+        ));
+        d.line("Filtering: None");
+        let terrain_rendering = self.renderer.as_ref().map_or("naive", |r| {
+            match super::GameRendererBackend::indirect_draws(r) {
+                Ok(true) => "multidrawindirect",
+                Ok(false) => "naive",
+                Err(_) => "unknown",
+            }
+        });
+        d.line(format!("Terrain Rendering: {terrain_rendering}"));
+    }
+'''
+if "GameRendererBackend::indirect_draws(r)" not in performance_lines:
+    if "r.multi_draw" not in performance_lines:
+        raise SystemExit("F3 terrain-rendering line is neither direct WGPU nor backend-neutral")
+    debug_keys_source = debug_keys_source[:performance_lines_start] + new_performance_lines + debug_keys_source[performance_lines_end:]
+elif "r.multi_draw" in performance_lines:
+    raise SystemExit("F3 terrain-rendering line still reads Renderer.multi_draw")
+
 # F3 System Specs is evaluated by the debug overlay and must not invoke the
 # heavyweight diagnostics snapshot (which includes GPU allocator reporting).
 # Keep the exact WGPU identity fields behind a cheap backend capability.
@@ -1520,6 +1609,153 @@ if "GameRendererBackend::system_info(r, self.settings.horizon.hdr)" not in syste
 elif any(marker in system_lines for marker in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)")):
     raise SystemExit("F3 System Specs still reads concrete or heavyweight renderer diagnostics")
 
+# Shader-pack pass timing is a requested debug feature, not a reason to query
+# WGPU every frame. Ask for the optional timing capability only while the F3
+# overlay is enabled; Some(empty) means WGPU has no samples yet, None means the
+# backend (GLES2) does not expose shader-pack timing.
+old_pass_lines = '''                    let pass_lines = self.renderer.as_ref().map_or_else(Vec::new, |r| {
+                        overlay::shader_pass_lines(&r.shader_pass_times())
+                    });
+                    if self.debug && !pass_lines.is_empty() {
+                        d.group("shader pack", pass_lines);
+                    }'''
+new_pass_lines = '''                    let pass_lines = if self.debug {
+                        self.renderer.as_ref()
+                            .and_then(|r| super::GameRendererBackend::shader_pass_times(r))
+                            .map_or_else(Vec::new, |times| overlay::shader_pass_lines(&times))
+                    } else {
+                        Vec::new()
+                    };
+                    if !pass_lines.is_empty() {
+                        d.group("shader pack", pass_lines);
+                    }'''
+if old_pass_lines in debug_lines_source:
+    debug_lines_source = debug_lines_source.replace(old_pass_lines, new_pass_lines, 1)
+elif new_pass_lines not in debug_lines_source:
+    raise SystemExit("F3 shader-pack pass timing is still coupled to the concrete WGPU renderer")
+if "r.shader_pass_times()" in debug_lines_source:
+    raise SystemExit("F3 debug-lines still calls Renderer::shader_pass_times directly")
+
+# SmartF3 is a second Android-only F3 surface. Keep its own identity and
+# performance fields backend-neutral as well; its module is nested under
+# game::android_bundled, hence the two-level parent path to GameRendererBackend.
+smartf3_system_start = smartf3_source.find("    fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {")
+smartf3_system_end = smartf3_source.find("\n    /// `simple_performance_impactors`", smartf3_system_start)
+if smartf3_system_start < 0 or smartf3_system_end < 0:
+    raise SystemExit("Could not isolate SmartF3 System Specs adapter identity")
+smartf3_system = smartf3_source[smartf3_system_start:smartf3_system_end]
+new_smartf3_system = '''    fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {
+        let mut system = sf::System {
+            memory: memory(),
+            ..sf::System::default()
+        };
+        let Some(r) = self.renderer.as_ref() else {
+            return system;
+        };
+        static CPU: OnceLock<String> = OnceLock::new();
+        system.cpu = Some(CPU.get_or_init(horizon_client::crash::cpu).clone());
+        let info = super::super::GameRendererBackend::system_info(r, false);
+        let vendor = match (info.vendor, info.backend.as_deref()) {
+            (Some(0), Some("Metal")) => "Apple".to_owned(),
+            (Some(vendor), _) => debug_overlay::vendor_name(vendor),
+            (None, _) => "Unknown".to_owned(),
+        };
+        system.display = Some(format!(
+            "{}x{} ({vendor})",
+            framebuffer[0], framebuffer[1]
+        ));
+        if let Some(w) = self.window.as_ref() {
+            let density = w.scale_factor();
+            let logical = w.inner_size().to_logical::<f64>(density);
+            system.window = Some(format!(
+                "{}x{} ({density:.2}x pixel density)",
+                logical.width.round() as i32,
+                logical.height.round() as i32
+            ));
+        }
+        let kind = match info.device_type.as_deref() {
+            Some("integrated") => " (iGPU)",
+            Some("discrete") => " (dGPU)",
+            Some("virtual") => " (vGPU)",
+            Some("cpu") => " (software)",
+            _ => "",
+        };
+        system.gpu = Some(format!("{}{kind}", info.gpu.as_deref().unwrap_or("Unknown")));
+        let driver = info.driver.as_deref().unwrap_or("");
+        system.driver = Some(
+            format!(
+                "{} {}",
+                info.backend.as_deref().unwrap_or("Unknown"),
+                driver.trim().lines().next().unwrap_or("")
+            )
+            .trim_end()
+            .to_owned(),
+        );
+        system
+    }
+'''
+if "GameRendererBackend::system_info(r, false)" not in smartf3_system:
+    if "r.info" not in smartf3_system:
+        raise SystemExit("SmartF3 System Specs is neither direct WGPU nor backend-neutral")
+    smartf3_source = smartf3_source[:smartf3_system_start] + new_smartf3_system + smartf3_source[smartf3_system_end:]
+elif "r.info" in smartf3_system:
+    raise SystemExit("SmartF3 System Specs still reads Renderer.info")
+smartf3_system = smartf3_source[smartf3_system_start:smartf3_source.find("\n    /// `simple_performance_impactors`", smartf3_system_start)]
+
+smartf3_rendering_start = smartf3_source.find("    fn smartf3_rendering(&self) -> Vec<String> {")
+smartf3_rendering_end = smartf3_source.find("\n    /// The block at `pos`", smartf3_rendering_start)
+if smartf3_rendering_start < 0 or smartf3_rendering_end < 0:
+    raise SystemExit("Could not isolate SmartF3 rendering performance fields")
+smartf3_rendering = smartf3_source[smartf3_rendering_start:smartf3_rendering_end]
+new_smartf3_rendering = '''    fn smartf3_rendering(&self) -> Vec<String> {
+        let s = &self.settings;
+        let terrain_rendering = self.renderer.as_ref().map_or("naive", |r| {
+            match super::super::GameRendererBackend::indirect_draws(r) {
+                Ok(true) => "multidrawindirect",
+                Ok(false) => "naive",
+                Err(_) => "unknown",
+            }
+        });
+        let mut lines = vec![
+            format!(
+                "{}{}B: {}",
+                if s.improved_transparency {
+                    "improved-transparency "
+                } else {
+                    ""
+                },
+                match s.clouds.as_str() {
+                    "false" => "",
+                    "fast" => "fast-clouds ",
+                    _ => "fancy-clouds ",
+                },
+                s.biome_blend
+            ),
+            "Filtering: None".to_owned(),
+            format!("Terrain Rendering: {terrain_rendering}"),
+        ];
+        if let Some(r) = self.renderer.as_ref()
+            && let Some(times) = super::super::GameRendererBackend::shader_pass_times(r)
+        {
+            lines.extend(debug_overlay::shader_pass_lines(&times));
+        }
+        lines
+    }
+'''
+if "GameRendererBackend::indirect_draws(r)" not in smartf3_rendering:
+    if "r.multi_draw" not in smartf3_rendering:
+        raise SystemExit("SmartF3 Terrain Rendering is neither direct WGPU nor backend-neutral")
+    smartf3_source = smartf3_source[:smartf3_rendering_start] + new_smartf3_rendering + smartf3_source[smartf3_rendering_end:]
+elif any(marker in smartf3_rendering for marker in ("r.multi_draw", "r.shader_pass_times()")):
+    raise SystemExit("SmartF3 rendering still reads concrete WGPU performance state")
+smartf3_rendering = smartf3_source[smartf3_rendering_start:smartf3_source.find("\n    /// The block at `pos`", smartf3_rendering_start)]
+if "r.shader_pass_times()" in smartf3_source or "r.multi_draw" in smartf3_source or "r.info" in smartf3_source:
+    # Other SmartF3 systems may still have unrelated renderer reads; fail only
+    # when they are in the three F3 methods migrated above.
+    for name, body in (("smartf3_system", smartf3_system), ("smartf3_rendering", smartf3_rendering)):
+        if any(marker in body for marker in ("r.info", "r.multi_draw", "r.shader_pass_times()")):
+            raise SystemExit("SmartF3 " + name + " still reads concrete WGPU state")
+
 # The terrain stream already has backend-neutral upload/revision capabilities.
 # Route the two Game callsites through that contract instead of inherent WGPU
 # methods so the native backend owns the same section lifecycle.
@@ -1590,6 +1826,7 @@ for path, contents in (
     (saving_path, saving_source),
     (android_input_path, android_input_source),
     (debug_keys_path, debug_keys_source),
+    (smartf3_path, smartf3_source),
 ):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(
@@ -1600,4 +1837,4 @@ for path, contents in (
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer; control and Android performance diagnostics, debug/status and shader-pack capability checks dispatch through GameRendererBackend, GLES2 shader packs fail closed before GPU work, and Loading-to-Game remains fail-closed.")
+print("Game retains its concrete WGPU renderer; control/performance diagnostics, standard F3 and Android SmartF3 identity/indirect/timing consumers, debug/status and shader-pack capabilities dispatch through GameRendererBackend; GLES2 shader packs fail closed before GPU work and Loading-to-Game remains fail-closed.")

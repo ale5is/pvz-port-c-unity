@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     saving_path = horizon / "crates/horizon-client/src/game/saving.rs"
     android_input_path = horizon / "crates/horizon-client/src/game/android_input.rs"
     debug_keys_path = horizon / "crates/horizon-client/src/game/debug_keys.rs"
+    smartf3_path = horizon / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs"
     game_path.parent.mkdir(parents=True)
     control_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
@@ -37,6 +38,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     shutil.copy2(source_root / "crates/horizon-client/src/game/saving.rs", saving_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/android_input.rs", android_input_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/debug_keys.rs", debug_keys_path)
+    smartf3_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs", smartf3_path)
     for relative in (
         "loading_finish_backend.rs",
         "renderer_for_backend.rs",
@@ -153,6 +156,32 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     performance = migrated_android_input[performance_start:performance_end]
     if "GameRendererBackend::diagnostics(r)" not in performance or "r.device." in performance:
         raise SystemExit("Android performance context must use the backend diagnostics snapshot")
+    migrated_debug_performance = migrated_debug_keys[
+        migrated_debug_keys.index("pub(super) fn debug_performance_lines("):
+        migrated_debug_keys.index("\n    /// `DebugEntrySystemSpecs`")
+    ]
+    if "GameRendererBackend::indirect_draws(r)" not in migrated_debug_performance or 'Err(_) => "unknown"' not in migrated_debug_performance:
+        raise SystemExit("F3 must report unknown rather than naive for unsupported indirect-draw state")
+    migrated_debug_lines = debug_lines_path.read_text(encoding="utf-8")
+    system_block = migrated_debug_lines[
+        migrated_debug_lines.index('"system_specs" => {'):
+        migrated_debug_lines.index('\n                "tps" =>')
+    ]
+    if "if self.debug" not in system_block or "GameRendererBackend::shader_pass_times(r)" not in system_block or "r.shader_pass_times()" in system_block:
+        raise SystemExit("F3 shader-pass timing must be optional, debug-gated and backend-neutral")
+    migrated_smartf3 = smartf3_path.read_text(encoding="utf-8")
+    smart_system = migrated_smartf3[
+        migrated_smartf3.index("fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {"):
+        migrated_smartf3.index("\n    /// `simple_performance_impactors`")
+    ]
+    smart_rendering = migrated_smartf3[
+        migrated_smartf3.index("fn smartf3_rendering(&self) -> Vec<String> {"):
+        migrated_smartf3.index("\n    /// The block at `pos`")
+    ]
+    if "super::super::GameRendererBackend::system_info(r, false)" not in smart_system or "r.info" in smart_system:
+        raise SystemExit("SmartF3 System Specs must use backend-neutral adapter identity")
+    if "super::super::GameRendererBackend::indirect_draws(r)" not in smart_rendering or "super::super::GameRendererBackend::shader_pass_times(r)" not in smart_rendering:
+        raise SystemExit("SmartF3 performance lines must use backend-neutral rendering metrics")
 
     before_second_run = {
         game_path: game_path.read_text(encoding="utf-8"),
@@ -164,6 +193,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         saving_path: saving_path.read_text(encoding="utf-8"),
         android_input_path: migrated_android_input,
         debug_keys_path: migrated_debug_keys,
+        smartf3_path: migrated_smartf3,
         patch_dir / "game/gles2_game_backend.rs": (patch_dir / "game/gles2_game_backend.rs").read_text(encoding="utf-8"),
     }
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)

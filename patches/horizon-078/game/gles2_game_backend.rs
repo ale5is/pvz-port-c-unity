@@ -403,6 +403,8 @@ impl GameRendererBackend for Gles2GameBackend {
         }
     }
 
+    fn shader_pass_times(&self) -> Option<Vec<(String, f32)>> { None }
+
     fn recreate(
         &self,
         window: Arc<Window>,

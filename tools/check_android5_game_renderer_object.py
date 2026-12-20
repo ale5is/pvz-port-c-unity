@@ -21,6 +21,7 @@ block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.
 render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 debug_lines = (root / "crates/horizon-client/src/game/debug_lines.rs").read_text(encoding="utf-8")
 debug_keys = (root / "crates/horizon-client/src/game/debug_keys.rs").read_text(encoding="utf-8")
+smartf3 = (root / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs").read_text(encoding="utf-8")
 android_input = (root / "crates/horizon-client/src/game/android_input.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
@@ -58,6 +59,18 @@ performance_context = android_input[performance_start:performance_end] if perfor
 system_start = debug_keys.find("pub(super) fn debug_system_lines(")
 system_end = debug_keys.find("\n    /// `DebugEntryTps`", system_start)
 system_specs = debug_keys[system_start:system_end] if system_start >= 0 and system_end > system_start else ""
+performance_start = debug_keys.find("pub(super) fn debug_performance_lines(")
+performance_end = debug_keys.find("\n    /// `DebugEntrySystemSpecs`", performance_start)
+performance_lines = debug_keys[performance_start:performance_end] if performance_start >= 0 and performance_end > performance_start else ""
+debug_system_start = debug_lines.find('"system_specs" => {')
+debug_system_end = debug_lines.find('\n                "tps" =>', debug_system_start)
+debug_system_lines = debug_lines[debug_system_start:debug_system_end] if debug_system_start >= 0 and debug_system_end > debug_system_start else ""
+smartf3_system_start = smartf3.find("fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {")
+smartf3_system_end = smartf3.find("\n    /// `simple_performance_impactors`", smartf3_system_start)
+smartf3_system = smartf3[smartf3_system_start:smartf3_system_end] if smartf3_system_start >= 0 and smartf3_system_end > smartf3_system_start else ""
+smartf3_rendering_start = smartf3.find("fn smartf3_rendering(&self) -> Vec<String> {")
+smartf3_rendering_end = smartf3.find("\n    /// The block at `pos`", smartf3_rendering_start)
+smartf3_rendering = smartf3[smartf3_rendering_start:smartf3_rendering_end] if smartf3_rendering_start >= 0 and smartf3_rendering_end > smartf3_rendering_start else ""
 shader_inputs_start = shader_packs.find("pub(super) fn shader_pack_inputs(")
 shader_inputs_end = shader_packs.find("\n    }", shader_inputs_start)
 shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end] if shader_inputs_start >= 0 and shader_inputs_end > shader_inputs_start else ""
@@ -218,6 +231,36 @@ required = {
         and all(marker not in system_specs for marker in (
             "r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)",
         ))
+    ),
+    "F3 Terrain Rendering reports unsupported indirect state as unknown": (
+        "GameRendererBackend::indirect_draws(r)" in performance_lines
+        and all(marker in performance_lines for marker in (
+            "Ok(true) => \"multidrawindirect\"", "Ok(false) => \"naive\"", "Err(_) => \"unknown\"",
+        ))
+        and "r.multi_draw" not in performance_lines
+    ),
+    "F3 shader-pack timing is optional and queried only while the overlay is enabled": (
+        "if self.debug" in debug_system_lines
+        and "GameRendererBackend::shader_pass_times(r)" in debug_system_lines
+        and "r.shader_pass_times()" not in debug_system_lines
+    ),
+    "GameRendererBackend exposes optional shader-pass timing with honest GLES2 absence": (
+        "fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>;" in backend_trait
+        and "Some(Renderer::shader_pass_times(self))" in wgpu_impl
+        and "fn shader_pass_times(&self) -> Option<Vec<(String, f32)>> { None }" in gles2_backend
+    ),
+    "SmartF3 System Specs uses the same backend identity snapshot": (
+        "super::super::GameRendererBackend::system_info(r, false)" in smartf3_system
+        and "r.info" not in smartf3_system
+    ),
+    "SmartF3 performance and shader timing use backend capabilities": (
+        "super::super::GameRendererBackend::indirect_draws(r)" in smartf3_rendering
+        and "super::super::GameRendererBackend::shader_pass_times(r)" in smartf3_rendering
+        and all(marker in smartf3_rendering for marker in (
+            "Ok(true) => \"multidrawindirect\"", "Ok(false) => \"naive\"", "Err(_) => \"unknown\"",
+        ))
+        and "r.multi_draw" not in smartf3_rendering
+        and "r.shader_pass_times()" not in smartf3_rendering
     ),
     "WGPU adapter identity preserves existing vendor, backend, driver, device type and HDR line": all(
         marker in wgpu_impl for marker in (

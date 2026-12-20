@@ -30,6 +30,7 @@ FILES = (
     "crates/horizon-client/src/game/render_tick.rs",
     "crates/horizon-client/src/game/android_input.rs",
     "crates/horizon-client/src/game/debug_keys.rs",
+    "crates/horizon-client/src/game/android_bundled/smartf3/native.rs",
     "crates/horizon-render-api/src/lib.rs",
 )
 
@@ -90,6 +91,34 @@ def main() -> None:
                 "F3 System Specs must use the cheap adapter identity snapshot")
         require("GameRendererBackend::diagnostics(r)" not in system_specs and "r.info" not in system_specs,
                 "F3 System Specs must not access concrete WGPU fields or allocator-heavy diagnostics")
+        performance_start = debug_keys.index("pub(super) fn debug_performance_lines(")
+        performance_end = debug_keys.index("\n    /// `DebugEntrySystemSpecs`", performance_start)
+        performance_lines = debug_keys[performance_start:performance_end]
+        require("GameRendererBackend::indirect_draws(r)" in performance_lines and 'Err(_) => "unknown"' in performance_lines,
+                "F3 must report unknown, not naive, when indirect-draw state is unsupported")
+        require("r.multi_draw" not in performance_lines,
+                "F3 performance must not read concrete WGPU multi-draw state")
+        system_block_start = debug_lines.index('"system_specs" => {')
+        system_block_end = debug_lines.index('\n                "tps" =>', system_block_start)
+        system_block = debug_lines[system_block_start:system_block_end]
+        require("if self.debug" in system_block and "GameRendererBackend::shader_pass_times(r)" in system_block,
+                "F3 shader timings must be optional and queried only while the overlay is enabled")
+        require("r.shader_pass_times()" not in system_block,
+                "F3 debug-lines must not call concrete WGPU shader timing")
+        smartf3 = (target / FILES[15]).read_text(encoding="utf-8")
+        smart_system_start = smartf3.index("fn smartf3_system(&self, framebuffer: [i32; 2]) -> sf::System {")
+        smart_system_end = smartf3.index("\n    /// `simple_performance_impactors`", smart_system_start)
+        smart_system = smartf3[smart_system_start:smart_system_end]
+        require("super::super::GameRendererBackend::system_info(r, false)" in smart_system and "r.info" not in smart_system,
+                "SmartF3 System Specs must use the backend identity snapshot")
+        smart_render_start = smartf3.index("fn smartf3_rendering(&self) -> Vec<String> {")
+        smart_render_end = smartf3.index("\n    /// The block at `pos`", smart_render_start)
+        smart_rendering = smartf3[smart_render_start:smart_render_end]
+        require("super::super::GameRendererBackend::indirect_draws(r)" in smart_rendering and
+                "super::super::GameRendererBackend::shader_pass_times(r)" in smart_rendering,
+                "SmartF3 rendering must use backend-neutral performance capabilities")
+        require("r.multi_draw" not in smart_rendering and "r.shader_pass_times()" not in smart_rendering,
+                "SmartF3 rendering must not read concrete WGPU state")
 
         checked = subprocess.run(
             [sys.executable, str(CHECKER), str(target)],
@@ -103,6 +132,7 @@ def main() -> None:
             FILES[1], "crates/horizon-client/src/game/saving.rs",
             "crates/horizon-client/src/game/android_input.rs",
             "crates/horizon-client/src/game/debug_keys.rs",
+            FILES[15],
         )
         first_hashes = {relative: digest(target / relative) for relative in replay_paths}
         second = subprocess.run(command, capture_output=True, text=True)

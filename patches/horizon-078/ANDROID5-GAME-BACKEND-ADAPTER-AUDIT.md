@@ -553,8 +553,47 @@ rustfmt-parses Game, Android input and debug-key sources, and proves a second
 patcher pass is byte-identical. The generated-source Game renderer checker also
 passes the new WGPU/GLES2 identity contracts.
 
-Remaining distinct F3 consumers include `debug_performance_lines` reading
-`Renderer.multi_draw` and `debug_lines.rs` shader-pass timing reading
-`Renderer.shader_pass_times()`. They are not silently folded into the adapter
-identity snapshot; each needs its own cheap optional backend capability. Game
-ownership and Loading-to-Game remain fail-closed as documented above.
+At the point of this audit, remaining F3 consumers included
+`debug_performance_lines` reading `Renderer.multi_draw` and `debug_lines.rs`
+shader-pass timing reading `Renderer.shader_pass_times()`. The follow-up below
+migrates those paths and the Android SmartF3 duplicate. Game ownership and
+Loading-to-Game remain fail-closed as documented above.
+
+## 2026-12-20 Standard F3 and SmartF3 performance capabilities
+
+The standard F3 `debug_performance_lines` now reads the already-existing
+`GameRendererBackend::indirect_draws()` result: WGPU `Ok(true/false)` retains
+`multidrawindirect`/`naive`; a native backend's unsupported `Err` displays
+`unknown`, never a fabricated `naive`. The shader-pack timing line uses a
+separate `shader_pass_times() -> Option<Vec<(String, f32)>>` capability. WGPU
+returns `Some(Renderer::shader_pass_times())`; GLES2 returns `None`. The
+standard debug overlay only queries medians while `self.debug` is enabled, so
+no timing work or allocator report is triggered by a hidden overlay. WGPU's
+`Some(empty)` and native `None` both produce no timing group, without fake
+zero-millisecond values.
+
+The Android-only
+`crates/horizon-client/src/game/android_bundled/smartf3/native.rs` was a second
+F3 path missed by the first adapter-identity migration. Its `smartf3_system` now uses the same
+cheap `system_info(false)` capability; its rendering summary uses the same
+indirect-state and optional shader timing capabilities. The WGPU strings and
+device/vendor formatting are retained, while GLES2 reports only known GPU and
+backend identity and leaves unsupported state/timings absent or `unknown`.
+
+The trait patcher owns `debug_keys.rs`, `debug_lines.rs`, and SmartF3 native
+source. The generated-source checker and both patcher fixtures assert the main
+and SmartF3 callsites, the unknown-vs-naive distinction, debug-gated timing,
+absence of direct `r.info`/`r.multi_draw`/`r.shader_pass_times()` reads, and
+second-pass byte idempotence. Rustfmt parses the generated Game, Android input,
+debug-key and SmartF3 files. This removes these F3-specific concrete WGPU
+consumers, but does not complete the broader Game renderer inventory.
+
+The first CI attempt exposed a clean-checkout ordering difference: the fresh
+workflow source has neither `GameRendererSystemInfo` nor
+`GameRendererDiagnostics`, so the identity struct cannot use the diagnostics
+comment as its insertion anchor. The patcher now falls back to the common
+`GameRendererBackend` trait comment, inserts the cheap identity struct there,
+then installs diagnostics immediately after it. The regression fixture now
+removes both structs from its generated source before the first patcher run,
+verifies the clean first-install path, and still checks second-pass byte
+idempotence.
