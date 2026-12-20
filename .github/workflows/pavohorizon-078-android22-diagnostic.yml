@@ -100,6 +100,7 @@ jobs:
           python3 -m py_compile \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
+            patches/horizon-078/gles2-entity-overlay-textures.py \
             patches/horizon-078/gles2-native-stream-adapter.py \
             patches/horizon-078/gles2-native-lod-queue.py \
             patches/horizon-078/gles2-outline-debug-check.py \
@@ -127,6 +128,8 @@ jobs:
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_entity_overlay.py \
+            tools/test_android5_entity_overlay_patcher.py \
             tools/check_android5_terrain_fog_metrics.py \
             tools/check_android5_audit_closure.py \
             tools/check_android5_egl_lifecycle.py \
@@ -295,7 +298,10 @@ jobs:
       - name: Link reusable GLES2 backend into Horizon Android cdylib
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-entity-overlay-textures.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_native_build.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_entity_overlay.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_entity_overlay_patcher.py
           python3 tools/test_android5_entity_pass_fail_closed.py
           python3 tools/check_android5_energy_swirl.py
           python3 tools/test_android5_gles2_cloud_mesh.py
