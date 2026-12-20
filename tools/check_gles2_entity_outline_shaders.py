@@ -71,4 +71,3 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-entity-outline-shaders-") as
             check=True,
         )
         print(f"PASS: {vertex_name} + {fragment_name} varying link")
-
