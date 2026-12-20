@@ -79,6 +79,7 @@
     "renderer-game-display-changed.py",
     "renderer-game-native-slot.py",
     "renderer-game-active-frame.py",
+    "renderer-game-active-stream.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -664,6 +665,15 @@
       "reason": "Routes Game's six loading/world Frame submissions, display-change detection, framebuffer size, menu-blur cache/invalidation and cave-occlusion updates through the active backend slot. WGPU remains the first path; GLES2 can now own these Frame-level operations without exposing WGPU-only services."
     },
     {
+      "file": "renderer-game-active-stream.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py",
+        "renderer-game-active-frame.py"
+      ],
+      "reason": "Routes world/dimension section clears, LOD distance/clear/queue/update, headless mesh readiness, pending column eviction, section upload budget and terrain upload through the active backend. Preserves the existing WGPU upload-wait feedback and retry/memory budgets."
+    },
+    {
       "file": "renderer-game-resolution-scale.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -932,6 +942,16 @@
       "file": "test_android5_game_active_frame_patcher.py",
       "runs_after": "renderer-game-active-frame.py",
       "purpose": "TDD red/green, all six Frame submission paths, pending-entry borrow ordering, byte-idempotence and duplicate-dispatch rejection fixture for active Game frame routing."
+    },
+    {
+      "file": "check_android5_game_active_stream.py",
+      "runs_after": "renderer-game-active-stream.py",
+      "purpose": "Checks section clears, LOD readiness/distance/queue, section uploads, upload-wait budget feedback, eviction and retry paths all use the active Game backend."
+    },
+    {
+      "file": "test_android5_game_active_stream_patcher.py",
+      "runs_after": "renderer-game-active-stream.py",
+      "purpose": "TDD red/green, WGPU stream/LOD parity, exact section clear count, byte-idempotence and conflicting active-backend rejection fixture."
     },
     {
       "file": "check_android5_game_resolution_scale.py",

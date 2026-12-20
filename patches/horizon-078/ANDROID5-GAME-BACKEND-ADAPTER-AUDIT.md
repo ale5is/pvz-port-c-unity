@@ -743,3 +743,16 @@ red/green, all six submissions, idempotence and duplicate-dispatch rejection;
 the generated Game source also passes rustfmt parsing. Streaming uploads,
 section/LOD lifecycle, block-entity/frustum/input consumers, resize/recreation
 and native Runtime transfer are still outstanding, so the Loading guard stays.
+
+## 2026-12-20 active Game streaming dispatch
+
+`renderer-game-active-stream.py` moves the core world-streaming operations to
+the dual-owner backend accessors: all three world/dimension section clears,
+LOD distance cap and readiness, LOD clear, pending column eviction, headless
+mesh readiness, upload budget feedback, section upload, column eviction,
+LOD queue/update and incremental LOD upload. The existing `upload_wait()`
+feedback, retry retention, 512-key/32 MiB queue bounds, per-frame budget and
+WGPU call behavior remain unchanged. The patcher/checker/TDD fixture pass, and
+the combined generated Game source passes rustfmt parsing. This still does not
+populate `native_backend`; block-entity/frustum/input dispatch, surface
+resize/recreation and the Loading Runtime handoff remain separate work.
