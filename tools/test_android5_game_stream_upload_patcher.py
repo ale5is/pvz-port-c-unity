@@ -22,6 +22,17 @@ trait GameRendererBackend {
         &mut self,
         layout: horizon_client_render::chunk::ColumnLayout,
     ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn upload_section(
+        &mut self,
+        key: horizon_render_api::SectionKey,
+        mesh: &horizon_client::mesher::SectionMesh,
+        eye_in_section: [f32; 3],
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
+            self, generation, key, mesh, eye_in_section,
+        )
+    }
 }
 impl GameRendererBackend for Renderer {
     fn configure_hud(&mut self, _atlas: &HudAtlas) {}
@@ -73,10 +84,27 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
     packs_path = game_dir / "packs.rs"
     dispense_fixture_path = game_dir / "dispense_fixture.rs"
     sculk_fixture_path = game_dir / "sculk_fixture.rs"
+    gfx_dir = root / "crates/horizon-client-render/src"
+    gfx_dir.mkdir(parents=True)
+    gfx_path = gfx_dir / "gfx.rs"
     remote_path.write_text("impl Game {\n    fn reset_remote(&mut self) {\n        self.pending_uploads.clear();\n    }\n}\n", encoding="utf-8")
     packs_path.write_text("impl Game {\n    fn reload_pack(&mut self) {\n        self.pending_uploads.clear();\n    }\n}\n", encoding="utf-8")
     dispense_fixture_path.write_text("impl Game {\n    fn reset_fixture(&mut self) {\n        self.world = World::new(self.air, 1);\n    }\n}\n", encoding="utf-8")
     sculk_fixture_path.write_text("impl Game {\n    fn reset_sculk(&mut self) {\n        self.world = World::new(self.air, 0);\n    }\n}\n", encoding="utf-8")
+    gfx_path.write_text(
+        "impl horizon_render_api::TerrainStreamBackend<SectionMesh> for Renderer {\n"
+        "    fn upload_section(&mut self, key: SectionKey, mesh: &SectionMesh) {\n"
+        "        Renderer::upload(self, key, mesh);\n"
+        "    }\n"
+        "}\n"
+        "impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {\n"
+        "    fn upload_native_section(&mut self, generation: WindowGeneration, key: SectionKey, mesh: &SectionMesh, eye: [f32; 3]) -> Result<(), RenderBackendError> {\n"
+        "        TerrainStreamBackend::upload_section(self, key, mesh);\n"
+        "        Ok(())\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
     command = [sys.executable, str(PATCHER), str(root)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:

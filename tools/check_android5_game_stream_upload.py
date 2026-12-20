@@ -43,8 +43,12 @@ for marker in (
 ):
     if marker not in game:
         raise SystemExit(f"BLOCKED: Game WGPU adapter is missing {marker}")
+if not (
+    "renderer.upload_section(key, mesh, eye_in_section)" in game
+    or "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)" in game
+):
+    raise SystemExit("BLOCKED: Game section uploads are not dispatched through GameRendererBackend")
 for marker in (
-    "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)",
     "NativeTerrainStreamBackend::upload_native_section(",
     "NativeTerrainStreamBackend::window_generation(self)",
 ):
