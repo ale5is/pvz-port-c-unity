@@ -20,6 +20,8 @@ saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding=
 block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
 render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 debug_lines = (root / "crates/horizon-client/src/game/debug_lines.rs").read_text(encoding="utf-8")
+debug_keys = (root / "crates/horizon-client/src/game/debug_keys.rs").read_text(encoding="utf-8")
+android_input = (root / "crates/horizon-client/src/game/android_input.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
 debug_chunk_start = debug_lines.find("    fn debug_chunk_render_line(")
@@ -50,6 +52,12 @@ backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_sta
 control_status_start = control.find("fn control_status(&self) -> Value {")
 control_status_end = control.find("\n    fn ", control_status_start + 1)
 control_status = control[control_status_start:control_status_end] if control_status_start >= 0 and control_status_end > control_status_start else ""
+performance_start = android_input.find("pub(super) fn android_performance_context(&self) -> serde_json::Value {")
+performance_end = android_input.find("\n    }", performance_start)
+performance_context = android_input[performance_start:performance_end] if performance_start >= 0 and performance_end > performance_start else ""
+system_start = debug_keys.find("pub(super) fn debug_system_lines(")
+system_end = debug_keys.find("\n    /// `DebugEntryTps`", system_start)
+system_specs = debug_keys[system_start:system_end] if system_start >= 0 and system_end > system_start else ""
 shader_inputs_start = shader_packs.find("pub(super) fn shader_pack_inputs(")
 shader_inputs_end = shader_packs.find("\n    }", shader_inputs_start)
 shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end] if shader_inputs_start >= 0 and shader_inputs_end > shader_inputs_start else ""
@@ -199,6 +207,33 @@ required = {
         )
     ),
     "GameRendererBackend exposes a backend-neutral diagnostics snapshot": "fn diagnostics(&self) -> GameRendererDiagnostics;" in backend_trait and "pub(crate) struct GameRendererDiagnostics" in game,
+    "F3 System Specs uses a cheap backend adapter-identity capability": (
+        "fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo;" in backend_trait
+        and "pub(crate) struct GameRendererSystemInfo" in game
+        and "GameRendererBackend::system_info(r, self.settings.horizon.hdr)" in system_specs
+        and all(marker in system_specs for marker in (
+            "info.gpu.as_deref()", "info.vendor", "info.device_type.as_deref()",
+            "info.backend.as_deref()", "info.driver.as_deref()", "info.hdr_line",
+        ))
+        and all(marker not in system_specs for marker in (
+            "r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)",
+        ))
+    ),
+    "WGPU adapter identity preserves existing vendor, backend, driver, device type and HDR line": all(
+        marker in wgpu_impl for marker in (
+            "fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo",
+            "vendor: Some(self.info.vendor)", "format!(\"{:?}\", self.info.backend)",
+            "self.info.driver_info", "wgpu::DeviceType::IntegratedGpu",
+            "hdr_line: include_hdr.then(|| Renderer::hdr_line(self))",
+        )
+    ),
+    "GLES2 adapter identity reports only known GPU/backend fields": (
+        "fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo" in gles2_backend
+        and "RenderBackend::backend_info(self)" in gles2_backend
+        and "gpu: Some(info.name)" in gles2_backend
+        and "backend: Some(info.backend_name)" in gles2_backend
+        and "..GameRendererSystemInfo::default()" in gles2_backend
+    ),
     "WGPU diagnostics preserve the existing allocator, adapter, draw and LOD measurements": all(
         marker in wgpu_impl
         for marker in (
@@ -207,6 +242,31 @@ required = {
             "self.terrain_pass_draws", "self.culled_sections()", "self.uploaded_bytes",
             "self.section_vertex_bytes()", "self.lod_quads()", "self.lod_levels()",
         )
+    ),
+    "WGPU diagnostics preserve Android performance timing and GPU-stage telemetry": all(
+        marker in wgpu_impl for marker in (
+            "self.last_wait.as_secs_f32() * 1000.0",
+            "self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)",
+            "self.gpu_stage_distributions()", "self.gpu_stage_times()",
+        )
+    ) and all(marker in game for marker in (
+        "wait_ms: Option<f32>", "gpu_encoder_timestamps_supported: Option<bool>",
+        "gpu_stage_distributions: Option<Vec<(&'static str, f32, f32, f32, usize)>>",
+        "gpu_stages: Option<Vec<(&'static str, f32, f32, usize)>>",
+    )),
+    "Android performance context uses the optional backend snapshot without direct WGPU reads": (
+        "super::GameRendererBackend::diagnostics(r)" in performance_context
+        and all(marker in performance_context for marker in (
+            "diagnostics.gpu_stage_distributions", "diagnostics.gpu_stages",
+            "diagnostics.gpu_encoder_timestamps_supported", "diagnostics.gpu_allocated_bytes",
+            "diagnostics.gpu_reserved_bytes", "diagnostics.wait_ms",
+        ))
+        and all(marker not in performance_context for marker in (
+            "r.device.", "r.info.", "r.config.", "r.section_vertex_bytes()",
+            "r.world_render_size()", "r.last_wait", "r.gpu_stage_distributions()",
+            "r.gpu_stage_times()", "r.section_draw_calls", "r.drawn_sections",
+            "r.resident_sections()", "r.uploaded_bytes",
+        ))
     ),
     "GLES2 diagnostics use backend-neutral identity and leave unavailable WGPU metrics absent": "fn diagnostics(&self) -> GameRendererDiagnostics" in gles2_backend and "RenderBackend::backend_info(self)" in gles2_backend and "RenderBackend::metrics(self)" in gles2_backend and "..GameRendererDiagnostics::default()" in gles2_backend,
     "Shader-pack support is an explicit WGPU/GLES2 backend capability": "fn shader_packs_supported(&self) -> bool;" in backend_trait and "fn shader_packs_supported(&self) -> bool" in wgpu_impl and "\n        true\n" in wgpu_impl and "fn shader_packs_supported(&self) -> bool" in gles2_backend and "\n        false\n" in gles2_backend,

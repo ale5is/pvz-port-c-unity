@@ -29,6 +29,8 @@ def main() -> None:
             "crates/horizon-client/src/game/native_shaders.rs",
             "crates/horizon-client/src/game/debug_lines.rs",
             "crates/horizon-client/src/game/saving.rs",
+            "crates/horizon-client/src/game/android_input.rs",
+            "crates/horizon-client/src/game/debug_keys.rs",
         )
         for relative in files:
             destination = target / relative
@@ -413,6 +415,12 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
+        for relative in (files[3], files[7], files[8]):
+            subprocess.run(
+                [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
 
         def hashes() -> dict[str, str]:
             return {
@@ -434,6 +442,12 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
+        for relative in (files[3], files[7], files[8]):
+            subprocess.run(
+                [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
 
         game = (target / files[0]).read_text(encoding="utf-8")
         control = (target / files[1]).read_text(encoding="utf-8")
@@ -559,6 +573,41 @@ def main() -> None:
                 "Unavailable native LOD quad counts must remain null rather than being reported as zero")
         require('"levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone())' in status,
                 "Unavailable native LOD levels must remain null rather than being reported as empty")
+        android_input = (target / files[7]).read_text(encoding="utf-8")
+        performance_start = android_input.index("pub(super) fn android_performance_context(&self) -> serde_json::Value {")
+        performance_end = android_input.index("\n    }", performance_start)
+        performance = android_input[performance_start:performance_end]
+        require("super::GameRendererBackend::diagnostics(r)" in performance,
+                "Android performance telemetry must read the shared backend diagnostics snapshot")
+        for marker in (
+            "diagnostics.gpu_stage_distributions", "diagnostics.gpu_stages",
+            "diagnostics.gpu_encoder_timestamps_supported", "diagnostics.wait_ms",
+            "diagnostics.gpu_allocated_bytes", "diagnostics.gpu_reserved_bytes",
+        ):
+            require(marker in performance,
+                    "Android performance telemetry dropped a backend-neutral metric: " + marker)
+        for stale in (
+            "r.device.", "r.info.", "r.config.", "r.section_vertex_bytes()",
+            "r.world_render_size()", "r.last_wait", "r.gpu_stage_distributions()",
+            "r.gpu_stage_times()", "r.section_draw_calls", "r.drawn_sections",
+            "r.resident_sections()", "r.uploaded_bytes",
+        ):
+            require(stale not in performance,
+                    "Android performance telemetry still reads concrete WGPU state: " + stale)
+        debug_keys = (target / files[8]).read_text(encoding="utf-8")
+        system_start = debug_keys.index("pub(super) fn debug_system_lines(")
+        system_end = debug_keys.index("\n    /// `DebugEntryTps`", system_start)
+        system_specs = debug_keys[system_start:system_end]
+        require("GameRendererBackend::system_info(r, self.settings.horizon.hdr)" in system_specs,
+                "F3 System Specs must use the cheap backend adapter-identity snapshot")
+        for marker in (
+            "info.gpu.as_deref()", "info.vendor", "info.device_type.as_deref()",
+            "info.backend.as_deref()", "info.driver.as_deref()", "info.hdr_line",
+        ):
+            require(marker in system_specs, "F3 System Specs dropped adapter information: " + marker)
+        for stale in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)"):
+            require(stale not in system_specs,
+                    "F3 System Specs still reads concrete or heavyweight renderer diagnostics: " + stale)
         for stale in (
             "r.device.", "r.info.", "r.config.", "r.drawn_sections", "r.section_draws",
             "r.section_draw_calls", "r.terrain_pass_draws", "r.uploaded_bytes",
@@ -664,7 +713,7 @@ def main() -> None:
                     "Control socket does not dispatch through backend capability: " + method)
         require("r.multi_draw" not in control, "Control socket still reads WGPU multi_draw directly")
 
-    print("Android 5 Game renderer debug-control/diagnostics/shader-pack/debug/saving patcher and idempotence: PASS")
+    print("Android 5 Game renderer backend diagnostics, F3 system-info/performance, shader-pack/debug/saving patcher and idempotence: PASS")
 
 
 if __name__ == "__main__":

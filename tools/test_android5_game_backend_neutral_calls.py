@@ -28,6 +28,8 @@ FILES = (
     "crates/horizon-client/src/game/saving.rs",
     "crates/horizon-client/src/game/block_entity_anims.rs",
     "crates/horizon-client/src/game/render_tick.rs",
+    "crates/horizon-client/src/game/android_input.rs",
+    "crates/horizon-client/src/game/debug_keys.rs",
     "crates/horizon-render-api/src/lib.rs",
 )
 
@@ -80,6 +82,15 @@ def main() -> None:
         require("renderer.render(" not in saving_frame and "RenderBackend::render_frame" not in saving_frame,
                 "saving frame must not bypass the HUD-aware backend or use the unsupported generic GLES2 path")
 
+        debug_keys = (target / "crates/horizon-client/src/game/debug_keys.rs").read_text(encoding="utf-8")
+        system_start = debug_keys.index("pub(super) fn debug_system_lines(")
+        system_end = debug_keys.index("\n    /// `DebugEntryTps`", system_start)
+        system_specs = debug_keys[system_start:system_end]
+        require("GameRendererBackend::system_info(r, self.settings.horizon.hdr)" in system_specs,
+                "F3 System Specs must use the cheap adapter identity snapshot")
+        require("GameRendererBackend::diagnostics(r)" not in system_specs and "r.info" not in system_specs,
+                "F3 System Specs must not access concrete WGPU fields or allocator-heavy diagnostics")
+
         checked = subprocess.run(
             [sys.executable, str(CHECKER), str(target)],
             capture_output=True,
@@ -88,15 +99,19 @@ def main() -> None:
         require(checked.returncode == 0,
                 "Game renderer contract checker rejected the patched fixture: " + checked.stdout + checked.stderr)
 
-        replay_paths = (FILES[1], "crates/horizon-client/src/game/saving.rs")
+        replay_paths = (
+            FILES[1], "crates/horizon-client/src/game/saving.rs",
+            "crates/horizon-client/src/game/android_input.rs",
+            "crates/horizon-client/src/game/debug_keys.rs",
+        )
         first_hashes = {relative: digest(target / relative) for relative in replay_paths}
         second = subprocess.run(command, capture_output=True, text=True)
         require(second.returncode == 0,
                 "Game renderer patcher rejected its second backend-neutral pass: " + second.stdout + second.stderr)
         require(first_hashes == {relative: digest(target / relative) for relative in replay_paths},
-                "Game renderer patcher changed debug_lines.rs or saving.rs on its second pass")
+                "Game renderer patcher changed a backend-neutral debug/saving source on its second pass")
 
-    print("Android 5 Game backend-neutral debug/saving calls and idempotence: PASS")
+    print("Android 5 Game backend-neutral debug/saving/performance consumers and idempotence: PASS")
 
 
 if __name__ == "__main__":

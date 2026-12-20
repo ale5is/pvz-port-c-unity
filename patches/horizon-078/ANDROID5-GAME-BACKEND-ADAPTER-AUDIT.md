@@ -527,3 +527,34 @@ its rustfmt requirement, which is unavailable in this Windows workspace.
 These changes remove one direct WGPU field read and one direct WGPU render call;
 F3 device/allocator/adapter diagnostics, debug keys, pack recreation and other
 consumers remain in the migration inventory.
+
+## 2026-12-20 F3 adapter identity and Android performance telemetry
+
+`game/debug_keys.rs::debug_system_lines` was the per-frame F3 System Specs
+consumer of `Renderer.info` and `Renderer.hdr_line()`. It now queries the cheap
+`GameRendererBackend::system_info(include_hdr)` snapshot. WGPU preserves the
+same adapter name, vendor ID, backend, device type, driver text and optional HDR
+line; GLES2 supplies only the known backend name and GPU name and leaves vendor,
+device type, driver and HDR absent. The Apple/Metal vendor special case and the
+existing device-type suffix/driver first-line formatting are preserved. This
+path deliberately does not call `GameRendererBackend::diagnostics()`: that
+snapshot generates a WGPU allocator report and gathers section/LOD/GPU-stage
+metrics, which would be inappropriate for the per-frame overlay.
+
+`game/android_input.rs::android_performance_context` is a separate, explicitly
+requested telemetry operation and now uses the heavier backend diagnostics
+snapshot. It retains the prior WGPU surface/world sizes, present mode, wait,
+timestamp feature, stage distributions, stage summaries, terrain/draw counts,
+resident/uploaded bytes and allocator totals. GLES2's unavailable WGPU-only
+metrics remain absent rather than fabricated. The shared trait patcher now
+owns both source files; its fixture checks all retained telemetry fields,
+rejects direct `r.info`/`r.device`/`r.config` access in the respective paths,
+rustfmt-parses Game, Android input and debug-key sources, and proves a second
+patcher pass is byte-identical. The generated-source Game renderer checker also
+passes the new WGPU/GLES2 identity contracts.
+
+Remaining distinct F3 consumers include `debug_performance_lines` reading
+`Renderer.multi_draw` and `debug_lines.rs` shader-pass timing reading
+`Renderer.shader_pass_times()`. They are not silently folded into the adapter
+identity snapshot; each needs its own cheap optional backend capability. Game
+ownership and Loading-to-Game remain fail-closed as documented above.

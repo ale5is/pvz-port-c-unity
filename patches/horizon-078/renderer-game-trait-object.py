@@ -19,7 +19,9 @@ shader_packs_path = root / "crates/horizon-client/src/game/shader_packs.rs"
 native_shaders_path = root / "crates/horizon-client/src/game/native_shaders.rs"
 debug_lines_path = root / "crates/horizon-client/src/game/debug_lines.rs"
 saving_path = root / "crates/horizon-client/src/game/saving.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path)):
+android_input_path = root / "crates/horizon-client/src/game/android_input.rs"
+debug_keys_path = root / "crates/horizon-client/src/game/debug_keys.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path, android_input_path, debug_keys_path)):
     raise SystemExit("Missing Game/debug-lines source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -33,6 +35,28 @@ shader_packs_source = shader_packs_path.read_text(encoding="utf-8")
 native_shaders_source = native_shaders_path.read_text(encoding="utf-8")
 debug_lines_source = debug_lines_path.read_text(encoding="utf-8")
 saving_source = saving_path.read_text(encoding="utf-8")
+android_input_source = android_input_path.read_text(encoding="utf-8")
+debug_keys_source = debug_keys_path.read_text(encoding="utf-8")
+
+system_info_struct = """/// Cheap adapter identity for the per-frame F3 System Specs overlay.
+#[derive(Default)]
+pub(crate) struct GameRendererSystemInfo {
+    gpu: Option<String>,
+    vendor: Option<u32>,
+    driver: Option<String>,
+    device_type: Option<String>,
+    backend: Option<String>,
+    hdr_line: Option<String>,
+}
+"""
+system_info_marker = "pub(crate) struct GameRendererSystemInfo {"
+if system_info_marker not in source:
+    anchor = "/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.\n"
+    if source.count(anchor) != 1:
+        raise SystemExit("Could not locate GameRendererSystemInfo insertion point")
+    source = source.replace(anchor, system_info_struct + "\n" + anchor, 1)
+elif source.count(system_info_marker) != 1 or "hdr_line: Option<String>" not in source:
+    raise SystemExit("GameRendererSystemInfo is duplicated or incomplete")
 
 diagnostics_struct = """/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
 #[derive(Default)]
@@ -58,6 +82,10 @@ pub(crate) struct GameRendererDiagnostics {
     gpu_reserved_bytes: Option<u64>,
     lod_quads: Option<u64>,
     lod_levels: Option<Vec<[u64; 2]>>,
+    wait_ms: Option<f32>,
+    gpu_encoder_timestamps_supported: Option<bool>,
+    gpu_stage_distributions: Option<Vec<(&'static str, f32, f32, f32, usize)>>,
+    gpu_stages: Option<Vec<(&'static str, f32, f32, usize)>>,
     suspended: Option<bool>,
 }
 """
@@ -69,6 +97,25 @@ if diagnostics_struct_marker not in source:
     source = source.replace(trait_anchor, diagnostics_struct + "\n" + trait_anchor, 1)
 elif source.count(diagnostics_struct_marker) != 1 or "lod_levels: Option<Vec<[u64; 2]>>" not in source:
     raise SystemExit("GameRendererDiagnostics is duplicated or incomplete")
+diagnostic_extra_fields = """    wait_ms: Option<f32>,
+    gpu_encoder_timestamps_supported: Option<bool>,
+    gpu_stage_distributions: Option<Vec<(&'static str, f32, f32, f32, usize)>>,
+    gpu_stages: Option<Vec<(&'static str, f32, f32, usize)>>,
+"""
+diagnostic_field_names = (
+    "wait_ms: Option<f32>",
+    "gpu_encoder_timestamps_supported: Option<bool>",
+    "gpu_stage_distributions: Option<Vec<(&'static str, f32, f32, f32, usize)>>",
+    "gpu_stages: Option<Vec<(&'static str, f32, f32, usize)>>",
+)
+present_diagnostic_fields = [name in source for name in diagnostic_field_names]
+if not any(present_diagnostic_fields):
+    anchor = "    lod_levels: Option<Vec<[u64; 2]>> ,\n".replace("> ,", ">,")
+    if source.count(anchor) != 1:
+        raise SystemExit("Could not locate GameRendererDiagnostics extension point")
+    source = source.replace(anchor, anchor + diagnostic_extra_fields, 1)
+elif not all(present_diagnostic_fields):
+    raise SystemExit("GameRendererDiagnostics has a partial F3 performance-metrics extension")
 
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
@@ -142,7 +189,18 @@ trait_end = source.find("\n}\n", trait_start)
 if trait_start < 0 or trait_end < 0:
     raise SystemExit("Could not isolate GameRendererBackend trait")
 trait = source[trait_start:trait_end]
+system_info_signature = "    fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo;\n"
 diagnostics_signature = "    fn diagnostics(&self) -> GameRendererDiagnostics;\n"
+if system_info_signature not in trait:
+    if trait.count(diagnostics_signature) != 1:
+        raise SystemExit("Could not locate GameRendererBackend diagnostics capability for cheap system-info insertion")
+    trait = trait.replace(diagnostics_signature, system_info_signature + diagnostics_signature, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    trait = source[trait_start:trait_end]
+elif trait.count(system_info_signature) != 1:
+    raise SystemExit("GameRendererBackend system-info capability is duplicated")
 if diagnostics_signature not in trait:
     anchor = "    fn screen_size(&self) -> [u32; 2];\n"
     if trait.count(anchor) != 1:
@@ -441,6 +499,10 @@ wgpu_diagnostics = """    fn diagnostics(&self) -> GameRendererDiagnostics {
             gpu_reserved_bytes: memory.as_ref().map(|m| m.total_reserved_bytes),
             lod_quads: Some(self.lod_quads()),
             lod_levels: Some(self.lod_levels()),
+            wait_ms: Some(self.last_wait.as_secs_f32() * 1000.0),
+            gpu_encoder_timestamps_supported: Some(self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)),
+            gpu_stage_distributions: Some(self.gpu_stage_distributions()),
+            gpu_stages: Some(self.gpu_stage_times()),
             suspended: Some(self.suspended),
         }
     }
@@ -454,6 +516,64 @@ if "fn diagnostics(&self) -> GameRendererDiagnostics" not in wgpu_impl:
     source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
 elif wgpu_impl.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
     raise SystemExit("WGPU GameRendererBackend diagnostics method is duplicated")
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_diagnostics_start = wgpu_impl.find("    fn diagnostics(&self) -> GameRendererDiagnostics {")
+wgpu_diagnostics_end = wgpu_impl.find("\n    }", wgpu_diagnostics_start)
+if wgpu_diagnostics_start < 0 or wgpu_diagnostics_end < 0:
+    raise SystemExit("Could not isolate WGPU diagnostics implementation")
+wgpu_diagnostics_method = wgpu_impl[wgpu_diagnostics_start:wgpu_diagnostics_end]
+wgpu_extra_values = """            wait_ms: Some(self.last_wait.as_secs_f32() * 1000.0),
+            gpu_encoder_timestamps_supported: Some(self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)),
+            gpu_stage_distributions: Some(self.gpu_stage_distributions()),
+            gpu_stages: Some(self.gpu_stage_times()),
+"""
+wgpu_extra_markers = (
+    "wait_ms: Some(self.last_wait.as_secs_f32() * 1000.0)",
+    "gpu_encoder_timestamps_supported: Some(self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS))",
+    "gpu_stage_distributions: Some(self.gpu_stage_distributions())",
+    "gpu_stages: Some(self.gpu_stage_times())",
+)
+present_wgpu_extra = [marker in wgpu_diagnostics_method for marker in wgpu_extra_markers]
+if not any(present_wgpu_extra):
+    anchor = "            lod_levels: Some(self.lod_levels()),\n"
+    if wgpu_diagnostics_method.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU F3 diagnostics extension point")
+    wgpu_diagnostics_method = wgpu_diagnostics_method.replace(anchor, anchor + wgpu_extra_values, 1)
+elif not all(present_wgpu_extra):
+    raise SystemExit("WGPU diagnostics have a partial F3 performance-metrics extension")
+wgpu_impl = wgpu_impl[:wgpu_diagnostics_start] + wgpu_diagnostics_method + wgpu_impl[wgpu_diagnostics_end:]
+source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_system_info = """    fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo {
+        GameRendererSystemInfo {
+            gpu: Some(self.info.name.clone()),
+            vendor: Some(self.info.vendor),
+            driver: Some(format!("{} {}", self.info.driver, self.info.driver_info).trim().to_owned()),
+            device_type: Some(match self.info.device_type {
+                wgpu::DeviceType::IntegratedGpu => "integrated",
+                wgpu::DeviceType::DiscreteGpu => "discrete",
+                wgpu::DeviceType::VirtualGpu => "virtual",
+                wgpu::DeviceType::Cpu => "cpu",
+                wgpu::DeviceType::Other => "other",
+            }.to_owned()),
+            backend: Some(format!("{:?}", self.info.backend)),
+            hdr_line: include_hdr.then(|| Renderer::hdr_line(self)),
+        }
+    }
+
+"""
+if "fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo" not in wgpu_impl:
+    anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU recreation adapter for cheap system-info insertion")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_system_info + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif wgpu_impl.count("fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo") != 1:
+    raise SystemExit("WGPU system-info capability is duplicated")
 wgpu_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
         true
     }
@@ -641,6 +761,23 @@ for label, path, current in (
         impl_text = impl_text.replace(anchor, native_diagnostics + anchor, 1)
     elif impl_text.count("fn diagnostics(&self) -> GameRendererDiagnostics") != 1:
         raise SystemExit(label + " diagnostics method is duplicated")
+    native_system_info = """    fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo {
+        let info = horizon_render_api::RenderBackend::backend_info(self);
+        GameRendererSystemInfo {
+            gpu: Some(info.name),
+            backend: Some(info.backend_name),
+            ..GameRendererSystemInfo::default()
+        }
+    }
+
+"""
+    if "fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo" not in impl_text:
+        anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate " + label + " recreation adapter for cheap system-info insertion")
+        impl_text = impl_text.replace(anchor, native_system_info + anchor, 1)
+    elif impl_text.count("fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo") != 1:
+        raise SystemExit(label + " system-info capability is duplicated")
     native_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
         false
     }
@@ -1256,6 +1393,133 @@ if "renderer.render(" in saving_method or "RenderBackend::render_frame" in savin
     raise SystemExit("Closing-save frame still bypasses the HUD-aware backend contract")
 saving_source = saving_source[:saving_start] + saving_method + saving_source[saving_end:]
 
+# Android performance context is an F3/telemetry consumer too. Keep its exact
+# WGPU measurements, but obtain them through the same optional snapshot as the
+# control socket so a native backend never needs WGPU device/allocator fields.
+performance_start = android_input_source.find("    pub(super) fn android_performance_context(&self) -> serde_json::Value {")
+performance_end = android_input_source.find("\n    }", performance_start)
+if performance_start < 0 or performance_end < 0:
+    raise SystemExit("Could not isolate Android performance-context renderer diagnostics")
+performance_method = android_input_source[performance_start:performance_end]
+old_performance_renderer = '''        let renderer = self.renderer.as_ref().map(|r| {
+            let [arena, vertices] = r.section_vertex_bytes();
+            let memory = r.device.generate_allocator_report();
+            serde_json::json!({"gpu":r.info.name,"backend":format!("{:?}",r.info.backend),
+                "surface":[r.config.width,r.config.height],"world_size":r.world_render_size(),
+                "present":format!("{:?}",r.config.present_mode),
+                "wait_ms":r.last_wait.as_secs_f32()*1000.0,
+                "gpu_profiling_requested":crate::device_runtime::preferences().gpu_profile,
+                "gpu_encoder_timestamps_supported":r.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+                "terrain_pass_draws": r.terrain_pass_draws,
+                "gpu_stage_distributions":r.gpu_stage_distributions().into_iter().map(|(stage,p50,p95,p99,n)|serde_json::json!({"stage":stage,"p50_ms":p50,"p95_ms":p95,"p99_ms":p99,"samples":n})).collect::<Vec<_>>(),
+                "gpu_stages":r.gpu_stage_times().into_iter().map(|(stage, median_ms, max_ms, samples)|
+                    serde_json::json!({"stage":stage,"median_ms":median_ms,"max_ms":max_ms,"samples":samples})).collect::<Vec<_>>(),
+                "draw_calls":r.section_draw_calls,"drawn_sections":r.drawn_sections,
+                "resident_sections":r.resident_sections(),"uploaded_bytes_total":r.uploaded_bytes,
+                "arena_bytes":arena,"section_vertex_bytes":vertices,
+                "gpu_allocated_bytes":memory.as_ref().map(|m|m.total_allocated_bytes),
+                "gpu_reserved_bytes":memory.as_ref().map(|m|m.total_reserved_bytes)})
+        });'''
+new_performance_renderer = '''        let renderer = self.renderer.as_ref().map(|r| {
+            let diagnostics = super::GameRendererBackend::diagnostics(r);
+            serde_json::json!({"gpu":diagnostics.gpu.as_deref(),"backend":diagnostics.backend.as_deref(),
+                "surface":diagnostics.size,"world_size":diagnostics.world_render_size,
+                "present":diagnostics.present_mode.as_deref(),"wait_ms":diagnostics.wait_ms,
+                "gpu_profiling_requested":crate::device_runtime::preferences().gpu_profile,
+                "gpu_encoder_timestamps_supported":diagnostics.gpu_encoder_timestamps_supported,
+                "terrain_pass_draws":diagnostics.terrain_pass_draws,
+                "gpu_stage_distributions":diagnostics.gpu_stage_distributions.map(|stages| stages.into_iter().map(|(stage,p50,p95,p99,n)|serde_json::json!({"stage":stage,"p50_ms":p50,"p95_ms":p95,"p99_ms":p99,"samples":n})).collect::<Vec<_>>()),
+                "gpu_stages":diagnostics.gpu_stages.map(|stages| stages.into_iter().map(|(stage, median_ms, max_ms, samples)|
+                    serde_json::json!({"stage":stage,"median_ms":median_ms,"max_ms":max_ms,"samples":samples})).collect::<Vec<_>>()),
+                "draw_calls":diagnostics.section_draw_calls,"drawn_sections":diagnostics.drawn_sections,
+                "resident_sections":diagnostics.resident_sections,"uploaded_bytes_total":diagnostics.uploaded_bytes,
+                "arena_bytes":diagnostics.arena_bytes,"section_vertex_bytes":diagnostics.section_vertex_bytes,
+                "gpu_allocated_bytes":diagnostics.gpu_allocated_bytes,
+                "gpu_reserved_bytes":diagnostics.gpu_reserved_bytes})
+        });'''
+if old_performance_renderer in performance_method:
+    performance_method = performance_method.replace(old_performance_renderer, new_performance_renderer, 1)
+elif new_performance_renderer not in performance_method:
+    raise SystemExit("Android performance context still reads concrete WGPU renderer diagnostics")
+for stale in ("r.section_vertex_bytes()", "r.device.", "r.info.", "r.config.", "r.world_render_size()", "r.last_wait", "r.gpu_stage_distributions()", "r.gpu_stage_times()", "r.section_draw_calls", "r.drawn_sections", "r.resident_sections()", "r.uploaded_bytes"):
+    if stale in performance_method:
+        raise SystemExit("Android performance context still reads concrete WGPU state: " + stale)
+android_input_source = android_input_source[:performance_start] + performance_method + android_input_source[performance_end:]
+
+# F3 System Specs is evaluated by the debug overlay and must not invoke the
+# heavyweight diagnostics snapshot (which includes GPU allocator reporting).
+# Keep the exact WGPU identity fields behind a cheap backend capability.
+system_lines_start = debug_keys_source.find("    pub(super) fn debug_system_lines(")
+system_lines_end = debug_keys_source.find("\n    /// `DebugEntryTps`", system_lines_start)
+if system_lines_start < 0 or system_lines_end < 0:
+    raise SystemExit("Could not isolate F3 System Specs GPU identity lines")
+system_lines = debug_keys_source[system_lines_start:system_lines_end]
+new_system_lines = '''    pub(super) fn debug_system_lines(
+        &self,
+        d: &mut debug_overlay::Displayer,
+        framebuffer: [i32; 2],
+    ) {
+        if let Some(r) = self.renderer.as_ref() {
+            static CPU: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            d.group(
+                "system",
+                [format!(
+                    "CPU: {}",
+                    CPU.get_or_init(horizon_client::crash::cpu)
+                )],
+            );
+            let info = super::GameRendererBackend::system_info(r, self.settings.horizon.hdr);
+            let vendor = match (info.vendor, info.backend.as_deref()) {
+                (Some(0), Some("Metal")) => "Apple".to_owned(),
+                (Some(vendor), _) => debug_overlay::vendor_name(vendor),
+                (None, _) => "Unknown".to_owned(),
+            };
+            d.group(
+                "system",
+                [format!("Display: {}x{} ({vendor})", framebuffer[0], framebuffer[1])],
+            );
+            if let Some(w) = self.window.as_ref() {
+                let density = w.scale_factor();
+                let logical = w.inner_size().to_logical::<f64>(density);
+                d.group(
+                    "system",
+                    [format!(
+                        "Window: {}x{} ({density:.2}x pixel density)",
+                        logical.width.round() as i32,
+                        logical.height.round() as i32
+                    )],
+                );
+            }
+            let kind = match info.device_type.as_deref() {
+                Some("integrated") => " (iGPU)",
+                Some("discrete") => " (dGPU)",
+                Some("virtual") => " (vGPU)",
+                Some("cpu") => " (software)",
+                _ => "",
+            };
+            let gpu = info.gpu.as_deref().unwrap_or("Unknown");
+            let backend = info.backend.as_deref().unwrap_or("Unknown");
+            let driver = info.driver.as_deref().unwrap_or("");
+            d.group(
+                "system",
+                [
+                    format!("{gpu}{kind}"),
+                    format!("{backend} {}", driver.trim().lines().next().unwrap_or(""))
+                        .trim_end()
+                        .to_owned(),
+                ],
+            );
+            if let Some(hdr_line) = info.hdr_line {
+                d.group("system", [hdr_line]);
+            }
+        }
+    }
+'''
+if "GameRendererBackend::system_info(r, self.settings.horizon.hdr)" not in system_lines:
+    debug_keys_source = debug_keys_source[:system_lines_start] + new_system_lines + debug_keys_source[system_lines_end:]
+elif any(marker in system_lines for marker in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)")):
+    raise SystemExit("F3 System Specs still reads concrete or heavyweight renderer diagnostics")
+
 # The terrain stream already has backend-neutral upload/revision capabilities.
 # Route the two Game callsites through that contract instead of inherent WGPU
 # methods so the native backend owns the same section lifecycle.
@@ -1324,6 +1588,8 @@ for path, contents in (
     (native_shaders_path, native_shaders_source),
     (debug_lines_path, debug_lines_source),
     (saving_path, saving_source),
+    (android_input_path, android_input_source),
+    (debug_keys_path, debug_keys_source),
 ):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(
@@ -1334,4 +1600,4 @@ for path, contents in (
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer; debug/status and shader-pack capability checks dispatch through GameRendererBackend, GLES2 shader packs fail closed before GPU work, and Loading-to-Game remains fail-closed.")
+print("Game retains its concrete WGPU renderer; control and Android performance diagnostics, debug/status and shader-pack capability checks dispatch through GameRendererBackend, GLES2 shader packs fail closed before GPU work, and Loading-to-Game remains fail-closed.")

@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     native_shaders_path = horizon / "crates/horizon-client/src/game/native_shaders.rs"
     debug_lines_path = horizon / "crates/horizon-client/src/game/debug_lines.rs"
     saving_path = horizon / "crates/horizon-client/src/game/saving.rs"
+    android_input_path = horizon / "crates/horizon-client/src/game/android_input.rs"
+    debug_keys_path = horizon / "crates/horizon-client/src/game/debug_keys.rs"
     game_path.parent.mkdir(parents=True)
     control_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
@@ -33,6 +35,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     shutil.copy2(source_root / "crates/horizon-client/src/game/native_shaders.rs", native_shaders_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/debug_lines.rs", debug_lines_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/saving.rs", saving_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/android_input.rs", android_input_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/debug_keys.rs", debug_keys_path)
     for relative in (
         "loading_finish_backend.rs",
         "renderer_for_backend.rs",
@@ -135,6 +139,21 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     if not loading_draw.rstrip().endswith("}"):
         raise SystemExit("Loading::draw is missing its closing brace after the GLES2 submission")
 
+    migrated_debug_keys = debug_keys_path.read_text(encoding="utf-8")
+    system_start = migrated_debug_keys.index("pub(super) fn debug_system_lines(")
+    system_end = migrated_debug_keys.index("\n    /// `DebugEntryTps`", system_start)
+    system_specs = migrated_debug_keys[system_start:system_end]
+    if "GameRendererBackend::system_info(r, self.settings.horizon.hdr)" not in system_specs:
+        raise SystemExit("F3 System Specs must use the cheap adapter identity capability")
+    if any(marker in system_specs for marker in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)")):
+        raise SystemExit("F3 System Specs must not read concrete WGPU or allocator-heavy diagnostics")
+    migrated_android_input = android_input_path.read_text(encoding="utf-8")
+    performance_start = migrated_android_input.index("pub(super) fn android_performance_context(")
+    performance_end = migrated_android_input.index("\n    }", performance_start)
+    performance = migrated_android_input[performance_start:performance_end]
+    if "GameRendererBackend::diagnostics(r)" not in performance or "r.device." in performance:
+        raise SystemExit("Android performance context must use the backend diagnostics snapshot")
+
     before_second_run = {
         game_path: game_path.read_text(encoding="utf-8"),
         control_path: migrated_control,
@@ -143,6 +162,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         native_shaders_path: migrated_native_shaders,
         debug_lines_path: debug_lines_path.read_text(encoding="utf-8"),
         saving_path: saving_path.read_text(encoding="utf-8"),
+        android_input_path: migrated_android_input,
+        debug_keys_path: migrated_debug_keys,
         patch_dir / "game/gles2_game_backend.rs": (patch_dir / "game/gles2_game_backend.rs").read_text(encoding="utf-8"),
     }
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)

@@ -600,7 +600,7 @@
         "renderer-game-object.py",
         "renderer-gles2-game-backend.py"
       ],
-      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including backend-neutral GameRendererDiagnostics and fallible debug-control capabilities; all eight control-socket commands dispatch through the backend, and GLES2 reports unavailable diagnostics as null while rejecting unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
+      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including heavyweight GameRendererDiagnostics for requested control/performance telemetry, a cheap GameRendererSystemInfo snapshot for per-frame F3 System Specs (GPU/vendor/driver/device/HDR identity without allocator reporting), and fallible debug-control capabilities. Android performance context and all eight control-socket commands dispatch through backend snapshots; GLES2 leaves unavailable WGPU metrics absent and rejects unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
     },
     {
       "file": "renderer-game-android-split.py",
@@ -774,7 +774,7 @@
     {
       "file": "test_android5_renderer_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
-      "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 refuses shader packs, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path and verifies byte-for-byte patcher idempotence."
+      "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics, cheap F3 System Specs identity, Android performance telemetry and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 reports only known adapter identity, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path, rustfmt-parses Game/debug-key/performance consumers, and verifies byte-for-byte patcher idempotence."
     },
     {
       "file": "test_android5_game_android_split_patcher.py",

@@ -394,6 +394,15 @@ impl GameRendererBackend for Gles2GameBackend {
         false
     }
 
+    fn system_info(&self, _include_hdr: bool) -> GameRendererSystemInfo {
+        let info = horizon_render_api::RenderBackend::backend_info(self);
+        GameRendererSystemInfo {
+            gpu: Some(info.name),
+            backend: Some(info.backend_name),
+            ..GameRendererSystemInfo::default()
+        }
+    }
+
     fn recreate(
         &self,
         window: Arc<Window>,
