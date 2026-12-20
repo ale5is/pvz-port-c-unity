@@ -44,12 +44,13 @@ if gles2_impl.count("""    fn supports_menu_blur(&self) -> bool {
 """) != 1:
     raise SystemExit("GLES2 must report menu blur unsupported until its blur pass exists")
 
-if game.count("let menu_blur_supported = self.renderer.as_ref().is_some_and(|renderer| {") != 1:
+if game.count("let menu_blur_supported = self.game_backend().is_some_and(|renderer| {") != 1:
     raise SystemExit("Game must derive menu blur from the active backend capability")
 gate_start = game.index("let menu_blur_supported =")
 gate_end = game.index("        if !menu_blur_cache", gate_start)
 gate = game[gate_start:gate_end]
 ordered = (
+    "let menu_blur_supported = self.game_backend().is_some_and(|renderer| {",
     "GameRendererBackend::supports_menu_blur(renderer)",
     "let menu_blur = if !menu_blur_supported {",
     "            None",

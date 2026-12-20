@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHER = ROOT / "patches/horizon-078/renderer-game-detailed-gpu-timing.py"
+SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
 CHECKER = ROOT / "tools/check_android5_game_detailed_gpu_timing.py"
 SOURCE = ROOT / "upstream/horizon-078"
 
@@ -29,6 +30,8 @@ def main() -> None:
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SOURCE / relative, destination)
+
+        subprocess.run([sys.executable, str(SLOT), str(target)], check=True)
 
         game_path = target / files[0]
         gles2_path = target / files[1]
@@ -64,6 +67,8 @@ def main() -> None:
                 "Game::idle must no longer call the concrete WGPU setter")
         require("GameRendererBackend::set_detailed_gpu_timing(" in migrated,
                 "Game::idle must dispatch through the backend contract")
+        require("Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)" in migrated,
+                "Game::idle must select the active native/WGPU backend, not the WGPU service owner")
         require("Renderer::set_detailed_gpu_timing(self, enabled);" in migrated,
                 "WGPU timing behavior must remain unchanged")
         require("fn set_detailed_gpu_timing(&mut self, _enabled: bool)" in pristine_gles2,

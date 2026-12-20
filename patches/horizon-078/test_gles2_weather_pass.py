@@ -63,6 +63,9 @@ def run(repo_root: Path, upstream_root: Path) -> None:
         fixture_repo, fixture_upstream = copy_fixture(repo_root, upstream_root, Path(temp))
         cases = (
             ("patches/horizon-078/gles2-native-build.py",
+             "self.renderer.upload_hud_patches(&frame_hud)?;", "// shared HUD atlas preupload disconnected",
+             "Frame v1 glyph/animation atlas patches before shared-atlas sampling and framebuffer clear"),
+            ("patches/horizon-078/gles2-native-build.py",
              "self.renderer.prepare_weather(&self.weather_scratch)?;", "// weather prepare disconnected",
              "Rust Frame v1 weather consumer"),
             ("patches/horizon-078/gles2-native-build.py",

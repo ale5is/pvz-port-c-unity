@@ -42,7 +42,8 @@ call = """GameRendererBackend::set_detailed_gpu_timing(
                 renderer,
                 crate::performance::active() || crate::device_runtime::preferences().gpu_profile,
             );"""
-if idle.count(call) != 1 or "renderer.set_detailed_gpu_timing(" in idle:
+if (idle.count(call) != 1 or "renderer.set_detailed_gpu_timing(" in idle
+        or "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)" not in idle):
     raise SystemExit("Game::idle still calls the concrete WGPU timing setter")
 
 print("PASS: Game::idle uses the neutral capability; WGPU timing is preserved and GLES2 remains a no-op.")

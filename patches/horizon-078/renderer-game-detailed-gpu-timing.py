@@ -31,13 +31,43 @@ new = """        if let Some(renderer) = &mut self.renderer {
         }
 """
 
-if source.count(new) != 1:
-    if source.count(old) != 1:
+active_old = """        if let Some(renderer) = &mut self.renderer {
+            renderer.set_detailed_gpu_timing(
+                crate::performance::active() || crate::device_runtime::preferences().gpu_profile,
+            );
+        }
+"""
+active_new = """        if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {
+            GameRendererBackend::set_detailed_gpu_timing(
+                renderer,
+                crate::performance::active() || crate::device_runtime::preferences().gpu_profile,
+            );
+        }
+"""
+active_compact = (
+    "        if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n"
+    "            GameRendererBackend::set_detailed_gpu_timing(renderer,"
+    " \n"
+    "                crate::performance::active() || crate::device_runtime::preferences().gpu_profile,\n"
+    "            );\n"
+    "        }\n"
+)
+
+if source.count(active_new) == 1:
+    pass
+elif source.count(active_compact) == 1:
+    source = source.replace(active_compact, active_new, 1)
+elif source.count(new) == 1:
+    source = source.replace(new, active_new, 1)
+elif source.count(active_old) == 1:
+    source = source.replace(active_old, active_new, 1)
+elif source.count(old) == 1:
+    source = source.replace(old, new, 1)
+else:
         raise SystemExit(
             "Game::idle detailed-GPU-timing call must have exactly one pristine or installed form; "
-            f"found pristine={source.count(old)}, installed={source.count(new)}"
+            f"found pristine={source.count(old)}, installed={source.count(new)}, active={source.count(active_new)}"
         )
-    source = source.replace(old, new, 1)
 
 trait_start = source.find("pub(crate) trait GameRendererBackend:")
 trait_end = source.find("\n}\n", trait_start)
@@ -61,7 +91,9 @@ idle_end = source.find("\n    }", idle_start)
 if idle_start < 0 or idle_end < 0:
     raise SystemExit("Could not isolate Game::idle after detailed GPU timing migration")
 idle = source[idle_start:idle_end]
-if idle.count("GameRendererBackend::set_detailed_gpu_timing(") != 1 or "renderer.set_detailed_gpu_timing(" in idle:
+if (idle.count("GameRendererBackend::set_detailed_gpu_timing(") != 1
+        or "renderer.set_detailed_gpu_timing(" in idle
+        or "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)" not in idle):
     raise SystemExit("Game::idle must dispatch detailed GPU timing only through GameRendererBackend")
 
 game.write_text(source, encoding="utf-8", newline="")

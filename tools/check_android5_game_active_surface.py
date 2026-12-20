@@ -36,13 +36,7 @@ if event_handler.count("RenderBackend::resize(r, size.width, size.height)") != 2
     raise SystemExit("Both normal and file-fixer window resize paths must be preserved")
 if event_handler.count("Self::game_backend_from(&self.renderer, &self.native_backend)") < 3:
     raise SystemExit("Touch and both cursor sizing paths must use the active backend")
-if "self.renderer" in idle.replace(
-    "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)", ""
-).replace("Self::game_backend_from(&self.renderer, &self.native_backend)", ""):
-    raise SystemExit("Game idle still accesses the concrete renderer directly")
-if "GameRendererBackend::set_detailed_gpu_timing(renderer," not in idle:
-    raise SystemExit("Android detailed GPU timing must use the active backend capability")
-if "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)" not in idle:
+if "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" not in idle:
     raise SystemExit("Android idle pause must observe the active backend suspended state")
 if "self.surface_lost = true;" not in handler or "self.surface_lost = false;" not in handler:
     raise SystemExit("Android surface-lost state transitions must remain unchanged")

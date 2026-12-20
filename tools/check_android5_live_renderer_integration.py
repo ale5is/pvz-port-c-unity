@@ -2375,10 +2375,19 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif "renderer: Option<Renderer>," in game_owner.group(2):
-    blockers.append("Game still selects its concrete WGPU renderer; Android native backend ownership is deferred until direct WGPU consumers are migrated")
-elif "renderer: Option<Box<dyn GameRendererBackend>>," not in game_owner.group(2):
-    blockers.append("Game renderer owner is not a recognized native backend owner")
+else:
+    owner_fields = game_owner.group(2)
+    if "renderer: Option<Renderer>," not in owner_fields:
+        blockers.append("Game must preserve its concrete WGPU sidecar for desktop-only renderer services")
+    if "native_backend: Option<Box<dyn GameRendererBackend>>," not in owner_fields:
+        blockers.append("Game must own a separate event-thread native backend alongside its desktop WGPU sidecar")
+    if "fn game_backend(&self) -> Option<&dyn GameRendererBackend>" not in game or "fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + '_)>" not in game:
+        blockers.append("Game dual-owner accessors are missing for active native/WGPU dispatch")
+if ('#[cfg(not(target_os = "android"))]\n    fn new_renderer(&self, window: Arc<Window>) -> Result<Renderer> {' not in game
+        or '#[cfg(not(target_os = "android"))]\n    fn renderer_for(' not in game
+        or "Android Game cannot construct a WGPU renderer" not in game
+        or "Android Game resumed without the native GLES2 backend transferred by Loading" not in game):
+    blockers.append("Game's concrete WGPU renderer construction must remain desktop-only; Android must fail closed without Loading's native backend handoff")
 if "game.renderer = Some(renderer);" not in game:
     blockers.append("The existing WGPU Game renderer handoff is missing")
 if "render_terrain_and_hud(" in game:

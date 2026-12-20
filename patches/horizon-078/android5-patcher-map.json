@@ -83,6 +83,8 @@
     "renderer-game-active-entities.py",
     "renderer-game-active-surface.py",
     "renderer-game-active-inventory-ui.py",
+    "renderer-game-active-world-icon.py",
+    "renderer-game-desktop-wgpu-fallback.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -691,7 +693,7 @@
       "depends_on": [
         "renderer-game-native-slot.py"
       ],
-      "reason": "Routes Android Game suspend/resume/recreate, both window resize paths, touch/cursor viewport sizing, backend diagnostics, frame metrics/GPU-time collection and detailed timing through the active backend while retaining WGPU fallback behavior."
+      "reason": "Routes Android Game suspend/resume/recreate, both window resize paths, touch/cursor viewport sizing and backend diagnostics through the active backend while retaining WGPU fallback behavior. Detailed GPU timing is owned by its dedicated later patcher."
     },
     {
       "file": "renderer-game-active-inventory-ui.py",
@@ -700,6 +702,23 @@
         "renderer-game-native-slot.py"
       ],
       "reason": "Routes mouse-capture cursor viewport, inventory drag hit-testing and inventory target selection through the active backend's framebuffer dimensions, preserving Android touch/inventory UI layout without requiring the concrete WGPU owner."
+    },
+    {
+      "file": "renderer-game-active-world-icon.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py"
+      ],
+      "reason": "Routes automatic world-icon readiness metrics and screenshot requests through the active Game backend, preserving the greater-than-ten-rendered-sections threshold, screenshot arbitration, 64x64 output and non-HUD capture policy."
+    },
+    {
+      "file": "renderer-game-desktop-wgpu-fallback.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py",
+        "renderer-game-active-surface.py"
+      ],
+      "reason": "Keeps the concrete WGPU Game factories and automatic window fallback desktop-only. Android refuses to create a WGPU Game renderer and fails closed if Loading has not transferred the native GLES2 backend, preserving desktop WGPU and preventing accidental Android fallback."
     },
     {
       "file": "renderer-game-resolution-scale.py",
@@ -1010,6 +1029,26 @@
       "file": "test_android5_game_active_inventory_ui_patcher.py",
       "runs_after": "renderer-game-active-inventory-ui.py",
       "purpose": "TDD red/green, inventory sizing parity, byte-idempotence and duplicate active-backend sizing rejection fixture."
+    },
+    {
+      "file": "check_android5_game_active_world_icon.py",
+      "runs_after": "renderer-game-active-world-icon.py",
+      "purpose": "Checks world-icon readiness metrics and screenshot requests use the active backend while preserving section threshold, screenshot arbitration and 64x64 output."
+    },
+    {
+      "file": "test_android5_game_active_world_icon_patcher.py",
+      "runs_after": "renderer-game-active-world-icon.py",
+      "purpose": "TDD red/green, screenshot policy preservation, byte-idempotence and duplicate active-backend borrow rejection fixture."
+    },
+    {
+      "file": "check_android5_game_desktop_wgpu_fallback.py",
+      "runs_after": "renderer-game-desktop-wgpu-fallback.py",
+      "purpose": "Checks Game's concrete WGPU factories and resumed fallback are desktop-only, and Android fails closed without the native backend handed off by Loading."
+    },
+    {
+      "file": "test_android5_game_desktop_wgpu_fallback_patcher.py",
+      "runs_after": "renderer-game-desktop-wgpu-fallback.py",
+      "purpose": "TDD red/green, desktop WGPU construction preservation, Android fail-closed behavior, byte-idempotence and conflict rejection fixture."
     },
     {
       "file": "check_android5_game_resolution_scale.py",

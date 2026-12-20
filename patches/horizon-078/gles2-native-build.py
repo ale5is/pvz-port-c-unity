@@ -5704,6 +5704,10 @@ impl Runtime {
             self.update_sprite_animations(frame_ticks)?;
         }
         self.renderer.ensure_hud_initialized(&frame_hud)?;
+        // Glyph and animated-texture patches share the atlas sampled by entities,
+        // weather and clouds. Upload them before any world sampling or backbuffer clear.
+        self.renderer.upload_hud_patches(&frame_hud)?;
+        frame_hud.patches.clear();
         // Compile/allocate the bounded outline targets and upload the four-vertex
         // field-40 batch before begin_frame clears the presentable back buffer.
         self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;

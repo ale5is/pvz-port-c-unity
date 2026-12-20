@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHER = ROOT / "patches/horizon-078/renderer-game-menu-blur-capability.py"
+SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
 CHECKER = ROOT / "tools/check_android5_game_menu_blur_capability.py"
 SOURCE = ROOT / "upstream/horizon-078"
 
@@ -29,6 +30,8 @@ def main() -> None:
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SOURCE / relative, destination)
+
+        subprocess.run([sys.executable, str(SLOT), str(target)], check=True)
 
         patcher = target / "renderer-game-menu-blur-capability.py"
         shutil.copy2(PATCHER, patcher)
@@ -72,6 +75,8 @@ def main() -> None:
                 "unsupported backends must submit menu_blur=None")
         require("let menu_blur_cache = menu_blur_supported" in migrated_game,
                 "unsupported backends must not request or reuse the menu-blur cache")
+        require("let menu_blur_supported = self.game_backend().is_some_and(" in migrated_game,
+                "menu blur must query the active backend rather than the WGPU-only service owner")
         require("skip_world_for_blur = menu_blur_cache" in migrated_game,
                 "the existing cached-blur world-skip path must remain capability-gated")
 

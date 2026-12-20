@@ -792,3 +792,20 @@ inventory/touch interactions without changing inventory semantics. Focused
 TDD covers the transition, sizing parity, idempotence and duplicate dispatch.
 The same patcher also routes mouse-capture cursor warp coordinates through the
 active backend framebuffer size, keeping pointer centering correct on GLES2.
+
+## 2026-12-20 active world-icon and desktop WGPU ownership
+
+`renderer-game-active-world-icon.py` routes the optional automatic world-icon
+screenshot path through the active backend while retaining the rendered-section
+threshold, screenshot arbitration, 64x64 output and non-HUD capture settings.
+GLES2 reports no rendered-section count, so this optional icon is skipped rather
+than querying the desktop WGPU sidecar.
+
+`renderer-game-desktop-wgpu-fallback.py` marks `new_renderer` and `renderer_for`
+as desktop-only and makes Android `Game::resumed` fail closed if Loading has
+not supplied its native backend. The concrete WGPU sidecar remains available to
+desktop-only services and desktop window replacement; Android cannot silently
+fall back to WGPU. The live-renderer gate now validates this dual-owner contract
+instead of requiring a single boxed owner. This does not open `Loading::finish`:
+the GLES2 frame graph and Runtime transfer remain blocked by the outstanding
+HUD atlas patch upload and unsupported entity-material/pass contracts.

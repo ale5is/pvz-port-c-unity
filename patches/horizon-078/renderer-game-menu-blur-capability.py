@@ -97,7 +97,7 @@ old_menu_block = """        let menu_blur = if in_world_stationary_overlay {
             && menu_blur.is_some())
             || in_world_stationary_overlay;
 """
-new_menu_block = """        let menu_blur_supported = self.renderer.as_ref().is_some_and(|renderer| {
+new_menu_block = """        let menu_blur_supported = self.game_backend().is_some_and(|renderer| {
             GameRendererBackend::supports_menu_blur(renderer)
         });
         let menu_blur = if !menu_blur_supported {
@@ -113,6 +113,24 @@ new_menu_block = """        let menu_blur_supported = self.renderer.as_ref().is_
                 && menu_blur.is_some())
                 || in_world_stationary_overlay);
 """
+legacy_menu_block = """        let menu_blur_supported = self.renderer.as_ref().is_some_and(|renderer| {
+            GameRendererBackend::supports_menu_blur(renderer)
+        });
+        let menu_blur = if !menu_blur_supported {
+            None
+        } else if in_world_stationary_overlay {
+            raw_menu_blur.or(Some(0.0))
+        } else {
+            raw_menu_blur
+        };
+        let menu_blur_cache = menu_blur_supported
+            && (((self.singleplayer_paused() || self.screen == Screen::Options)
+                && !self.shows_panorama()
+                && menu_blur.is_some())
+                || in_world_stationary_overlay);
+"""
+if game_source.count(legacy_menu_block) == 1 and game_source.count(new_menu_block) == 0:
+    game_source = game_source.replace(legacy_menu_block, new_menu_block, 1)
 game_source = replace_once(
     game_source,
     old_menu_block,
@@ -131,6 +149,7 @@ gate_start = game_source.index("let menu_blur_supported =")
 gate_end = game_source.index("        if !menu_blur_cache", gate_start)
 gate = game_source[gate_start:gate_end]
 ordered = (
+    "let menu_blur_supported = self.game_backend().is_some_and(|renderer| {",
     "GameRendererBackend::supports_menu_blur(renderer)",
     "let menu_blur = if !menu_blur_supported {",
     "            None",

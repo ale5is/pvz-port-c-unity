@@ -73,6 +73,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     errors: list[str] = []
     repo = {path: _read(repo_root, path, errors) for path in REPO_FILES}
     upstream = {path: _read(upstream_root, path, errors) for path in UPSTREAM_FILES}
+    native_build = repo["patches/horizon-078/gles2-native-build.py"]
     gfx = upstream["crates/horizon-client-render/src/gfx.rs"]
     runtime = upstream["crates/horizon-client/src/android/gles2_egl.rs"]
 
@@ -162,6 +163,17 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "self.renderer.upload_hud_patches(&frame_hud)?;",
         "frame_hud.patches.clear();",
     ), "Frame v1 HUD patch preupload before world sampling")
+    template_render_start = native_build.find("pub(crate) fn render_terrain_and_hud(")
+    template_render_end = native_build.find("pub(crate) fn update_lightmap(", template_render_start)
+    template_render_body = native_build[template_render_start:template_render_end] if template_render_start >= 0 and template_render_end > template_render_start else ""
+    _ordered(errors, template_render_body, (
+        "self.renderer.ensure_hud_initialized(&frame_hud)?;",
+        "self.renderer.upload_hud_patches(&frame_hud)?;",
+        "frame_hud.patches.clear();",
+        "self.renderer.prepare_weather(&self.weather_scratch)?;",
+        "self.update_lightmap(generation, &frame_lightmap)?;",
+        "let framebuffer_size = self.begin_frame",
+    ), "Frame v1 glyph/animation atlas patches before shared-atlas sampling and framebuffer clear")
     cmake = repo["tools/gles2-hud-prototype/app/src/main/cpp/CMakeLists.txt"]
     _tokens(errors, cmake, ("gles2_hud_renderer.cpp", "gles2_weather_renderer.cpp"),
             "native CMake HUD/weather compilation sources")

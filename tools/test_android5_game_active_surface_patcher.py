@@ -45,6 +45,16 @@ def main() -> None:
         if game_path.read_text(encoding="utf-8") != migrated:
             raise SystemExit("Active surface patcher is not byte-idempotent")
 
+        capability = root / "capability"
+        capability_game = capability / "crates/horizon-client/src/game.rs"
+        capability_game.parent.mkdir(parents=True, exist_ok=True)
+        capability_game.write_text(source.replace(
+            "self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)",
+            "self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))", 1), encoding="utf-8")
+        run(sys.executable, str(SLOT), str(capability))
+        run(sys.executable, str(PATCHER), str(capability))
+        run(sys.executable, str(CHECKER), str(capability))
+
         conflict = root / "conflict"
         conflict_game = conflict / "crates/horizon-client/src/game.rs"
         conflict_game.parent.mkdir(parents=True, exist_ok=True)
