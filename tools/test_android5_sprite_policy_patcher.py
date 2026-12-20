@@ -38,15 +38,22 @@ def prepare_fixture(root: Path) -> None:
     text = build.read_text(encoding="utf-8")
     old_sdk = "    min_sdk = 27 if legacy else 28\n"
     new_sdk = "    min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)\n"
-    old_features = "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n"
-    new_features = "    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
+    upstream_features = "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n"
+    api22_features = "    features = ['--no-default-features', '--features', 'audio'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
+    policy_features = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
     if text.count(old_sdk) == 1 and text.count(new_sdk) == 0:
         text = text.replace(old_sdk, new_sdk)
     elif text.count(old_sdk) != 0 or text.count(new_sdk) != 1:
         raise AssertionError("fixture does not have the expected API22 minSdk selection")
-    if text.count(old_features) == 1 and text.count(new_features) == 0:
-        text = text.replace(old_features, new_features)
-    elif text.count(old_features) != 0 or text.count(new_features) != 1:
+    feature_states = [text.count(anchor) for anchor in (upstream_features, api22_features, policy_features)]
+    if feature_states == [1, 0, 0]:
+        text = text.replace(upstream_features, api22_features)
+    elif feature_states == [0, 0, 1]:
+        # The API-22 bootstrap now enables the complete profile feature itself.
+        # Rewind only this fixture to the supported intermediate state so this
+        # test continues to exercise the sprite patcher's feature migration.
+        text = text.replace(policy_features, api22_features)
+    elif feature_states != [0, 1, 0]:
         raise AssertionError("fixture does not have the expected API22 ARMv7 feature selection")
     build.write_text(text, encoding="utf-8")
 

@@ -34,7 +34,7 @@
 
 ## Workstream 0 — Reproducible patcher chain (current blocker)
 
-**Files:** `tools/android5_patch.py`, `tools/check_android5_platform_dependencies.py`, `tools/check_android5_opensl_audio.py`, `patches/horizon-078/android-opensl-audio.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
+**Files:** `tools/android5_patch.py`, `tools/check_android5_platform_dependencies.py`, `tools/check_android5_opensl_audio.py`, `tools/test_android5_sprite_policy_patcher.py`, `patches/horizon-078/android-opensl-audio.py`, `patches/horizon-078/android5-sprite-policy.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
 
 **Interfaces:** the API-22 bootstrap accepts the pinned source's original build-feature line or the exact already-configured ARMv7 `audio,android5-low-memory` line. The final Android build still enables the intended audio and low-memory features.
 
@@ -46,6 +46,11 @@
 - [x] Replay API-22 bootstrap → platform dependency split → platform dependency checker in an isolated fixture; all checks pass.
 - [x] Run `python3 tools/test_android5_opensl_audio_patcher.py` on Python 3.12; the isolated fixture reports pass and explicitly states that no Android compilation was performed.
 - [x] Run `python3 tools/check_android5_opensl_audio.py`; API-22 bootstrap → platform dependency split → OpenSL patcher, CPAL target gating, mixer callback and idempotence/overwrite fixtures pass.
+- [x] Identify the next CI failure in runs 1818 and 1819: `test_android5_sprite_policy_patcher.py` expected the old `audio` feature selection, but the API-22 bootstrap already supplies `audio,android5-low-memory`.
+- [x] Normalize the sprite-policy test fixture from pristine, API22-intermediate or already-final feature state to the supported API22-intermediate state, then exercise the real sprite patcher migration and second-run idempotence.
+- [x] Run the exact CI invocations locally: `python3 tools/test_android5_sprite_policy_patcher.py upstream/horizon-078` and `python3 tools/check_android5_sprite_memory.py upstream/horizon-078`; both pass.
+- [x] Python 3.12 syntax compilation passes for the sprite test, patcher and checker.
+- [ ] Run the Rust sprite decode/resample tests and terrain animation tracker tests in CI; the Windows host Rust attempt is blocked because the installed MSVC linker cannot find the Windows SDK `kernel32.lib`.
 - [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
 - [ ] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; report skipped steps as skipped, not passed.
 

@@ -6980,3 +6980,23 @@ consumer inventory must be migrated or explicitly desktop-gated before the
 field can become a trait object. The host compile is the acceptance gate for
 each subsequent slice; no placeholder methods or fake success paths are
 permitted.
+
+## Android5 sprite-policy fixture correction (2026-12-20)
+
+Diagnostic runs 1818 and 1819 both passed the host audit/contract job and
+reached the Android5 sprite/resource-pack policy step, where the test fixture
+failed before the actual policy patcher ran. The fixture still expected the
+pre-API22 `features = ... audio if legacy else []` line even though the API-22
+bootstrap now enables `audio,android5-low-memory` for ARMv7. The failure was in
+fixture preparation, not in the sprite policy implementation or Rust tests.
+
+`tools/test_android5_sprite_policy_patcher.py` now recognizes the pristine,
+API22-intermediate and final profile feature lines, normalizes its isolated
+copy to the API22-intermediate state, then runs the actual sprite patcher and
+its second-run byte-idempotence check. The exact workflow invocations of this
+test and `tools/check_android5_sprite_memory.py` pass locally with Python 3.12.
+The Rust sprite/resample tests after this workflow step were skipped in runs
+1818/1819 and still require a fresh CI run. A local Windows Cargo attempt found
+Visual Studio's `link.exe` but could not link host build scripts because the
+Windows SDK `kernel32.lib` was unavailable (LNK1181); it is not a Rust test
+result. No Android library build or device validation is claimed here.
