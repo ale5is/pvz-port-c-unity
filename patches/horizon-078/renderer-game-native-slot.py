@@ -54,7 +54,7 @@ helpers = '''impl Game<'_> {
     fn game_backend_mut_from<'a>(
         renderer: &'a mut Option<Renderer>,
         native_backend: &'a mut Option<Box<dyn GameRendererBackend>>,
-    ) -> Option<&'a mut (dyn GameRendererBackend + 'a)> {
+    ) -> Option<&'a mut (dyn GameRendererBackend + 'static)> {
         if let Some(renderer) = renderer.as_mut() {
             Some(renderer)
         } else {
@@ -69,7 +69,7 @@ helpers = '''impl Game<'_> {
         Self::game_backend_from(&self.renderer, &self.native_backend)
     }
 
-    fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + '_)> {
+    fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + 'static)> {
         Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)
     }
 }
@@ -89,7 +89,7 @@ if source.count("native_backend: None,") != 1:
     raise SystemExit("Game must initialize exactly one native backend slot")
 if source.count("fn game_backend(&self) -> Option<&dyn GameRendererBackend>") != 1:
     raise SystemExit("Game active-backend shared accessor is missing or duplicated")
-if source.count("fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + '_)>") != 1:
+if source.count("fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + 'static)>") != 1:
     raise SystemExit("Game active-backend mutable accessor is missing or duplicated")
 if source.count("fn game_backend_mut_from<'a>(") != 1 or source.count("fn game_backend_from<'a>(") != 1:
     raise SystemExit("Game disjoint-field active-backend helpers are missing or duplicated")
