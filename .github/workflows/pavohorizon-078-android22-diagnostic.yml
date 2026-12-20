@@ -73,7 +73,12 @@ jobs:
         with:
           components: rustfmt
       - name: Install host audio build headers for Rust contract tests
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+        run: |
+          # The runner image may ship a Microsoft apt source that returns 403;
+          # none of these host contract tests depend on Microsoft packages.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -delete
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev pkg-config
       - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
         run: python3 tools/check_android5_audit_closure.py --upstream-root /tmp/pavo-horizon-upstream
 
@@ -258,7 +263,11 @@ jobs:
         with:
           components: rustfmt
       - name: Install host audio build headers for Rust source tests
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+        run: |
+          # Keep unrelated Microsoft repository outages from blocking Ubuntu headers.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -delete
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |
