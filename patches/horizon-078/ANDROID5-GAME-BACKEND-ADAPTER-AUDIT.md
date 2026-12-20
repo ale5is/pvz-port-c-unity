@@ -660,6 +660,19 @@ replay is byte-idempotent, and duplicate/ambiguous callsites are rejected.
 This removes one concrete WGPU callsite only; it does not change the concrete
 Game owner, enable the GLES2 world handoff, or relax the Loading guard.
 
+## 2026-12-20 display-change capability dispatch
+
+The live Game loop's display-change check also used to call the concrete
+`Renderer::display_changed()` method. The standalone
+`renderer-game-display-changed.py` patcher now routes it through
+`GameRendererBackend::display_changed`. WGPU retains the original renderer
+method. GLES2 compares its current physical drawable size with `last_size`,
+updates the cached size only on change, and returns that change to the existing
+UI-settings refresh path. Its checker and TDD fixture verify the trait and
+both backend implementations, fail-before/pass-after behavior, idempotence,
+and duplicate-call rejection. This is a callsite-only migration; Game still
+owns a concrete WGPU renderer and Loading remains fail-closed.
+
 ## 2026-12-20 F3 present-mode and valid lightmap capabilities
 
 The remaining standard F3 `debug_fps_line` and Android SmartF3 `smartf3_fps`
