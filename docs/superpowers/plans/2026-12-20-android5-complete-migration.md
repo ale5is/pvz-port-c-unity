@@ -58,8 +58,8 @@
 - [x] Parse-check the actual Game and GLES2 backend files after the patcher in the diagnostic workflow; replay the pinned-source patcher chain through native LOD cutout locally and confirm both modules parse.
 - [x] Fix the next Cargo error exposed by the corrected trait: own the selected shader-pack name before `all_sections_changed()` and pass `&picked` to `NativeShaders::picking`; extend the patcher regression and parse-check `shader_packs.rs`.
 - [ ] Verify the Game trait and shader-pack borrow fixes in CI and confirm the Game WGPU consumer boundary tests advance past compilation.
-- [x] Reconcile the source map against the immutable pinned tree: correct the 325/32/195 module counts, move Frame/BorderDraw/EntitySpan/LightningBolt/LightningInput/PackInputs ownership to `frame.rs`, update backend-dispatch/screenshot callers, and classify existing patcher targets separately from genuinely generated files.
-- [x] Run `tools/check_android5_audit_closure.py --upstream-root upstream/horizon-078` and `tools/check_android5_vendor_source_integrity.py`; source-map integrity passes while the migration audit correctly remains open.
+- [x] Keep the migration source map anchored to the clean pinned upstream checkout, not the vendored port snapshot; restore the upstream callsite/type locations, 324/28/188 module counts and generated-target list.
+- [x] Run `tools/check_android5_audit_closure.py --upstream-root <clean-68a2c4d-checkout>` and `tools/check_android5_vendor_source_integrity.py` separately; both pass while the migration audit correctly remains open.
 - [x] Correct the Frame v1 compile-fixture stubs to mirror `crate::border_render::BorderTransforms` and the `crate::gfx::lightning::Bolt` re-export; local static/parser checks pass, pending CI Cargo verification.
 
 **Acceptance:** the OpenSL checker passes on the real workflow source root; the Android 5 bootstrap preserves the low-memory feature; desktop CPAL remains available off Android; OpenSL is selected only for Android; no ARMv7 build claim is made by a static-only run.

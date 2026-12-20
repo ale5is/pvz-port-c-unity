@@ -6899,26 +6899,29 @@ the generated module directly from `renderer-frame-v1-abi.py` in a temporary
 file, while the workflow applies the patcher to its own clean temporary source
 checkout. This keeps vendor-tree identity intact.
 
-## Pinned-source migration-map reconciliation (2026-12-20)
+## Migration source-map root selection (2026-12-20)
 
-After restoring the generated Frame file from the vendor snapshot, the local
-audit closure exposed stale source-map entries that predated the pinned source
-layout. The coverage counts are now 325 Game feature modules, 32 Android
-client modules and 195 render-crate modules. The old `generated_targets` list
-was inaccurate: all eight paths already exist in pinned Horizon and are now
-classified as `patched_existing_targets`; there are no new generated targets
-in the pinned tree.
+The migration source map describes the **clean pinned upstream checkout** at
+`68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, before the ordered Android patchers
+run. It must not be validated against `upstream/horizon-078/`, which is the
+vendored port snapshot and includes additional port overlay files. Doing so
+inflates recursive module counts and makes generated overlay files look like
+upstream definitions.
 
-The source map now points `Frame`, `BorderDraw`, `EntitySpan`, `LightningBolt`,
-`LightningInput` and `PackInputs` at their actual CPU contract definitions in
-`frame.rs`, while preserving the renderer re-export/consumer locations. Game
-caller evidence now names the current `RenderBackend::render_frame`,
-`GameRendererBackend::upload_section`/`evict_columns`/`set_world_assets`, and
-`RenderBackend::request_screenshot` dispatch instead of removed direct WGPU
-calls. `tools/check_android5_audit_closure.py --upstream-root
-upstream/horizon-078` and `tools/check_android5_vendor_source_integrity.py` now
-pass against the unchanged pinned tree. This is inventory integrity only; the
-migration audit remains open and the checker performs no compilation.
+The source map is restored to the clean upstream anchors: 324 Game feature
+modules, 28 Android client modules and 188 render-crate modules; Frame,
+BorderDraw, EntitySpan, lightning and PackInputs source markers remain at their
+pre-patcher locations; Game caller evidence remains the direct WGPU calls that
+the patchers are intended to route through backend-neutral APIs; and
+`generated_targets` lists files absent from the clean source and created by the
+patcher chain. The clean checkout tree is
+`b7d09a67bb39b52ae14643e753e0982767c293a0`.
+
+Run `tools/check_android5_audit_closure.py --upstream-root <clean-68a2c4d-checkout>`
+for source-map closure, and run `tools/check_android5_vendor_source_integrity.py`
+separately for the vendored port snapshot. Both pass locally. This is
+inventory integrity only; the migration audit remains open and neither check
+performs compilation.
 
 ## 99. Game framebuffer-size accessor migration (2026-12-17)
 
