@@ -21537,6 +21537,8 @@ impl Loading {
                 Err(e) => log::warn!("Horizon: loading screen frame failed: {e}"),
             }
             let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
             if let Some(frame_ms) = frame_ms {
                 let cpu = now
                     .elapsed()
