@@ -142,6 +142,21 @@ afterward even when GLES2 reports unsupported. Its fixture and checker are
 ordered immediately after `renderer-game-trait-object.py` in the diagnostic
 workflow. This is a source migration only; it does not add GLES2 post-processing.
 
+The next small Frame v1 compatibility slice is menu blur. The
+`renderer-game-menu-blur-capability.py` patcher adds
+`GameRendererBackend::supports_menu_blur()`: WGPU returns `true`, preserving
+the existing cached blur path, while GLES2 returns `false` until a native blur
+render target exists. Game now suppresses both `Frame::menu_blur` and
+`menu_blur_cache` for a backend that reports unsupported, including the
+stationary-overlay fallback; it therefore keeps drawing the world behind the
+menu instead of asking the GLES2 Runtime to render or reuse a nonexistent blur
+texture. The Runtime's preflight remains fail-closed if a non-empty blur request
+somehow reaches it. This is an explicit visual fallback, not a GLES2 blur
+implementation, and WGPU menu behavior is unchanged. It is preparatory until
+the separate `Game` owner/`Loading::finish` handoff is enabled; the current
+fail-closed startup guard still prevents a live GLES2 Game from selecting this
+backend.
+
 ## EGL suspend, context-loss and native-handle lifetime audit
 
 The current EGL/native ownership path has two distinct suspend outcomes; they must

@@ -115,6 +115,7 @@
 - [ ] Finish remaining selection/glow outline variants and their interactions with other effects using correct depth, blend and ordering.
 - [x] Implement vanilla End portal overlays 9/10 and Frame v1 field-56 screen effects. Screen quads preserve the 200-byte ABI, alpha/vignette blend, nearest/linear and repeat/clamp sampling, shared HudAtlas ownership, hand → screen → crosshair → HUD order, and pre-clear fragment-precision capability validation.
 - [ ] Implement post-processing and menu blur with their own render-target/shader pipelines; keep both fail-closed before clear until those resources and passes exist.
+  - [x] Add `GameRendererBackend::supports_menu_blur`: WGPU preserves the existing blur/cache; GLES2 suppresses `menu_blur` and `menu_blur_cache` so menus continue rendering without requesting an unavailable target. This is a fallback gate, not the GLES2 blur implementation, and remains preparatory until `Loading::finish` handoff is enabled.
 - [ ] Keep HDR, OIT and WGPU shader-pack custom stages unsupported until real GLES2 equivalents and their resource lifetimes exist.
 - [ ] For each pass, add deterministic CPU fixtures, GLSL ES 1.00 compile/link checks, native C++ tests and visual reference scenes where possible.
 

@@ -18,6 +18,10 @@
     {
       "file": "tools/test_android5_game_resolution_scale_patcher.py",
       "purpose": "Exercises the narrow SetResolutionScale capability patcher against pristine upstream, verifies exact WGPU argument forwarding and applied status, explicit GLES2 unsupported/no-op status, settings persistence and blur invalidation ordering, duplicate-anchor rejection and byte-for-byte idempotence."
+    },
+    {
+      "file": "tools/test_android5_game_menu_blur_capability_patcher.py",
+      "purpose": "TDD red/green, idempotence and duplicate-anchor fixture for WGPU/GLES2 menu-blur capability routing."
     }
   ],
   "diagnostic_workflow_order": [
@@ -67,6 +71,7 @@
     "renderer-gles2-game-backend.py",
     "renderer-game-trait-object.py",
     "renderer-game-resolution-scale.py",
+    "renderer-game-menu-blur-capability.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -623,6 +628,14 @@
         "renderer-display-backend.py"
       ],
       "reason": "Keeps the WGPU multi-window compositor and split controls on desktop, while Android selects a single-window Split adapter that delegates ApplicationHandler events to Game and reuses the shared split HUD. This removes the last split-window consumer from the Android Game owner path without changing desktop behavior."
+    },
+    {
+      "file": "renderer-game-menu-blur-capability.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-resolution-scale.py"
+      ],
+      "reason": "Adds an explicit menu-blur capability: WGPU preserves its cached blur path; GLES2 suppresses menu_blur/menu_blur_cache so menu frames do not hit the unsupported Frame v1 preflight and the world continues rendering behind overlays."
     }
   ],
   "module_sources": [
@@ -855,6 +868,11 @@
       "file": "check_android5_energy_swirl.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Checks pinned EnergySwirlLayer producer metadata, shared-atlas texel-centre sampling, highp/mediump precision gate, ONE/ONE no-depth-write state and lightning -> energy swirl -> additive pass order."
+    },
+    {
+      "file": "check_android5_game_menu_blur_capability.py",
+      "runs_after": "renderer-game-menu-blur-capability.py",
+      "purpose": "Verifies WGPU retains menu blur, GLES2 reports unsupported, and Game suppresses menu_blur/cache before Frame v1 submission."
     }
   ]
 }

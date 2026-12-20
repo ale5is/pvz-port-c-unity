@@ -509,8 +509,8 @@ pub(crate) fn end_portal_sprites_supported(
         let offset = index * 4;
         let rect = [sprites[offset], sprites[offset + 1], sprites[offset + 2], sprites[offset + 3]];
         if !crumbling_sprite_supported(rect)
-            || rect[2] * atlas_width as f32 < 1.0
-            || rect[3] * atlas_height as f32 < 1.0
+            || rect[2] * (atlas_width as f32) < 1.0
+            || rect[3] * (atlas_height as f32) < 1.0
         {
             return false;
         }

@@ -80,15 +80,28 @@ first-person hand row is now partially implemented: supported vanilla entity
 and item-glint overlays are drawn from the validated field-54 vertex stream;
 unknown overlays and HDR/OIT tiers still fail closed before the surface clear.
 
-Two additional frame inputs are now explicitly rejected by the partial native
-transaction before it clears or presents the surface:
+The remaining preflight guards are capability-specific, not terrain fields 19
+or 70:
 
-- `Frame::cave_culling` requires Horizon's chunk visibility graph and
-  cave-occlusion traversal. The current GLES2 section path only has directional
-  face-range culling; it does not consume the complete visibility graph.
-- A non-zero or non-finite `Frame::chunk_fade` requires the per-section
-  fade-in transition. The native terrain path has distant-LOD fade support, but
-  that is not equivalent to Horizon's independently configured section fade.
+- Active shader-pack inputs, `entity_spans`, and `shadow_only` geometry are
+  rejected because the GLES2 shader-pack shadow/material stages are absent.
+- Non-empty `post_effects` remain rejected until their render-target chain exists
+  in GLES2. Game now gates `menu_blur` and `menu_blur_cache` through
+  `GameRendererBackend::supports_menu_blur`: WGPU keeps the existing blur, while
+  GLES2 submits neither request and continues drawing the world behind menus.
+  The Runtime still fails closed if a non-empty blur request reaches it anyway.
+  This producer gate is preparatory; `Loading::finish` still blocks live GLES2
+  Game handoff until the remaining owner and Frame-pass work is complete.
+- A present `water_plane` is rejected; the pinned producer requests it only for
+  a shader-pack water mirror, which is already outside the supported path.
+- Title panorama frames and End portal overlays 9/10 remain rejected until
+  their dedicated background/animated portal passes are implemented.
+
+Frame v1 field 19 (`cave_culling`) is implemented by retaining
+`SectionMesh.visibility`, updating Horizon's `Occlusion` graph, and preparing
+the visible section-key set before clear. Field 70 (`chunk_fade`) is consumed
+as the per-section fade-in duration; it remains distinct from distant-LOD
+retirement fade. See the field-19 section and terrain fade contract below.
 
 The native fog/section-distance helper now receives `Frame::title` through
 Frame v1 field 20 (`BOOL32`) rather than reading the original Rust `Frame`
@@ -120,7 +133,7 @@ no-discard opaque shader first, the alpha-tested cutout shader second, then the
 translucent batch in its later phase. Both solid phases use reversed-Z
 `GEQUAL`, depth writes, back-face culling and no blending. The translucent
 phase uses back-face culling, `GEQUAL`, depth writes and Horizon's alpha blend.
-These states match the pinned `gfx.rs` terrain pipelines, including WGPU alpha blending (source-alpha RGB and one/one-minus-source-alpha alpha factors). Far LOD uploads retain the single solid batch path. When any LOD is visible, native dispatch disables the material split globally and submits each partitioned section's opaque and cutout buffers adjacent with the same alpha-tested shader, in coarse-to-near section order. Without visible LODs, it follows WGPU `[Part::Opaque, Part::Cutout, Part::All]`: stable grouped sections use global opaque then cutout phases, fading grouped sections submit both buffers adjacent with the `Part::All` shader during the cutout phase, and interleaved/unsafe legacy sections remain last. New sections begin the WGPU section fade-in only when the native LOD cache is non-empty; reuploads preserve both the original fade-in origin and `section_uploaded` timestamp instead of restarting either fade. The independent `Frame::chunk_fade` visibility ramp remains separate. Regression coverage exercises grouped partitions, fade-in/fade-out/visible-LOD draw modes, interleaved legacy fallback, malformed per-quad markers, cutout-only geometry, and range rebasing or rejection at the boundary. This closes the native section's opaque/cutout
+These states match the pinned `gfx.rs` terrain pipelines, including WGPU alpha blending (source-alpha RGB and one/one-minus-source-alpha alpha factors). Far LOD uploads retain the single solid batch path. When any LOD is visible, native dispatch disables the material split globally and submits each partitioned section's opaque and cutout buffers adjacent with the same alpha-tested shader, in coarse-to-near section order. Without visible LODs, it follows WGPU `[Part::Opaque, Part::Cutout, Part::All]`: stable grouped sections use global opaque then cutout phases, fading grouped sections submit both buffers adjacent with the `Part::All` shader during the cutout phase, and interleaved/unsafe legacy sections remain last. New sections begin the WGPU section fade-in only when the native LOD cache is non-empty; reuploads preserve both the original fade-in origin and `section_uploaded` timestamp instead of restarting either fade. The `Frame::chunk_fade` per-section visibility ramp remains separate from the independent distant-LOD retirement fade. Regression coverage exercises grouped partitions, fade-in/fade-out/visible-LOD draw modes, interleaved legacy fallback, malformed per-quad markers, cutout-only geometry, and range rebasing or rejection at the boundary. This closes the native section's opaque/cutout
 partition and LOD-fade phase gap; cave visibility, water mirror, OIT/HDR and
 the other guarded frame passes remain separate work.
 

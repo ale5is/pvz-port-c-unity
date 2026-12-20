@@ -664,7 +664,7 @@
       "id": "game-loop",
       "classification": "reuse",
       "scope": "baseline",
-      "migration_state": "not-integrated",
+      "migration_state": "partial-backend-neutral-operations; SetResolutionScale is capability-routed; menu blur is now capability-gated (WGPU retains blur, GLES2 submits no blur/cache); Game still owns concrete WGPU Renderer and Loading::finish rejects GLES2 world handoff.",
       "coverage_scopes": [
         "android-game-entry",
         "game-feature-modules"
@@ -778,7 +778,10 @@
         "tools/test_android5_remote_column_eviction_patcher.py",
         "patches/horizon-078/gles2-native-lod-cutout.py",
         "tools/check_android5_gles2_lod_cutout.py",
-        "tools/test_android5_gles2_lod_cutout.py"
+        "tools/test_android5_gles2_lod_cutout.py",
+        "patches/horizon-078/renderer-game-menu-blur-capability.py",
+        "tools/check_android5_game_menu_blur_capability.py",
+        "tools/test_android5_game_menu_blur_capability_patcher.py"
       ],
       "dependencies": [
         "frame-v1-full-consumer",

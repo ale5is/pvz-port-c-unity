@@ -465,7 +465,7 @@ def main() -> None:
     native_renderer_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
     for marker in (
         "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
         "glEnable(GL_BLEND);",
     ):
         if marker not in native_renderer_cpp:
@@ -946,9 +946,49 @@ def main() -> None:
             raise SystemExit(f"GLES2 entity quad preflight is missing {marker}")
     unsupported_at = native_build.find("let unsupported = if frame.title")
     entity_preflight_at = native_build.find("!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
+    portal_layers_preflight_at = native_build.find(
+        "!super::gles2_native::end_portal_layers_supported(&frame_entities)", unsupported_at
+    )
+    finite_vertices_preflight_at = native_build.find(
+        "!super::gles2_native::entity_vertices_are_finite(vertices)", portal_layers_preflight_at
+    )
     clear_at = native_build.find("self.begin_frame(generation, frame_clear)?", unsupported_at)
-    if unsupported_at < 0 or entity_preflight_at < unsupported_at or clear_at < 0 or entity_preflight_at > clear_at:
-        raise SystemExit("GLES2 entity quad metadata must be validated before the first framebuffer clear")
+    if (
+        unsupported_at < 0
+        or entity_preflight_at < unsupported_at
+        or portal_layers_preflight_at < entity_preflight_at
+        or finite_vertices_preflight_at < portal_layers_preflight_at
+        or clear_at < 0
+        or finite_vertices_preflight_at > clear_at
+    ):
+        raise SystemExit("GLES2 entity metadata, End portal layers and finite vertex payloads must be validated before the first framebuffer clear")
+    finite_helper_at = native_build.find("pub(crate) fn entity_vertices_are_finite(")
+    finite_helper_end = native_build.find("\npub(crate) fn dynamic_lights_are_finite(", finite_helper_at)
+    if finite_helper_at < 0 or finite_helper_end < 0:
+        raise SystemExit("GLES2 finite entity vertex validator is missing")
+    finite_helper = native_build[finite_helper_at:finite_helper_end]
+    for marker in (
+        "vertex.pos.iter()",
+        "vertex.uv.iter()",
+        "vertex.glint_uv.iter()",
+        ".all(|value| value.is_finite())",
+    ):
+        if marker not in finite_helper:
+            raise SystemExit(f"GLES2 finite entity vertex validator is missing {marker}")
+    portal_sprite_at = native_build.find("pub(crate) fn end_portal_sprites_supported(")
+    portal_layers_at = native_build.find("pub(crate) fn end_portal_layers_supported(", portal_sprite_at)
+    if portal_sprite_at < 0 or portal_layers_at < 0:
+        raise SystemExit("GLES2 End portal sprite/layer validators are missing")
+    portal_sprite_helper = native_build[portal_sprite_at:portal_layers_at]
+    for marker in (
+        "rect[2] * (atlas_width as f32) < 1.0",
+        "rect[3] * (atlas_height as f32) < 1.0",
+    ):
+        if marker not in portal_sprite_helper:
+            raise SystemExit(f"GLES2 End portal sprite validator is missing {marker}")
+    portal_layers_end = native_build.find("\npub(crate) fn shader_game_time_supported(", portal_layers_at)
+    if portal_layers_end < 0 or "vertex.pos.iter().all(|value| value.is_finite())" not in native_build[portal_layers_at:portal_layers_end]:
+        raise SystemExit("GLES2 End portal layer validation must reject non-finite vertex positions")
     capacity_helper_at = native_build.find("pub(crate) fn entity_scratch_capacity_for_batches(")
     capacity_test_at = native_build.find("fn entity_scratch_capacity_is_checked_before_frame_clear()")
     capacity_reserve_at = native_build.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
