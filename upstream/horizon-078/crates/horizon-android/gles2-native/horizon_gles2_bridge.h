@@ -99,8 +99,6 @@ int pavo_gles2_set_section_lod_retiring(PavoGles2Handle* handle, const std::int3
 void pavo_gles2_clear_sections(PavoGles2Handle* handle);
 int pavo_gles2_set_colored_lights(PavoGles2Handle* handle,
     const float* interleaved_position_radius_color_intensity, std::size_t count);
-int pavo_gles2_set_emissive_layers(PavoGles2Handle* handle,
-    const std::uint32_t* base_overlay_reserved_records, std::size_t count);
 int pavo_gles2_initialize_sky_background(PavoGles2Handle* handle);
 int pavo_gles2_draw_sky_background(
     PavoGles2Handle* handle, const float inverse_view[16], float aspect,

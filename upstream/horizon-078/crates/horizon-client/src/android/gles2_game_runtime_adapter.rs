@@ -33,7 +33,7 @@ impl Runtime {
         let fog = native_frame_fog(
             frame.fog,
             frame.underwater,
-            frame.environment_fog.map(|(start, end)| [start, end]),
+            frame.environment_fog,
             frame.water_fog,
             frame.sky.fog_color,
             frame.distance,

@@ -291,15 +291,9 @@ attribute vec2 a_opaque;
 uniform mat4 u_mvp;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
-uniform vec2 u_atlas_size;
-uniform float u_sprite_size;
 uniform int u_colored_light_count;
 uniform vec4 u_colored_light_position_radius[16];
 uniform vec4 u_colored_light_color_intensity[16];
-// This stage uses at most 74 vertex-uniform vectors (including the existing
-// 32 colored-light vectors and this 32-entry vec2 table); GLES2 guarantees 128.
-uniform int u_emissive_layer_count;
-uniform vec2 u_emissive_layers[32];
 varying mediump vec2 v_uv;
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
@@ -311,11 +305,6 @@ varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 varying mediump vec3 v_local;
 varying mediump vec3 v_colored_light;
-#if PAVO_FRAGMENT_HIGHP
-varying highp vec2 v_emissive_origin;
-#else
-varying mediump vec2 v_emissive_origin;
-#endif
 vec3 native_colored_light(vec3 camera_relative_position) {
     vec3 accumulated = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
@@ -351,26 +340,6 @@ void main() {
     v_opaque = a_opaque;
     v_distance = length(world_position - u_camera_position);
     v_colored_light = native_colored_light(world_position - u_camera_position);
-    v_emissive_origin = vec2(-1.0);
-    if (u_emissive_layer_count > 0 && u_sprite_size > 0.0 &&
-        u_atlas_size.x > 0.0 && u_atlas_size.y > 0.0) {
-        float cell_size = u_sprite_size + 2.0;
-        float columns = floor(u_atlas_size.x / cell_size + 0.5);
-        vec2 base_cell = floor((a_atlas_origin * u_atlas_size - 1.0) / cell_size + 0.5);
-        float base_layer = base_cell.y * columns + base_cell.x;
-        float overlay_layer = -1.0;
-        for (int i = 0; i < 32; ++i) {
-            if (i >= u_emissive_layer_count) break;
-            if (abs(u_emissive_layers[i].x - base_layer) < 0.5) {
-                overlay_layer = u_emissive_layers[i].y;
-                break;
-            }
-        }
-        if (overlay_layer >= 0.0 && columns > 0.0) {
-            vec2 overlay_cell = vec2(mod(overlay_layer, columns), floor(overlay_layer / columns));
-            v_emissive_origin = (overlay_cell * cell_size + 1.0) / u_atlas_size;
-        }
-    }
 }
 )GLSL";
 
@@ -397,11 +366,6 @@ varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
 varying mediump float v_distance;
 varying mediump vec3 v_colored_light;
-#if PAVO_FRAGMENT_HIGHP
-varying highp vec2 v_emissive_origin;
-#else
-varying mediump vec2 v_emissive_origin;
-#endif
 
 uniform float u_lod_fade_code;
 uniform float u_lod_level;
@@ -448,13 +412,12 @@ bool lod_faded() {
 void main() {
     if (lod_faded()) discard;
     vec2 atlas_uv;
-    vec2 half_texel = 0.5 / u_atlas_size;
-    vec2 tile_uv = vec2(0.0);
     if (u_direct_uv > 0.5) {
         atlas_uv = v_uv;
     } else {
         vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
-        tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
+        vec2 half_texel = 0.5 / u_atlas_size;
+        vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
         atlas_uv = clamp(v_atlas_origin + tile_uv,
                          v_atlas_origin + half_texel,
                          v_atlas_origin + v_atlas_scale - half_texel);
@@ -488,15 +451,6 @@ void main() {
     float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
-    // terrain.wgsl fades section visibility first, then solid_finish applies
-    // the emissive mask, and only then applies environmental/distance fog.
-    if (u_direct_uv < 0.5 && v_emissive_origin.x >= 0.0) {
-        vec2 emissive_uv = clamp(v_emissive_origin + tile_uv,
-                                 v_emissive_origin + half_texel,
-                                 v_emissive_origin + vec2(u_sprite_size) / u_atlas_size - half_texel);
-        vec4 emissive_mask = texture2D(u_terrain_atlas, emissive_uv);
-        color.rgb = mix(color.rgb, emissive_mask.rgb, emissive_mask.a);
-    }
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -727,8 +681,7 @@ void main() {
 }
 )GLSL";
 
-GLuint compile_shader(GLenum type, const char* source, bool fragment_highp,
-                      char* error, std::size_t error_size) {
+GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t error_size) {
     // A stale error from an earlier GLES2 operation must not be attributed to
     // this allocation. Capture the result immediately, before any other GL call.
     clear_gl_errors();
@@ -740,25 +693,7 @@ GLuint compile_shader(GLenum type, const char* source, bool fragment_highp,
         if (shader) glDeleteShader(shader);
         return 0;
     }
-    std::string prepared_source(source);
-    std::size_t define_at = prepared_source.find('\n');
-    if (define_at == std::string::npos) {
-        std::snprintf(error, error_size, "Shader source is missing its #version line");
-        glDeleteShader(shader);
-        return 0;
-    }
-    ++define_at;
-    // Keep any #extension directive ahead of the shared precision define.
-    while (prepared_source.compare(define_at, 10, "#extension") == 0) {
-        const std::size_t extension_end = prepared_source.find('\n', define_at);
-        if (extension_end == std::string::npos) break;
-        define_at = extension_end + 1;
-    }
-    prepared_source.insert(define_at, fragment_highp
-        ? "#define PAVO_FRAGMENT_HIGHP 1\n"
-        : "#define PAVO_FRAGMENT_HIGHP 0\n");
-    const char* prepared_source_ptr = prepared_source.c_str();
-    glShaderSource(shader, 1, &prepared_source_ptr, nullptr);
+    glShaderSource(shader, 1, &source, nullptr);
     const GLenum source_error = glGetError();
     if (source_error != GL_NO_ERROR) {
         std::snprintf(error, error_size, "glShaderSource failed: 0x%x", source_error);
@@ -799,10 +734,10 @@ GLuint compile_shader(GLenum type, const char* source, bool fragment_highp,
     return shader;
 }
 
-GLuint link_program(const char* fragment, bool fragment_highp, char* error, std::size_t error_size) {
-    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, kVertexShader, fragment_highp, error, error_size);
+GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
+    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, kVertexShader, error, error_size);
     if (!vertex_shader) return 0;
-    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment, fragment_highp, error, error_size);
+    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment, error, error_size);
     if (!fragment_shader) {
         glDeleteShader(vertex_shader);
         return 0;
@@ -913,13 +848,6 @@ bool Gles2TerrainRenderer::create_programs() {
         return false;
     }
     const bool derivatives = has_gl_extension(extensions, "GL_OES_standard_derivatives");
-    GLint fragment_highp_range[2] = {0, 0};
-    GLint fragment_highp_precision = 0;
-    clear_gl_errors();
-    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT,
-                               fragment_highp_range, &fragment_highp_precision);
-    const GLenum precision_query_error = glGetError();
-    fragment_highp_available_ = precision_query_error == GL_NO_ERROR && fragment_highp_precision > 0;
     const auto prepare_fragment = [derivatives](const char* source) {
         std::string prepared(source);
         const std::size_t version_end = prepared.find('\n');
@@ -942,15 +870,15 @@ bool Gles2TerrainRenderer::create_programs() {
     const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
     const std::string water_mask_fragment = prepare_fragment(kWaterMaskFragmentShader);
     const std::string entity_shadow_fragment = prepare_fragment(kEntityShadowFragmentShader);
-    opaque_program_ = link_program(opaque_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    opaque_program_ = link_program(opaque_fragment.c_str(), error_, sizeof(error_));
     if (!opaque_program_) return false;
-    solid_program_ = link_program(solid_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    solid_program_ = link_program(solid_fragment.c_str(), error_, sizeof(error_));
     if (!solid_program_) return false;
-    translucent_program_ = link_program(translucent_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
     if (!translucent_program_) return false;
-    water_mask_program_ = link_program(water_mask_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));
     if (!water_mask_program_) return false;
-    entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));
     if (!entity_shadow_program_) return false;
     if (!cache_uniforms(opaque_program_, &opaque_uniforms_)) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
@@ -992,9 +920,6 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->colored_light_position_radius = glGetUniformLocation(program, "u_colored_light_position_radius[0]");
     uniforms->colored_light_color_intensity = glGetUniformLocation(program, "u_colored_light_color_intensity[0]");
     uniforms->colored_lights_revision = 0;
-    uniforms->emissive_layer_count = glGetUniformLocation(program, "u_emissive_layer_count");
-    uniforms->emissive_layers = glGetUniformLocation(program, "u_emissive_layers[0]");
-    uniforms->emissive_layers_revision = 0;
     const bool colored_count_active = uniforms->colored_light_count >= 0;
     const bool colored_arrays_active = uniforms->colored_light_position_radius >= 0 &&
                                        uniforms->colored_light_color_intensity >= 0;
@@ -1002,12 +927,6 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
         (uniforms->colored_light_position_radius >= 0) !=
             (uniforms->colored_light_color_intensity >= 0)) {
         std::snprintf(error_, sizeof(error_), "GLES2 colored-light uniform contract is only partially linked");
-        return false;
-    }
-    const bool emissive_count_active = uniforms->emissive_layer_count >= 0;
-    const bool emissive_array_active = uniforms->emissive_layers >= 0;
-    if (emissive_count_active != emissive_array_active) {
-        std::snprintf(error_, sizeof(error_), "GLES2 emissive-layer uniform contract is only partially linked");
         return false;
     }
     const GLenum query_error = glGetError();
@@ -1920,45 +1839,6 @@ bool Gles2TerrainRenderer::set_colored_lights(const float* records, std::size_t 
     return true;
 }
 
-bool Gles2TerrainRenderer::set_emissive_layers(
-    const std::uint32_t* records, std::size_t count, std::size_t atlas_layer_count) {
-    if (!check_owner_thread("set_emissive_layers")) return false;
-    Gles2EmissiveLayerArray next{};
-    const auto validation = decode_gles2_emissive_layer_records(
-        records, count, atlas_layer_count, next);
-    if (validation != Gles2EmissiveLayerDecodeError::None) {
-        const char* reason = validation == Gles2EmissiveLayerDecodeError::TooMany ? "count exceeds 32" :
-            validation == Gles2EmissiveLayerDecodeError::MissingRecords ? "record pointer is null" :
-            validation == Gles2EmissiveLayerDecodeError::AtlasRange ? "atlas layer count is outside the 15-bit range" :
-            validation == Gles2EmissiveLayerDecodeError::ReservedWords ? "record has nonzero reserved words" :
-            validation == Gles2EmissiveLayerDecodeError::LayerRange ? "base or overlay layer is outside the atlas" :
-            "base layers are not strictly increasing";
-        std::snprintf(error_, sizeof(error_), "Frame v1 emissive layers %s", reason);
-        return false;
-    }
-    if (count != 0 && !fragment_highp_available_ && (atlas_width_ > 512 || atlas_height_ > 512)) {
-        std::snprintf(error_, sizeof(error_),
-                      "Frame v1 emissive layers require fragment highp for atlases larger than 512 px");
-        return false;
-    }
-    if (!gles2_emissive_layers_changed(emissive_layer_count_, emissive_layers_, count, next)) {
-        error_[0] = '\0';
-        return true;
-    }
-    emissive_layers_ = next;
-    emissive_layer_count_ = count;
-    if (++emissive_layers_revision_ == 0) {
-        emissive_layers_revision_ = 1;
-        opaque_uniforms_.emissive_layers_revision = 0;
-        solid_uniforms_.emissive_layers_revision = 0;
-        translucent_uniforms_.emissive_layers_revision = 0;
-        water_mask_uniforms_.emissive_layers_revision = 0;
-        entity_shadow_uniforms_.emissive_layers_revision = 0;
-    }
-    error_[0] = '\0';
-    return true;
-}
-
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
                                          const float fog_color[4], const float fog_range[4],
                                          float max_section_distance, std::uint64_t chunk_fade_ms,
@@ -2290,15 +2170,6 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                          colored_light_color_intensity_[0].data());
         }
         uniforms.colored_lights_revision = colored_lights_revision_;
-    }
-    if (uniforms.emissive_layer_count >= 0 &&
-        uniforms.emissive_layers_revision != emissive_layers_revision_) {
-        glUniform1i(uniforms.emissive_layer_count, static_cast<GLint>(emissive_layer_count_));
-        if (emissive_layer_count_ != 0) {
-            glUniform2fv(uniforms.emissive_layers, static_cast<GLsizei>(emissive_layer_count_),
-                         emissive_layers_[0].data());
-        }
-        uniforms.emissive_layers_revision = emissive_layers_revision_;
     }
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);

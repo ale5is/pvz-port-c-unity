@@ -173,7 +173,6 @@ impl Game<'_> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 impl<'a> Split<'a> {
     /// The join question on every player's view in the world (a strip at the top), or gone.
     pub(super) fn prompt_join(&mut self, prompt: Option<Prompt>) {

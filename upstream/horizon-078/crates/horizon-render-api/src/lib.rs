@@ -208,14 +208,14 @@ pub trait FrameFamily {
 /// object-safe backend handle for every frame lifetime. The two component
 /// contracts remain separately testable.
 pub trait GameRenderBackend<Frames: FrameFamily, Mesh>:
-    for<'frame> RenderBackend<Frames::Frame<'frame>> + TerrainStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh>
+    for<'frame> RenderBackend<Frames::Frame<'frame>> + TerrainStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh>
 {
 }
 
 impl<T, Frames, Mesh> GameRenderBackend<Frames, Mesh> for T
 where
     Frames: FrameFamily,
-    T: for<'frame> RenderBackend<Frames::Frame<'frame>> + TerrainStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh>,
+    T: for<'frame> RenderBackend<Frames::Frame<'frame>> + TerrainStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh> + LodStreamBackend<Mesh>,
 {
 }
 
@@ -426,10 +426,6 @@ mod tests {
         super::TerrainStreamBackend::evict_columns(backend, &[]);
         let _ = super::TerrainStreamBackend::section_lod_revision(backend);
         super::TerrainStreamBackend::update_occlusion(backend, [0.0; 3], 1.0);
-        super::LodStreamBackend::clear_lods(backend);
-        super::LodStreamBackend::queue_lods(backend, Vec::new(), Vec::new(), None);
-        super::LodStreamBackend::upload_lods(backend, std::time::Duration::from_millis(1));
-        let _ = super::LodStreamBackend::lod_detail_columns(backend);
         super::LodStreamBackend::clear_lods(backend);
         super::LodStreamBackend::queue_lods(backend, Vec::new(), Vec::new(), None);
         super::LodStreamBackend::upload_lods(backend, std::time::Duration::from_millis(1));

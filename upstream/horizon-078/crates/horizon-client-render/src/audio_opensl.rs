@@ -18,7 +18,6 @@ unsafe extern "C" {
     fn pavo_opensl_destroy(stream: *mut c_void);
     fn pavo_opensl_is_healthy(stream: *mut c_void) -> bool;
 }
-
 /// Single-producer/single-consumer PCM ring. The mixer worker is the only
 /// producer; OpenSL's serialized buffer-queue callback is the only consumer.
 /// The callback never locks, allocates, or runs the Horizon mixer.

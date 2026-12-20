@@ -13,7 +13,6 @@ constexpr std::uint32_t kAbiVersion = 1;
 constexpr std::uint32_t kFieldCount = 71;
 constexpr std::uint32_t kMaxFieldBytes = 8u * 1024u * 1024u;
 constexpr std::uint32_t kMaxFrameV1ColoredLights = 16u;
-constexpr std::uint32_t kMaxFrameV1EmissiveLayers = 32u;
 constexpr std::uint64_t kMaxFrameBytes = 16ull * 1024ull * 1024ull;
 constexpr std::uint32_t kMaxDrawableDimension = 16384u;
 
@@ -626,8 +625,6 @@ inline FrameValidation validate_frame(
         if (payload.element_stride != kExpectedStrides[expected_id]) return fail(FrameError::InvalidStride, expected_id);
         if (payload.element_type != field.value_type) return fail(FrameError::WrongValueType, expected_id);
         if (expected_id == 45u && payload.element_count > kMaxFrameV1ColoredLights)
-            return fail(FrameError::FieldTooLarge, expected_id);
-        if (expected_id == 46u && payload.element_count > kMaxFrameV1EmissiveLayers)
             return fail(FrameError::FieldTooLarge, expected_id);
         const std::uint64_t bytes = static_cast<std::uint64_t>(payload.element_count) *
                                     static_cast<std::uint64_t>(payload.element_stride);

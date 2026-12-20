@@ -35,7 +35,7 @@ impl Gles2GameBackend {
     pub(crate) fn initialize_world_assets(
         &mut self,
         pack: &PackResources,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         const INITIAL_LIGHTMAP: [u8; 16 * 16 * 4] = [0; 16 * 16 * 4];
         let sprite_size = i32::try_from(pack.render.sprite_size).map_err(|_| {
             horizon_render_api::RenderBackendError::new(
@@ -80,7 +80,7 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
     fn render_frame(
         &mut self,
         _frame: &horizon_client_render::frame::Frame<'_>,
-    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+    ) -> Result<bool, horizon_render_api::RenderBackendError> {
         Err(horizon_render_api::RenderBackendError::new(
             "Native GLES2 Game frames require the HUD atlas; submit through GameRendererBackend::render_game_frame",
         ))
@@ -100,7 +100,7 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
         }
     }
 
-    fn recreate_surface(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    fn recreate_surface(&mut self) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         self.runtime
             .resume(generation, &self.window)
@@ -154,10 +154,6 @@ impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Fra
             integrated_gpu: true,
         }
     }
-
-    fn sprite_layout_matches(&self, layers: u32) -> bool {
-        GameRendererBackend::matches_sprite_layout(self, layers)
-    }
 }
 
 #[cfg(target_os = "android")]
@@ -174,7 +170,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::Sect
         key: horizon_render_api::SectionKey,
         mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
             &mut self.runtime,
             generation,
@@ -188,7 +184,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::Sect
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         columns: &[(i32, i32)],
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(
             &mut self.runtime,
             generation,
@@ -201,7 +197,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::Sect
         generation: horizon_render_api::WindowGeneration,
         camera: [f64; 3],
         distance: f32,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
             &mut self.runtime,
             generation,
@@ -215,7 +211,7 @@ impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::Sect
         generation: horizon_render_api::WindowGeneration,
         min_y: i32,
         sections: u32,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeTerrainStreamBackend::set_native_world_layout(
             &mut self.runtime,
             generation,
@@ -249,7 +245,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         columns: Option<Vec<(i32, i32)>>,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
             &mut self.runtime,
             generation,
@@ -263,7 +259,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: &horizon_client::mesher::SectionMesh,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::upload_native_lod(
             &mut self.runtime,
             generation,
@@ -279,7 +275,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         expected_detail_revision: u64,
         key: (i32, i32, i32),
         mesh: horizon_client::mesher::SectionMesh,
-    ) -> std::result::Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)> {
+    ) -> Result<(), (horizon_render_api::RenderBackendError, horizon_client::mesher::SectionMesh)> {
         horizon_render_api::NativeLodStreamBackend::queue_native_lod(
             &mut self.runtime,
             generation,
@@ -293,7 +289,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         key: (i32, i32, i32),
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
             &mut self.runtime,
             generation,
@@ -305,7 +301,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         budget: std::time::Duration,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(
             &mut self.runtime,
             generation,
@@ -317,7 +313,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
         &mut self,
         generation: horizon_render_api::WindowGeneration,
         key: (i32, i32, i32),
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::remove_native_lod(
             &mut self.runtime,
             generation,
@@ -328,7 +324,7 @@ impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionM
     fn clear_native_lods(
         &mut self,
         generation: horizon_render_api::WindowGeneration,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         horizon_render_api::NativeLodStreamBackend::clear_native_lods(
             &mut self.runtime,
             generation,
@@ -348,7 +344,7 @@ impl GameRendererBackend for Gles2GameBackend {
         &mut self,
         pack: &PackResources,
         _prepared: Option<horizon_client_render::gfx::PreparedTextures>,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         self.initialize_world_assets(pack)
     }
 
@@ -488,7 +484,7 @@ impl GameRendererBackend for Gles2GameBackend {
     fn clear_sections(
         &mut self,
         layout: horizon_client_render::chunk::ColumnLayout,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         self.runtime
             .set_world_layout(generation, layout.min_y(), layout.sections() as u32)
@@ -506,7 +502,7 @@ impl GameRendererBackend for Gles2GameBackend {
         gamma: f32,
         fullbright: bool,
         framebuffer_size: [u32; 2],
-    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+    ) -> Result<bool, horizon_render_api::RenderBackendError> {
         // The native baseline has no OIT target graph or HDR alpha-mark/resolve.
         // Reject these settings before sprite uploads, framebuffer clear or draw.
         if self.improved_transparency {
@@ -550,7 +546,7 @@ impl GameRendererBackend for Gles2GameBackend {
         key: horizon_render_api::SectionKey,
         mesh: &horizon_client::mesher::SectionMesh,
         eye_in_section: [f32; 3],
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
             &mut self.runtime,
@@ -564,7 +560,7 @@ impl GameRendererBackend for Gles2GameBackend {
     fn evict_columns(
         &mut self,
         columns: &[(i32, i32)],
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(
             &mut self.runtime,
@@ -577,7 +573,7 @@ impl GameRendererBackend for Gles2GameBackend {
         &mut self,
         camera: [f64; 3],
         distance: f32,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
             &mut self.runtime,
@@ -599,7 +595,7 @@ impl GameRendererBackend for Gles2GameBackend {
         )
     }
 
-    fn clear_lods(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    fn clear_lods(&mut self) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         horizon_render_api::NativeLodStreamBackend::clear_native_lods(
             &mut self.runtime,
@@ -612,14 +608,14 @@ impl GameRendererBackend for Gles2GameBackend {
         meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
         removed: Vec<horizon_render_api::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
-    ) -> std::result::Result<(), GameLodQueueFailure> {
+    ) -> Result<(), GameLodQueueFailure> {
         self.queue_native_lods(meshes, removed, cutout)
     }
 
     fn upload_lods(
         &mut self,
         budget: std::time::Duration,
-    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
         let generation = self.runtime.window_generation();
         horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(
             &mut self.runtime,
@@ -699,7 +695,7 @@ impl Gles2GameBackend {
         meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
         removed: Vec<horizon_render_api::LodTileKey>,
         cutout: Option<Vec<(i32, i32)>>,
-    ) -> std::result::Result<(), GameLodQueueFailure> {
+    ) -> Result<(), GameLodQueueFailure> {
         let generation = self.runtime.window_generation();
         if !horizon_render_api::NativeLodStreamBackend::supports_cutout_columns(&self.runtime) {
             return Err(GameLodQueueFailure {

@@ -18,49 +18,11 @@ namespace pavo {
 // 1 GiB Android profile: includes the per-sprite 1px filtering gutters.
 constexpr std::size_t kMaxPackedTerrainAtlasBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kMaxColoredLights = 16;
-constexpr std::size_t kMaxEmissiveLayers = 32;
 enum class Gles2ColoredLightDecodeError : std::uint8_t {
     None, TooMany, MissingRecords, NonFinite, OutOfRange,
 };
 using Gles2ColoredLightVec4 = std::array<float, 4>;
 using Gles2ColoredLightArray = std::array<Gles2ColoredLightVec4, kMaxColoredLights>;
-using Gles2EmissiveLayerArray = std::array<std::array<float, 2>, kMaxEmissiveLayers>;
-enum class Gles2EmissiveLayerDecodeError : std::uint8_t {
-    None, TooMany, MissingRecords, AtlasRange, ReservedWords, LayerRange, Unsorted,
-};
-
-// Frame v1 field 46 records are [base_layer, overlay_layer, 0, 0]. Convert
-// into fixed shader storage and commit only after every record passes.
-inline Gles2EmissiveLayerDecodeError decode_gles2_emissive_layer_records(
-    const std::uint32_t* records, std::size_t count, std::size_t atlas_layer_count,
-    Gles2EmissiveLayerArray& output) noexcept {
-    if (count > kMaxEmissiveLayers) return Gles2EmissiveLayerDecodeError::TooMany;
-    if (count != 0 && !records) return Gles2EmissiveLayerDecodeError::MissingRecords;
-    if (count != 0 && (atlas_layer_count == 0 || atlas_layer_count > 0x8000u))
-        return Gles2EmissiveLayerDecodeError::AtlasRange;
-    Gles2EmissiveLayerArray next{};
-    std::uint32_t previous_base = 0;
-    for (std::size_t index = 0; index < count; ++index) {
-        const std::uint32_t* record = records + index * 4;
-        if (record[2] != 0 || record[3] != 0)
-            return Gles2EmissiveLayerDecodeError::ReservedWords;
-        if (record[0] > 0x7fffu || record[1] > 0x7fffu ||
-            record[0] >= atlas_layer_count || record[1] >= atlas_layer_count)
-            return Gles2EmissiveLayerDecodeError::LayerRange;
-        if (index != 0 && record[0] <= previous_base)
-            return Gles2EmissiveLayerDecodeError::Unsorted;
-        previous_base = record[0];
-        next[index] = {static_cast<float>(record[0]), static_cast<float>(record[1])};
-    }
-    output = next;
-    return Gles2EmissiveLayerDecodeError::None;
-}
-
-inline bool gles2_emissive_layers_changed(
-    std::size_t current_count, const Gles2EmissiveLayerArray& current,
-    std::size_t next_count, const Gles2EmissiveLayerArray& next) noexcept {
-    return current_count != next_count || current != next;
-}
 
 // Pure fixed-capacity validator shared by the GL setter and host tests. Output
 // is committed only after every record passes, so invalid input cannot partially
@@ -210,8 +172,6 @@ public:
     // Copy the bounded Frame v1 field-45 records. The caller's frame storage is
     // borrowed only for this call; fixed arrays are retained by the renderer.
     bool set_colored_lights(const float* records, std::size_t count);
-    bool set_emissive_layers(const std::uint32_t* records, std::size_t count,
-                             std::size_t atlas_layer_count);
     // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
     // to zero across the full drawable while preserving the caller's GL state.
     bool clear_depth_for_hand();
@@ -298,9 +258,6 @@ private:
         GLint colored_light_position_radius = -1;
         GLint colored_light_color_intensity = -1;
         mutable std::uint64_t colored_lights_revision = 0;
-        GLint emissive_layer_count = -1;
-        GLint emissive_layers = -1;
-        mutable std::uint64_t emissive_layers_revision = 0;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -373,10 +330,6 @@ private:
     std::array<std::array<float, 4>, kMaxColoredLights> colored_light_color_intensity_{};
     std::size_t colored_light_count_ = 0;
     std::uint64_t colored_lights_revision_ = 1;
-    Gles2EmissiveLayerArray emissive_layers_{};
-    std::size_t emissive_layer_count_ = 0;
-    std::uint64_t emissive_layers_revision_ = 1;
-    bool fragment_highp_available_ = false;
     int atlas_width_ = 0;
     int atlas_height_ = 0;
     int sprite_size_ = 0;

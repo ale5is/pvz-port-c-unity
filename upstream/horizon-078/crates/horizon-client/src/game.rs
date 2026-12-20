@@ -285,10 +285,6 @@ mod spear;
 mod spectator;
 mod spill;
 mod splash_water;
-#[cfg(not(target_os = "android"))]
-mod split;
-#[cfg(target_os = "android")]
-#[path = "game/split_android.rs"]
 mod split;
 mod startup_menu;
 mod station_control;
@@ -2161,18 +2157,6 @@ pub(crate) struct GameRendererDiagnostics {
     suspended: Option<bool>,
 }
 
-pub(crate) type BuiltShaderPack = Box<dyn std::any::Any + Send>;
-pub(crate) type ShaderPackBuilder = Box<
-    dyn FnOnce(horizon_shaders::Post, Vec<i32>) -> BuiltShaderPack + Send,
->;
-pub(crate) type NativeShaderPack = (
-    horizon_shader_api::Report,
-    Vec<(String, f64)>,
-    Vec<(u32, u32)>,
-    Vec<(u32, u32)>,
-    horizon_client::gfx::block_light::LightTable,
-);
-
 /// Renderer operations owned by the live Game event loop.
 pub(crate) trait GameRendererBackend:
     horizon_render_api::NativeGameRenderBackend<
@@ -2218,36 +2202,6 @@ pub(crate) trait GameRendererBackend:
     fn screen_size(&self) -> [u32; 2];
     fn diagnostics(&self) -> GameRendererDiagnostics;
     fn shader_packs_supported(&self) -> bool;
-    /// CPU inputs allocated by a backend that supports Horizon shader packs.
-    fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> { None }
-    /// Device-specific macros available to the shader-pack compiler.
-    fn define_pack_macros(&self, _macros: &mut horizon_shaders::Macros) {}
-    /// Dimension whose folder shader pack is currently installed.
-    fn shader_pack_dimension(&self) -> Option<i32> { None }
-    /// Install or clear a translated `shaders/` pack on this backend.
-    fn set_shader_pack(
-        &mut self,
-        _dimension: i32,
-        _post: Option<horizon_shaders::Post>,
-        _block_ids: &[i32],
-    ) -> Option<(Vec<String>, Vec<String>)> { None }
-    /// Build WGPU shader pipelines away from the Android event thread.
-    fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> { None }
-    /// Install the type-erased result returned by `shader_pack_builder`.
-    fn install_built_shader_pack(
-        &mut self,
-        _dimension: i32,
-        _built: BuiltShaderPack,
-    ) -> Option<(Vec<String>, Vec<String>)> { None }
-    fn has_active_shader_pack(&self) -> bool { false }
-    fn drop_shader_packs(&mut self) {}
-    /// Install one of Horizon's own validated native shader packs.
-    fn set_native_shader_pack(
-        &mut self,
-        _pack: Option<NativeShaderPack>,
-    ) -> std::result::Result<Vec<String>, String> {
-        Err("Native GLES2 does not support WGPU shader packs".to_owned())
-    }
 
     /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
@@ -2536,50 +2490,6 @@ impl GameRendererBackend for Renderer {
 
     fn shader_packs_supported(&self) -> bool {
         true
-    }
-
-    fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> {
-        Some(Renderer::pack_inputs(self))
-    }
-    fn define_pack_macros(&self, macros: &mut horizon_shaders::Macros) {
-        Renderer::define_pack_macros(self, macros);
-    }
-    fn shader_pack_dimension(&self) -> Option<i32> {
-        Renderer::shader_pack_dimension(self)
-    }
-    fn set_shader_pack(
-        &mut self,
-        dimension: i32,
-        post: Option<horizon_shaders::Post>,
-        block_ids: &[i32],
-    ) -> Option<(Vec<String>, Vec<String>)> {
-        Renderer::set_shader_pack(self, dimension, post, block_ids)
-    }
-    fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> {
-        let context = Renderer::shader_pack_build_context(self);
-        Some(Box::new(move |post, block_ids| {
-            Box::new(context.build(post, &block_ids))
-        }))
-    }
-    fn install_built_shader_pack(
-        &mut self,
-        dimension: i32,
-        built: BuiltShaderPack,
-    ) -> Option<(Vec<String>, Vec<String>)> {
-        let built = built.downcast::<horizon_client::gfx::PackPost>().ok()?;
-        Renderer::install_built_shader_pack(self, dimension, Some(*built))
-    }
-    fn has_active_shader_pack(&self) -> bool {
-        Renderer::has_active_shader_pack(self)
-    }
-    fn drop_shader_packs(&mut self) {
-        Renderer::drop_shader_packs(self);
-    }
-    fn set_native_shader_pack(
-        &mut self,
-        pack: Option<NativeShaderPack>,
-    ) -> std::result::Result<Vec<String>, String> {
-        Renderer::set_native_shader_pack(self, pack)
     }
 
     fn recreate(
