@@ -24,7 +24,7 @@
 
 `Loading::finish` deliberately remains fail-closed for the native GLES2 path. The launcher can transfer its EGL Runtime into Loading, but world entry is not yet enabled.
 
-The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Frame v1 field 56 now has a dedicated native screen-quad consumer; the remaining gaps include post-processing/menu blur, water, glowing/entity outline behavior, unsupported entity and hand material cases, shader-pack/colored-light paths, desktop splitscreen's WGPU-only compositor/session path, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
+The GLES2 frame path still rejects unsupported Frame content rather than silently dropping it. Frame v1 field 45 colored lights and field 56 screen quads now have native consumers. Remaining gaps include post-processing/menu blur, water, glowing/entity outline behavior, unsupported entity and hand material cases, custom shader-pack execution (GLES2 rejects WGPU shader packs before GPU work), desktop splitscreen's WGPU-only compositor/session path, and any other fields/pass families not yet consumed by the native renderer. The 71-field ABI schema being validated does **not** mean all 71 fields are rendered.
 
 ### Screen pass audit (Frame v1 field 56)
 

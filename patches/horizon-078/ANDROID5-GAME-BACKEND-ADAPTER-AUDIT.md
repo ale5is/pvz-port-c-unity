@@ -47,15 +47,18 @@ upload restoration and bounded drain progress. These are source-contract guards;
 they have not been executed as tests in this implementation pass.
 
 These are API-boundary improvements only. Game deliberately retains its
-concrete `Option<Renderer>` owner while existing gameplay, diagnostics,
-shader-pack, screenshot, compositor, agent and split-screen consumers still
-read WGPU-owned state. The WGPU renderer implements `GameRendererBackend`, so
-the frame, HUD, settings, section and LOD operations can use the neutral
-contract without prematurely erasing those remaining concrete services. The
-GLES2 adapter is generated separately; it is not stored in Game and no
-`gles2_egl::Runtime` is handed off. The Loading-to-Game guard must remain in
-place until the service consumers, complete Frame pass graph and event-thread
-ownership transfer are real.
+concrete `Option<Renderer>` owner while remaining gameplay, compositor, agent
+and split-screen consumers still read WGPU-owned state. The WGPU renderer
+implements `GameRendererBackend`, so frame, HUD, settings, section/LOD,
+metrics/diagnostics, screenshot requests and shader-pack operations now use the
+neutral contract without prematurely erasing those remaining concrete
+services. Shader-pack compilation retains the WGPU builder in its worker and
+type-erases the built artifact; GLES2 rejects folder/native WGPU packs before
+GPU allocation or worker submission. The GLES2 adapter is generated
+separately; it is not stored in Game and no `gles2_egl::Runtime` is handed off.
+The Loading-to-Game guard must remain in place until the remaining service
+consumers, complete Frame pass graph and event-thread ownership transfer are
+real.
 
 ## Exact incompatibilities
 
@@ -115,7 +118,12 @@ Do not add `Send` or `Sync` bounds to the Game backend trait, put Runtime into t
 
 ### 4. Current Game code still assumes WGPU-only services
 
-Even after frame/terrain/LOD dispatch, Game reads renderer metrics, GPU timing, device/HUD resources, screenshot state, occlusion, and renderer configuration. Those accesses must be classified and moved behind explicit neutral contracts or kept in a WGPU-only branch. In particular, never synthesize GPU wait timing for GLES2 just to satisfy the WGPU upload budget.
+Frame/terrain/LOD dispatch is now joined by backend-neutral metrics, GPU
+samples, HUD setup, settings, screenshot requests and shader-pack operations.
+The remaining direct WGPU service consumers must still be inventoried and
+moved behind explicit neutral contracts or kept in a WGPU-only branch. In
+particular, never synthesize GPU wait timing for GLES2 just to satisfy the WGPU
+upload budget.
 
 ## EGL suspend, context-loss and native-handle lifetime audit
 
