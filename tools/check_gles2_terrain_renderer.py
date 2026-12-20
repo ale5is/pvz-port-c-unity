@@ -66,6 +66,7 @@ for label, candidate, markers in [
     ("Frame v1 field-44 terrain dynamic-light shader and bridge", header + source + bridge_header + bridge_source + android_build_patch, (
         "kMaxDynamicLights = 16",
         "decode_gles2_dynamic_light_records(",
+        "dynamic_lights_are_valid(&frame_dynamic_lights)",
         "set_dynamic_lights(const float* records, std::size_t count)",
         "u_dynamic_light_count",
         "u_dynamic_lights[16]",
@@ -219,7 +220,7 @@ for label, candidate, markers in [
         "vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter())",
         "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "pub(crate) fn dynamic_lights_are_finite(source: &[[f32; 4]]) -> bool",
-        "Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear",
+    "Frame v1 dynamic lights must contain at most 16 finite positions with integer levels 1..=15 before GLES2 frame work",
         "vertex.pos.iter().all(|value| value.is_finite())",
         '("entities", frame_entities.as_slice()),',
         '("additive entities", frame_additive.as_slice()),',
@@ -329,12 +330,12 @@ preclear_contract = (
     "let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;",
     "if !super::gles2_native::entity_vertices_are_finite(vertices)",
     "let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;",
-    "if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights)",
+    "if !super::gles2_native::dynamic_lights_are_valid(&frame_dynamic_lights)",
     "self.begin_frame(generation, frame_clear)?",
 )
 preclear_offsets = [frame_source.find(marker) for marker in preclear_contract]
 if any(offset < 0 for offset in preclear_offsets) or preclear_offsets != sorted(preclear_offsets):
-    raise SystemExit("FAIL: portal, entity payload and dynamic-light finite checks must all run before GLES2 begin_frame clears the back buffer")
+    raise SystemExit("FAIL: portal, entity payload and dynamic-light count/level checks must all run before GLES2 begin_frame clears the back buffer")
 print("PASS: portal/entity/dynamic-light validation is ordered before GLES2 frame clear")
 lightning_pass_at = frame_source.find("if !self.lightning_scratch.is_empty()")
 energy_swirl_pass_at = frame_source.find("// EnergySwirlLayer is a separate unlit ONE/ONE pass")

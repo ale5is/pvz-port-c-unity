@@ -464,6 +464,14 @@ pub(crate) fn dynamic_lights_are_finite(source: &[[f32; 4]]) -> bool {
     source.iter().flatten().all(|value| value.is_finite())
 }
 
+pub(crate) fn dynamic_lights_are_valid(source: &[[f32; 4]]) -> bool {
+    source.len() <= horizon_client_render::dynamic_light::MAX
+        && dynamic_lights_are_finite(source)
+        && source.iter().all(|light| {
+            light[3] >= 1.0 && light[3] <= 15.0 && light[3].fract() == 0.0
+        })
+}
+
 /// Maximum reusable triangle staging capacity for entity, additive,
 /// see-through, first-person hand, celestial, End-sky and crumbling batches. Every quad
 /// expands to six triangle vertices; the largest batch owns the reusable scratch.
@@ -1709,6 +1717,12 @@ mod entity_vertex_tests {
         let invalid = [[f32::INFINITY, 0.0, 0.0, 15.0]];
         assert!(dynamic_lights_are_finite(&[[0.0, 0.0, 0.0, 15.0]]));
         assert!(!dynamic_lights_are_finite(&invalid));
+        assert!(dynamic_lights_are_valid(&[[0.0, 0.0, 0.0, 15.0]]));
+        assert!(!dynamic_lights_are_valid(&[[0.0, 0.0, 0.0, 0.0]]));
+        assert!(!dynamic_lights_are_valid(&[[0.0, 0.0, 0.0, 15.5]]));
+        assert!(!dynamic_lights_are_valid(&[[0.0, 0.0, 0.0, 16.0]]));
+        assert!(!dynamic_lights_are_valid(&[[f32::NAN, 0.0, 0.0, 15.0]]));
+        assert!(!dynamic_lights_are_valid(&vec![[0.0, 0.0, 0.0, 15.0]; 17]));
         assert!(copy_entity_vertices(&source, &invalid).is_err());
     }
 
@@ -5604,8 +5618,8 @@ impl Runtime {
             native_frame_fields.field(40)?, &mut self.glowing_scratch,
         )?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
-        if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights) {
-            return Err("Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear".to_owned());
+        if !super::gles2_native::dynamic_lights_are_valid(&frame_dynamic_lights) {
+            return Err("Frame v1 dynamic lights must contain at most 16 finite positions with integer levels 1..=15 before GLES2 frame work".to_owned());
         }
         let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
         let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(

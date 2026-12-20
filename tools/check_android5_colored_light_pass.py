@@ -159,6 +159,7 @@ for label, source in (("native Rust generator", native_generator), ("generated n
 for marker in (
     "decode_frame_v1_dynamic_lights",
     "pavo_gles2_set_dynamic_lights",
+    "dynamic_lights_are_valid",
 ):
     if marker not in native_generator and marker not in native:
         blockers.append("Frame v1 field-44 native terrain-light bridge is missing " + marker)
@@ -303,6 +304,14 @@ for marker in (
 ):
     if marker not in dynamic_light_test:
         blockers.append("Host field-44 dynamic-light setter/attenuation test is missing behavior coverage: " + marker)
+for marker in (
+    "pub(crate) fn dynamic_lights_are_valid(source: &[[f32; 4]]) -> bool",
+    "fn entity_converter_rejects_non_finite_dynamic_light_sources()",
+    "dynamic_lights_are_valid(&[[0.0, 0.0, 0.0, 15.5]])",
+    "dynamic_lights_are_valid(&vec![[0.0, 0.0, 0.0, 15.0]; 17])",
+):
+    if marker not in native_generator:
+        blockers.append("Runtime field-44 preflight does not validate the complete dynamic-light contract: " + marker)
 
 for marker in ("let block = max(f32(light.y), dynamic_block_light(pos));", "return level * 16.0;"):
     if marker not in terrain_wgsl:
@@ -363,14 +372,16 @@ else:
     for marker in (
         "preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), 16)?",
         "reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?",
-        "output.try_reserve_exact(count.min(16))",
-        "chunks_exact(STRIDE).take(16)",
     ):
         if marker not in abi_generator:
             blockers.append("Frame v1 field-44 encoder/decoder is missing the pinned 16-record bound: " + marker)
 
 if "self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;" not in egl:
     blockers.append("Runtime must copy field-44 dynamic lights into native terrain storage before begin_frame")
+dynamic_valid_at = egl.find("dynamic_lights_are_valid(&frame_dynamic_lights)")
+lightmap_update_at = egl.find("self.update_lightmap(", dynamic_valid_at)
+if dynamic_valid_at < 0 or lightmap_update_at < 0 or dynamic_valid_at > lightmap_update_at:
+    blockers.append("Field-44 level/range validation must precede lightmap GPU updates and framebuffer clear")
 dynamic_set_at = egl.find("self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;")
 dynamic_clear_at = egl.find("self.begin_frame(", dynamic_set_at)
 if dynamic_set_at < 0 or dynamic_clear_at < 0 or dynamic_set_at > dynamic_clear_at:

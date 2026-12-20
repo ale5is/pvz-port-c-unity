@@ -7139,10 +7139,10 @@ camera-relative position passed to the WGPU shader; the result raises only the
 block-light component, leaving sky light and the subsequent lightmap lookup
 unchanged.
 
-The Runtime copies the validated field-44 records into native fixed storage
-before `begin_frame`. The C++ setter rejects counts above 16, null nonempty
-spans, non-finite components and non-integer/out-of-range levels, and commits
-only after the full list validates. Uniform uploads are revision-cached per
+The Runtime validates the field-44 count, finite positions and integer levels
+1..=15 before the lightmap update or `begin_frame`, then copies the records
+into native fixed storage. The C++ setter repeats the count/pointer/finiteness/
+level checks and commits only after the full list validates. Uniform uploads are revision-cached per
 program and the arrays are reset on EGL context abandonment/release. The
 direct-UV entity path explicitly skips the shader calculation because its
 existing CPU converter already applies field 44; weather retains its CPU
