@@ -24,7 +24,13 @@ def main() -> None:
         root = Path(temp)
         game_path = root / "crates/horizon-client/src/game.rs"
         game_path.parent.mkdir(parents=True, exist_ok=True)
-        game_path.write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+        source = SOURCE.read_text(encoding="utf-8")
+        event_end = source.index("    pub(super) fn shut_down(")
+        source = source[:event_end] + (
+            '        let _adapter = self.renderer.as_ref().map(|r| r.adapter_name());\n'
+            '        let _backend = self.renderer.as_ref().map(|r| r.backend_name());\n'
+        ) + source[event_end:]
+        game_path.write_text(source, encoding="utf-8")
         run(sys.executable, str(SLOT), str(root))
 
         red = run(sys.executable, str(CHECKER), str(root), success=False)

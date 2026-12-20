@@ -89,6 +89,14 @@ event_handler = event_handler.replace(
     'Self::game_backend_from(&self.renderer, &self.native_backend).map(|r| horizon_render_api::RenderBackend::backend_info(r).backend_name)',
 )
 event_handler = event_handler.replace(
+    'self.renderer.as_ref().map(|r| r.adapter_name())',
+    'Self::game_backend_from(&self.renderer, &self.native_backend).map(|r| r.adapter_name())',
+)
+event_handler = event_handler.replace(
+    'self.renderer.as_ref().map(|r| r.backend_name())',
+    'Self::game_backend_from(&self.renderer, &self.native_backend).map(|r| r.backend_name())',
+)
+event_handler = event_handler.replace(
     '&& let Some(r) = self.renderer.as_ref()',
     '&& let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend)',
 )
