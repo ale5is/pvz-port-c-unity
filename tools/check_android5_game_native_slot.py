@@ -29,10 +29,11 @@ helpers = game[helper_start:helper_end]
 for marker in (
     "fn game_backend_from<'a>(",
     "fn game_backend_mut_from<'a>(",
+    "Option<&'a mut (dyn GameRendererBackend + 'static)>",
     ".as_ref()",
     "or_else(|| native_backend.as_deref())",
     "Self::game_backend_from(&self.renderer, &self.native_backend)",
-    "fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + '_)>",
+    "fn game_backend_mut(&mut self) -> Option<&mut (dyn GameRendererBackend + 'static)>",
     "if let Some(renderer) = renderer.as_mut()",
     "native_backend.as_deref_mut()",
     "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)",
