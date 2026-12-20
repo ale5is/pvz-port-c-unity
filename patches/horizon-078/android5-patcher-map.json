@@ -77,6 +77,8 @@
     "renderer-game-trait-object.py",
     "renderer-game-native-shadow.py",
     "renderer-game-display-changed.py",
+    "renderer-game-native-slot.py",
+    "renderer-game-active-frame.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -645,6 +647,23 @@
       "reason": "Routes the Game display-change check through GameRendererBackend::display_changed; WGPU preserves Renderer::display_changed and GLES2 tracks physical drawable-size changes for UI refresh."
     },
     {
+      "file": "renderer-game-native-slot.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-object.py",
+        "renderer-game-trait-object.py"
+      ],
+      "reason": "Introduces a separate event-thread native backend slot and active-backend accessors while preserving the concrete WGPU renderer as a sidecar for desktop-only services; Loading ownership is unchanged until the native handoff is fully ready."
+    },
+    {
+      "file": "renderer-game-active-frame.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-slot.py"
+      ],
+      "reason": "Routes Game's six loading/world Frame submissions, display-change detection, framebuffer size, menu-blur cache/invalidation and cave-occlusion updates through the active backend slot. WGPU remains the first path; GLES2 can now own these Frame-level operations without exposing WGPU-only services."
+    },
+    {
       "file": "renderer-game-resolution-scale.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -893,6 +912,26 @@
       "file": "test_android5_game_display_changed_patcher.py",
       "runs_after": "renderer-game-display-changed.py",
       "purpose": "TDD red/green, WGPU/GLES2 parity, byte-idempotence and ambiguous-callsite rejection fixture for display-change capability dispatch."
+    },
+    {
+      "file": "check_android5_game_native_slot.py",
+      "runs_after": "renderer-game-native-slot.py",
+      "purpose": "Checks separate concrete WGPU services and native backend ownership, WGPU-first active dispatch, native fallback and unchanged concrete Loading ownership."
+    },
+    {
+      "file": "test_android5_game_native_slot_patcher.py",
+      "runs_after": "renderer-game-native-slot.py",
+      "purpose": "TDD red/green, WGPU service-owner preservation, byte-idempotence and duplicate-slot rejection fixture for the Game dual-owner boundary."
+    },
+    {
+      "file": "check_android5_game_active_frame.py",
+      "runs_after": "renderer-game-active-frame.py",
+      "purpose": "Checks all loading/world Frame submissions and display/blur/occlusion operations use the active backend while no direct concrete WGPU access remains in Game::render."
+    },
+    {
+      "file": "test_android5_game_active_frame_patcher.py",
+      "runs_after": "renderer-game-active-frame.py",
+      "purpose": "TDD red/green, all six Frame submission paths, pending-entry borrow ordering, byte-idempotence and duplicate-dispatch rejection fixture for active Game frame routing."
     },
     {
       "file": "check_android5_game_resolution_scale.py",

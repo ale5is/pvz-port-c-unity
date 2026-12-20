@@ -123,6 +123,8 @@ jobs:
             patches/horizon-078/renderer-game-object.py \
             patches/horizon-078/renderer-game-screen-size.py \
             patches/horizon-078/renderer-gles2-game-backend.py \
+            patches/horizon-078/renderer-game-native-slot.py \
+            patches/horizon-078/renderer-game-active-frame.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
@@ -130,6 +132,10 @@ jobs:
             tools/check_android5_live_renderer_integration.py \
             tools/check_android5_entity_overlay.py \
             tools/test_android5_entity_overlay_patcher.py \
+            tools/check_android5_game_native_slot.py \
+            tools/test_android5_game_native_slot_patcher.py \
+            tools/check_android5_game_active_frame.py \
+            tools/test_android5_game_active_frame_patcher.py \
             tools/check_android5_terrain_fog_metrics.py \
             tools/check_android5_audit_closure.py \
             tools/check_android5_egl_lifecycle.py \
@@ -516,6 +522,12 @@ jobs:
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-native-shadow.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-display-changed.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-game-native-slot.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_native_slot.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_native_slot_patcher.py
+          python3 patches/horizon-078/renderer-game-active-frame.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_game_active_frame.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_active_frame_patcher.py
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
           python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"

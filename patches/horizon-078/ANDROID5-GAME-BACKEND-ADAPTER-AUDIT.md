@@ -711,3 +711,35 @@ backend-neutral tests, Python syntax checks, patcher-map JSON parsing and
 rustfmt parsing of generated Game/GLES2/debug/SmartF3/Runtime sources pass
 locally. This is static/source validation only: no full Cargo compile, APK,
 ARMv7 build or device run was performed.
+
+## 2026-12-20 separate native Game backend slot
+
+The earlier attempt to replace `Game.renderer` with one boxed trait object was
+rejected after the host compile exposed 185 WGPU-only service consumers across
+packs, split-screen, compositor, screenshot, agent and diagnostics paths. Do
+not repeat that migration by pretending those services exist on GLES2. The
+narrow `renderer-game-native-slot.py` patcher instead adds
+`native_backend: Option<Box<dyn GameRendererBackend>>` alongside the concrete
+WGPU service owner, plus WGPU-first `game_backend()` / `game_backend_mut()`
+accessors. Loading retains its independent concrete WGPU/EGL owners. This is a
+structural foundation only: no native backend is installed and no Game callsite
+uses the accessors yet. The next work must move the core Frame, streaming,
+surface lifecycle and resize paths to the active accessor while leaving
+WGPU-only optional services guarded on the concrete sidecar; only then can the
+Loading handoff guard be reconsidered.
+
+## 2026-12-20 active Game frame dispatch
+
+`renderer-game-active-frame.py` is the first consumer of the dual-owner
+accessors. It moves all six `Game::render` submissions (integrated-start
+screen, world/file-fixer loading, pending-entry loading, pack-reload loading,
+and the live Frame) to `game_backend_mut_from`; display-change detection,
+framebuffer-size queries, menu-blur invalidation/cache lookup and cave
+occlusion now use the active backend as well. Pending-entry progress is copied
+before borrowing the renderer fields mutably, avoiding an overlapping borrow
+of `rest_loader`. WGPU remains the first choice and preserves the same methods;
+GLES2 can service the Frame path once installed. The focused TDD fixture proves
+red/green, all six submissions, idempotence and duplicate-dispatch rejection;
+the generated Game source also passes rustfmt parsing. Streaming uploads,
+section/LOD lifecycle, block-entity/frustum/input consumers, resize/recreation
+and native Runtime transfer are still outstanding, so the Loading guard stays.
