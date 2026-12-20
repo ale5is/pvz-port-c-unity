@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         raise SystemExit("fixture must start with the concrete WGPU owner while legacy consumers remain")
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)
     migrated = game_path.read_text(encoding="utf-8")
+    if "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)" not in migrated:
+        raise SystemExit("Game section uploads must dispatch through the generation-safe backend contract")
     game_start = migrated.find("struct Game<'a> {")
     game_end = migrated.find("\n}", game_start)
     game_owner = migrated[game_start:game_end]

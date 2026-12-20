@@ -2323,7 +2323,10 @@ if "render_terrain_and_hud(" in game:
 game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
 launcher_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher, flags=re.S)
 launcher_pages_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher_pages, flags=re.S)
-if not re.search(r"\.\s*upload_section\s*\(", game_code):
+if not (
+    re.search(r"\.\s*upload_section\s*\(", game_code)
+    or re.search(r"\bGameRendererBackend::upload_section\s*\(\s*renderer\s*,", game_code)
+):
     blockers.append("No Game call site submits streamed terrain through the generation-safe backend")
 if not re.search(r"\.\s*render_game_frame\s*\(", game_code):
     blockers.append("No Game call site submits the live frame and HUD through GameRendererBackend")

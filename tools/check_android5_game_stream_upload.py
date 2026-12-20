@@ -7,16 +7,18 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_game_stream_upload.py <horizon-source-root>")
 root = Path(sys.argv[1]).resolve()
 game_path = root / "crates/horizon-client/src/game.rs"
+gfx_path = root / "crates/horizon-client-render/src/gfx.rs"
 helper_path = root / "crates/horizon-client/src/game/stream_upload.rs"
 remote_path = root / "crates/horizon-client/src/game/remote.rs"
 packs_path = root / "crates/horizon-client/src/game/packs.rs"
 dispense_fixture_path = root / "crates/horizon-client/src/game/dispense_fixture.rs"
 sculk_fixture_path = root / "crates/horizon-client/src/game/sculk_fixture.rs"
 if not all(path.is_file() for path in (
-    game_path, helper_path, remote_path, packs_path, dispense_fixture_path, sculk_fixture_path
+    game_path, gfx_path, helper_path, remote_path, packs_path, dispense_fixture_path, sculk_fixture_path
 )):
     raise SystemExit("BLOCKED: generated Game streaming helper is missing")
 game = game_path.read_text(encoding="utf-8")
+gfx = gfx_path.read_text(encoding="utf-8")
 helper = helper_path.read_text(encoding="utf-8")
 remote = remote_path.read_text(encoding="utf-8")
 packs = packs_path.read_text(encoding="utf-8")
@@ -36,12 +38,26 @@ for marker in (
     "4096-key cap",
     "16 MiB source upload cap",
     "automatic retry disabled",
-    "renderer.upload_section(key, mesh, eye_in_section)",
     "renderer.upload_wait()",
     "self.streaming.free(outcome.free);",
 ):
     if marker not in game:
         raise SystemExit(f"BLOCKED: Game WGPU adapter is missing {marker}")
+for marker in (
+    "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)",
+    "NativeTerrainStreamBackend::upload_native_section(",
+    "NativeTerrainStreamBackend::window_generation(self)",
+):
+    if marker not in game:
+        raise SystemExit(f"BLOCKED: Game native stream dispatch is missing {marker}")
+for marker in (
+    "impl horizon_render_api::TerrainStreamBackend<SectionMesh> for Renderer",
+    "Renderer::upload(self, key, mesh)",
+    "impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer",
+    "TerrainStreamBackend::upload_section(self, key, mesh)",
+):
+    if marker not in gfx:
+        raise SystemExit(f"BLOCKED: WGPU stream adapter is missing {marker}")
 for marker in (
     "pending.retain(|(key, _)| loaded(*key));",
     "pending.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(distance(key)))",
