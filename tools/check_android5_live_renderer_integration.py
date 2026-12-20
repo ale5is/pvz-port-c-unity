@@ -772,8 +772,8 @@ else:
         blockers.append("Android native build must copy and rerun-track the HUD draw-run coverage header")
     if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]" not in supported_frame:
         blockers.append("Default entity batch must retain armour-glint overlay 36")
-    if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36]).unwrap();" not in native_build:
-        blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
+    if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36, 6]).unwrap();" not in native_build:
+        blockers.append("Entity converter regression fixture must cover default armour-glint and Beacon overlays 36/6")
     unsupported_guard = supported_frame.find("let unsupported = if")
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
@@ -947,7 +947,7 @@ else:
         "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
         "entity_scratch: Vec::new()",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
-        "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
+        "&[0, 7, 8, 9, 10, 36, 6]",
         "&[35]",
         "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
@@ -2198,7 +2198,9 @@ if "fn lod_distance_capped(&self, distance: u32)" in native_game_backend_source:
 game_app_impl = game.find("impl ApplicationHandler for Game<'_>")
 game_next_impl = game.find("\nimpl ApplicationHandler for ", game_app_impl + 1)
 game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
-if game_app_source.count("self.renderer = Some(r);") != 2 or "game.renderer = Some(renderer);" not in game:
+if (game_app_source.count("self.renderer = Some(r);") != 2
+        or "game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" not in game
+        or "game.renderer = renderer;" not in game):
     blockers.append("Game must retain its two renderer replacement paths and the single Loading handoff")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
@@ -2391,7 +2393,7 @@ if ('#[cfg(not(target_os = "android"))]\n    fn new_renderer(&self, window: Arc<
         or "Android Game cannot construct a WGPU renderer" not in game
         or "Android Game resumed without the native GLES2 backend transferred by Loading" not in game):
     blockers.append("Game's concrete WGPU renderer construction must remain desktop-only; Android must fail closed without Loading's native backend handoff")
-if "game.renderer = Some(renderer);" not in game:
+if "game.renderer = renderer;" not in game or "game.renderer = None;" not in game:
     blockers.append("The existing WGPU Game renderer handoff is missing")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
@@ -3095,15 +3097,26 @@ if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
     finish_code = game_code[finish_start:finish_end]
-    handoff_guard = finish_code.find("if self.gles2.is_some()")
+    native_preflight = finish_code.find("Gles2GameBackend::initialize_runtime_world_assets(")
     consume_options = finish_code.find("self.options.take()")
-    renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
-    if handoff_guard >= 0:
-        blockers.append("Loading::finish still blocks native GLES2 world entry; the complete Frame graph and Runtime handoff are not ready")
-    if consume_options < 0 or renderer_handoff < 0:
-        blockers.append("Loading::finish must consume its state and hand off exactly one target-specific renderer")
-    if handoff_guard >= 0 and (handoff_guard > consume_options or handoff_guard > renderer_handoff):
-        blockers.append("Loading::finish must keep its GLES2 guard before consuming Loading state")
+    start_game_at = finish_code.find("start_game(")
+    runtime_transfer = finish_code.find("self.gles2.take()")
+    native_handoff = finish_code.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
+    desktop_handoff = finish_code.find("game.renderer = renderer;")
+    if "Android GLES2 world startup is blocked" in finish_code or native_preflight < 0:
+        blockers.append("Loading::finish has not preflighted and initialized the Loading-owned GLES2 Runtime")
+    if consume_options < 0 or native_handoff < 0 or desktop_handoff < 0:
+        blockers.append("Loading::finish must hand the existing GLES2 Runtime to Android Game and retain the desktop WGPU handoff")
+    if native_preflight >= 0 and consume_options >= 0 and native_preflight > consume_options:
+        blockers.append("Loading must initialize GLES2 world assets before consuming Loading state")
+    if runtime_transfer < 0 or start_game_at < 0 or runtime_transfer < start_game_at:
+        blockers.append("Loading must retain EGL Runtime ownership until start_game returns a Game")
+    if native_handoff < 0 or (runtime_transfer >= 0 and native_handoff < runtime_transfer):
+        blockers.append("Game must receive the unique event-thread GLES2 backend after Loading transfers Runtime ownership")
+    if "game.renderer = None;" not in finish_code:
+        blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
+    if '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish_code:
+        blockers.append("Loading WGPU renderer construction must be desktop-only")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")

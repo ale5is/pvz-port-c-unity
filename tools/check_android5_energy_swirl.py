@@ -87,7 +87,7 @@ if "v_glint_uv = a_material;" in CPP:
 
 require(PATCHER, (
     "pub(crate) fn energy_swirl_layers_supported(",
-    "let packed_stage_sprite = crumbling || energy_swirl;",
+    "let packed_uv_metadata = crumbling || energy_swirl || beacon;",
     "if energy_swirl && overlay_filter.is_empty()",
     "vertex.color != quad[0].color || vertex.light != quad[0].light",
     "pavo_gles2_supports_energy_swirl(handle, width, height)",

@@ -52,10 +52,11 @@ require(BUILD, "pub(crate) fn crumbling_sprite_supported", "field 62 sprite rect
 require(BUILD, "pub(crate) fn crumbling_layers_supported", "per-quad stage-origin validation")
 require(BUILD, "(vertex.light & 0xffff) as f32 / 65535.0", "low-word stage origin transport")
 require(BUILD, "(vertex.light >> 16) as f32 / 65535.0", "high-word stage origin transport")
-require(BUILD, "atlas_origin: if packed_stage_sprite { [0.0; 2] }", "discard unused block-entity normals for unlit cracks and energy swirls")
+require(BUILD, "let packed_uv_metadata = crumbling || energy_swirl || beacon;", "shared packed UV metadata classification for destroy stages, energy swirls and beacon")
+require(BUILD, "atlas_origin: if packed_uv_metadata { [0.0; 2] }", "discard unused block-entity normals for unlit cracks, energy swirls and beacon")
 require(BUILD, "source[2].normal[0] = 1;", "block-entity breaking source-normal fixture")
 require(BUILD, "assert_eq!(vertex.atlas_origin, [0.0; 2]);", "block-entity normal discard test")
-require(BUILD, "atlas_scale: if packed_stage_sprite { [0.0; 2] }", "discard unused block-entity normals for unlit cracks and energy swirls")
+require(BUILD, "atlas_scale: if packed_uv_metadata { [0.0; 2] }", "discard unused block-entity normals for unlit cracks, energy swirls and beacon")
 require(BUILD, "Crumbling overlays require their dedicated ordered material pass", "generic entity pass fail-closed guard")
 require(BUILD, "pavo_gles2_draw_crumbling_batch", "Rust/C ABI crumbling draw")
 

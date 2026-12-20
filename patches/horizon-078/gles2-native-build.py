@@ -1752,24 +1752,24 @@ mod entity_vertex_tests {
         assert_eq!(output[5].atlas_scale, output[0].atlas_scale);
     }
 
-    #[test]
-    fn entity_converter_filters_supported_material_runs_without_reordering_quads() {
+    fn assert_entity_converter_filters_supported_material_runs_without_reordering_quads() {
         let mut source = [horizon_client_render::mesher::Vertex {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 52];
+        }; 56];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 15, 7, 8, 9, 10, 32, 33, 36, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 7, 8, 9, 10, 32, 33, 36, 0, 6].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
                 vertex.pos[0] = index as f32;
+                if layer == 6 { vertex.light = 0x8000_4000; }
             }
         }
         let mut output = Vec::new();
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36]).unwrap();
-        assert_eq!(output.len(), 42);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36, 6]).unwrap();
+        assert_eq!(output.len(), 48);
         assert_eq!(output[0].position[0], 0.0);
         assert_eq!(output[6].position[0], 5.0);
         assert_eq!(output[12].position[0], 6.0);
@@ -1781,6 +1781,11 @@ mod entity_vertex_tests {
         assert_eq!(output[30].opaque_layer, 36.0);
         assert_eq!(output[36].position[0], 12.0);
         assert_eq!(output[36].opaque_layer, 0.0);
+        assert_eq!(output[42].position[0], 13.0);
+        assert_eq!(output[42].opaque_layer, 6.0);
+        assert!((output[42].glint_uv[0] - 0.25).abs() < 0.00001);
+        assert!((output[42].glint_uv[1] - 0.5).abs() < 0.00001);
+        assert_eq!(output[42].light, [0, 0]);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[35]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
@@ -1801,6 +1806,11 @@ mod entity_vertex_tests {
         assert_eq!(output.len(), 12);
         assert_eq!(output[0].position[0], 7.0);
         assert_eq!(output[6].position[0], 8.0);
+    }
+
+    #[test]
+    fn entity_converter_filters_supported_material_runs_without_reordering_quads() {
+        assert_entity_converter_filters_supported_material_runs_without_reordering_quads();
     }
 
     #[test]
@@ -1885,6 +1895,9 @@ mod entity_vertex_tests {
         assert!(!beacon_layers_supported(&source));
         source[0].light = 0xffff_8000; // Origin + range exceeds the atlas.
         assert!(!beacon_layers_supported(&source));
+        // The default entity material batch includes Beacon overlay 6 without
+        // reordering it relative to the other admitted material runs.
+        assert_entity_converter_filters_supported_material_runs_without_reordering_quads();
     }
 
     #[test]
