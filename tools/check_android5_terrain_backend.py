@@ -50,7 +50,7 @@ camera_scope = """        let (far_distance, far_reduced) = self.far_terrain_cho
         // Reuse Game's view state instead of recalculating collision-aware camera motion
         // in the streaming update path.
         let camera = glam::DVec3::from_array(self.view.position);
-        if let Some(renderer) = self.renderer.as_mut() {"""
+        if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {"""
 if m.count(camera_scope) != 1:
     raise SystemExit("FAIL: resolved camera position must be declared in the terrain streaming upload scope")
 for marker in (
@@ -87,7 +87,7 @@ if eviction_start < 0 or eviction_success < eviction_start:
 world_resets = re.findall(
     r"self\.pending_uploads\.clear\(\);\s*"
     r"(?:self\.deferred_upload_retries\.clear\(\);\s*)?"
-    r"if let Some\(r\) = self\.renderer\.as_mut\(\) \{\s*"
+    r"if let Some\(r\) = Self::game_backend_mut_from\(&mut self\.renderer, &mut self\.native_backend\) \{\s*"
     r"GameRendererBackend::clear_sections\(r, self\.world\.layout\(\)\)\s*"
     r"\.map_err\(\|error\| Box::new\(error\) as Box<dyn std::error::Error>\)\?;\s*"
     r"self\.pending_column_evictions\.clear\(\);\s*\}",
