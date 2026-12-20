@@ -92,8 +92,9 @@ impl Game<'_> {
                     }
                 }
             }
-            let labels = renderer
-                .set_native_shader_pack(Some((report, constants, tags, materials, lights)))
+            let labels = super::GameRendererBackend::set_native_shader_pack(
+                renderer, Some((report, constants, tags, materials, lights)),
+            )
                 .map_err(|e| vec![e])?;
             Ok((pack.manifest, labels))
         });

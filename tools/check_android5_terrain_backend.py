@@ -55,7 +55,7 @@ if m.count(camera_scope) != 1:
     raise SystemExit("FAIL: resolved camera position must be declared in the terrain streaming upload scope")
 for marker in (
     "stream_upload::drain(",
-    "renderer.upload_section(key, mesh, eye_in_section)",
+    "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)",
     "self.streaming.free(outcome.free);",
     "if let Some(error) = outcome.error",
     "self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)))",
@@ -64,7 +64,7 @@ for marker in (
     "GameRendererBackend::update_occlusion(",
     "camera.to_array()",
     "cave occlusion update deferred",
-    "renderer.section_lod_revision()",
+    "GameRendererBackend::section_lod_revision(renderer)",
 ):
     if marker not in m:
         raise SystemExit(f"FAIL: Game does not use terrain backend contract: {marker}")

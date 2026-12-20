@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Verify the bounded Frame v1 field-46 GLES2 terrain emissive pass."""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_glsl_contract import prepare_fragment_shader
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("upstream_root", type=Path)
+parser.add_argument("--require-glslang", action="store_true")
+args = parser.parse_args()
+upstream = args.upstream_root.resolve()
+
+
+def read(base: Path, relative: str) -> str:
+    path = base / relative
+    if not path.is_file():
+        raise SystemExit(f"BLOCKED: required emissive source is missing: {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def require(source: str, markers: tuple[str, ...], label: str) -> None:
+    for marker in markers:
+        if marker not in source:
+            raise SystemExit(f"BLOCKED: {label} is missing {marker}")
+
+
+def raw_glsl(source: str, name: str) -> str:
+    match = re.search(
+        rf"const char\s*\*\s*{re.escape(name)}\s*=\s*R\"GLSL\((.*?)\)GLSL\";",
+        source,
+        re.DOTALL,
+    )
+    if not match:
+        raise SystemExit(f"BLOCKED: cannot extract GLES2 shader {name}")
+    shader = match.group(1).strip()
+    return shader if shader.startswith("#version") else "#version 100\n" + shader + "\n"
+
+
+def precision_variant(source: str, highp: bool) -> str:
+    lines = source.splitlines(keepends=True)
+    insert_at = 1
+    while insert_at < len(lines) and lines[insert_at].startswith("#extension"):
+        insert_at += 1
+    lines.insert(insert_at, "#define PAVO_FRAGMENT_HIGHP " + ("1\n" if highp else "0\n"))
+    return "".join(lines)
+
+
+schema = json.loads(read(ROOT, "patches/horizon-078/android5-frame-v1-wire-schema.json"))
+field = next((item for item in schema.get("fields", []) if item.get("id") == 46), None)
+if not field or field.get("name") != "emissive_layers" or field.get("value_type") != "SLICE_U32X4" \
+        or field.get("value_type_id") != 29 or field.get("max_count") != 32 \
+        or field.get("optional") is not False or field.get("empty_count_means_none") is not False:
+    raise SystemExit("BLOCKED: field 46 schema must be required-empty-legal SLICE_U32X4/type 29/max_count 32")
+
+abi_generator = read(ROOT, "patches/horizon-078/renderer-frame-v1-abi.py")
+native_generator = read(ROOT, "patches/horizon-078/gles2-native-build.py")
+abi = read(upstream, "crates/horizon-client-render/src/gles2_frame_v1.rs")
+native_emissive = read(upstream, "crates/horizon-client-render/src/native_emissive.rs")
+upstream_terrain_shader = read(upstream, "crates/horizon-client-render/src/terrain.wgsl")
+native = read(upstream, "crates/horizon-android/gles2_native.rs")
+egl = read(upstream, "crates/horizon-client/src/android/gles2_egl.rs")
+frame_abi_h = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h")
+frame_abi_test = read(ROOT, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp")
+terrain_h = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
+terrain_cpp = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
+native_terrain_cpp = read(upstream, "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp")
+native_terrain_h = read(upstream, "crates/horizon-android/gles2-native/gles2_terrain_renderer.h")
+native_bridge_h = read(upstream, "crates/horizon-android/gles2-native/horizon_gles2_bridge.h")
+native_bridge_cpp = read(upstream, "crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp")
+bridge_h = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+bridge_cpp = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
+cpp_test = read(ROOT, "tools/gles2-hud-prototype/app/src/test/cpp/gles2_emissive_layer_contract_test.cpp")
+native_cpp_root = upstream / "crates/horizon-android/gles2-native"
+for relative in (
+    "horizon_gles2_frame_v1.h",
+):
+    source = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp" / relative).read_bytes()
+    copied = (native_cpp_root / relative).read_bytes()
+    if source != copied:
+        raise SystemExit(f"BLOCKED: Android native copy diverged from the checked GLES2 source: {relative}")
+
+require(abi_generator, (
+    "max_emissive_layers = emissive_layers_field.get(\"max_count\")",
+    "pub const MAX_EMISSIVE_LAYERS: usize = {max_emissive_layers};",
+    "fn preflight_emissive_layer_count(count: usize)",
+    "preflight_emissive_layer_count(frame.emissive_layers.len())?;",
+    "emissive_layer_encoder_accepts_thirty_two_and_rejects_thirty_three",
+    "if field_id == 46 && element_count as usize > MAX_EMISSIVE_LAYERS",
+), "Frame v1 ABI generator")
+require(abi, (
+    "pub const MAX_EMISSIVE_LAYERS: usize = 32;",
+    "fn preflight_emissive_layer_count(count: usize)",
+    "preflight_emissive_layer_count(frame.emissive_layers.len())?;",
+), "generated Frame v1 ABI")
+require(native_emissive, (
+    "pub const MAX: usize = 32;",
+    "pairs.entry(b).or_insert(o);",
+    "pairs.into_iter().map(|(b, o)| [b, o, 0, 0]).collect()",
+), "upstream native emissive mapping contract")
+require(upstream_terrain_shader, (
+    "globals.emissive_layers[i].x == (layer & 0x7fffu)",
+    "out.emissive_layer = globals.emissive_layers[i].y;",
+    "let mask = sprite(in.uv, in.emissive_layer);",
+    "mix(color.rgb, mask.rgb, mask.a)",
+    "return apply_fog(vec4(mix(color.rgb, mask.rgb, mask.a), mix(emissive, 0.1, mask.a)), in.spherical, in.cylindrical);",
+), "upstream terrain emissive shader contract")
+require(frame_abi_h, (
+    "kMaxFrameV1EmissiveLayers = 32u",
+    "expected_id == 46u && payload.element_count > kMaxFrameV1EmissiveLayers",
+    "case 46u: // emissive_layers",
+), "native Frame v1 validator")
+require(frame_abi_test, (
+    "emissive_layers.payload.element_count = 0u",
+    "emissive_layers.payload.element_count = 32u",
+    "emissive_layers.payload.element_count = 33u",
+    "too_many_emissive_layers.error == FrameError::FieldTooLarge",
+    "too_many_emissive_layers.field_id == 46u",
+), "C++ Frame v1 ABI regression test")
+
+require(native_generator, (
+    "decode_frame_v1_emissive_layers_into(",
+    "field.value_type != VALUE_TYPE || field.element_type != VALUE_TYPE",
+    "frame_v1_field_bytes(field, FIELD_ID, STRIDE)",
+    "Frame v1 emissive layer count exceeds 32",
+    "words[2] != 0 || words[3] != 0",
+    "words[0] > 0x7fff || words[1] > 0x7fff",
+    "previous_base.is_some_and(|previous| words[0] <= previous)",
+    "pavo_gles2_set_emissive_layers",
+    "self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count])?;",
+), "native GLES2 Rust generator")
+require(native, (
+    "decode_frame_v1_emissive_layers_into(",
+    "MAX_EMISSIVE_LAYERS",
+    "pavo_gles2_set_emissive_layers",
+    "pub(crate) fn set_emissive_layers(",
+), "generated native GLES2 Rust bridge")
+require(egl, (
+    "decode_frame_v1_emissive_layers_into(",
+    "native_frame_fields.field(46)?, &mut frame_emissive_layers",
+    "self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count])?;",
+), "Game Frame v1 runtime")
+decode_at = egl.find("decode_frame_v1_emissive_layers_into(")
+set_at = egl.find("self.renderer.set_emissive_layers(")
+clear_at = egl.find("self.begin_frame(generation, frame_clear)", set_at)
+if min(decode_at, set_at, clear_at) < 0 or not decode_at < set_at < clear_at:
+    raise SystemExit("BLOCKED: field 46 must decode and commit native state before begin_frame clears the surface")
+if "Some(\"emissive resource-pack layers\")" in native_generator or "!frame.emissive_layers.is_empty()" in native_generator:
+    raise SystemExit("BLOCKED: runtime still rejects non-empty Frame v1 field 46")
+
+for label, header, implementation in (("native bridge", bridge_h, bridge_cpp),):
+    require(header, ("pavo_gles2_set_emissive_layers",), label + " header")
+    require(implementation, (
+        "pavo_gles2_set_emissive_layers(",
+        "handle->atlas.layer_count",
+        "handle->renderer.set_emissive_layers(records, count, handle->atlas.layer_count)",
+    ), label + " implementation")
+
+require(terrain_h, (
+    "kMaxEmissiveLayers = 32",
+    "decode_gles2_emissive_layer_records(",
+    "gles2_emissive_layers_changed(",
+    "set_emissive_layers(const std::uint32_t* records, std::size_t count,",
+    "Gles2EmissiveLayerArray emissive_layers_",
+    "emissive_layers_revision_",
+    "emissive_layer_count = -1",
+    "static_assert(sizeof(Gles2TerrainVertex) == 60);",
+    "offsetof(Gles2TerrainVertex, glint_uv) == 52",
+), "GLES2 terrain renderer header")
+require(terrain_cpp, (
+    "u_emissive_layers[32]",
+    "u_emissive_layer_count",
+    "v_emissive_origin",
+    "base_layer = base_cell.y * columns + base_cell.x",
+    "glUniform2fv(uniforms.emissive_layers",
+    "uniforms.emissive_layers_revision != emissive_layers_revision_",
+    "Gles2TerrainRenderer::set_emissive_layers(",
+    "decode_gles2_emissive_layer_records(",
+    "if (!gles2_emissive_layers_changed(emissive_layer_count_, emissive_layers_, count, next))",
+    "mix(color.rgb, emissive_mask.rgb, emissive_mask.a)",
+    "v_emissive_origin + vec2(u_sprite_size) / u_atlas_size - half_texel",
+    "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_emissive_origin;\n#else\nvarying mediump vec2 v_emissive_origin;\n#endif",
+    "at most 74 vertex-uniform vectors",
+    "glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT",
+    "fragment_highp_available_ = precision_query_error == GL_NO_ERROR && fragment_highp_precision > 0;",
+    "Frame v1 emissive layers require fragment highp for atlases larger than 512 px",
+    "#define PAVO_FRAGMENT_HIGHP 1\\n",
+    "#define PAVO_FRAGMENT_HIGHP 0\\n",
+), "GLES2 terrain renderer implementation")
+require(native_terrain_cpp, (
+    "u_emissive_layers[32]",
+    "PAVO_FRAGMENT_HIGHP",
+    "Gles2TerrainRenderer::set_emissive_layers(",
+    "decode_gles2_emissive_layer_records(",
+    "glUniform2fv(uniforms.emissive_layers",
+    "mix(color.rgb, emissive_mask.rgb, emissive_mask.a)",
+), "generated Android native terrain renderer")
+require(native_terrain_h, (
+    "kMaxEmissiveLayers = 32",
+    "decode_gles2_emissive_layer_records(",
+    "set_emissive_layers(const std::uint32_t* records, std::size_t count,",
+    "Gles2EmissiveLayerArray emissive_layers_",
+), "generated Android native terrain renderer header")
+require(native_bridge_h, ("pavo_gles2_set_emissive_layers",), "generated Android native bridge header")
+require(native_bridge_cpp, (
+    "pavo_gles2_set_emissive_layers(",
+    "handle->atlas.layer_count",
+    "handle->renderer.set_emissive_layers(records, count, handle->atlas.layer_count)",
+), "generated Android native bridge implementation")
+setter_start = terrain_cpp.find("bool Gles2TerrainRenderer::set_emissive_layers(")
+setter_end = terrain_cpp.find("\n}\n", setter_start)
+setter = terrain_cpp[setter_start:setter_end] if setter_start >= 0 and setter_end > setter_start else ""
+if any(marker in setter for marker in ("std::vector", "new ", "malloc(", "realloc(")):
+    raise SystemExit("BLOCKED: field-46 mapping update must stay fixed-storage/allocation-free")
+visibility_mix = terrain_cpp.find("color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));")
+overlay_mix = terrain_cpp.find("mix(color.rgb, emissive_mask.rgb, emissive_mask.a)")
+distance_fog_mix = terrain_cpp.find("color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);")
+if min(visibility_mix, overlay_mix, distance_fog_mix) < 0 or not visibility_mix < overlay_mix < distance_fog_mix:
+    raise SystemExit("BLOCKED: emissive mask must follow section-visibility fade and precede the final terrain fog blend")
+if "v_emissive_origin" in raw_glsl(terrain_cpp, "kTranslucentFragmentShader"):
+    raise SystemExit("BLOCKED: translucent terrain must continue to bypass emissive overlays")
+require(cpp_test, (
+    "Gles2EmissiveLayerDecodeError::TooMany",
+    "Gles2EmissiveLayerDecodeError::ReservedWords",
+    "Gles2EmissiveLayerDecodeError::LayerRange",
+    "Gles2EmissiveLayerDecodeError::Unsorted",
+    "!gles2_emissive_layers_changed(1, output, 1, output)",
+    "gles2_emissive_layers_changed(1, output, 1, changed_mapping)",
+    "output == preserved",
+    "kMaxEmissiveLayers",
+), "native field-46 setter test")
+
+validator = shutil.which("glslangValidator")
+if args.require_glslang and not validator:
+    raise SystemExit("BLOCKED: glslangValidator is required for the field-46 GLES2 shader contract")
+if validator:
+    with tempfile.TemporaryDirectory(prefix="pavo-field46-glsl-") as temporary:
+        temp = Path(temporary)
+        for highp in (True, False):
+            vertex_path = temp / ("emissive_highp.vert" if highp else "emissive_mediump.vert")
+            vertex_path.write_text(precision_variant(raw_glsl(terrain_cpp, "kVertexShader"), highp), encoding="utf-8")
+            for name in ("kSolidFragmentShader", "kTranslucentFragmentShader", "kEntityShadowFragmentShader"):
+                for derivatives in (True, False):
+                    variant = ("highp" if highp else "mediump") + ("_derivatives" if derivatives else "_fallback")
+                    fragment_path = temp / f"{name}_{variant}.frag"
+                    fragment = prepare_fragment_shader(raw_glsl(terrain_cpp, name), derivatives=derivatives)
+                    fragment_path.write_text(precision_variant(fragment, highp), encoding="utf-8")
+                    result = subprocess.run([validator, "-l", str(vertex_path), str(fragment_path)], capture_output=True, text=True)
+                    if result.returncode != 0:
+                        raise SystemExit(f"BLOCKED: GLES2 {name} ({variant}) does not link with the field-46 vertex shader:\n{result.stdout}{result.stderr}")
+
+print("PASS: Frame v1 field 46 is bounded, decoded atomically, atlas-validated and applied to solid/cutout terrain before fog; translucent terrain is unchanged.")
+if validator:
+    print("PASS: GLES2 solid/translucent/entity-shadow shader variants link with glslangValidator.")

@@ -838,7 +838,6 @@ else:
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
-        "Some(\"emissive resource-pack layers\")",
         "if let Some(pass) = unsupported",
         "GLES2 partial frame cannot render {pass} yet",
     ):
@@ -1154,7 +1153,7 @@ else:
             "const GLenum create_error = glGetError();",
             "if (create_error != GL_NO_ERROR || !shader)",
             "if (shader) glDeleteShader(shader);",
-            "glShaderSource(shader, 1, &source, nullptr);",
+            "glShaderSource(shader, 1, &prepared_source_ptr, nullptr);",
             "const GLenum source_error = glGetError();",
             "glCompileShader(shader);",
             "const GLenum compile_error = glGetError();",
@@ -1285,11 +1284,11 @@ else:
         "if (draw_translucent)",
         "const char* kWaterMaskFragmentShader =",
         "const char* kEntityShadowFragmentShader =",
-        "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
+        "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));",
         "if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);",
         "entity_shadow_program_ = 0;",
         "gl_FragColor = vec4(0.0);",
-        "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
+        "water_mask_program_ = link_program(water_mask_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));",
         "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
         "water_mask_program_ = 0;",
         "glGetIntegerv(GL_CULL_FACE_MODE, &cull_mode_)",
@@ -2397,11 +2396,14 @@ else:
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()",
         "frame.water_plane.is_some()",
-        "!frame.emissive_layers.is_empty()",
         "let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];",
         "decode_frame_v1_colored_lights_into(",
         "native_frame_fields.field(45)?, &mut frame_colored_lights",
         "self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;",
+        "let mut frame_emissive_layers = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];",
+        "decode_frame_v1_emissive_layers_into(",
+        "native_frame_fields.field(46)?, &mut frame_emissive_layers",
+        "self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count])?;",
         "let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;",
         "self.renderer.prepare_border(&border.vertices, border.rebuilt)?;",
         "self.renderer.draw_border(",
@@ -3290,7 +3292,7 @@ if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
     for item in blockers:
         print(" - " + item)
-    print("No compilation or APK packaging is permitted until every blocker is resolved.")
+    print("No Android-target compilation, APK packaging, or device validation is permitted until every blocker is resolved; host-only contract checks may still run.")
     raise SystemExit(2)
 print("PASS: static live-renderer integration gate.")
 print("NOTE: actual Android 5.1/Mali-450 gameplay validation is still required.")

@@ -376,7 +376,7 @@ def main() -> None:
     for path, content in ((rust_path, RUST), (cpp_path, CPP), (build_path, BUILD)):
         if path.exists() and MARKER not in path.read_text(encoding="utf-8"):
             raise SystemExit(f"refusing to overwrite unowned file: {path}")
-        path.write_text(content, encoding="utf-8", newline="\n")
+        path.write_text(content.rstrip() + "\n", encoding="utf-8", newline="\n")
 
     source = audio.read_text(encoding="utf-8")
     if MARKER not in source:

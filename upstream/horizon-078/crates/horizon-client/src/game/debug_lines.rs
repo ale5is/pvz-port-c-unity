@@ -245,9 +245,10 @@ impl Game<'_> {
         let distance = self.settings.render_distance;
         let side = (distance * 2 + 1) as usize;
         let total = side * side * (self.world.layout().height() / 16) as usize;
+        let drawn_sections = horizon_render_api::RenderBackend::metrics(r).drawn_sections
+            .map_or_else(|| "?".to_owned(), |count| count.to_string());
         d.line(format!(
-            "C: {}/{total} (s) D: {distance}, pC: {:03}, aB: {:02}",
-            r.drawn_sections,
+            "C: {drawn_sections}/{total} (s) D: {distance}, pC: {:03}, aB: {:02}",
             self.streaming.pending(),
             0
         ));

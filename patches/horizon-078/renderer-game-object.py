@@ -1070,6 +1070,9 @@ saving_source = migrate_options(
     "HudBatch::new([renderer.config.width, renderer.config.height])",
     "HudBatch::new(super::GameRendererBackend::screen_size(renderer))",
     "saving screen framebuffer dimensions",
+    legacy_new="""        let screen_size = super::GameRendererBackend::screen_size(renderer);
+        let mut hud = HudBatch::new(screen_size);""",
+    legacy_final=True,
 )
 
 if "renderer.screenshot = Some(" in chat_source or "renderer.screenshot = Some(" in control_source:

@@ -69,6 +69,9 @@ def main() -> None:
     colored_lights_field = next((field for field in fields if field.get("id") == 45), None)
     if not colored_lights_field or colored_lights_field.get("max_count") != 16:
         raise SystemExit("Frame v1 field 45 must define max_count=16")
+    emissive_layers_field = next((field for field in fields if field.get("id") == 46), None)
+    if not emissive_layers_field or emissive_layers_field.get("max_count") != 32:
+        raise SystemExit("Frame v1 field 46 must define max_count=32")
     for collection_id in (44, 45, 46):
         collection_field = next((field for field in fields if field.get("id") == collection_id), None)
         if not collection_field or collection_field.get("optional") is not False or collection_field.get("empty_count_means_none") is not False:
@@ -118,6 +121,8 @@ def main() -> None:
         raise SystemExit("Rust Frame v1 screen decoder cap differs from field 56 max_count")
     if f"n / 200u > {max_screen_quads}u" not in header:
         raise SystemExit("native Frame v1 validator screen-quad cap differs from field 56 max_count")
+    if "kMaxFrameV1EmissiveLayers = 32u" not in header or "expected_id == 46u && payload.element_count > kMaxFrameV1EmissiveLayers" not in header:
+        raise SystemExit("native Frame v1 validator emissive-layer cap differs from field 46 max_count")
     if f"quad_count > {max_screen_quads}u" not in native_hud_renderer:
         raise SystemExit("native GLES2 screen renderer cap differs from field 56 max_count")
     composite_ids = schema.get("arena_rules", {}).get("composite_field_ids", [])
@@ -304,6 +309,12 @@ def main() -> None:
         "use crate::frame::Frame;",
         "fn preflight_colored_light_count(count: usize) -> Result<(), FrameError>",
         "preflight_colored_light_count(frame.colored_lights.len())?;",
+        "pub const MAX_EMISSIVE_LAYERS: usize = {max_emissive_layers};",
+        "fn preflight_emissive_layer_count(count: usize) -> Result<(), FrameError>",
+        "preflight_emissive_layer_count(frame.emissive_layers.len())?;",
+        "emissive_layer_encoder_accepts_thirty_two_and_rejects_thirty_three",
+        "OwnedFrameField::new(46, 32, vec![0u8; 32 * 16]).is_ok()",
+        "OwnedFrameField::new(46, 33, vec![0u8; 33 * 16])",
         "fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen()",
         "let colored_lights = [[",
         "colored_lights: &colored_lights",
@@ -358,6 +369,10 @@ def main() -> None:
         "colored_lights.payload.element_count = 17u",
         "too_many_colored_lights.error == FrameError::FieldTooLarge",
         "too_many_colored_lights.field_id == 45u",
+        "emissive_layers.payload.element_count = 32u",
+        "emissive_layers.payload.element_count = 33u",
+        "too_many_emissive_layers.error == FrameError::FieldTooLarge",
+        "too_many_emissive_layers.field_id == 46u",
         "frame.frame_flags = 1u;",
         "fields[1].payload.payload_bytes += sizeof(std::uint32_t)",
         "fields[17].payload.payload_bytes += sizeof(std::uint32_t)",

@@ -721,6 +721,48 @@ pub(crate) fn decode_frame_v1_stars(field: &NativeFrameFieldViewV1) -> Result<Op
     }
 }
 
+pub(crate) fn decode_frame_v1_emissive_layers_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [[u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS],
+) -> Result<usize, String> {
+    const FIELD_ID: u32 = 46;
+    const VALUE_TYPE: u32 = 29;
+    const STRIDE: u32 = 16;
+    if field.value_type != VALUE_TYPE || field.element_type != VALUE_TYPE {
+        return Err("Frame v1 emissive layers have an unexpected value/element type".to_owned());
+    }
+    if field.element_count == 0 && (field.payload_bytes != 0 || !field.data.is_null()) {
+        return Err("Frame v1 empty emissive layers are not canonical".to_owned());
+    }
+    let count = field.element_count as usize;
+    if count > horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS {
+        return Err("Frame v1 emissive layer count exceeds 32".to_owned());
+    }
+    let bytes = frame_v1_field_bytes(field, FIELD_ID, STRIDE)?;
+    let mut next = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+    let mut previous_base = None;
+    for (index, record) in bytes.chunks_exact(STRIDE as usize).enumerate() {
+        let mut words = [0u32; 4];
+        for (word, chunk) in words.iter_mut().zip(record.chunks_exact(4)) {
+            *word = u32::from_le_bytes(chunk.try_into().unwrap());
+        }
+        if words[2] != 0 || words[3] != 0 {
+            return Err(format!("Frame v1 emissive layer record {index} has nonzero reserved words"));
+        }
+        if words[0] > 0x7fff || words[1] > 0x7fff {
+            return Err(format!("Frame v1 emissive layer record {index} exceeds the 15-bit terrain atlas layer range"));
+        }
+        if previous_base.is_some_and(|previous| words[0] <= previous) {
+            return Err("Frame v1 emissive layer base IDs must be strictly increasing".to_owned());
+        }
+        previous_base = Some(words[0]);
+        next[index] = words;
+    }
+    *output = next;
+    Ok(count)
+}
+
+
 // Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.
 const MAX_WEATHER_SOURCE_VERTICES: usize = 31 * 31 * 4;
 
@@ -1771,6 +1813,85 @@ mod frame_v1_player_camera_tests {
 }
 
 #[cfg(test)]
+mod emissive_layer_frame_v1_tests {
+    use super::*;
+
+    fn payload(records: &[[u32; 4]]) -> Vec<u8> {
+        records.iter().flat_map(|record| record.iter().flat_map(|word| word.to_le_bytes())).collect()
+    }
+
+    fn field(bytes: &[u8], count: u32) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: 46, value_type: 29, element_count: count,
+            element_stride: 16, element_type: 29, payload_bytes: bytes.len() as u32,
+            data: if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() },
+        }
+    }
+
+    #[test]
+    fn emissive_layer_decoder_accepts_empty_single_and_full_fixed_capacity() {
+        let mut output = [[99u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&[], 0), &mut output).unwrap(), 0);
+        assert!(output.iter().all(|record| *record == [0; 4]));
+
+        let one = payload(&[[7, 19, 0, 0]]);
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&one, 1), &mut output).unwrap(), 1);
+        assert_eq!(output[0], [7, 19, 0, 0]);
+
+        let maximum = (0..32u32).map(|index| [index, index + 64, 0, 0]).collect::<Vec<_>>();
+        let bytes = payload(&maximum);
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&bytes, 32), &mut output).unwrap(), 32);
+        assert_eq!(&output[..32], maximum.as_slice());
+    }
+
+    #[test]
+    fn emissive_layer_decoder_rejects_bad_descriptors_records_and_count_atomically() {
+        let valid = payload(&[[2, 8, 0, 0], [7, 11, 0, 0]]);
+        let mut output = [[0xfeed_beefu32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        let preserved = output;
+
+        let mut wrong = field(&valid, 2);
+        wrong.field_id = 45;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.value_type = 28;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.element_type = 28;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.element_stride = 20;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid[..valid.len() - 1], 2);
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&[0; 16], 1);
+        wrong.data = std::ptr::null();
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&[], 0);
+        wrong.data = valid.as_ptr();
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+
+        let too_many_records = (0..33u32).map(|index| [index, index + 64, 0, 0]).collect::<Vec<_>>();
+        let too_many_bytes = payload(&too_many_records);
+        assert!(decode_frame_v1_emissive_layers_into(&field(&too_many_bytes, 33), &mut output).is_err());
+
+        for invalid in [
+            vec![[2, 8, 1, 0]],
+            vec![[2, 8, 0, 1]],
+            vec![[0x8000, 8, 0, 0]],
+            vec![[2, 0x8000, 0, 0]],
+            vec![[2, 8, 0, 0], [2, 9, 0, 0]],
+            vec![[7, 8, 0, 0], [2, 9, 0, 0]],
+        ] {
+            let bytes = payload(&invalid);
+            assert!(decode_frame_v1_emissive_layers_into(&field(&bytes, invalid.len() as u32), &mut output).is_err());
+            assert_eq!(output, preserved, "invalid emissive records must not partially replace the output");
+        }
+        assert_eq!(output, preserved);
+    }
+}
+
+#[cfg(test)]
 mod weather_vertex_tests {
     use super::*;
 
@@ -2215,6 +2336,7 @@ unsafe extern "C" {
     fn pavo_gles2_set_section_lod_retiring(handle: *mut c_void, key: *const i32, retiring: i32) -> i32;
     fn pavo_gles2_clear_sections(handle: *mut c_void);
     fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
+    fn pavo_gles2_set_emissive_layers(handle: *mut c_void, records: *const u32, count: usize) -> i32;
     fn pavo_gles2_initialize_sky_background(handle: *mut c_void) -> i32;
     fn pavo_gles2_draw_sky_background(
         handle: *mut c_void, inverse_view: *const f32, aspect: f32, tan_half_fov: f32,
@@ -2609,6 +2731,29 @@ impl Backend {
         let handle = self.check_owner()?;
         let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };
         let ok = unsafe { pavo_gles2_set_colored_lights(handle, records, lights.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn ensure_sky_initialized(&mut self) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_initialize_sky_background(handle) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+    pub(crate) fn draw_sky_background(
+        &mut self, inverse_view: &[f32; 16], aspect: f32, tan_half_fov: f32,
+        fog_color: &[f32; 4], sky_color: &[f32; 3], sunrise: &[f32; 4],
+        fan: &[[f32; 4]; 32], sky_fog_end: f32, cloud_fog_end: f32, dark_disc: bool,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_draw_sky_background(handle, inverse_view.as_ptr(), aspect,
+            tan_half_fov, fog_color.as_ptr(), sky_color.as_ptr(), sunrise.as_ptr(),
+            fan.as_ptr().cast(), sky_fog_end, cloud_fog_end, i32::from(dark_disc)) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+    pub(crate) fn set_emissive_layers(&mut self, layers: &[[u32; 4]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if layers.is_empty() { std::ptr::null() } else { layers.as_ptr().cast::<u32>() };
+        let ok = unsafe { pavo_gles2_set_emissive_layers(handle, records, layers.len()) };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 

@@ -70,6 +70,9 @@ blockers = []
 field45 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 45), None)
 if not field45 or field45.get("max_count") != 16:
     blockers.append("Frame v1 field 45 wire schema must bound colored_lights to max_count=16")
+field46 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 46), None)
+if not field46 or field46.get("max_count") != 32:
+    blockers.append("Frame v1 field 46 wire schema must bound emissive_layers to max_count=32")
 if "rejects frames with dynamic or colored lights" in source_map:
     blockers.append("Migration source map still incorrectly rejects Frame v1 field 45 colored lights")
 if "field-45 colored lights are consumed independently" not in source_map:
@@ -155,8 +158,6 @@ for marker in (
     "decode_frame_v1_colored_lights_into(",
     "native_frame_fields.field(45)?, &mut frame_colored_lights",
     "self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;",
-    "Some(\"emissive resource-pack layers\")",
-    "!frame.emissive_layers.is_empty()",
 ):
     if marker not in egl and marker not in native_generator:
         blockers.append("Runtime field-45 staging or field-46 fail-closed guard is missing: " + marker)
@@ -325,6 +326,6 @@ if validator:
                             + result.stdout + result.stderr
                         )
 
-print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 remains fail-closed.")
+print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 has its own bounded terrain-overlay path.")
 if validator:
     print("PASS: GLES2 prototype and vendored colored-light vertex/solid/translucent/entity-shadow shaders link with glslangValidator.")

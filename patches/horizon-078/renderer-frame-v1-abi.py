@@ -20,6 +20,10 @@ def rust_source(schema: dict) -> str:
     max_colored_lights = colored_lights_field.get("max_count") if colored_lights_field else None
     if max_colored_lights != 16:
         raise SystemExit("Frame v1 field 45 must define max_count=16 to match the native visual-light contract")
+    emissive_layers_field = next((field for field in fields if field.get("id") == 46), None)
+    max_emissive_layers = emissive_layers_field.get("max_count") if emissive_layers_field else None
+    if max_emissive_layers != 32:
+        raise SystemExit("Frame v1 field 46 must define max_count=32 to match native_emissive::MAX")
     types = ", ".join(str(field["value_type_id"]) for field in fields)
     strides_by_type = {
         "F32": 4, "F64": 8, "U32": 4, "I32": 4, "U64": 8, "BOOL32": 4,
@@ -62,6 +66,7 @@ pub const MAX_FIELD_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_DRAWABLE_DIMENSION: u32 = 16384;
 pub const MAX_SCREEN_QUADS: usize = {max_screen_quads};
+pub const MAX_EMISSIVE_LAYERS: usize = {max_emissive_layers};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -126,6 +131,9 @@ impl OwnedFrameField {{
     pub fn new(field_id: u32, element_count: u32, bytes: Vec<u8>) -> Result<Self, FrameError> {{
         if field_id == 0 || field_id as usize > FIELD_COUNT {{
             return Err(FrameError::FieldOrder);
+        }}
+        if field_id == 46 && element_count as usize > MAX_EMISSIVE_LAYERS {{
+            return Err(FrameError::FieldTooLarge);
         }}
         let index = field_id as usize - 1;
         let expected = (element_count as usize)
@@ -617,6 +625,9 @@ impl FrameArena {{
             if payload.value_type != FIELD_VALUE_TYPES[index] {{
                 return Err(FrameError::WrongValueType);
             }}
+            if id == 46 && payload.element_count as usize > MAX_EMISSIVE_LAYERS {{
+                return Err(FrameError::FieldTooLarge);
+            }}
             let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
             if FIELD_OPTIONAL[index] && payload.element_count > 1 {{
                 return Err(FrameError::InvalidCount);
@@ -916,6 +927,11 @@ fn preflight_wire_records(total_payload_bytes: usize, count: usize, stride: usiz
 fn preflight_screen_quads(total_payload_bytes: usize, count: usize) -> Result<usize, FrameError> {{
     if count > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}
     preflight_wire_records(total_payload_bytes, count, 200)
+}}
+
+fn preflight_emissive_layer_count(count: usize) -> Result<(), FrameError> {{
+    if count > MAX_EMISSIVE_LAYERS {{ return Err(FrameError::FieldTooLarge); }}
+    Ok(())
 }}
 
 #[cfg(any(target_os = "android", test))]
@@ -1987,7 +2003,9 @@ fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, 
     fixed!(41, frame.entity_spans.len()); fixed!(42, frame.weather.len());
     fixed!(43, 1); fixed!(44, frame.dynamic_lights.len());
     preflight_colored_light_count(frame.colored_lights.len())?;
-    fixed!(45, frame.colored_lights.len()); fixed!(46, frame.emissive_layers.len());
+    fixed!(45, frame.colored_lights.len());
+    preflight_emissive_layer_count(frame.emissive_layers.len())?;
+    fixed!(46, frame.emissive_layers.len());
     let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
     custom!(47, cloud_count, cloud_bytes);
     custom!(48, 1, lightning_payload_len(&frame.lightning)?);
@@ -2178,6 +2196,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
     for v in frame.colored_lights {{ for row in v {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }} }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(45, colored_light_count, std::mem::take(&mut bytes))?)?;
     bytes.clear();
+    preflight_emissive_layer_count(frame.emissive_layers.len())?;
     preflight_wire_records(accumulated_payload_bytes, frame.emissive_layers.len(), 16)?;
     let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;
     for v in frame.emissive_layers {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
@@ -2280,6 +2299,22 @@ mod tests {{
             preflight_colored_light_count(crate::dynamic_light::MAX + 1),
             Err(FrameError::FieldTooLarge),
         );
+    }}
+
+    #[test]
+    fn emissive_layer_encoder_accepts_thirty_two_and_rejects_thirty_three() {{
+        assert!(preflight_emissive_layer_count(MAX_EMISSIVE_LAYERS).is_ok());
+        assert_eq!(
+            preflight_emissive_layer_count(MAX_EMISSIVE_LAYERS + 1),
+            Err(FrameError::FieldTooLarge),
+        );
+        let valid = vec![[0u32, 1, 0, 0]; MAX_EMISSIVE_LAYERS];
+        assert_eq!(valid.len(), 32);
+        assert!(OwnedFrameField::new(46, 32, vec![0u8; 32 * 16]).is_ok());
+        assert!(matches!(
+            OwnedFrameField::new(46, 33, vec![0u8; 33 * 16]),
+            Err(FrameError::FieldTooLarge),
+        ));
     }}
 
     #[test]

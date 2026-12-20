@@ -255,7 +255,8 @@ impl Game<'_> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        let mut hud = HudBatch::new(super::GameRendererBackend::screen_size(renderer));
+        let screen_size = super::GameRendererBackend::screen_size(renderer);
+        let mut hud = HudBatch::new(screen_size);
         let progress = match self.pending_save.as_ref().map(|save| &save.stage) {
             Some(Stage::Chunks(_)) => 0.25,
             Some(Stage::Entities(_)) => 0.5,
@@ -268,7 +269,15 @@ impl Game<'_> {
             "Saving world...",
             progress,
         );
-        renderer.render(&loading_frame(&hud))?;
+        super::GameRendererBackend::render_game_frame(
+            renderer,
+            &loading_frame(&hud),
+            &hud,
+            &self.gui.atlas,
+            self.settings.gamma,
+            self.settings.extras.fullbright,
+            screen_size,
+        )?;
         Ok(())
     }
 }

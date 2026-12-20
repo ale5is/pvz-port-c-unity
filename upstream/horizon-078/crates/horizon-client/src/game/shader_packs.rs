@@ -140,7 +140,7 @@ type ShaderWorkerResult =
 
 struct BuiltShaderPack {
     folder: String,
-    built: horizon_client::gfx::PackPost,
+    built: super::BuiltShaderPack,
     ids: BlockIds,
     items: HashMap<String, i32>,
     missing_item: i32,
@@ -272,9 +272,12 @@ impl Game<'_> {
                 );
                 let mut active = false;
                 if let Some(renderer) = &mut self.renderer {
-                    if let Some((programs, notes)) =
-                        renderer.set_shader_pack(dimension, Some(prepared.post), &table)
-                    {
+                    if let Some((programs, notes)) = super::GameRendererBackend::set_shader_pack(
+                        renderer,
+                        dimension,
+                        Some(prepared.post),
+                        &table,
+                    ) {
                         for note in notes {
                             log::warn!("shader pack {name}: {note}");
                         }
@@ -286,7 +289,7 @@ impl Game<'_> {
                             started.elapsed().as_millis()
                         );
                     }
-                    active = renderer.has_active_shader_pack();
+                    active = super::GameRendererBackend::has_active_shader_pack(renderer);
                 }
                 if active {
                     self.pack_ids = Some(PackIds {
@@ -309,7 +312,7 @@ impl Game<'_> {
                 log::warn!("shader pack {name}: {e}");
                 if let Some(renderer) = &mut self.renderer {
                     if super::GameRendererBackend::shader_packs_supported(renderer) {
-                        renderer.set_shader_pack(dimension, None, &[]);
+                        super::GameRendererBackend::set_shader_pack(renderer, dimension, None, &[]);
                     }
                 }
             }
@@ -330,7 +333,7 @@ impl Game<'_> {
         let picked = active_pack(
             dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
             &self.settings.mods,
-        );
+        ).to_owned();
         if !picked.is_empty()
             && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))
         {
@@ -352,12 +355,12 @@ impl Game<'_> {
         }
         if self.native_shaders.picked != picked {
             // Another pack, or none: drop what ran.
-            self.native_shaders = super::native_shaders::NativeShaders::picking(picked);
+            self.native_shaders = super::native_shaders::NativeShaders::picking(&picked);
             self.pack_ids = None;
             clear_pending_shader_job();
             if let Some(renderer) = &mut self.renderer {
                 if super::GameRendererBackend::shader_packs_supported(renderer) {
-                    renderer.drop_shader_packs();
+                    super::GameRendererBackend::drop_shader_packs(renderer);
                 }
             }
         }
@@ -374,11 +377,9 @@ impl Game<'_> {
         if horizon_shader_api::package::is_pack(&path) {
             // One of Horizon's own packs (game/native_shaders.rs).
             self.tick_native_shader_pack(&path);
-        } else if self
-            .renderer
-            .as_ref()
-            .is_some_and(|r| r.shader_pack_dimension() != Some(dimension))
-        {
+        } else if self.renderer.as_ref().is_some_and(|r| {
+            super::GameRendererBackend::shader_pack_dimension(r) != Some(dimension)
+        }) {
             if cfg!(target_os = "android") {
                 let mut cpu_finished = None;
                 let mut gpu_finished = None;
@@ -390,8 +391,9 @@ impl Game<'_> {
                     if !matches_job {
                         let renderer = self.renderer.as_mut().unwrap();
                         let mut macros = Macros::standard();
-                        renderer.define_pack_macros(&mut macros);
-                        let inputs = renderer.pack_inputs();
+                        super::GameRendererBackend::define_pack_macros(renderer, &mut macros);
+                        let inputs = super::GameRendererBackend::pack_inputs(renderer)
+                            .expect("shader-pack-capable backend must provide shader inputs");
                         let biomes = world_biomes!(self);
                         let biome_names: Vec<String> =
                             biomes.list.iter().map(|b| b.name.clone()).collect();
@@ -466,13 +468,14 @@ impl Game<'_> {
                                 started_ids.elapsed().as_millis()
                             );
                             if let Some(renderer) = &self.renderer {
-                                let ctx = renderer.shader_pack_build_context();
+                                let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)
+                                    .expect("shader-pack-capable backend must provide a pipeline builder");
                                 let (tx, rx) = std::sync::mpsc::channel();
                                 let _ = std::thread::Builder::new()
                                     .name("shader-pack-gpu".into())
                                     .spawn(move || {
                                         let res = horizon_client::crash::contain(move || {
-                                            let built = ctx.build(prepared.post, &table);
+                                            let built = build_shader_pack(prepared.post, table);
                                             BuiltShaderPack {
                                                 folder: prepared.folder,
                                                 built,
@@ -505,8 +508,12 @@ impl Game<'_> {
                         Ok(built_pack) => {
                             let mut active = false;
                             if let Some(renderer) = &mut self.renderer {
-                                if let Some((programs, notes)) = renderer
-                                    .install_built_shader_pack(dimension, Some(built_pack.built))
+                                if let Some((programs, notes)) =
+                                    super::GameRendererBackend::install_built_shader_pack(
+                                        renderer,
+                                        dimension,
+                                        built_pack.built,
+                                    )
                                 {
                                     for note in notes {
                                         log::warn!("shader pack {name}: {note}");
@@ -519,7 +526,7 @@ impl Game<'_> {
                                         started.elapsed().as_millis()
                                     );
                                 }
-                                active = renderer.has_active_shader_pack();
+                                active = super::GameRendererBackend::has_active_shader_pack(renderer);
                             }
                             if active {
                                 self.pack_ids = Some(PackIds {
@@ -545,8 +552,12 @@ impl Game<'_> {
                 let (macros, inputs) = {
                     let renderer = self.renderer.as_mut().unwrap();
                     let mut macros = Macros::standard();
-                    renderer.define_pack_macros(&mut macros);
-                    (macros, renderer.pack_inputs())
+                    super::GameRendererBackend::define_pack_macros(renderer, &mut macros);
+                    (
+                        macros,
+                        super::GameRendererBackend::pack_inputs(renderer)
+                            .expect("shader-pack-capable backend must provide shader inputs"),
+                    )
                 };
                 let biomes = world_biomes!(self);
                 let biome_names: Vec<String> = biomes.list.iter().map(|b| b.name.clone()).collect();
@@ -603,7 +614,7 @@ impl Game<'_> {
         let mut macros = Macros::standard();
         if let Some(renderer) = &self.renderer {
             if super::GameRendererBackend::shader_packs_supported(renderer) {
-                renderer.define_pack_macros(&mut macros);
+                super::GameRendererBackend::define_pack_macros(renderer, &mut macros);
             }
         }
         let name = &self.settings.horizon.shader_pack;
@@ -624,7 +635,7 @@ impl Game<'_> {
         clear_pending_shader_job();
         if let Some(renderer) = &mut self.renderer {
             if super::GameRendererBackend::shader_packs_supported(renderer) {
-                renderer.drop_shader_packs();
+                super::GameRendererBackend::drop_shader_packs(renderer);
             }
         }
     }
@@ -637,7 +648,7 @@ impl Game<'_> {
         if let Some(renderer) = &mut self.renderer {
             if super::GameRendererBackend::shader_packs_supported(renderer) {
                 // Marks this dimension as loaded, without a pack, so it is not tried again.
-                renderer.set_shader_pack(dimension, None, &[]);
+                super::GameRendererBackend::set_shader_pack(renderer, dimension, None, &[]);
             }
         }
         if self.settings.horizon.shader_pack == name {

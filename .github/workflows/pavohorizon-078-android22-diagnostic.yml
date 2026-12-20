@@ -563,10 +563,11 @@ jobs:
         continue-on-error: true
         run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
-      - name: Verify Frame v1 field45 colored-light GLES2 shaders and native bridge
+      - name: Verify Frame v1 field45/46 terrain shader paths and native bridges
         working-directory: ${{ github.workspace }}
         run: |
           python3 tools/check_android5_colored_light_pass.py "$RUNNER_TEMP/horizon-078" --require-glslang
+          python3 tools/check_android5_emissive_pass.py "$RUNNER_TEMP/horizon-078" --require-glslang
           python3 tools/test_android5_colored_light_shader_contract.py
           c++ -std=c++17 -Wall -Wextra -Werror \
             -I "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native" \
@@ -579,6 +580,12 @@ jobs:
             "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/test/cpp/gles2_colored_light_policy_test.cpp" \
             -o "$RUNNER_TEMP/colored-light-policy-test"
           "$RUNNER_TEMP/colored-light-policy-test"
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -I "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native" \
+            -I "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/main/cpp" \
+            "$GITHUB_WORKSPACE/tools/gles2-hud-prototype/app/src/test/cpp/gles2_emissive_layer_contract_test.cpp" \
+            -o "$RUNNER_TEMP/emissive-layer-contract-test"
+          "$RUNNER_TEMP/emissive-layer-contract-test"
 
       - name: Report incomplete live GLES2 integration without blocking compile
         if: steps.live_renderer_gate.outcome == 'failure'

@@ -20,13 +20,13 @@ unsafe extern "C" {
     fn pavo_egl_last_error(owner: *const c_void) -> *const c_char;
 }
 
-pub(crate) struct EglOwner {
+struct EglOwner {
     handle: NonNull<c_void>,
     owner: ThreadId,
 }
 
 impl EglOwner {
-    pub(crate) fn new(window: &Window) -> Result<Self, String> {
+    fn new(window: &Window) -> Result<Self, String> {
         let raw = window.window_handle().map_err(|error| error.to_string())?;
         let native_window = match raw.as_raw() {
             RawWindowHandle::AndroidNdk(handle) => handle.a_native_window.as_ptr(),
@@ -57,12 +57,12 @@ impl EglOwner {
         Ok(unsafe { pavo_egl_context_generation(handle) })
     }
 
-    pub(crate) fn suspend(&self) -> Result<(), String> {
+    fn suspend(&self) -> Result<(), String> {
         let handle = self.check_thread()?;
         if unsafe { pavo_egl_suspend(handle) } == 1 { Ok(()) } else { Err(self.error()) }
     }
 
-    pub(crate) fn resume(&self, window: &Window) -> Result<u64, String> {
+    fn resume(&self, window: &Window) -> Result<u64, String> {
         let raw = window.window_handle().map_err(|error| error.to_string())?;
         let native_window = match raw.as_raw() {
             RawWindowHandle::AndroidNdk(handle) => handle.a_native_window.as_ptr(),
@@ -82,13 +82,13 @@ impl EglOwner {
         }
     }
 
-    pub(crate) fn begin_frame(&self, clear: [f32; 4]) -> Result<(), String> {
+    fn begin_frame(&self, clear: [f32; 4]) -> Result<(), String> {
         let handle = self.check_thread()?;
         let ok = unsafe { pavo_egl_begin_frame(handle, clear[0], clear[1], clear[2], clear[3]) };
         if ok == 1 { Ok(()) } else { Err(self.error()) }
     }
 
-    pub(crate) fn resize(&self) -> Result<[u32; 2], String> {
+    fn resize(&self) -> Result<[u32; 2], String> {
         let handle = self.check_thread()?;
         let mut width = 0;
         let mut height = 0;
@@ -97,7 +97,7 @@ impl EglOwner {
         Ok([width as u32, height as u32])
     }
 
-    pub(crate) fn present(&self) -> Result<(), String> {
+    fn present(&self) -> Result<(), String> {
         let handle = self.check_thread()?;
         if unsafe { pavo_egl_swap(handle) } == 1 { Ok(()) } else { Err(self.error()) }
     }
@@ -2048,6 +2048,8 @@ impl Runtime {
         self.retiring_lods.clear();
         self.pending_lods.clear();
         self.pending_lod_bytes = 0;
+        self.in_flight_lod_bytes = 0;
+        self.in_flight_lod_operations = 0;
         self.recovery_cache_bytes = self.cached_sections.values().try_fold(0usize, |total, section| {
             total.checked_add(section_recovery_bytes(section)
                 .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?)
@@ -2100,6 +2102,8 @@ impl Runtime {
         if next_revision != self.detail_revision {
             self.pending_lods.clear();
             self.pending_lod_bytes = 0;
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
         }
         self.detail_revision = next_revision;
         Ok(())
@@ -2410,8 +2414,6 @@ impl Runtime {
             Some("post-processing or menu blur")
         } else if frame.water_plane.is_some() {
             Some("shader-pack water-plane reflection pass")
-        } else if !frame.emissive_layers.is_empty() {
-            Some("emissive resource-pack layers")
         } else {
             None
         };
@@ -2439,14 +2441,14 @@ impl Runtime {
             frame, abi_generation, frame_id, drawable_size[0], drawable_size[1], 0,
         ).map_err(|error| format!("Horizon Frame v1 encoding failed: {error:?}"))?;
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
-        let frame_screen_quads = super::gles2_native::decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;
         let hud_field = native_frame_fields.field(35)?;
         let frame_hud_batch = super::gles2_native::decode_frame_v1_hud_batch(hud_field)?;
         if frame_hud_batch.blur_at != 0 {
             return Err("GLES2 partial frame cannot render HUD background blur boundary yet".to_owned());
         }
-        let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, hud)?;
+        let mut frame_hud = horizon_client_render::gles2_hud::rebind_frame_v1(frame_hud_batch, frame_hud)?;
         super::gles2_native::validate_frame_v1_hud_payload(hud_field, &frame_hud)?;
+        let frame_screen_quads = super::gles2_native::decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;
         // Decode the complete optional border arena while the FrameArena borrow is live.
         let frame_border = super::gles2_native::decode_frame_v1_border(native_frame_fields.field(58)?)?;
         let frame_ticks = super::gles2_native::decode_frame_v1_u64(native_frame_fields.field(63)?, 63)?;
@@ -2531,6 +2533,10 @@ impl Runtime {
         let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
             native_frame_fields.field(45)?, &mut frame_colored_lights,
         )?;
+        let mut frame_emissive_layers = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        let frame_emissive_layer_count = super::gles2_native::decode_frame_v1_emissive_layers_into(
+            native_frame_fields.field(46)?, &mut frame_emissive_layers,
+        )?;
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
         )?;
@@ -2539,7 +2545,7 @@ impl Runtime {
         super::gles2_native::build_lightning_triangles(
             &frame_lightning_bolts, frame_lightning_uv, frame_camera, &mut self.lightning_scratch,
         )?;
-        if native_frame_fields.field(42)?.element_count != 0 {
+        if native_frame_fields.field(42)?.element_count() != 0 {
             let expected_atlas_bytes = (frame_hud.atlas_width as usize)
                 .checked_mul(frame_hud.atlas_height as usize)
                 .and_then(|pixels| pixels.checked_mul(4))
@@ -2553,12 +2559,8 @@ impl Runtime {
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
         let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
         let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
-        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
-        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
-        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
-        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
-        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;
+        let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
         let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
         if frame_end_sky {
             if let Some(uv) = frame_end_sky_sprite {
@@ -2798,6 +2800,9 @@ impl Runtime {
         // Copy the fixed, validated field-45 records into native renderer state
         // before clearing the surface. The C++ side retains no Rust pointers.
         self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
+        // Field 46 is validated into stack storage first; the C++ bridge checks
+        // both atlas indices against the exact packed layer count and commits atomically.
+        self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count])?;
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         if draw_vanilla_sky {

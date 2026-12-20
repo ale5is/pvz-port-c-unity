@@ -176,6 +176,30 @@ int main() {
     colored_lights.payload.data = payload;
     assert(validate_frame(&frame, 9u));
 
+    // Field 46 is the bounded 32-record SLICE_U32X4 emissive lookup. Its
+    // maximum wire payload is 512 bytes and it remains a required empty-legal slice.
+    auto& emissive_layers = fields[45];
+    emissive_layers.payload.element_count = 0u;
+    emissive_layers.payload.payload_bytes = 0u;
+    emissive_layers.payload.data = nullptr;
+    assert(validate_frame(&frame, 9u));
+    emissive_layers.payload.element_count = 1u;
+    emissive_layers.payload.payload_bytes = 16u;
+    emissive_layers.payload.data = payload;
+    assert(validate_frame(&frame, 9u));
+    emissive_layers.payload.element_count = 32u;
+    emissive_layers.payload.payload_bytes = 512u;
+    assert(validate_frame(&frame, 9u));
+    emissive_layers.payload.element_count = 33u;
+    emissive_layers.payload.payload_bytes = 528u;
+    const auto too_many_emissive_layers = validate_frame(&frame, 9u);
+    assert(too_many_emissive_layers.error == FrameError::FieldTooLarge &&
+        too_many_emissive_layers.field_id == 46u);
+    emissive_layers.payload.element_count = 0u;
+    emissive_layers.payload.payload_bytes = 0u;
+    emissive_layers.payload.data = nullptr;
+    assert(validate_frame(&frame, 9u));
+
     // All schema BOOL32 fields require canonical 0/1 values. Test every
     // boolean field independently so a malformed field cannot be masked by
     // an earlier boolean descriptor.
