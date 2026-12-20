@@ -210,6 +210,8 @@ REQUIRED_FILES = [
     "tools/check_android5_game_backend_dispatch.py",
     "tools/check_android5_game_display_changed.py",
     "tools/test_android5_game_display_changed_patcher.py",
+    "tools/check_android5_terrain_backend.py",
+    "tools/test_android5_game_active_stream_patcher.py",
     "tools/check_android5_frame_v1_abi.py",
     "tools/check_android5_frame_v1_abi_patch.py",
     "tools/test_android5_frame_v1_abi_patcher.py",
