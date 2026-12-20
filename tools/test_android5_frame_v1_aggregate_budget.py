@@ -3,7 +3,10 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 
@@ -26,6 +29,16 @@ if spec is None or spec.loader is None:
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 generated = module.rust_source(json.loads(SCHEMA.read_text(encoding="utf-8")))
+rustfmt = shutil.which("rustfmt")
+require(rustfmt is not None, "rustfmt is required to parse-check the generated Frame v1 Rust module")
+with tempfile.TemporaryDirectory(prefix="frame-v1-layout-rustfmt-") as temporary:
+    generated_path = Path(temporary) / "gles2_frame_v1.rs"
+    generated_path.write_text(generated, encoding="utf-8")
+    subprocess.run(
+        [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(generated_path)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
 
 require("let mut offsets = [0usize; FIELD_COUNT];" in generated,
         "offset bookkeeping must not allocate before aggregate preflight")

@@ -364,6 +364,13 @@ def main() -> None:
         command = [sys.executable, str(PATCHER), str(target)]
         first = subprocess.run(command, capture_output=True, text=True)
         require(first.returncode == 0, "Game renderer trait patcher rejected fixture: " + first.stdout + first.stderr)
+        rustfmt = shutil.which("rustfmt")
+        require(rustfmt is not None, "rustfmt is required to parse-check the generated Game renderer trait")
+        subprocess.run(
+            [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / "crates/horizon-client/src/game.rs")],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
 
         def hashes() -> dict[str, str]:
             return {
@@ -375,12 +382,33 @@ def main() -> None:
         second = subprocess.run(command, capture_output=True, text=True)
         require(second.returncode == 0, "Game renderer trait patcher is not idempotent: " + second.stdout + second.stderr)
         require(first_hashes == hashes(), "Game renderer trait patcher changed generated files on its second pass")
+        subprocess.run(
+            [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / "crates/horizon-client/src/game.rs")],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
 
         game = (target / files[0]).read_text(encoding="utf-8")
         control = (target / files[1]).read_text(encoding="utf-8")
         backend = (target / files[2]).read_text(encoding="utf-8")
         shader_packs = (target / files[3]).read_text(encoding="utf-8")
         native_shaders = (target / files[4]).read_text(encoding="utf-8")
+        trait_start = game.index("pub(crate) trait GameRendererBackend:")
+        trait_end = game.index("\n}\n", trait_start)
+        trait = game[trait_start:trait_end]
+        queue_start = trait.index("fn queue_lods(")
+        upload_start = trait.index("fn upload_lods(", queue_start)
+        queue_lods = trait[queue_start:upload_start]
+        require(
+            trait.count("fn queue_lods(") == 1
+            and trait.count("fn upload_lods(") == 1
+            and "let mut remaining_meshes = meshes.into_iter();" in queue_lods
+            and "pending_meshes.extend(remaining_meshes);" in queue_lods
+            and "let mut remaining_removed = removed.into_iter();" in queue_lods
+            and queue_lods.rstrip().endswith("}")
+            and "}sion, native_key, mesh," not in game,
+            "GameRendererBackend trait slicing damaged the native queue_lods method boundary",
+        )
         require("pub(crate) struct GameRendererDiagnostics" in game,
                 "The Game renderer diagnostics snapshot is missing")
         require("fn diagnostics(&self) -> GameRendererDiagnostics;" in game,

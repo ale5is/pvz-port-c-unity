@@ -70,6 +70,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
       - name: Install host audio build headers for Rust contract tests
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
       - name: Verify Android 5 GLES2 audit inventory integrity (static only; not migration-ready)
@@ -228,6 +230,8 @@ jobs:
           python-version: "3.12"
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
       - name: Install host audio build headers for Rust source tests
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 
@@ -474,6 +478,8 @@ jobs:
           python3 tools/test_android5_gles2_game_backend_patcher.py
           python3 patches/horizon-078/renderer-gles2-game-backend.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
           python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"

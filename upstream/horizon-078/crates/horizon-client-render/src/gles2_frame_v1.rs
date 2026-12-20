@@ -1654,207 +1654,6 @@ fn preflight_colored_light_count(count: usize) -> Result<(), FrameError> {
     Ok(())
 }
 
-// Fixed-size, allocation-free first pass. It computes every top-level field's
-// exact wire length and aligned arena offset before encode_frame allocates any
-// field payload. The next migration slice will write directly into these spans.
-#[cfg(any(target_os = "android", test))]
-#[derive(Clone, Copy, Default)]
-struct FrameFieldLayout {
-    element_count: u32,
-    payload_bytes: usize,
-    offset: usize,
-}
-
-#[cfg(any(target_os = "android", test))]
-struct FrameLayout {
-    fields: [FrameFieldLayout; FIELD_COUNT],
-    storage_bytes: usize,
-    aggregate_bytes: usize,
-}
-
-#[cfg(any(target_os = "android", test))]
-fn nested_payload_end(total: usize, bytes: usize) -> Result<usize, FrameError> {
-    if bytes == 0 { return Ok(total); }
-    if bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
-    let start = total.checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
-    let end = start.checked_add(bytes).ok_or(FrameError::FieldTooLarge)?;
-    if end as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
-    Ok(end)
-}
-
-#[cfg(any(target_os = "android", test))]
-fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {
-    if !hud.inline_profiles.is_empty() { return Err(FrameError::InvalidCount); }
-    checked_wire_count(hud.vertices.len())?;
-    checked_wire_count(hud.patches.len())?;
-    checked_wire_count(hud.blends.len())?;
-    let mut total = 84usize;
-    total = nested_payload_end(total, checked_wire_bytes(hud.vertices.len(), 36)?)?;
-    for patch in &hud.patches {
-        if patch.width == 0 || patch.height == 0 { return Err(FrameError::InvalidCount); }
-        let pixels = (patch.width as usize).checked_mul(patch.height as usize)
-            .and_then(|value| value.checked_mul(4)).ok_or(FrameError::FieldTooLarge)?;
-        if pixels != patch.rgba.len() { return Err(FrameError::InvalidStride); }
-        total = nested_payload_end(total, patch.rgba.len())?;
-    }
-    total = nested_payload_end(total, checked_wire_bytes(hud.patches.len(), 24)?)?;
-    total = nested_payload_end(total, checked_wire_bytes(hud.blends.len(), 28)?)?;
-    Ok(total)
-}
-
-#[cfg(any(target_os = "android", test))]
-fn clouds_payload_layout(input: Option<&crate::clouds::Input<'_>>) -> Result<(usize, usize), FrameError> {
-    let Some(input) = input else { return Ok((0, 0)); };
-    let (width, height, bitmap) = input.texture;
-    let expected = (*width).checked_mul(*height).ok_or(FrameError::InvalidCount)?;
-    if *width == 0 || *height == 0 || expected as usize != bitmap.len() || bitmap.len() > 65_536 {
-        return Err(FrameError::InvalidCount);
-    }
-    checked_wire_count(bitmap.len())?;
-    Ok((1, nested_payload_end(88, bitmap.len())?))
-}
-
-#[cfg(any(target_os = "android", test))]
-fn lightning_payload_len(input: &crate::gfx::lightning::Input<'_>) -> Result<usize, FrameError> {
-    checked_wire_count(input.bolts.len())?;
-    nested_payload_end(16, checked_wire_bytes(input.bolts.len(), 32)?)
-}
-
-#[cfg(any(target_os = "android", test))]
-fn border_payload_layout(border: Option<&crate::gfx::BorderDraw>) -> Result<(usize, usize), FrameError> {
-    let Some(border) = border else { return Ok((0, 0)); };
-    if border.sides.len() > 4 { return Err(FrameError::InvalidCount); }
-    let mut seen = 0u32;
-    for side in &border.sides {
-        if *side >= 4 || (seen & (1u32 << *side)) != 0 { return Err(FrameError::InvalidCount); }
-        seen |= 1u32 << *side;
-    }
-    let bytes = checked_wire_bytes(border.sides.len(), 4)?;
-    Ok((1, nested_payload_end(364, bytes)?))
-}
-
-#[cfg(any(target_os = "android", test))]
-fn post_payload_len(request: &crate::post_chain::Request<'_>) -> Result<usize, FrameError> {
-    if request.effects.len() > 32 { return Err(FrameError::InvalidCount); }
-    let mut total = 52usize;
-    for effect in request.effects {
-        if effect.is_empty() || effect.len() > 128 { return Err(FrameError::InvalidCount); }
-        total = nested_payload_end(total, effect.len())?;
-    }
-    nested_payload_end(total, checked_wire_bytes(request.effects.len(), 8)?)
-}
-
-#[cfg(any(target_os = "android", test))]
-fn add_frame_layout_field(
-    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
-    field_id: u32, element_count: usize, payload_bytes: usize,
-) -> Result<(), FrameError> {
-    if field_id == 0 || field_id as usize > FIELD_COUNT { return Err(FrameError::FieldOrder); }
-    if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
-    let element_count = checked_wire_count(element_count)?;
-    let offset = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
-    let end = offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
-    fields[field_id as usize - 1] = FrameFieldLayout { element_count, payload_bytes, offset };
-    *total = end;
-    Ok(())
-}
-
-#[cfg(any(target_os = "android", test))]
-fn add_fixed_frame_layout_field(
-    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
-    field_id: u32, element_count: usize,
-) -> Result<(), FrameError> {
-    if field_id == 0 { return Err(FrameError::FieldOrder); }
-    let stride = *FIELD_STRIDES.get(field_id as usize - 1).ok_or(FrameError::FieldOrder)? as usize;
-    add_frame_layout_field(fields, total, field_id, element_count,
-        checked_wire_bytes(element_count, stride)?)
-}
-
-#[cfg(any(target_os = "android", test))]
-fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, FrameError> {
-    let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];
-    let mut total = 0usize;
-    macro_rules! fixed {
-        ($id:expr, $count:expr) => {
-            add_fixed_frame_layout_field(&mut fields, &mut total, $id, $count)?;
-        };
-    }
-    macro_rules! custom {
-        ($id:expr, $count:expr, $bytes:expr) => {
-            add_frame_layout_field(&mut fields, &mut total, $id, $count, $bytes)?;
-        };
-    }
-
-    fixed!(1, 1); fixed!(2, 1); fixed!(3, 1); fixed!(4, 1); fixed!(5, 1);
-    fixed!(6, 1); fixed!(7, 1); fixed!(8, 1); fixed!(9, 1); fixed!(10, 1);
-    fixed!(11, 1); fixed!(12, 1); fixed!(13, 1); fixed!(14, 1); fixed!(15, 1);
-    fixed!(16, 1); fixed!(17, 1);
-    fixed!(18, usize::from(frame.water_plane.is_some()));
-    fixed!(19, 1); fixed!(20, 1); fixed!(21, 1); fixed!(22, 1); fixed!(23, 1);
-    fixed!(24, usize::from(frame.end_sky_sprite.is_some()));
-    fixed!(25, usize::from(frame.environment_fog.is_some()));
-    fixed!(26, 1);
-    fixed!(27, usize::from(frame.fog.is_some()));
-    fixed!(28, 1);
-    fixed!(29, frame.outline.len()); fixed!(30, 1); fixed!(31, 1);
-    fixed!(32, frame.debug_lines.len()); fixed!(33, frame.debug_lines_on_top.len());
-    fixed!(34, frame.debug_crosshair.len());
-    custom!(35, 1, hud_payload_len(frame.hud)?);
-    fixed!(36, 1); fixed!(37, 1); fixed!(38, 1);
-    fixed!(39, frame.entities.len()); fixed!(40, frame.glowing.len());
-    fixed!(41, frame.entity_spans.len()); fixed!(42, frame.weather.len());
-    fixed!(43, 1); fixed!(44, frame.dynamic_lights.len());
-    preflight_colored_light_count(frame.colored_lights.len())?;
-    fixed!(45, frame.colored_lights.len()); fixed!(46, frame.emissive_layers.len());
-    let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
-    custom!(47, cloud_count, cloud_bytes);
-    custom!(48, 1, lightning_payload_len(&frame.lightning)?);
-    fixed!(49, frame.additive.len()); fixed!(50, frame.see_through.len());
-    fixed!(51, frame.shadow_only.len()); fixed!(52, frame.celestial.len());
-    fixed!(53, usize::from(frame.stars.is_some())); fixed!(54, frame.hand.len());
-    fixed!(55, 1);
-    if frame.screen.len() > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
-    fixed!(56, frame.screen.len()); fixed!(57, 1);
-    let (border_count, border_bytes) = border_payload_layout(frame.border.as_ref())?;
-    custom!(58, border_count, border_bytes);
-    fixed!(59, 1); fixed!(60, 1); fixed!(61, 1); fixed!(62, 1); fixed!(63, 1);
-    fixed!(64, 1); fixed!(65, 1); fixed!(66, 1); fixed!(67, 1);
-    fixed!(68, usize::from(frame.menu_blur.is_some())); fixed!(69, 1); fixed!(70, 1);
-    custom!(71, 1, post_payload_len(&frame.post_effects)?);
-
-    let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
-    let descriptor_bytes = size_of::<PavoFrameFieldV1>().checked_mul(FIELD_COUNT)
-        .ok_or(FrameError::FrameTooLarge)?
-        .checked_add(size_of::<PavoGles2FrameV1>()).ok_or(FrameError::FrameTooLarge)?;
-    let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes).ok_or(FrameError::FrameTooLarge)?;
-    if aggregate_bytes as u64 > MAX_FRAME_BYTES { return Err(FrameError::FrameTooLarge); }
-    Ok(FrameLayout { fields, storage_bytes, aggregate_bytes })
-}
-
-#[cfg(any(target_os = "android", test))]
-fn verify_frame_arena_layout(arena: &FrameArena, layout: &FrameLayout) -> Result<(), FrameError> {
-    let actual_storage_bytes = arena._storage.len().checked_mul(size_of::<AlignedBytes>())
-        .ok_or(FrameError::FrameTooLarge)?;
-    if actual_storage_bytes != layout.storage_bytes || arena.fields.len() != FIELD_COUNT ||
-        layout.aggregate_bytes as u64 > MAX_FRAME_BYTES {
-        return Err(FrameError::InvalidStride);
-    }
-    let base = arena._storage.as_ptr() as usize;
-    for (index, field) in arena.fields.iter().enumerate() {
-        let expected = layout.fields[index];
-        if field.payload.element_count != expected.element_count ||
-            field.payload.payload_bytes as usize != expected.payload_bytes {
-            return Err(FrameError::InvalidStride);
-        }
-        if expected.element_count == 0 {
-            if !field.payload.data.is_null() { return Err(FrameError::InvalidCount); }
-        } else if (field.payload.data as usize).checked_sub(base) != Some(expected.offset) {
-            return Err(FrameError::MisalignedPayload);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1864,14 +1663,6 @@ pub fn encode_frame(
     drawable_height: u32,
     post_root_token: u32,
 ) -> Result<FrameArena, FrameError> {
-    // Reject aggregate over-budget frames before creating any of the 71 field
-    // payload Vecs. This stack-only layout is also the offset map for the direct
-    // arena writer in the following migration slice.
-    if drawable_width == 0 || drawable_height == 0 ||
-        drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
-        return Err(FrameError::InvalidDimensions);
-    }
-    let layout = frame_layout_for_frame(frame)?;
     let mut fields = Vec::new();
     fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
     let mut bytes = Vec::new();
@@ -2051,9 +1842,7 @@ pub fn encode_frame(
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(70, 1, frame.chunk_fade.to_le_bytes().to_vec())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;
 
-    let arena = FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)?;
-    verify_frame_arena_layout(&arena, &layout)?;
-    Ok(arena)
+    FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)
 }
 
 #[cfg(test)]
@@ -2067,47 +1856,6 @@ mod tests {
             preflight_colored_light_count(crate::dynamic_light::MAX + 1),
             Err(FrameError::FieldTooLarge),
         );
-    }
-
-    #[test]
-    fn frame_layout_nested_size_pass_preserves_eight_byte_alignment() {
-        assert_eq!(nested_payload_end(84, 0), Ok(84));
-        assert_eq!(nested_payload_end(84, 4), Ok(92));
-        assert_eq!(nested_payload_end(92, 24), Ok(120));
-        assert_eq!(nested_payload_end(MAX_FIELD_BYTES as usize, 1), Err(FrameError::FieldTooLarge));
-    }
-
-    #[test]
-    fn composite_frame_layout_sizes_match_existing_wire_encoders() {
-        let texture = (2u32, 2u32, vec![true, false, true, false]);
-        let clouds = crate::clouds::Input {
-            texture: &texture, uv: [0.25, 0.75], camera: glam::DVec3::new(1.0, 2.0, 3.0),
-            time: 17, partial_tick: 0.5, range: 4, fast: false, color: [0.1, 0.2, 0.3, 0.4],
-        };
-        let (cloud_count, cloud_bytes) = encode_clouds(Some(&clouds)).unwrap();
-        assert_eq!(clouds_payload_layout(Some(&clouds)).unwrap(), (cloud_count as usize, cloud_bytes.len()));
-
-        let bolts = [crate::frame::LightningBolt { at: [1.0, 2.0, 3.0], seed: 7 }];
-        let lightning = crate::gfx::lightning::Input { bolts: &bolts, uv: [0.25, 0.75] };
-        assert_eq!(lightning_payload_len(&lightning).unwrap(), encode_lightning(&lightning).unwrap().len());
-
-        let border = crate::gfx::BorderDraw {
-            vertices: [[0.0; 5]; 16], rebuilt: false,
-            transforms: crate::border_render::BorderTransforms {
-                color: [0.25, 0.5, 0.75, 1.0], model_offset: [1.0, 2.0, 3.0], texture_offset: 0.125,
-            },
-            sides: vec![3, 1],
-        };
-        let (border_count, border_bytes) = encode_border(Some(&border)).unwrap();
-        assert_eq!(border_payload_layout(Some(&border)).unwrap(), (border_count as usize, border_bytes.len()));
-
-        let effects = vec![String::from("minecraft:foo"), String::from("minecraft:bar")];
-        let root = std::path::Path::new(".");
-        let post = crate::post_chain::Request {
-            effects: &effects, root, menu_blur_radius: 1.0,
-            globals: crate::post_chain::Globals::default(),
-        };
-        assert_eq!(post_payload_len(&post).unwrap(), encode_post_effects(&post, 7).unwrap().len());
     }
 
     #[test]
@@ -2288,7 +2036,6 @@ mod tests {
         batch.blends.push((18..24, Blend::Additive));
 
         let encoded = encode_hud_batch(&batch).unwrap();
-        assert_eq!(hud_payload_len(&batch).unwrap(), encoded.len());
         let decoded = decode_hud_batch_payload(&encoded).unwrap();
 
         assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));

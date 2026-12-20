@@ -48,11 +48,15 @@
 - [x] Run `python3 tools/check_android5_opensl_audio.py`; API-22 bootstrap → platform dependency split → OpenSL patcher, CPAL target gating, mixer callback and idempotence/overwrite fixtures pass.
 - [x] Identify the next CI failure in runs 1818 and 1819: `test_android5_sprite_policy_patcher.py` expected the old `audio` feature selection, but the API-22 bootstrap already supplies `audio,android5-low-memory`.
 - [x] Normalize the sprite-policy test fixture from pristine, API22-intermediate or already-final feature state to the supported API22-intermediate state, then exercise the real sprite patcher migration and second-run idempotence.
-- [x] Run the exact CI invocations locally: `python3 tools/test_android5_sprite_policy_patcher.py upstream/horizon-078` and `python3 tools/check_android5_sprite_memory.py upstream/horizon-078`; both pass.
+- [x] Run `tools/test_android5_sprite_policy_patcher.py upstream/horizon-078`, then apply `android5-sprite-policy.py` to an isolated patched source copy and run `tools/check_android5_sprite_memory.py` against that copy; both pass without modifying the pinned vendor snapshot.
 - [x] Python 3.12 syntax compilation passes for the sprite test, patcher and checker.
 - [ ] Run the Rust sprite decode/resample tests and terrain animation tracker tests in CI; the Windows host Rust attempt is blocked because the installed MSVC linker cannot find the Windows SDK `kernel32.lib`.
 - [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
 - [ ] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; report skipped steps as skipped, not passed.
+- [x] Reproduce the Game consumer compile failure on a fresh pinned Horizon checkout; fix `renderer-game-trait-object.py` to recompute trait byte offsets after shader-pack method insertion.
+- [x] Extend the trait-object patcher regression to assert intact `queue_lods`/`upload_lods` method boundaries and parse the generated Game Rust with `rustfmt` after both patcher passes.
+- [x] Parse-check the actual Game and GLES2 backend files after the patcher in the diagnostic workflow; replay the pinned-source patcher chain through native LOD cutout locally and confirm both modules parse.
+- [ ] Verify the trait-object fix in CI and confirm the Game WGPU consumer boundary tests advance past compilation.
 
 **Acceptance:** the OpenSL checker passes on the real workflow source root; the Android 5 bootstrap preserves the low-memory feature; desktop CPAL remains available off Android; OpenSL is selected only for Android; no ARMv7 build claim is made by a static-only run.
 

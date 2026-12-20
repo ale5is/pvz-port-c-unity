@@ -247,6 +247,16 @@ else:
         "has_active_shader_pack", "drop_shader_packs", "set_native_shader_pack",
     )):
         raise SystemExit("GameRendererBackend shader-pack operations are duplicated")
+
+# Adding the shader-pack operation block changes the trait's byte length. Re-find
+# its end even when `recreate` was already present; otherwise the later debug
+# capability replacement can splice the old suffix back into queue_lods.
+trait_start = source.find("trait GameRendererBackend:")
+trait_end = source.find("\n}\n", trait_start)
+if trait_start < 0 or trait_end < 0:
+    raise SystemExit("Could not re-isolate GameRendererBackend after shader-pack capability insertion")
+trait = source[trait_start:trait_end]
+
 trait_method = """    /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
     fn recreate(

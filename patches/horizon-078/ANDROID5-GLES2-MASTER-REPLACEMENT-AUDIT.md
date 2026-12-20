@@ -6865,6 +6865,32 @@ The Rust→C++ fixture now refers to the extracted CPU contract types at their
 actual paths, `crate::frame::LightningInput` and `crate::frame::PackInputs`;
 the patcher mock re-exports those same names.
 
+## GameRendererBackend trait-slice correction (2026-12-20)
+
+Runs 1820 and 1821 reached the Game backend consumer compile and failed in the
+generated `game.rs` trait block. Replaying the exact ordered patchers against a
+fresh clone of pinned Horizon commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`
+isolated the source: `renderer-game-trait-object.py` inserted shader-pack
+methods, then reused the old `trait_end` byte offset when adding debug
+capabilities. When `recreate` already existed, that stale offset duplicated a
+tail fragment from `queue_lods` after `upload_lods`, producing invalid Rust.
+
+The patcher now re-finds the trait start/end immediately after shader-pack
+method insertion, regardless of whether `recreate` needs insertion. Its
+regression fixture asserts the complete `queue_lods`/`upload_lods` boundary,
+rejects the orphaned tail, and runs `rustfmt` parsing on the generated trait
+after both the first and idempotent second patcher pass. The workflow also
+parse-checks the actual generated Game and GLES2 backend modules before Cargo.
+The full pinned-source patcher chain through native LOD cutout now parses both
+modules successfully. CI compile/test acceptance is still pending.
+
+The Frame v1 generator output is not committed into `upstream/horizon-078/`:
+that directory is the immutable vendored snapshot pinned by
+`android5-upstream-vendor.json`. The allocation-free layout regression parses
+the generated module directly from `renderer-frame-v1-abi.py` in a temporary
+file, while the workflow applies the patcher to its own clean temporary source
+checkout. This keeps vendor-tree identity intact.
+
 ## 99. Game framebuffer-size accessor migration (2026-12-17)
 
 `renderer-game-screen-size.py` now routes Game-owned viewport reads through
