@@ -91,6 +91,9 @@
 - [ ] Keep the legacy encoder as a test oracle until byte-for-byte differential tests cover all 71 fields and the five composite layouts; add exact-limit, reject-before-write, allocation-failure and peak-requested-byte tests before switching production.
 - [ ] Add one failing fixture for each uncovered field family before implementation; assert actual decoded/rendered behavior, not marker strings alone.
 - [ ] Run `tools/test_android5_frame_v1_aggregate_budget.py`, generated `cargo test -p horizon-client-render --lib gles2_frame_v1::tests`, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.
+- [x] Extend the real Rust-produced Frame fixture with a non-empty field-46 record `[3, 9, 0, 0]`; the C++ `FrameViewV1` reader now verifies field ID 46's count, 16-byte stride and exact base/overlay/reserved bytes. The patcher fixture test checks both generated Rust and C++ fixture contracts.
+- [x] Factor the fragment-highp atlas eligibility rule into a pure C++ helper and add host-contract cases for empty mappings, the exact 512 px boundary, either dimension above the boundary, invalid dimensions and highp-supported large atlases. The setter's decode → highp gate → change detection → state commit order is statically enforced.
+- [ ] Execute the Rust fixture and C++ field-46 contract tests on CI; run GLSL ES 1.00 link variants with `glslangValidator`. Local Windows checks intentionally skipped Cargo and lack a C++/GLSL compiler.
 
 **Acceptance:** every field is either consumed by its correct native pass or explicitly rejected before frame clear; no ABI pointer outlives its arena; WGPU uses the same CPU frame identity without importing GLES2 implementation details.
 

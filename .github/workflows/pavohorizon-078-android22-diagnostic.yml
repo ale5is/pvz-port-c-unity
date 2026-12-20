@@ -363,6 +363,7 @@ jobs:
           python3 patches/horizon-078/renderer-frame-family-neutral.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_unified_backend.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-unified-lod-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_unified_lod_backend_patcher.py
           python3 tools/check_android5_unified_lod_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_frame_family_neutral.py "$RUNNER_TEMP/horizon-078"
 
@@ -417,7 +418,6 @@ jobs:
           python3 tools/check_android5_game_stream_upload.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_section_lod_memory.py
           python3 tools/check_android5_section_lod_memory.py
-          python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Install and validate the vanilla GLES2 sky background pass
         run: |
@@ -486,6 +486,7 @@ jobs:
           python3 tools/test_android5_game_trait_object_patcher.py
           python3 tools/test_android5_renderer_game_trait_object_patcher.py
           python3 tools/test_android5_game_backend_neutral_calls.py
+          python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
 
       - name: Migrate native GLES2 LOD cutout and section retirement
         run: |

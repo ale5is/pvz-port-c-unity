@@ -19,6 +19,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     backend_path = horizon / "crates/horizon-client/src/android/gles2_game_backend.rs"
     shader_packs_path = horizon / "crates/horizon-client/src/game/shader_packs.rs"
     native_shaders_path = horizon / "crates/horizon-client/src/game/native_shaders.rs"
+    debug_lines_path = horizon / "crates/horizon-client/src/game/debug_lines.rs"
+    saving_path = horizon / "crates/horizon-client/src/game/saving.rs"
     game_path.parent.mkdir(parents=True)
     control_path.parent.mkdir(parents=True)
     backend_path.parent.mkdir(parents=True)
@@ -29,6 +31,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_game_backend.rs", backend_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/shader_packs.rs", shader_packs_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/native_shaders.rs", native_shaders_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/debug_lines.rs", debug_lines_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/game/saving.rs", saving_path)
     for relative in (
         "loading_finish_backend.rs",
         "renderer_for_backend.rs",
@@ -137,6 +141,8 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
         backend_path: migrated_backend,
         shader_packs_path: migrated_shader_packs,
         native_shaders_path: migrated_native_shaders,
+        debug_lines_path: debug_lines_path.read_text(encoding="utf-8"),
+        saving_path: saving_path.read_text(encoding="utf-8"),
         patch_dir / "game/gles2_game_backend.rs": (patch_dir / "game/gles2_game_backend.rs").read_text(encoding="utf-8"),
     }
     subprocess.run([sys.executable, str(patch_dir / patcher.name), str(horizon)], check=True)

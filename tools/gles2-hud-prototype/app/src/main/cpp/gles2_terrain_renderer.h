@@ -62,6 +62,13 @@ inline bool gles2_emissive_layers_changed(
     return current_count != next_count || current != next;
 }
 
+inline bool gles2_emissive_layers_highp_supported(
+    std::size_t count, int atlas_width, int atlas_height,
+    bool fragment_highp_available) noexcept {
+    return count == 0 || fragment_highp_available ||
+        (atlas_width > 0 && atlas_height > 0 && atlas_width <= 512 && atlas_height <= 512);
+}
+
 // Pure fixed-capacity validator shared by the GL setter and host tests. Output
 // is committed only after every record passes, so invalid input cannot partially
 // replace the previous frame's light set.

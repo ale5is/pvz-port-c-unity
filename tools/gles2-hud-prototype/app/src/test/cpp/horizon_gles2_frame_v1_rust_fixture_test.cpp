@@ -171,6 +171,16 @@ int main(int argc, char** argv) {
                  "Frame v1 field 45 encoder bytes differ from the expected position/radius and RGB/intensity"))
         return 1;
 
+    const auto& emissive_layers = records[45];
+    if (!require(emissive_layers.count == 1u && emissive_layers.stride == 16u &&
+                 emissive_layers.payload_bytes == 16u,
+                 "Frame v1 field 46 did not preserve one 16-byte emissive-layer record")) return 1;
+    const std::array<std::uint32_t, 4> expected_emissive_layer{{3u, 9u, 0u, 0u}};
+    if (!require(std::memcmp(storage + emissive_layers.offset, expected_emissive_layer.data(),
+                             sizeof(expected_emissive_layer)) == 0,
+                 "Frame v1 field 46 encoder bytes differ from base/overlay/reserved words"))
+        return 1;
+
     // Descriptor truncation and byte-count overflow must fail closed.
     auto malformed_fields = fields;
     auto malformed_descriptor = descriptor;
@@ -195,6 +205,6 @@ int main(int argc, char** argv) {
     if (!require(!overflow && overflow.error == FrameError::FieldTooLarge && overflow.field_id == 1u,
                  "overflowing camera payload length was accepted or misclassified")) return 1;
 
-    std::cout << "PASS: Rust Frame::encode_frame fields 1-10 survived FrameViewV1 typed reads bit-exactly.\n";
+    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 45 and 46 survived FrameViewV1 validation bit-exactly.\n";
     return 0;
 }

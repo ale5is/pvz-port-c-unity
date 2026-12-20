@@ -79,6 +79,7 @@ native_bridge_cpp = read(upstream, "crates/horizon-android/gles2-native/horizon_
 bridge_h = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 bridge_cpp = read(ROOT, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 cpp_test = read(ROOT, "tools/gles2-hud-prototype/app/src/test/cpp/gles2_emissive_layer_contract_test.cpp")
+rust_cpp_fixture_test = read(ROOT, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp")
 native_cpp_root = upstream / "crates/horizon-android/gles2-native"
 for relative in (
     "horizon_gles2_frame_v1.h",
@@ -95,7 +96,15 @@ require(abi_generator, (
     "preflight_emissive_layer_count(frame.emissive_layers.len())?;",
     "emissive_layer_encoder_accepts_thirty_two_and_rejects_thirty_three",
     "if field_id == 46 && element_count as usize > MAX_EMISSIVE_LAYERS",
+    "let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];",
+    "emissive_layers: &emissive_layers",
 ), "Frame v1 ABI generator")
+require(rust_cpp_fixture_test, (
+    "const auto& emissive_layers = records[45];",
+    "emissive_layers.count == 1u && emissive_layers.stride == 16u",
+    "expected_emissive_layer{{3u, 9u, 0u, 0u}}",
+    "Frame v1 field 46 encoder bytes differ from base/overlay/reserved words",
+), "Rust-to-C++ Frame v1 field-46 fixture")
 require(abi, (
     "pub const MAX_EMISSIVE_LAYERS: usize = 32;",
     "fn preflight_emissive_layer_count(count: usize)",
@@ -168,6 +177,7 @@ require(terrain_h, (
     "kMaxEmissiveLayers = 32",
     "decode_gles2_emissive_layer_records(",
     "gles2_emissive_layers_changed(",
+    "gles2_emissive_layers_highp_supported(",
     "set_emissive_layers(const std::uint32_t* records, std::size_t count,",
     "Gles2EmissiveLayerArray emissive_layers_",
     "emissive_layers_revision_",
@@ -187,6 +197,9 @@ require(terrain_cpp, (
     "if (!gles2_emissive_layers_changed(emissive_layer_count_, emissive_layers_, count, next))",
     "mix(color.rgb, emissive_mask.rgb, emissive_mask.a)",
     "v_emissive_origin + vec2(u_sprite_size) / u_atlas_size - half_texel",
+    "vec2 emissive_uv = clamp(v_emissive_origin + tile_uv,",
+    "texture2D(u_terrain_atlas, emissive_uv)",
+    "gles2_emissive_layers_highp_supported(\n            count, atlas_width_, atlas_height_, fragment_highp_available_)",
     "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_emissive_origin;\n#else\nvarying mediump vec2 v_emissive_origin;\n#endif",
     "at most 74 vertex-uniform vectors",
     "glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT",
@@ -220,6 +233,14 @@ setter_end = terrain_cpp.find("\n}\n", setter_start)
 setter = terrain_cpp[setter_start:setter_end] if setter_start >= 0 and setter_end > setter_start else ""
 if any(marker in setter for marker in ("std::vector", "new ", "malloc(", "realloc(")):
     raise SystemExit("BLOCKED: field-46 mapping update must stay fixed-storage/allocation-free")
+setter_order = [
+    setter.find("decode_gles2_emissive_layer_records("),
+    setter.find("gles2_emissive_layers_highp_supported("),
+    setter.find("gles2_emissive_layers_changed("),
+    setter.find("emissive_layers_ = next;"),
+]
+if any(index < 0 for index in setter_order) or setter_order != sorted(setter_order):
+    raise SystemExit("BLOCKED: field-46 decode/highp validation/change detection must precede the atomic renderer-state commit")
 visibility_mix = terrain_cpp.find("color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));")
 overlay_mix = terrain_cpp.find("mix(color.rgb, emissive_mask.rgb, emissive_mask.a)")
 distance_fog_mix = terrain_cpp.find("color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);")
@@ -234,6 +255,12 @@ require(cpp_test, (
     "Gles2EmissiveLayerDecodeError::Unsorted",
     "!gles2_emissive_layers_changed(1, output, 1, output)",
     "gles2_emissive_layers_changed(1, output, 1, changed_mapping)",
+    "gles2_emissive_layers_highp_supported(0, 0, 0, false)",
+    "gles2_emissive_layers_highp_supported(1, 512, 512, false)",
+    "!gles2_emissive_layers_highp_supported(1, 513, 512, false)",
+    "!gles2_emissive_layers_highp_supported(1, 512, 513, false)",
+    "!gles2_emissive_layers_highp_supported(1, 0, 512, false)",
+    "gles2_emissive_layers_highp_supported(1, 2048, 2048, true)",
     "output == preserved",
     "kMaxEmissiveLayers",
 ), "native field-46 setter test")

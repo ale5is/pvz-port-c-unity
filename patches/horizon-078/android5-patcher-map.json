@@ -762,6 +762,16 @@
       "purpose": "Exercises the staged Game backend capability contract, verifies Game retains its concrete WGPU Renderer until legacy consumers are migrated, checks the fail-closed GLES2 Loading-to-Game guard and preserved Loading::draw, and requires byte-for-byte idempotence on the second run."
     },
     {
+      "file": "test_android5_unified_lod_backend_patcher.py",
+      "runs_after": "renderer-unified-lod-backend.py",
+      "purpose": "Normalizes duplicate LOD trait bounds and compile-time dispatch probes and proves the unified backend patcher is byte-idempotent."
+    },
+    {
+      "file": "check_android5_terrain_backend.py",
+      "runs_after": "renderer-game-trait-object.py",
+      "purpose": "Checks the final UFCS GameRendererBackend terrain upload, eviction, LOD revision and occlusion dispatch after the trait-object patcher converts the intermediate method-syntax calls."
+    },
+    {
       "file": "test_android5_renderer_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
       "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 refuses shader packs, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path and verifies byte-for-byte patcher idempotence."
@@ -780,6 +790,11 @@
       "file": "check_android5_colored_light_pass.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Checks Frame v1 field-45 bounds and pre-clear Runtime/bridge flow, pinned WGPU terrain/entity/shadow lighting semantics, prototype/vendored GLES2 shader parity, and GLSL ES 1.00 links for solid, translucent and entity-shadow programs."
+    },
+    {
+      "file": "check_android5_emissive_pass.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks Frame v1 field-46 schema/decoder bounds, the real Rust-to-C++ fixture bytes, atomic atlas/highp validation, fixed-storage state commit, shader texel clamping/pass order/translucent exclusion, and GLSL ES 1.00 highp/mediump links."
     },
     {
       "file": "test_android5_colored_light_shader_contract.py",

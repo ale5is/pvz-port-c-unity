@@ -6,6 +6,13 @@
 
 int main() {
     using namespace pavo;
+    assert(gles2_emissive_layers_highp_supported(0, 0, 0, false));
+    assert(gles2_emissive_layers_highp_supported(1, 512, 512, false));
+    assert(!gles2_emissive_layers_highp_supported(1, 513, 512, false));
+    assert(!gles2_emissive_layers_highp_supported(1, 512, 513, false));
+    assert(!gles2_emissive_layers_highp_supported(1, 0, 512, false));
+    assert(gles2_emissive_layers_highp_supported(1, 2048, 2048, true));
+
     Gles2EmissiveLayerArray output{};
     const std::array<std::uint32_t, 4> one{{3u, 9u, 0u, 0u}};
     assert(decode_gles2_emissive_layer_records(one.data(), 1, 16, output) ==

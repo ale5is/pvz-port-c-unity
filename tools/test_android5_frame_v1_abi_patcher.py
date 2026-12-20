@@ -22,6 +22,7 @@ def run(script: Path, root: Path, expected: int = 0) -> subprocess.CompletedProc
 
 
 def main() -> None:
+    skip_cargo = "--skip-cargo" in sys.argv[1:]
     with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-") as temporary:
         root = Path(temporary)
         source = root / "crates/horizon-client-render/src"
@@ -207,26 +208,42 @@ pub mod gfx {
         run(CHECKER, root)
         lib_before = (source / "lib.rs").read_bytes()
         module = source / "gles2_frame_v1.rs"
-        fixture_env = os.environ.copy()
-        fixture_env.pop("PAVO_FRAME_V1_FIXTURE", None)
-        compiled = subprocess.run(
-            ["cargo", "test", "--manifest-path", str(root / "Cargo.toml"), "--no-run"],
-            cwd=root, text=True, capture_output=True, env=fixture_env,
-        )
-        if compiled.returncode != 0:
-            raise AssertionError(
-                "generated Rust Frame v1 module did not compile\\n"
-                f"stdout: {compiled.stdout}\\nstderr: {compiled.stderr}"
+        generated = module.read_text(encoding="utf-8")
+        for marker in (
+            "let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];",
+            "emissive_layers: &emissive_layers",
+        ):
+            if marker not in generated:
+                raise AssertionError("generated Rust/C++ Frame v1 fixture is missing field 46: " + marker)
+        cpp_fixture = (ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp").read_text(encoding="utf-8")
+        for marker in (
+            "const auto& emissive_layers = records[45];",
+            "expected_emissive_layer{{3u, 9u, 0u, 0u}}",
+            "Frame v1 field 46 encoder bytes differ from base/overlay/reserved words",
+        ):
+            if marker not in cpp_fixture:
+                raise AssertionError("C++ Rust-fixture reader is missing field 46: " + marker)
+        if not skip_cargo:
+            fixture_env = os.environ.copy()
+            fixture_env.pop("PAVO_FRAME_V1_FIXTURE", None)
+            compiled = subprocess.run(
+                ["cargo", "test", "--manifest-path", str(root / "Cargo.toml"), "--no-run"],
+                cwd=root, text=True, capture_output=True, env=fixture_env,
             )
-        executed = subprocess.run(
-            ["cargo", "test", "--manifest-path", str(root / "Cargo.toml")],
-            cwd=root, text=True, capture_output=True, env=fixture_env,
-        )
-        if executed.returncode != 0:
-            raise AssertionError(
-                "generated Rust Frame v1 unit tests failed\\n"
-                f"stdout: {executed.stdout}\\nstderr: {executed.stderr}"
+            if compiled.returncode != 0:
+                raise AssertionError(
+                    "generated Rust Frame v1 module did not compile\\n"
+                    f"stdout: {compiled.stdout}\\nstderr: {compiled.stderr}"
+                )
+            executed = subprocess.run(
+                ["cargo", "test", "--manifest-path", str(root / "Cargo.toml")],
+                cwd=root, text=True, capture_output=True, env=fixture_env,
             )
+            if executed.returncode != 0:
+                raise AssertionError(
+                    "generated Rust Frame v1 unit tests failed\\n"
+                    f"stdout: {executed.stdout}\\nstderr: {executed.stderr}"
+                )
         module_before = module.read_bytes()
 
         # A second clean application must not duplicate declarations or rewrite output.
@@ -240,7 +257,10 @@ pub mod gfx {
         # Refuse to overwrite an unrelated source file at the destination.
         module.write_text("// user-owned conflicting file\n", encoding="utf-8")
         run(PATCHER, root, expected=1)
-    print("PASS: generated Rust Frame v1 module compiles and its arena/layout tests pass.")
+    if skip_cargo:
+        print("SKIP: Cargo compile and Rust unit execution were explicitly disabled.")
+    else:
+        print("PASS: generated Rust Frame v1 module compiles and its arena/layout tests pass.")
     print("PASS: Rust Frame v1 patcher installs atomically, is idempotent and refuses ambiguous ownership.")
 
 

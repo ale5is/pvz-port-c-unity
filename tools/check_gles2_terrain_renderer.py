@@ -363,11 +363,11 @@ required_source = [
     "glPolygonOffset(1.0f, 10.0f);",
     "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
     "const char* kEntityShadowFragmentShader = R\"GLSL(#version 100",
-    "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));",
+    "entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));",
     "if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);",
     "entity_shadow_program_ = 0;",
     "gl_FragColor = vec4(0.0);",
-    "water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));",
+    "water_mask_program_ = link_program(water_mask_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));",
     "if (water_mask_program_) glDeleteProgram(water_mask_program_);",
     "water_mask_program_ = 0;",
     "glCullFace(GL_BACK);",
@@ -513,18 +513,47 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 25:
-    raise SystemExit("FAIL: renderer: expected one cached lookup for each of the 25 solid/translucent shader uniforms, including section visibility, celestial, crumbling and colored-light selectors")
+if source.count("glGetUniformLocation(") != 27:
+    raise SystemExit("FAIL: renderer: expected 27 cached uniform lookup call sites shared by the five GLES2 program variants")
 for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lod_level"),
                        ("u_section_visibility", "section_visibility"), ("u_celestial", "celestial"),
                        ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite"),
                        ("u_colored_light_count", "colored_light_count"),
                        ("u_colored_light_position_radius[0]", "colored_light_position_radius"),
-                       ("u_colored_light_color_intensity[0]", "colored_light_color_intensity")):
+                       ("u_colored_light_color_intensity[0]", "colored_light_color_intensity"),
+                       ("u_emissive_layer_count", "emissive_layer_count"),
+                       ("u_emissive_layers[0]", "emissive_layers")):
     if f'uniforms->{field} = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached shader uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:
     raise SystemExit("FAIL: renderer: cached uniform locations must reset on release")
+if source.count("if (!cache_uniforms(") != 5:
+    raise SystemExit("FAIL: renderer: all five linked GLES2 program variants must cache their own uniform locations")
+cache_start = source.index("bool Gles2TerrainRenderer::cache_uniforms(")
+cache_end = source.index("bool Gles2TerrainRenderer::upload_texture(", cache_start)
+cache_body = source[cache_start:cache_end]
+for marker in (
+    "const bool emissive_count_active = uniforms->emissive_layer_count >= 0;",
+    "const bool emissive_array_active = uniforms->emissive_layers >= 0;",
+    "if (emissive_count_active != emissive_array_active)",
+    "GLES2 emissive-layer uniform contract is only partially linked",
+):
+    if marker not in cache_body:
+        raise SystemExit("FAIL: renderer: field46 uniform pair must link atomically: " + marker)
+emissive_upload_start = source.index(
+    "if (uniforms.emissive_layer_count >= 0 &&", draw_start, draw_end
+)
+emissive_upload_end = source.index("if (uniforms.mvp >= 0)", emissive_upload_start, draw_end)
+emissive_upload = source[emissive_upload_start:emissive_upload_end]
+for marker in (
+    "uniforms.emissive_layers_revision != emissive_layers_revision_",
+    "glUniform1i(uniforms.emissive_layer_count, static_cast<GLint>(emissive_layer_count_));",
+    "if (emissive_layer_count_ != 0)",
+    "glUniform2fv(uniforms.emissive_layers, static_cast<GLsizei>(emissive_layer_count_),",
+    "uniforms.emissive_layers_revision = emissive_layers_revision_;",
+):
+    if marker not in emissive_upload:
+        raise SystemExit("FAIL: renderer: field46 mapping upload/revision contract is incomplete: " + marker)
 release_start = source.index("void Gles2TerrainRenderer::release()")
 release_body = source[release_start:]
 if release_body.find("glActiveTexture(GL_TEXTURE1)") > release_body.rfind("glActiveTexture(GL_TEXTURE0)"):

@@ -2393,6 +2393,7 @@ mod tests {{
             [1.25f32, -2.5, 3.75, 4.0],
             [0.25, 0.5, 0.75, 1.0],
         ]];
+        let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
         let frame = Frame {{
             camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
             yaw: 123.25, pitch: -47.5, fov_degrees: 73.125,
@@ -2409,7 +2410,7 @@ mod tests {{
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
             entities: &[], glowing: &[], entity_spans: &[], weather: &[],
             weather_time: crate::weather::Time {{ values: [0.0; 4] }},
-            dynamic_lights: &[], colored_lights: &colored_lights, emissive_layers: &[], clouds: None,
+            dynamic_lights: &[], colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
             lightning: crate::gfx::lightning::Input::default(), additive: &[], see_through: &[],
             shadow_only: &[], celestial: &[], stars: None, hand: &[], hand_fov_degrees: 0.0,
             screen: &[], pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,

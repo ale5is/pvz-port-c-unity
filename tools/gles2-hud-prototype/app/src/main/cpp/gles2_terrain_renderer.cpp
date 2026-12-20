@@ -1936,7 +1936,8 @@ bool Gles2TerrainRenderer::set_emissive_layers(
         std::snprintf(error_, sizeof(error_), "Frame v1 emissive layers %s", reason);
         return false;
     }
-    if (count != 0 && !fragment_highp_available_ && (atlas_width_ > 512 || atlas_height_ > 512)) {
+    if (!gles2_emissive_layers_highp_supported(
+            count, atlas_width_, atlas_height_, fragment_highp_available_)) {
         std::snprintf(error_, sizeof(error_),
                       "Frame v1 emissive layers require fragment highp for atlases larger than 512 px");
         return false;
