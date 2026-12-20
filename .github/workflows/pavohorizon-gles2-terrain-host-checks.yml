@@ -10,6 +10,7 @@ on:
       - "patches/horizon-078/gles2-native-build.py"
       - "patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
       - "tools/check_gles2_terrain_renderer.py"
+      - "tools/check_gles2_embedded_shaders.py"
       - "tools/test_gles2_terrain_adapter_patcher.py"
       - "tools/check_android5_vendor_source_integrity.py"
       - "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
@@ -17,6 +18,10 @@ on:
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_partition.h"
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp"
       - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/gles2_end_portal_contract.h"
+      - "tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp"
       - "tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp"
       - "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp"
   workflow_dispatch:
@@ -37,19 +42,30 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Install host graphics and GLSL validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools libegl1-mesa-dev libgles2-mesa-dev libasound2-dev libudev-dev pkg-config
+
       - name: Check native terrain renderer and shader contracts
         run: |
           python3 tools/check_android5_vendor_source_integrity.py
           python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
+          python3 tools/check_gles2_embedded_shaders.py \
+            tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
+            "$(command -v glslangValidator)"
           python3 tools/check_gles2_terrain_shaders.py
           python3 tools/test_gles2_terrain_adapter_patcher.py
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp \
+            -o "$RUNNER_TEMP/gles2_end_portal_contract_test"
+          "$RUNNER_TEMP/gles2_end_portal_contract_test"
           python3 -m py_compile patches/horizon-078/gles2-terrain-adapter.py patches/horizon-078/gles2-native-build.py tools/check_android5_vendor_source_integrity.py tools/check_gles2_terrain_renderer.py tools/test_gles2_terrain_adapter_patcher.py
 
       - name: Compile the native GLES2 terrain sources for the host
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libegl1-mesa-dev libgles2-mesa-dev libasound2-dev libudev-dev pkg-config
           g++ -std=c++17 -Wall -Wextra -Werror \
             -I tools/gles2-hud-prototype/app/src/main/cpp \
             -c tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \

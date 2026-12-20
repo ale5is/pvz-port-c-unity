@@ -121,7 +121,8 @@ int pavo_gles2_draw_entity_batch(
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
-    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);
+    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,
+    const float end_portal_sprites[8], float shader_game_time);
 // Prepare the field-40 outline batch and its bounded targets before the back-buffer clear.
 int pavo_gles2_prepare_entity_outline(PavoGles2Handle* handle,
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,

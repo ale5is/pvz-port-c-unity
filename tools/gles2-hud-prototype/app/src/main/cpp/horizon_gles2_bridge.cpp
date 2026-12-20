@@ -431,7 +431,8 @@ extern "C" int pavo_gles2_draw_entity_batch(
     const PavoGles2EntityVertex* vertices, std::size_t vertex_count,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4], float glint_alpha, float glint_ticks, int additive,
-    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting) {
+    int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,
+    const float end_portal_sprites[8], float shader_game_time) {
     if (!handle || !handle->initialized || (vertex_count && !vertices) ||
         !mvp || !camera_position || !fog_color || !fog_range ||
         (vertex_count && (!handle->hud_renderer.shared_entity_atlas_texture() ||
@@ -447,7 +448,8 @@ extern "C" int pavo_gles2_draw_entity_batch(
             handle->hud_renderer.glint_texture(), handle->hud_renderer.glint_armor_texture(),
             glint_alpha, glint_ticks,
             additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0,
-            entity_shadow != 0, translucent_item != 0, nether_lighting != 0)) {
+            entity_shadow != 0, translucent_item != 0, nether_lighting != 0,
+            false, false, nullptr, end_portal_sprites, shader_game_time)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }

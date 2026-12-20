@@ -26,11 +26,24 @@ frame_abi_patch = (repo_root / "patches/horizon-078/renderer-frame-v1-abi.py").r
 game_backend_patch = (repo_root / "patches/horizon-078/renderer-gles2-game-backend.py").read_text(encoding="utf-8")
 glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
 glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
+portal_contract_header = (root / "gles2_end_portal_contract.h").read_text(encoding="utf-8")
+portal_contract_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp").read_text(encoding="utf-8")
 terrain_partition = (root / "gles2_terrain_partition.h").read_text(encoding="utf-8")
 terrain_partition_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp").read_text(encoding="utf-8")
 pinned_sides = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/mesher/sides.rs").read_text(encoding="utf-8")
 pinned_gfx = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+pinned_entity_shader = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
 native_weather = (repo_root / "upstream/horizon-078/crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
+
+portal_shader_block = source.split("vec3 portal_color(int index)", 1)[1].split("\n}", 1)[0]
+portal_reference_block = pinned_entity_shader.split("const PORTAL_COLORS", 1)[1].split(");", 1)[0]
+native_portal_colors = [tuple(float(value.strip()) for value in item.split(","))
+                        for item in re.findall(r"if \(index == \d+\) return vec3\(([^)]+)\)", portal_shader_block)]
+pinned_portal_colors = [tuple(float(value.strip()) for value in item.split(","))
+                        for item in re.findall(r"vec3\(([^)]+)\)", portal_reference_block)]
+if len(pinned_portal_colors) != 16 or native_portal_colors != pinned_portal_colors:
+    raise SystemExit("FAIL: GLES2 End portal layer colours must match all 16 pinned upstream WGSL values in order")
+print("PASS: GLES2 End portal colours match all 16 pinned upstream WGSL layers")
 
 for label, candidate, markers in [
     ("renderer context-loss abandonment", header, ("void abandon_context() noexcept;",)),
@@ -89,6 +102,26 @@ for label, candidate, markers in [
         "normalized_glint_phase(-7500.0f, 30000.0f)",
         "normalized_glint_phase(ticks + 330000.0f, 110000.0f)",
     )),
+    ("CPU End portal projection/time/atlas contract and tests", portal_contract_header + portal_contract_test, (
+        "inline bool valid_time(float shader_game_time)",
+        "inline bool valid_sprites(const float* rects)",
+        "inline int layer_count(float overlay)",
+        "inline Vec2 sample_uv(const float rect[4], const Vec4& projected)",
+        "inline Vec4 portal_layer(const Vec4& p, float layer, float shader_game_time)",
+        "std::fmod(layer * layer * 2.0f + layer * 18.0f, 360.0f)",
+        "const float k = (4.5f - layer / 4.0f) * 2.0f;",
+        "x += 17.0f / layer * p.w;",
+        "y += (2.0f + layer / 1.5f) * (shader_game_time * 1.5f) * p.w;",
+        "return {0.5f * x + 0.25f * p.w, 0.5f * y + 0.25f * p.w, p.z, p.w};",
+        "assert(layer_count(9.0f) == 15)",
+        "assert(layer_count(10.0f) == 16)",
+        "assert(!valid_sprites(invalid.data()))",
+        "assert(std::fabs(layer16.x - 1.3017873f) < 0.0001f)",
+    )),
+    ("End portal Rust/C++ bridge ABI", bridge_header + bridge_source, (
+        "const float end_portal_sprites[8], float shader_game_time",
+        "false, false, nullptr, end_portal_sprites, shader_game_time",
+    )),
     ("HUD adapter armor-glint image", hud_adapter, (
         "pub glint_armor_rgba: &'a [u8],",
         "glint_armor_rgba: &atlas.glint_armor.0,",
@@ -144,9 +177,32 @@ for label, candidate, markers in [
     )),
     ("Rust entity armor-glint routing", android_build_patch, (
         "overlay != 35 && overlay != 36",
-        "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36])",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36]",
+        "entity_converter_filters_supported_material_runs_without_reordering_quads",
+        "[0u32, 35, 14, 13, 15, 7, 8, 9, 10, 32, 33, 36, 0]",
+        "assert_eq!(output[18].opaque_layer, 9.0);",
+        "assert_eq!(output[24].opaque_layer, 10.0);",
+        "assert_eq!(output[30].opaque_layer, 36.0);",
+        "entity_converter_rejects_non_finite_dynamic_light_sources",
+        "assert!(!dynamic_lights_are_finite(&invalid));",
         "frame_glint_alpha, frame_glint_ticks",
+    )),
+    ("Frame v1 entity payload finite preflight", android_build_patch, (
+        "pub(crate) fn entity_vertices_are_finite(",
+        "vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter())",
+        "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
+        "pub(crate) fn dynamic_lights_are_finite(source: &[[f32; 4]]) -> bool",
+        "Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear",
+        "vertex.pos.iter().all(|value| value.is_finite())",
+        '("entities", frame_entities.as_slice()),',
+        '("additive entities", frame_additive.as_slice()),',
+        '("see-through entities", frame_see_through.as_slice()),',
+        '("celestial entities", frame_celestial.as_slice()),',
+        '("first-person hand", frame_hand.as_slice()),',
+        "end_portal_contract_requires_two_valid_atlas_sprites_and_position_only_quads",
+        "non_finite_position[2].pos[1] = f32::NAN;",
+        "assert!(!end_portal_layers_supported(&non_finite_position));",
     )),
     ("renderer context-loss abandonment implementation", source, (
         "void Gles2TerrainRenderer::abandon_context() noexcept",
@@ -160,10 +216,10 @@ for label, candidate, markers in [
         "handle->hud_renderer.abandon_context();",
         "handle->initialized = false;",
     )),
-    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);", "float glint_alpha, float glint_ticks, int additive,")),
+    ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,\n    const float end_portal_sprites[8], float shader_game_time);", "float glint_alpha, float glint_ticks, int additive,")),
     ("native bridge entity-pass ABI implementation", bridge_source, (
-        "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting)",
-        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0",
+        "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,\n    const float end_portal_sprites[8], float shader_game_time)",
+        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0,\n            false, false, nullptr, end_portal_sprites, shader_game_time",
         "handle->hud_renderer.glint_texture()",
         "handle->hud_renderer.glint_armor_texture()",
         "float glint_alpha",
@@ -198,7 +254,11 @@ for label, candidate, markers in [
         "fn entity_converter_preserves_armor_glint_uv_when_filtered()",
         "overlay_filter: &[u16]",
         "!overlay_filter.is_empty() && !overlay_filter.contains(&((quad[0].layer & 0xffff) as u16))",
-        "&[0, 7, 8, 36]",
+        "&[0, 7, 8, 9, 10, 36]",
+        "end_portal_layers_supported(&frame_entities)",
+        "end_portal_sprites_supported(",
+        "shader_game_time_supported(frame_shader_game_time)",
+        "frame_end_portal_sprites, frame_shader_game_time",
         "&[35]",
         "&[13]",
         "&[14]",
@@ -219,6 +279,24 @@ for label, candidate, markers in [
     missing_markers = [item for item in markers if item not in candidate]
     if missing_markers:
         raise SystemExit(f"FAIL: {label}: missing {missing_markers}")
+frame_start = android_build_patch.find("pub(crate) fn render_terrain_and_hud(")
+frame_end = android_build_patch.find("pub(crate) fn update_lightmap(", frame_start)
+if frame_start < 0 or frame_end < 0:
+    raise SystemExit("FAIL: cannot isolate generated GLES2 Frame v1 transaction for pre-clear validation")
+frame_source = android_build_patch[frame_start:frame_end]
+preclear_contract = (
+    "let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;",
+    "end_portal_layers_supported(&frame_entities)",
+    "let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;",
+    "if !super::gles2_native::entity_vertices_are_finite(vertices)",
+    "let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;",
+    "if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights)",
+    "self.begin_frame(generation, frame_clear)?",
+)
+preclear_offsets = [frame_source.find(marker) for marker in preclear_contract]
+if any(offset < 0 for offset in preclear_offsets) or preclear_offsets != sorted(preclear_offsets):
+    raise SystemExit("FAIL: portal, entity payload and dynamic-light finite checks must all run before GLES2 begin_frame clears the back buffer")
+print("PASS: portal/entity/dynamic-light validation is ordered before GLES2 frame clear")
 print("PASS: EGL context loss abandons stale GL names before creating the replacement backend")
 
 error_clears = re.findall(r"error_\[0\]\s*=\s*'([^']*)';", source)
@@ -380,6 +458,24 @@ required_source = [
     "draw_buffer_range(solid_program_, solid_uniforms_",
     "draw_buffer_range(translucent_program_, translucent_uniforms_",
     "bool Gles2TerrainRenderer::draw_entity_batch(",
+    "const float end_portal_sprites[8], float shader_game_time)",
+    "uniform vec4 u_end_portal_sprites[2];",
+    "uniform float u_shader_game_time;",
+    "vec3 portal_color(int index)",
+    "vec3 portal_sample(vec4 rect, vec4 projected)",
+    "vec4 portal_layer(vec4 p, float layer)",
+    "radians(mod(layer * layer * 2.0 + layer * 18.0, 360.0))",
+    "float layers = overlay == 9.0 ? 15.0 : 16.0;",
+    "if (u_direct_uv > 0.5 && (overlay == 9.0 || overlay == 10.0))",
+    "v_local = u_direct_uv > 0.5",
+    "!gles2_end_portal::valid_sprites(end_portal_sprites)",
+    "!gles2_end_portal::valid_time(shader_game_time)",
+    "vertex.opaque_layer - expected_overlay",
+    "vertex.color[0] != 0",
+    "glUniform4fv(uniforms.end_portal_sprites, 2, end_portal_sprites)",
+    "glUniform1f(uniforms.shader_game_time, shader_game_time)",
+    "portal_sprites_active != portal_time_active",
+    "translucent_uniforms_.end_portal_sprites < 0 || translucent_uniforms_.shader_game_time < 0",
     "glBufferSubData(GL_ARRAY_BUFFER, 0, required_bytes, upload_vertices)",
     "entity_vbo_capacity_bytes_",
     "glBufferData(GL_ARRAY_BUFFER,",
@@ -513,8 +609,8 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 27:
-    raise SystemExit("FAIL: renderer: expected 27 cached uniform lookup call sites shared by the five GLES2 program variants")
+if source.count("glGetUniformLocation(") != 29:
+    raise SystemExit("FAIL: renderer: expected 29 cached uniform lookup call sites shared by the five GLES2 program variants")
 for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lod_level"),
                        ("u_section_visibility", "section_visibility"), ("u_celestial", "celestial"),
                        ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite"),
@@ -522,7 +618,9 @@ for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lo
                        ("u_colored_light_position_radius[0]", "colored_light_position_radius"),
                        ("u_colored_light_color_intensity[0]", "colored_light_color_intensity"),
                        ("u_emissive_layer_count", "emissive_layer_count"),
-                       ("u_emissive_layers[0]", "emissive_layers")):
+                       ("u_emissive_layers[0]", "emissive_layers"),
+                       ("u_end_portal_sprites[0]", "end_portal_sprites"),
+                       ("u_shader_game_time", "shader_game_time")):
     if f'uniforms->{field} = glGetUniformLocation(program, "{uniform}")' not in source:
         raise SystemExit(f"FAIL: renderer: missing cached shader uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:

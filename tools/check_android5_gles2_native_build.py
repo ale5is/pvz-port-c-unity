@@ -25,6 +25,7 @@ def main() -> None:
 
     required_headers = (
         "gles2_lightning_batch_contract.h",
+        "gles2_end_portal_contract.h",
         "gles2_terrain_partition.h",
     )
     for header in required_headers:
@@ -38,7 +39,7 @@ def main() -> None:
         require("native.join(file).display()" in build, "build.rs must track every copied native header with rerun-if-changed")
 
     require('.include(&native)' in build, "cc-rs must search the vendored native directory for included headers")
-    print("PASS: lightning-batch and terrain-partition headers are copied byte-identically and tracked by build.rs")
+    print("PASS: lightning-batch, End portal and terrain-partition headers are copied byte-identically and tracked by build.rs")
 
 
 if __name__ == "__main__":

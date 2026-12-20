@@ -543,6 +543,12 @@ else:
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
+        "let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;",
+        "if !super::gles2_native::entity_vertices_are_finite(vertices)",
+        "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
+        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
+        "if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights)",
+        "Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear",
         "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
         "decode_frame_v1_weather_vertices_into(",
         "self.renderer.ensure_hud_initialized(&frame_hud)?",
@@ -556,7 +562,7 @@ else:
         "self.draw_end_sky(uv, &native_mvp)?;",
         "self.renderer.draw_celestial_batch(",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
@@ -812,20 +818,31 @@ else:
         "frame_section_distance, chunk_fade_ms, false, true",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
-        "else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10))",
-        'Some("world End portal material overlays (Frame field 61)")',
+        "!super::gles2_native::end_portal_layers_supported(frame.entities)",
+        "let frame_end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;",
+        "let frame_shader_game_time = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(60)?, 60)?;",
+        "shader_game_time_supported(frame_shader_game_time)",
+        "end_portal_layers_supported(&frame_entities)",
+        "let has_end_portal = frame_entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10));",
+        "end_portal_sprites_supported(",
+        "frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,",
+        "Frame v1 End portal requires two non-empty normalized sprites in the live shared atlas",
+        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36]",
+        "&frame_end_portal_sprites, frame_shader_game_time",
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
         "crumbling_sprite_supported(frame_crumbling_sprite)",
         "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
         "entity_quad_metadata_is_valid",
+        "entity_vertices_are_finite",
+        "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter()",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
@@ -834,7 +851,7 @@ else:
         "entity_scratch_capacity_for_batches",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
-        "Some(\"entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; energy swirls, HDR tiers, or OIT materials\")",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -857,13 +874,19 @@ else:
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
         "entity_scratch_capacity_is_checked_before_frame_clear",
+        "end_portal_sprites_supported",
+        "end_portal_layers_supported",
+        "shader_game_time_supported",
+        "end_portal_sprites: &[f32; 8]",
+        "end_portal_sprites.as_ptr(),",
+        "end_portal_sprites: *const f32",
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity preflight regression coverage is missing: " + marker)
     opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;")
     entity_stage = runtime_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
     text_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting")
+    text_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time")
     translucent_item_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
     translucent_item_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,")
     shadow_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
@@ -1121,6 +1144,17 @@ else:
         entity_batch = terrain_renderer_cpp[entity_batch_start:entity_batch_end]
         if "if (!terrain_vertices_are_finite(vertices, count))" not in entity_batch:
             blockers.append("Reusable GLES2 entity uploads do not reject non-finite vertex attributes")
+        for marker in (
+            "gles2_end_portal::valid_sprites(end_portal_sprites)",
+            "gles2_end_portal::valid_time(shader_game_time)",
+            "vertex.opaque_layer - expected_overlay",
+            "vertex.color[0] != 0",
+            "has_end_portal ? end_portal_sprites : nullptr",
+        ):
+            if marker not in entity_batch:
+                blockers.append("Reusable GLES2 entity batch is missing End portal validation/routing: " + marker)
+    if "translucent_uniforms_.end_portal_sprites < 0 || translucent_uniforms_.shader_game_time < 0" not in terrain_renderer_cpp:
+        blockers.append("GLES2 translucent program does not require both End portal uniforms to link")
 
     for function_name, end_marker, description in (
         ("bool Gles2TerrainRenderer::upload_section(", "bool Gles2TerrainRenderer::set_section_solid_ranges(", "section"),
@@ -1815,7 +1849,7 @@ else:
     sub_update_error = entity_upload.find("GLES2 entity buffer sub-update failed: 0x%x")
     if orphan < 0 or sub_update < 0 or not orphan < sub_update or sub_update_error < sub_update:
         blockers.append("Reusable entity VBO must orphan in-flight storage before sub-update and propagate GL errors")
-if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false, bool celestial = false,\n                           bool crumbling = false, bool translucent_crumbling = false,\n                           const float crumbling_sprite_size[2] = nullptr);" not in terrain_renderer_h:
+if "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false, bool translucent_item = false,\n                           bool nether_lighting = false, bool celestial = false,\n                           bool crumbling = false, bool translucent_crumbling = false,\n                           const float crumbling_sprite_size[2] = nullptr,\n                           const float end_portal_sprites[8] = nullptr,\n                           float shader_game_time = 0.0f);" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not expose the text and water-mask passes")
 if "GLuint water_mask_program_ = 0;" not in terrain_renderer_h or "UniformLocations water_mask_uniforms_;" not in terrain_renderer_h:
     blockers.append("GLES2 renderer header does not own the dedicated water-mask program")
@@ -1833,6 +1867,8 @@ if "handle->hud_renderer.abandon_context();" not in terrain_bridge_cpp:
     blockers.append("EGL context-loss bridge does not invalidate HUD-owned item/armor glint texture names")
 if "handle->hud_renderer.release();" not in terrain_bridge_cpp:
     blockers.append("Native bridge destruction does not release the HUD renderer's GL resources")
+if "const float end_portal_sprites[8], float shader_game_time" not in terrain_bridge_h or "false, false, nullptr, end_portal_sprites, shader_game_time" not in terrain_bridge_cpp:
+    blockers.append("Native entity bridge does not forward Frame v1 End portal atlas/time data into the renderer")
 if "glint_armor_rgba: &'a [u8]" not in hud_adapter or "atlas.glint_armor.0" not in hud_adapter:
     blockers.append("Rust HUD adapter does not export the armor-glint atlas image")
 for marker in (

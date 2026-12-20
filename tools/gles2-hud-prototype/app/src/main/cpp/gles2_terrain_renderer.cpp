@@ -1,4 +1,5 @@
 #include "gles2_terrain_renderer.h"
+#include "gles2_end_portal_contract.h"
 #include "gles2_glint_phase.h"
 #include "gles2_section_visibility.h"
 #include "gles2_lightning_batch_contract.h"
@@ -289,6 +290,7 @@ attribute vec2 a_light;
 attribute vec2 a_material;
 attribute vec2 a_opaque;
 uniform mat4 u_mvp;
+uniform float u_direct_uv;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
 uniform vec2 u_atlas_size;
@@ -313,7 +315,11 @@ varying highp vec2 v_fog_distance;
 #else
 varying mediump vec2 v_fog_distance;
 #endif
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec3 v_local;
+#else
 varying mediump vec3 v_local;
+#endif
 varying mediump vec3 v_colored_light;
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_emissive_origin;
@@ -343,7 +349,12 @@ void main() {
     clip.z = 2.0 * clip.z - clip.w;
     gl_Position = clip;
     v_uv = a_uv;
-    v_local = a_position;
+    // Entity portal quads need the projected clip position for textureProj.
+    // v_local is otherwise used only by the terrain LOD fade; direct-UV
+    // entity draws disable that fade, so reuse the existing varying budget.
+    v_local = u_direct_uv > 0.5
+        ? vec3(clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w)
+        : a_position;
     v_atlas_origin = a_atlas_origin;
     v_atlas_scale = a_atlas_scale;
     v_color = a_color;
@@ -417,7 +428,11 @@ varying mediump vec2 v_emissive_origin;
 uniform float u_lod_fade_code;
 uniform float u_lod_level;
 uniform float u_section_visibility;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec3 v_local;
+#else
 varying mediump vec3 v_local;
+#endif
 #ifdef PAVO_NO_STANDARD_DERIVATIVES
 bool lod_faded() { return false; }
 #else
@@ -600,6 +615,8 @@ uniform float u_glint_offset_v;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
+uniform vec4 u_end_portal_sprites[2];
+uniform float u_shader_game_time;
 uniform float u_celestial;
 uniform float u_crumbling;
 uniform vec2 u_crumbling_sprite;
@@ -615,8 +632,10 @@ varying mediump vec2 v_opaque;
 varying mediump vec2 v_glint_uv;
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_fog_distance;
+varying highp vec3 v_local;
 #else
 varying mediump vec2 v_fog_distance;
+varying mediump vec3 v_local;
 #endif
 varying mediump vec3 v_colored_light;
 uniform float u_nether_lighting;
@@ -631,9 +650,74 @@ float entity_directional_light(vec3 normal) {
                      max(0.0, dot(l1, normal))) * 0.6 + 0.4);
 }
 
+vec3 portal_color(int index) {
+    if (index == 0) return vec3(0.022087, 0.098399, 0.110818);
+    if (index == 1) return vec3(0.011892, 0.095924, 0.089485);
+    if (index == 2) return vec3(0.027636, 0.101689, 0.100326);
+    if (index == 3) return vec3(0.046564, 0.109883, 0.114838);
+    if (index == 4) return vec3(0.064901, 0.117696, 0.097189);
+    if (index == 5) return vec3(0.063761, 0.086895, 0.123646);
+    if (index == 6) return vec3(0.084817, 0.111994, 0.166380);
+    if (index == 7) return vec3(0.097489, 0.154120, 0.091064);
+    if (index == 8) return vec3(0.106152, 0.131144, 0.195191);
+    if (index == 9) return vec3(0.097721, 0.110188, 0.187229);
+    if (index == 10) return vec3(0.133516, 0.138278, 0.148582);
+    if (index == 11) return vec3(0.070006, 0.243332, 0.235792);
+    if (index == 12) return vec3(0.196766, 0.142899, 0.214696);
+    if (index == 13) return vec3(0.047281, 0.315338, 0.321970);
+    if (index == 14) return vec3(0.204675, 0.390010, 0.302066);
+    if (index == 15) return vec3(0.080955, 0.314821, 0.661491);
+    return vec3(0.0);
+}
+
+vec3 portal_sample(vec4 rect, vec4 projected) {
+    vec2 st = fract(projected.xy / projected.w);
+    return texture2D(u_terrain_atlas, rect.xy + st * rect.zw).rgb;
+}
+
+vec4 portal_layer(vec4 p, float layer) {
+    // The loop supplies integer layers 1..16. Reduce the vanilla angle
+    // modulo 360 before radians(): 8642 mod 360 = 2, 18 mod 360 = 18.
+    // This keeps mediump-only GLES2 fragment hardware away from the original
+    // ~2.2-million-degree intermediate while preserving the exact rotation.
+    float a = radians(mod(layer * layer * 2.0 + layer * 18.0, 360.0));
+    float c = cos(a);
+    float s = sin(a);
+    float k = (4.5 - layer / 4.0) * 2.0;
+    vec4 v = vec4(k * (c * p.x - s * p.y),
+                  k * (s * p.x + c * p.y), p.z, p.w);
+    v = vec4(v.x + 17.0 / layer * v.w,
+             v.y + (2.0 + layer / 1.5) * (u_shader_game_time * 1.5) * v.w,
+             v.z, v.w);
+    return vec4(0.5 * v.x + 0.25 * v.w,
+                0.5 * v.y + 0.25 * v.w, v.z, v.w);
+}
+
 void main() {
     float overlay = mix(floor(v_material.y * 255.0 + 0.5),
                         floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
+    if (u_direct_uv > 0.5 && (overlay == 9.0 || overlay == 10.0)) {
+        // portal_cube emits position-only vertices (zero UV, colour, normal
+        // and light). Reconstruct the exact projected texture coordinates
+        // before the ordinary atlas sample/alpha-cutout/normal path.
+        if (v_local.z <= 0.0001) discard;
+        vec4 projected = vec4(v_local.xy, 0.0, v_local.z);
+        vec3 portal = portal_sample(u_end_portal_sprites[0], projected) * portal_color(0);
+        float layers = overlay == 9.0 ? 15.0 : 16.0;
+        for (int i = 0; i < 16; ++i) {
+            if (float(i) >= layers) break;
+            portal += portal_sample(u_end_portal_sprites[1], portal_layer(projected, float(i + 1))) * portal_color(i);
+        }
+        vec4 color = vec4(portal, 1.0);
+        float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+        float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+        float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+        float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
+        float fog = max(environmental_fog, distance_fog);
+        color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
+        gl_FragColor = color;
+        return;
+    }
     bool is_crumbling = u_crumbling > 0.5 && (overlay == 11.0 || overlay == 12.0);
     vec2 atlas_uv;
     if (u_direct_uv > 0.5) {
@@ -974,6 +1058,10 @@ bool Gles2TerrainRenderer::create_programs() {
     if (!cache_uniforms(opaque_program_, &opaque_uniforms_)) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
     if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
+    if (translucent_uniforms_.end_portal_sprites < 0 || translucent_uniforms_.shader_game_time < 0) {
+        std::snprintf(error_, sizeof(error_), "GLES2 translucent program is missing required End portal uniforms");
+        return false;
+    }
     if (!cache_uniforms(water_mask_program_, &water_mask_uniforms_)) return false;
     if (!cache_uniforms(entity_shadow_program_, &entity_shadow_uniforms_)) return false;
     return true;
@@ -1014,6 +1102,8 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->emissive_layer_count = glGetUniformLocation(program, "u_emissive_layer_count");
     uniforms->emissive_layers = glGetUniformLocation(program, "u_emissive_layers[0]");
     uniforms->emissive_layers_revision = 0;
+    uniforms->end_portal_sprites = glGetUniformLocation(program, "u_end_portal_sprites[0]");
+    uniforms->shader_game_time = glGetUniformLocation(program, "u_shader_game_time");
     const bool colored_count_active = uniforms->colored_light_count >= 0;
     const bool colored_arrays_active = uniforms->colored_light_position_radius >= 0 &&
                                        uniforms->colored_light_color_intensity >= 0;
@@ -1027,6 +1117,12 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     const bool emissive_array_active = uniforms->emissive_layers >= 0;
     if (emissive_count_active != emissive_array_active) {
         std::snprintf(error_, sizeof(error_), "GLES2 emissive-layer uniform contract is only partially linked");
+        return false;
+    }
+    const bool portal_sprites_active = uniforms->end_portal_sprites >= 0;
+    const bool portal_time_active = uniforms->shader_game_time >= 0;
+    if (portal_sprites_active != portal_time_active) {
+        std::snprintf(error_, sizeof(error_), "GLES2 End portal uniform contract is only partially linked");
         return false;
     }
     const GLenum query_error = glGetError();
@@ -2295,7 +2391,9 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              GLuint atlas_override, int atlas_width_override,
                                              int atlas_height_override, float celestial_mode,
                                              bool crumbling, const float crumbling_sprite_size[2],
-                                             float section_visibility) {
+                                             float section_visibility,
+                                             const float end_portal_sprites[8],
+                                             float shader_game_time) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
     if (uniforms.colored_light_count >= 0 &&
@@ -2343,6 +2441,10 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
         glUniform2f(uniforms.crumbling_sprite,
                     crumbling && crumbling_sprite_size ? crumbling_sprite_size[0] : 0.0f,
                     crumbling && crumbling_sprite_size ? crumbling_sprite_size[1] : 0.0f);
+    }
+    if (end_portal_sprites != nullptr) {
+        if (uniforms.end_portal_sprites >= 0) glUniform4fv(uniforms.end_portal_sprites, 2, end_portal_sprites);
+        if (uniforms.shader_game_time >= 0) glUniform1f(uniforms.shader_game_time, shader_game_time);
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_override ? atlas_override : atlas_texture_);
@@ -2426,7 +2528,8 @@ bool Gles2TerrainRenderer::draw_entity_batch(
     float glint_alpha, float glint_ticks,
     bool additive, bool see_through, bool polygon_offset, bool water_mask,
     bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,
-    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]) {
+    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2],
+    const float end_portal_sprites[8], float shader_game_time) {
     if (!check_owner_thread("draw_entity_batch")) return false;
     error_[0] = '\0';
     if ((count && !vertices) || count % 3 != 0 || ((celestial || crumbling) && count % 6 != 0) || !mvp || !camera_position ||
@@ -2470,6 +2573,55 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         std::snprintf(error_, sizeof(error_),
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
+    }
+    bool has_end_portal = false;
+    for (std::size_t index = 0; index < count; ++index) {
+        if (gles2_end_portal::layer_count(vertices[index].opaque_layer) != 0) {
+            has_end_portal = true;
+            break;
+        }
+    }
+    if (has_end_portal) {
+        if (count % 6 != 0 || additive || see_through || polygon_offset || water_mask ||
+            entity_shadow || translucent_item || celestial || crumbling ||
+            !gles2_end_portal::valid_sprites(end_portal_sprites) ||
+            !gles2_end_portal::valid_time(shader_game_time)) {
+            std::snprintf(error_, sizeof(error_), "Invalid GLES2 End portal batch, atlas rectangles, or game time");
+            return false;
+        }
+        for (int sprite = 0; sprite < 2; ++sprite) {
+            const float pixel_width = end_portal_sprites[sprite * 4 + 2] * static_cast<float>(entity_atlas_width);
+            const float pixel_height = end_portal_sprites[sprite * 4 + 3] * static_cast<float>(entity_atlas_height);
+            if (pixel_width < 1.0f || pixel_height < 1.0f) {
+                std::snprintf(error_, sizeof(error_), "GLES2 End portal sprite rectangle is smaller than one atlas texel");
+                return false;
+            }
+        }
+        for (std::size_t base = 0; base < count; base += 6) {
+            int portal_layers = 0;
+            for (std::size_t corner = 0; corner < 6; ++corner) {
+                portal_layers = std::max(portal_layers,
+                    gles2_end_portal::layer_count(vertices[base + corner].opaque_layer));
+            }
+            if (portal_layers == 0) continue;
+            const float expected_overlay = portal_layers == 15 ? 9.0f : 10.0f;
+            for (std::size_t corner = 0; corner < 6; ++corner) {
+                const auto& vertex = vertices[base + corner];
+                if (std::fabs(vertex.opaque_layer - expected_overlay) > 0.001f ||
+                    vertex.entity_tier != 0.0f ||
+                    vertex.uv[0] != 0.0f || vertex.uv[1] != 0.0f ||
+                    vertex.color[0] != 0 || vertex.color[1] != 0 ||
+                    vertex.color[2] != 0 || vertex.color[3] != 0 ||
+                    vertex.light[0] != 0 || vertex.light[1] != 0 ||
+                    vertex.atlas_origin[0] != 0.0f || vertex.atlas_origin[1] != 0.0f ||
+                    vertex.atlas_scale[0] != 0.0f || vertex.atlas_scale[1] != 0.0f ||
+                    vertex.glint_uv[0] != 0.0f || vertex.glint_uv[1] != 0.0f) {
+                    std::snprintf(error_, sizeof(error_),
+                                  "GLES2 End portal quad violates the position-only vanilla vertex contract");
+                    return false;
+                }
+            }
+        }
     }
     bool lightning = false;
     if (additive) {
@@ -2708,7 +2860,9 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                               item_glint_texture, armor_glint_texture,
                               std::clamp(glint_alpha, 0.0f, 1.0f), glint_ticks,
                               entity_atlas_texture, entity_atlas_width, entity_atlas_height,
-                              celestial_mode, false, nullptr);
+                              celestial_mode, false, nullptr, 1.0f,
+                              has_end_portal ? end_portal_sprites : nullptr,
+                              has_end_portal ? shader_game_time : 0.0f);
         }
     }
     // The scoped draw-state guard restores depth, blend and program state.

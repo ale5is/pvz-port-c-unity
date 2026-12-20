@@ -28,6 +28,10 @@ if missing:
     raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
 if "varying mediump vec2 v_glint_uv;" not in shaders["kVertexShader"]:
     raise SystemExit("Entity vertex shader must retain the GLES2-mediump-safe stage-local UV attribute")
+if "uniform float u_direct_uv;" not in shaders["kVertexShader"] or "clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w" not in shaders["kVertexShader"]:
+    raise SystemExit("Entity vertex shader must expose the clip-projected varying for End portal textureProj")
+if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec3 v_local;" not in shaders["kVertexShader"]:
+    raise SystemExit("Entity projected varying must use the shared highp/mediump precision contract")
 
 with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
     root = Path(directory)
@@ -60,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             if name == "kTranslucentFragmentShader":
                 item_glint = shader_source.find("if ((overlay == 7.0 || overlay == 8.0 || overlay == 33.0)")
                 armor_glint = shader_source.find("else if (overlay == 36.0")
-                fog = shader_source.find("float environmental_span =")
+                fog = shader_source.find("float environmental_span =", armor_glint)
                 if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
                     raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
                 for marker in (
@@ -75,6 +79,38 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                         raise SystemExit("Entity glint composition is missing " + marker)
                 if "u_glint_ticks" in shader_source:
                     raise SystemExit("GLES2 fragment shader must receive normalized CPU scroll phases, not large millisecond ticks")
+                portal_markers = (
+                    "uniform vec4 u_end_portal_sprites[2];",
+                    "uniform float u_shader_game_time;",
+                    "vec3 portal_color(int index)",
+                    "vec3 portal_sample(vec4 rect, vec4 projected)",
+                    "vec2 st = fract(projected.xy / projected.w);",
+                    "rect.xy + st * rect.zw",
+                    "vec4 portal_layer(vec4 p, float layer)",
+                    "radians(mod(layer * layer * 2.0 + layer * 18.0, 360.0))",
+                    "float k = (4.5 - layer / 4.0) * 2.0;",
+                    "17.0 / layer * v.w",
+                    "(2.0 + layer / 1.5) * (u_shader_game_time * 1.5) * v.w",
+                    "0.5 * v.x + 0.25 * v.w",
+                    "0.5 * v.y + 0.25 * v.w",
+                    "float layers = overlay == 9.0 ? 15.0 : 16.0;",
+                    "for (int i = 0; i < 16; ++i)",
+                    "portal_sample(u_end_portal_sprites[0], projected) * portal_color(0)",
+                    "portal_sample(u_end_portal_sprites[1], portal_layer(projected, float(i + 1))) * portal_color(i)",
+                    "if (v_local.z <= 0.0001) discard;",
+                    "vec4 color = vec4(portal, 1.0);",
+                    "color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);",
+                    "gl_FragColor = color;",
+                )
+                for marker in portal_markers:
+                    if marker not in shader_source:
+                        raise SystemExit("Vanilla End portal shader is missing " + marker)
+                if shader_source.count("if (index ==") != 16:
+                    raise SystemExit("End portal shader must preserve all 16 vanilla layer colours")
+                portal_branch = shader_source.find("if (u_direct_uv > 0.5 && (overlay == 9.0 || overlay == 10.0))")
+                crack_uv = shader_source.find("if (is_crumbling)")
+                if portal_branch < 0 or not portal_branch < crack_uv:
+                    raise SystemExit("End portal projected sampling must run before ordinary entity UV/normal/light processing")
                 for marker in (
                     "uniform float u_crumbling;",
                     "uniform vec2 u_crumbling_sprite;",
@@ -125,6 +161,16 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             path.write_text(shader_source, encoding="utf-8")
             subprocess.run([validator, "-S", stage, str(path)], check=True)
             print(f"PASS: embedded {name} ({variant}) compiles as GLSL ES 1.00")
+
+    # Standalone stage compilation cannot catch varying precision/type
+    # mismatches. Link the shared vertex stage against both fragments that
+    # consume v_local in highp and mediump configurations.
+    for precision in ("highp", "mediump"):
+        vertex = root / f"kVertexShader-{precision}.{expected['kVertexShader']}"
+        for fragment_name in ("kSolidFragmentShader", "kTranslucentFragmentShader"):
+            fragment = root / f"{fragment_name}-{precision}-derivatives.frag"
+            subprocess.run([validator, "-l", str(vertex), str(fragment)], check=True)
+            print(f"PASS: {precision} linked vertex/{fragment_name} GLSL ES 1.00 varying contract")
 
 if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
     raise SystemExit("All four embedded fragment shaders must include the GLES2 precision fallback")

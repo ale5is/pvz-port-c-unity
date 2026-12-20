@@ -234,7 +234,9 @@ public:
                            bool entity_shadow = false, bool translucent_item = false,
                            bool nether_lighting = false, bool celestial = false,
                            bool crumbling = false, bool translucent_crumbling = false,
-                           const float crumbling_sprite_size[2] = nullptr);
+                           const float crumbling_sprite_size[2] = nullptr,
+                           const float end_portal_sprites[8] = nullptr,
+                           float shader_game_time = 0.0f);
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[4]);
@@ -308,6 +310,8 @@ private:
         GLint emissive_layer_count = -1;
         GLint emissive_layers = -1;
         mutable std::uint64_t emissive_layers_revision = 0;
+        GLint end_portal_sprites = -1;
+        GLint shader_game_time = -1;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -330,7 +334,9 @@ private:
                       int atlas_width_override = 0, int atlas_height_override = 0,
                       float celestial_mode = 0.0f, bool crumbling = false,
                       const float crumbling_sprite_size[2] = nullptr,
-                      float section_visibility = 1.0f);
+                      float section_visibility = 1.0f,
+                      const float end_portal_sprites[8] = nullptr,
+                      float shader_game_time = 0.0f);
     void draw_section_range(GLuint program, const UniformLocations& uniforms,
                             GLuint buffer, GLint first, GLsizei count, const float* mvp,
                             const float section_origin[3], const float camera_position[3],

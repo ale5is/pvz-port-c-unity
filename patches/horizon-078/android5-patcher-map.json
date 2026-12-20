@@ -103,7 +103,7 @@
       "depends_on": [
         "gles2-egl-diagnostics.py"
       ],
-      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed. Copies the bounded GLES2 field-40 glowing-entity outline renderer/contract into the Android native build; its four-vertex VBO is preflighted before frame clear and composited after the hand through silhouette, Sobel, separable blur, and alpha-blit passes. Copies and tracks the lightning-batch contract and terrain-partition headers required by the C++ translation units. Field-57 PackInputs use a pure fail-closed predicate before GLES2 begin_frame/frame clear; generated Rust regressions cover vanilla defaults and active packs with unknown/known biome metadata."
+      "reason": "Installs the event-thread Runtime and native bridge, bounded terrain/asset recovery, live lightmap updates, and per-section/per-LOD sprite-layer residency metadata used to select block animations without rescanning terrain vertices. Cloud CPU mesh/source bitmap survive EGL context loss; cloud VBO residency is invalidated by context generation and re-uploaded before drawing, including unchanged mesh keys. Atlas initialization preflights the padded 2 MiB packed atlas and complete raw/recovery/packed-CPU/GPU peak (68 MiB + 1 KiB) before recovery copies or packed allocation; raw recovery remains capped at 32 MiB and atlas replacement fails closed. Copies the bounded GLES2 field-40 glowing-entity outline renderer/contract into the Android native build; its four-vertex VBO is preflighted before frame clear and composited after the hand through silhouette, Sobel, separable blur, and alpha-blit passes. Copies and tracks the lightning-batch, End portal projection/time/atlas contract, and terrain-partition headers required by the C++ translation units. Field 60 shader game time and field 61 shared-atlas sprite rectangles feed the vanilla 15-layer End portal and 16-layer End gateway branch in the ordinary entity material pass; position-only portal quads, normalized sprite bounds, atlas pixels and time are validated before clear and again before native upload. Every entity, additive, see-through, celestial and first-person-hand position/UV/glint payload plus the selected dynamic-light values are also rejected as non-finite before frame clear, so malformed Frame v1 data cannot partially replace the previous presentable frame. Field-57 PackInputs use a pure fail-closed predicate before GLES2 begin_frame/frame clear; generated Rust regressions cover vanilla defaults and active packs with unknown/known biome metadata."
     },
     {
       "file": "gles2-weather-pass-check.py",
@@ -617,6 +617,11 @@
       "file": "patches/horizon-078/gles2_lightning.rs",
       "installer": "gles2-lightning-module.py",
       "reason": "Host-testable CPU implementation of bounded seeded bolt geometry and f64 camera-relative conversion."
+    },
+    {
+      "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_end_portal_contract.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Pure CPU reference and preflight contract for normalized End portal atlas rectangles, field-60 shader time, 15/16 layer counts, projected UVs and the upstream portal-layer transform."
     }
   ],
   "native_tests": [
@@ -639,6 +644,12 @@
       "reason": "Pure host-testable classifier for the exact alpha-bearing lightning vertex signature; mutation tests cover overlay, tier, tint, material flags, emission, light, atlas bounds, glint UV and malformed batches."
     },
     {
+      "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_end_portal_contract.h",
+      "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp",
+      "workflow": ".github/workflows/pavohorizon-gles2-terrain-host-checks.yml",
+      "reason": "Host-tests both atlas rectangles, pixel extents, normalized shader time, overlay 9/10 layer counts, projected atlas UVs and the exact 16-layer portal transform without requiring an EGL device."
+    },
+    {
       "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_contract.h",
       "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_entity_outline_contract_test.cpp",
       "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
@@ -649,7 +660,7 @@
     {
       "file": "check_android5_gles2_native_build.py",
       "runs_after": "gles2-native-build.py",
-      "purpose": "Verifies the lightning-batch and terrain-partition headers are copied byte-identically into the Android native build directory and included in build.rs rerun-if-changed tracking before the ARMv7 compiler runs."
+      "purpose": "Verifies the lightning-batch, End portal and terrain-partition headers are copied byte-identically into the Android native build directory and included in build.rs rerun-if-changed tracking before the ARMv7 compiler runs."
     },
     {
       "file": "test_android5_gles2_cloud_mesh.py",

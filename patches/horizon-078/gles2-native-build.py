@@ -18,6 +18,7 @@ for name in (
     "gles2_section_visibility.h",
     "gles2_glint_phase.h",
     "gles2_lightning_batch_contract.h",
+    "gles2_end_portal_contract.h",
     "gles2_terrain_partition.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
@@ -215,6 +216,7 @@ fn main() {
         "gles2_section_visibility.h",
         "gles2_glint_phase.h",
         "gles2_lightning_batch_contract.h",
+        "gles2_end_portal_contract.h",
         "gles2_terrain_partition.h",
         "gles2_terrain_renderer.h",
         "gles2_terrain_renderer.cpp",
@@ -306,6 +308,7 @@ if build_rs.exists():
             raise SystemExit("HUD run header appears more than once in Cargo rerun tracking")
         for marker, anchor, label in (
             ('        "gles2_section_visibility.h",\n', '        "gles2_terrain_renderer.h",\n', "section visibility header"),
+            ('        "gles2_end_portal_contract.h",\n', '        "gles2_lightning_batch_contract.h",\n', "End portal contract header"),
             ('        "gles2_border_renderer.h",\n', '        "gles2_weather_renderer.cpp",\n', "border renderer header"),
             ('        "gles2_border_renderer.cpp",\n', '        "gles2_border_renderer.h",\n', "border renderer source"),
             ('        "gles2_entity_outline_contract.h",\n', '        "gles2_border_renderer.cpp",\n', "entity outline contract header"),
@@ -317,7 +320,7 @@ if build_rs.exists():
                     raise SystemExit(f"Could not uniquely add {label} to the Cargo rerun list")
                 existing_build = existing_build.replace(anchor, anchor + marker, 1)
             if existing_build.count(marker) != 1:
-                raise SystemExit(f"Border renderer {label} appears more than once in Cargo rerun tracking")
+                raise SystemExit(f"Native {label} appears more than once in Cargo rerun tracking")
         border_source = '.file(native.join("gles2_border_renderer.cpp"))'
         if border_source not in existing_build:
             anchor = '.file(native.join("gles2_weather_renderer.cpp"))'
@@ -420,6 +423,22 @@ pub(crate) fn entity_quad_metadata_is_valid(
     })
 }
 
+/// Reject non-finite entity payloads before begin_frame clears the presentable
+/// back buffer. The converter repeats this check at upload, but that is too late
+/// to preserve the previous complete frame after a malformed Frame v1 record.
+pub(crate) fn entity_vertices_are_finite(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.iter().all(|vertex| {
+        vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter())
+            .all(|value| value.is_finite())
+    })
+}
+
+pub(crate) fn dynamic_lights_are_finite(source: &[[f32; 4]]) -> bool {
+    source.iter().flatten().all(|value| value.is_finite())
+}
+
 /// Maximum reusable triangle staging capacity for entity, additive,
 /// see-through, first-person hand, celestial, End-sky and crumbling batches. Every quad
 /// expands to six triangle vertices; the largest batch owns the reusable scratch.
@@ -477,6 +496,47 @@ pub(crate) fn crumbling_sprite_supported(rect: [f32; 4]) -> bool {
         && rect[2] > 0.0 && rect[3] > 0.0
         && rect[0] + rect[2] <= 1.00001
         && rect[1] + rect[3] <= 1.00001
+}
+
+pub(crate) fn end_portal_sprites_supported(
+    sprites: [f32; 8], atlas_width: u32, atlas_height: u32,
+) -> bool {
+    if atlas_width == 0 || atlas_height == 0 { return false; }
+    for index in 0..2 {
+        let offset = index * 4;
+        let rect = [sprites[offset], sprites[offset + 1], sprites[offset + 2], sprites[offset + 3]];
+        if !crumbling_sprite_supported(rect)
+            || rect[2] * atlas_width as f32 < 1.0
+            || rect[3] * atlas_height as f32 < 1.0
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn end_portal_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        let layer = quad[0].layer;
+        if !matches!(layer & 0xffff, 9 | 10) { return true; }
+        layer & 0x01ff_0000 == 0
+            && layer & 0xfe00_0000 == 0
+            && quad.iter().all(|vertex| {
+                vertex.layer == layer
+                    && vertex.pos.iter().all(|value| value.is_finite())
+                    && vertex.color == 0
+                    && vertex.light == 0
+                    && vertex.normal == [0; 4]
+                    && vertex.uv == [0.0; 2]
+                    && vertex.glint_uv == [0.0; 2]
+            })
+    })
+}
+
+pub(crate) fn shader_game_time_supported(value: f32) -> bool {
+    value.is_finite() && (0.0..=1.0).contains(&value)
 }
 
 pub(crate) fn crumbling_layers_supported(
@@ -1441,6 +1501,52 @@ mod entity_vertex_tests {
     }
 
     #[test]
+    fn end_portal_contract_requires_two_valid_atlas_sprites_and_position_only_quads() {
+        let sprites = [0.125, 0.25, 0.0625, 0.0625, 0.5, 0.5, 0.03125, 0.03125];
+        assert!(end_portal_sprites_supported(sprites, 256, 256));
+        assert!(!end_portal_sprites_supported(sprites, 0, 256));
+        assert!(!end_portal_sprites_supported([0.0; 8], 256, 256));
+        assert!(!end_portal_sprites_supported(
+            [0.98, 0.5, 0.0625, 0.0625, 0.5, 0.5, 0.03125, 0.03125], 256, 256));
+        assert!(!end_portal_sprites_supported(
+            [0.0, 0.0, 0.001, 0.001, 0.5, 0.5, 0.03125, 0.03125], 256, 256));
+        assert!(shader_game_time_supported(0.0));
+        assert!(shader_game_time_supported(0.5));
+        assert!(shader_game_time_supported(1.0));
+        assert!(!shader_game_time_supported(-0.01));
+        assert!(!shader_game_time_supported(1.01));
+        assert!(!shader_game_time_supported(f32::NAN));
+
+        let portal = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.0; 2], layer: 9,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(end_portal_layers_supported(&portal));
+        let mut non_finite_position = portal;
+        non_finite_position[2].pos[1] = f32::NAN;
+        assert!(!end_portal_layers_supported(&non_finite_position));
+        assert!(!entity_vertices_are_finite(&non_finite_position));
+        let gateway = [horizon_client_render::mesher::Vertex { layer: 10, ..portal[0] }; 4];
+        assert!(end_portal_layers_supported(&gateway));
+        let mut mixed = portal;
+        mixed[2].layer = 10;
+        assert!(!end_portal_layers_supported(&mixed));
+        let mut tinted = portal;
+        tinted[1].color = 0xffff_ffff;
+        assert!(!end_portal_layers_supported(&tinted));
+        let mut tiered = portal;
+        tiered[0].layer |= 1 << 16;
+        assert!(!end_portal_layers_supported(&tiered));
+        let ordinary = [horizon_client_render::mesher::Vertex {
+            layer: 0, color: 0xffff_ffff, uv: [0.5, 0.5], ..portal[0]
+        }; 4];
+        assert!(end_portal_layers_supported(&ordinary));
+        let mut non_finite_uv = ordinary;
+        non_finite_uv[0].uv[0] = f32::INFINITY;
+        assert!(!entity_vertices_are_finite(&non_finite_uv));
+    }
+
+    #[test]
     fn entity_converter_preserves_vertex_alpha_byte() {
         let source = [horizon_client_render::mesher::Vertex {
             pos: [0.0; 3], uv: [0.0; 2], layer: 0,
@@ -1476,6 +1582,8 @@ mod entity_vertex_tests {
             glint_uv: [0.0; 2],
         }; 4];
         let invalid = [[f32::INFINITY, 0.0, 0.0, 15.0]];
+        assert!(dynamic_lights_are_finite(&[[0.0, 0.0, 0.0, 15.0]]));
+        assert!(!dynamic_lights_are_finite(&invalid));
         assert!(copy_entity_vertices(&source, &invalid).is_err());
     }
 
@@ -1525,9 +1633,9 @@ mod entity_vertex_tests {
             pos: [0.0, 0.0, 0.0], uv: [0.0; 2], layer: 0,
             color: 0xffff_ffff, light: 0, normal: [0; 4],
             glint_uv: [0.0; 2],
-        }; 44];
+        }; 52];
         for (quad, (index, layer)) in source.chunks_exact_mut(4)
-            .zip([0u32, 35, 14, 13, 15, 7, 8, 32, 33, 36, 0].into_iter().enumerate())
+            .zip([0u32, 35, 14, 13, 15, 7, 8, 9, 10, 32, 33, 36, 0].into_iter().enumerate())
         {
             for vertex in quad {
                 vertex.layer = layer;
@@ -1535,15 +1643,19 @@ mod entity_vertex_tests {
             }
         }
         let mut output = Vec::new();
-        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36]).unwrap();
-        assert_eq!(output.len(), 30);
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36]).unwrap();
+        assert_eq!(output.len(), 42);
         assert_eq!(output[0].position[0], 0.0);
         assert_eq!(output[6].position[0], 5.0);
         assert_eq!(output[12].position[0], 6.0);
-        assert_eq!(output[18].position[0], 9.0);
-        assert_eq!(output[18].opaque_layer, 36.0);
-        assert_eq!(output[24].position[0], 10.0);
-        assert_eq!(output[24].opaque_layer, 0.0);
+        assert_eq!(output[18].position[0], 7.0);
+        assert_eq!(output[18].opaque_layer, 9.0);
+        assert_eq!(output[24].position[0], 8.0);
+        assert_eq!(output[24].opaque_layer, 10.0);
+        assert_eq!(output[30].position[0], 11.0);
+        assert_eq!(output[30].opaque_layer, 36.0);
+        assert_eq!(output[36].position[0], 12.0);
+        assert_eq!(output[36].opaque_layer, 0.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[35]).unwrap();
         assert_eq!(output.len(), 6);
         assert_eq!(output[0].position[0], 1.0);
@@ -2294,6 +2406,7 @@ unsafe extern "C" {
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         mvp: *const f32, camera: *const f32, fog_color: *const f32, fog_range: *const f32,
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
+        end_portal_sprites: *const f32, shader_game_time: f32,
     ) -> i32;
     fn pavo_gles2_prepare_entity_outline(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
@@ -2712,6 +2825,8 @@ impl Backend {
         entity_shadow: bool,
         translucent_item: bool,
         nether_lighting: bool,
+        end_portal_sprites: &[f32; 8],
+        shader_game_time: f32,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe {
@@ -2719,6 +2834,7 @@ impl Backend {
                 handle, vertices.as_ptr(), vertices.len(), mvp.as_ptr(),
                 camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(), glint_alpha, glint_ticks,
                 i32::from(additive), i32::from(see_through), i32::from(polygon_offset), i32::from(water_mask), i32::from(entity_shadow), i32::from(translucent_item), i32::from(nether_lighting),
+                end_portal_sprites.as_ptr(), shader_game_time,
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
@@ -5118,20 +5234,19 @@ impl Runtime {
             Some("partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits")
         } else if frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES {
             Some("glowing entity outline exceeds the bounded GLES2 four-vertex quad budget")
-        } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10)) {
-            // End portal overlays 9/10 consume the animated sprite stack in Frame field 61.
-            Some("world End portal material overlays (Frame field 61)")
+        } else if !super::gles2_native::end_portal_layers_supported(frame.entities) {
+            Some("End portal overlays outside the vanilla position-only four-vertex quad contract")
         } else if !super::gles2_native::crumbling_layers_supported(frame.entities) {
             Some("crumbling overlay metadata, stage origin or vanilla unlit vertex payload")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
         }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
+            Some("entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; energy swirls, HDR tiers, or OIT materials")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -5221,9 +5336,31 @@ impl Runtime {
         {{
             return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
         }}
-        let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
+        let frame_end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
+        let frame_shader_game_time = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(60)?, 60)?;
+        if !super::gles2_native::shader_game_time_supported(frame_shader_game_time) {
+            return Err("Frame v1 shader game time is outside the normalized vanilla range".to_owned());
+        }
         let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
+        if !super::gles2_native::end_portal_layers_supported(&frame_entities) {
+            return Err("Frame v1 End portal geometry violates the vanilla position-only quad contract".to_owned());
+        }
+        let has_end_portal = frame_entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10));
+        if has_end_portal {
+            if !super::gles2_native::end_portal_sprites_supported(
+                frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,
+            ) {
+                return Err("Frame v1 End portal requires two non-empty normalized sprites in the live shared atlas".to_owned());
+            }
+            let expected_atlas_bytes = (frame_hud.atlas_width as usize)
+                .checked_mul(frame_hud.atlas_height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or_else(|| "Shared entity atlas byte size overflow for End portal".to_owned())?;
+            if frame_hud.atlas_rgba.len() != expected_atlas_bytes {
+                return Err("Frame v1 End portal requires the live shared entity atlas RGBA pixels".to_owned());
+            }
+        }
         let has_opaque_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 11);
         let has_translucent_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 12);
         let has_crumbling = has_opaque_crumbling || has_translucent_crumbling;
@@ -5235,12 +5372,26 @@ impl Runtime {
         let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
         let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
+        for (pass, vertices) in [
+            ("entities", frame_entities.as_slice()),
+            ("additive entities", frame_additive.as_slice()),
+            ("see-through entities", frame_see_through.as_slice()),
+            ("celestial entities", frame_celestial.as_slice()),
+            ("first-person hand", frame_hand.as_slice()),
+        ] {
+            if !super::gles2_native::entity_vertices_are_finite(vertices) {
+                return Err(format!("Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear"));
+            }
+        }
         // Decode field 40 directly into the four-vertex native outline layout.
         // This avoids a temporary Vec<Vertex> plus six-vertex triangle expansion.
         super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
             native_frame_fields.field(40)?, &mut self.glowing_scratch,
         )?;
         let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights) {
+            return Err("Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear".to_owned());
+        }
         let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
         let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
             native_frame_fields.field(45)?, &mut frame_colored_lights,
@@ -5516,13 +5667,13 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
+            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
@@ -5530,7 +5681,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
@@ -5540,7 +5691,7 @@ impl Runtime {
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
             frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,
-            frame_nether_lighting,
+            frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // gfx.rs draws opaque breaking quads after translucent items and before
         // entity shadows / the boat depth mask. Their stage origin is carried in
@@ -5560,7 +5711,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
@@ -5568,7 +5719,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
         super::gles2_native::copy_entity_vertices_into(
@@ -5576,7 +5727,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // Match gfx.rs additive ordering: lightning follows additive entities,
         // uses SRC_ALPHA/ONE with GEQUAL and does not write depth.
@@ -5585,6 +5736,7 @@ impl Runtime {
                 &self.lightning_scratch, &native_mvp, &relative_origin,
                 &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks,
                 true, false, false, false, false, false, false,
+                &frame_end_portal_sprites, frame_shader_game_time,
             )?;
         }
         // gfx.rs's ordinary outline and debug passes follow opaque world draws
@@ -5621,7 +5773,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // LevelRenderer.executeClassicTransparency draws deferred outlines
         // after translucent terrain and translucent particles.
@@ -5680,7 +5832,7 @@ impl Runtime {
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
-            false, frame_nether_lighting,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // GameRenderer.render3dHud: the hand is camera-relative, uses its own
         // hudFov projection with bob, clears reversed-Z depth to zero, and has
@@ -5693,7 +5845,7 @@ impl Runtime {
             self.renderer.draw_entity_batch(
                 &self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],
                 frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-                false, frame_nether_lighting,
+                false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
             )?;
         }
         // Horizon's glowing-entity silhouette/Sobel/blur/composite follows the

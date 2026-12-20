@@ -65,6 +65,15 @@ jobs:
             -o "$RUNNER_TEMP/gles2_lightning_batch_test"
           "$RUNNER_TEMP/gles2_lightning_batch_test"
 
+      - name: Test the native End portal projection, atlas and time contract
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp \
+            -o "$RUNNER_TEMP/gles2_end_portal_contract_test"
+          "$RUNNER_TEMP/gles2_end_portal_contract_test"
+
       - name: Check and test Frame v1 outline/debug, first-person hand and End sky/flash passes
         run: |
           python3 patches/horizon-078/gles2-outline-debug-check.py
