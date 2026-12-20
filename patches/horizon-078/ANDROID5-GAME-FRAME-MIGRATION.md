@@ -94,8 +94,10 @@ or 70:
   Game handoff until the remaining owner and Frame-pass work is complete.
 - A present `water_plane` is rejected; the pinned producer requests it only for
   a shader-pack water mirror, which is already outside the supported path.
-- Title panorama frames and End portal overlays 9/10 remain rejected until
-  their dedicated background/animated portal passes are implemented.
+- Title panorama frames remain rejected until their dedicated background pass
+  is implemented. Vanilla End portal/gateway overlays 9/10 are admitted through
+  the dedicated animated 15/16-layer portal shader, with atlas rectangles,
+  precision limits, quad layout and shader time validated before clear.
 
 Frame v1 field 19 (`cave_culling`) is implemented by retaining
 `SectionMesh.visibility`, updating Horizon's `Occlusion` graph, and preparing
@@ -491,7 +493,7 @@ and all six blend/depth mappings against the pinned WGPU HUD source.
 
 ## Frame v1 atlas rectangle validation (partial)
 
-Fields 61 and 62 are decoded from the validated Frame v1 field table as finite F32 arrays before any framebuffer clear. A zero rectangle is the canonical missing-sprite sentinel; otherwise width/height must be positive and the rectangle must remain within the normalized atlas. These are atlas configuration values, not portal/crack presence flags: upstream Game always looks up the sprites. World portal overlays 9/10 remain rejected pending their animated portal pass; breaking overlays 11/12 are admitted only when their per-quad stage-light payload and field-62 destroy-stage rectangle pass validation.
+Fields 61 and 62 are decoded from the validated Frame v1 field table as finite F32 arrays before any framebuffer clear. A zero rectangle is the canonical missing-sprite sentinel; otherwise width/height must be positive and the rectangle must remain within the normalized atlas. These are atlas configuration values, not portal/crack presence flags: upstream Game always looks up the sprites. World portal/gateway overlays 9/10 are admitted by the dedicated animated 15/16-layer pass only when the two live shared-atlas sprite rectangles, shader time, precision limits and vanilla position-only four-vertex quad contract pass validation. Breaking overlays 11/12 are admitted only when their per-quad stage-light payload and field-62 destroy-stage rectangle pass validation.
 
 ## Source-map reconciliation (2026-12-13)
 
