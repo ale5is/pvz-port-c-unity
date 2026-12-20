@@ -11,8 +11,9 @@ game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 gles2 = (root / "crates/horizon-client/src/android/gles2_game_backend.rs").read_text(encoding="utf-8")
 
 old = "self.dim == Dim::Overworld && self.renderer.as_ref().is_some_and(|r| r.native_shadow())"
-new = "self.dim == Dim::Overworld && self.renderer.as_ref().is_some_and(|renderer| GameRendererBackend::native_shadow(renderer))"
-if old in game or game.count(new) != 1:
+intermediate = "self.dim == Dim::Overworld && self.renderer.as_ref().is_some_and(|renderer| GameRendererBackend::native_shadow(renderer))"
+active = "self.dim == Dim::Overworld && self.game_backend().is_some_and(|renderer| GameRendererBackend::native_shadow(renderer))"
+if old in game or game.count(intermediate) + game.count(active) != 1:
     raise SystemExit("Game entity-shadow selection must use exactly one backend-neutral native_shadow query")
 trait_start = game.index("pub(crate) trait GameRendererBackend:")
 trait_end = game.index("impl GameRendererBackend for Renderer {", trait_start)

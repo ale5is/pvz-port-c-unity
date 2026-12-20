@@ -43,6 +43,17 @@ def main() -> None:
         require(game_path.read_text(encoding="utf-8") == migrated,
                 "native-shadow patcher must be byte-idempotent")
 
+        # The later active-entities patcher moves this same capability query
+        # from the intermediate concrete sidecar to the active dual-owner slot.
+        active_target = target / "active-backend"
+        shutil.copytree(target, active_target)
+        active_game = active_target / RELATIVE
+        active_game.write_text(migrated.replace(
+            "self.renderer.as_ref().is_some_and(|renderer| GameRendererBackend::native_shadow(renderer))",
+            "self.game_backend().is_some_and(|renderer| GameRendererBackend::native_shadow(renderer))", 1),
+            encoding="utf-8")
+        subprocess.run([sys.executable, str(CHECKER), str(active_target)], check=True)
+
         conflict = target / "conflict"
         shutil.copytree(target, conflict)
         conflict_game = conflict / RELATIVE
