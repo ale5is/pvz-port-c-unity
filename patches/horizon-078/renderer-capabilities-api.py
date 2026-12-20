@@ -430,26 +430,49 @@ m = m.replace(
 )
 
 loading_start = m.find("impl Loading {")
-loading_sample_start = m.find("fn about_to_wait(", loading_start)
-loading_sample_end = m.find("\n    fn finish(", loading_sample_start)
-if loading_start < 0 or loading_sample_start < 0 or loading_sample_end < 0:
-    raise SystemExit("Could not isolate Loading::about_to_wait GPU timing sample")
-loading_sample = m[loading_sample_start:loading_sample_end]
-gpu_sample = "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n"
-if loading_sample.count(gpu_sample) == 0:
+loading_draw_start = m.find("fn draw(&mut self)", loading_start)
+loading_draw_end = m.find("\n    fn finish(", loading_draw_start)
+if loading_start < 0 or loading_draw_start < 0 or loading_draw_end < 0:
+    raise SystemExit("Could not isolate Loading::draw GPU timing sample")
+loading_draw = m[loading_draw_start:loading_draw_end]
+gpu_sample = "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
+draw_sample_count = loading_draw.count(gpu_sample)
+if draw_sample_count > 1:
+    duplicate_draw_samples = (gpu_sample + "\n") * draw_sample_count
+    if loading_draw.count(duplicate_draw_samples) != 1:
+        raise SystemExit("Loading::draw GPU sample drains are duplicated outside the known contiguous source block")
+    loading_draw = loading_draw.replace(duplicate_draw_samples, gpu_sample + "\n", 1)
+elif draw_sample_count == 0:
     frame_stats_anchor = "            if let Some(frame_ms) = frame_ms {\n"
-    if loading_sample.count(frame_stats_anchor) != 1:
-        raise SystemExit("Loading::about_to_wait must contain one frame-stats anchor for the GPU sample")
-    if loading_sample.count("if let Some(renderer) = &mut self.renderer") != 1:
-        raise SystemExit("Loading::about_to_wait must contain one WGPU renderer sample owner")
-    loading_sample = loading_sample.replace(frame_stats_anchor, gpu_sample + frame_stats_anchor, 1)
-elif loading_sample.count(gpu_sample) != 1:
-    raise SystemExit("Loading::about_to_wait GPU sample drain is duplicated")
-if loading_sample.index(gpu_sample) > loading_sample.index("if let Some(frame_ms) = frame_ms {"):
+    if loading_draw.count(frame_stats_anchor) != 1:
+        raise SystemExit("Loading::draw must contain one frame-stats anchor for the GPU sample")
+    if loading_draw.count("if let Some(renderer) = &mut self.renderer") != 1:
+        raise SystemExit("Loading::draw must contain one WGPU renderer sample owner")
+    loading_draw = loading_draw.replace(frame_stats_anchor, gpu_sample + "\n" + frame_stats_anchor, 1)
+if loading_draw.count(gpu_sample) != 1:
+    raise SystemExit("Loading::draw GPU sample drain must be present exactly once")
+if loading_draw.index(gpu_sample) > loading_draw.index("if let Some(frame_ms) = frame_ms {"):
     raise SystemExit("Loading GPU samples must be drained before frame-graph recording")
-m = m[:loading_sample_start] + loading_sample + m[loading_sample_end:]
+m = m[:loading_draw_start] + loading_draw + m[loading_draw_end:]
 m = m.replace("renderegpu_times.last().copied()", "gpu_times.last().copied()")
 m = m.replace("                renderer.gpu_times.clear();\n", "")
+
+# Loading::draw also records a GPU sample. The pinned source contains three
+# consecutive drains at this callsite; only the first can return the samples.
+loading_draw_start = m.find("fn draw(&mut self)", loading_start)
+loading_draw_end = m.find("\n    fn finish(", loading_draw_start)
+if loading_draw_start < 0 or loading_draw_end < 0:
+    raise SystemExit("Could not isolate Loading::draw GPU sample owner")
+loading_draw = m[loading_draw_start:loading_draw_end]
+draw_sample_count = loading_draw.count(gpu_sample)
+if draw_sample_count > 1:
+    duplicate_draw_samples = (gpu_sample + "\n") * draw_sample_count
+    if loading_draw.count(duplicate_draw_samples) != 1:
+        raise SystemExit("Loading::draw GPU sample drains are duplicated outside the known contiguous source block")
+    loading_draw = loading_draw.replace(duplicate_draw_samples, gpu_sample + "\n", 1)
+elif draw_sample_count != 1:
+    raise SystemExit("Loading::draw must drain GPU samples exactly once")
+m = m[:loading_draw_start] + loading_draw + m[loading_draw_end:]
 
 required_game_calls=(
     "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",

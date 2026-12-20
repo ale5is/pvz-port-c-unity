@@ -58,23 +58,21 @@ if any(marker in game for marker in (
 )):
     raise SystemExit("FAIL: Game still uses the concrete WGPU screenshot request slot")
 loading_start = game.find("impl Loading {")
-loading_about_start = game.find("fn about_to_wait(", loading_start)
-loading_finish_start = game.find("\n    fn finish(", loading_about_start)
-if loading_start < 0 or loading_about_start < 0 or loading_finish_start < 0:
-    raise SystemExit("FAIL: could not isolate Loading::about_to_wait")
-loading_about = game[loading_about_start:loading_finish_start]
+loading_draw_start = game.find("fn draw(&mut self)", loading_start)
+loading_draw_end = game.find("\n    fn finish(", loading_draw_start)
 gpu_sample = "let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
-if loading_about.count(gpu_sample) != 1:
-    raise SystemExit("FAIL: Loading::about_to_wait must drain GPU samples exactly once")
-if loading_about.index(gpu_sample) > loading_about.index("if let Some(frame_ms) = frame_ms"):
-    raise SystemExit("FAIL: Loading must drain GPU samples before frame-graph recording")
+if loading_start < 0 or loading_draw_start < 0 or loading_draw_end < 0:
+    raise SystemExit("FAIL: could not isolate Loading::draw")
+loading_draw = game[loading_draw_start:loading_draw_end]
+if loading_draw.count(gpu_sample) != 1:
+    raise SystemExit("FAIL: Loading::draw must drain GPU samples exactly once before frame-graph recording")
+frame_record = re.search(r"frame_graph\s*\.\s*record\s*\(", loading_draw)
+if not frame_record or loading_draw.index(gpu_sample) > frame_record.start():
+    raise SystemExit("FAIL: Loading::draw must drain GPU samples before frame-graph recording")
 for marker in ("RenderBackend::metrics(renderer).drawn_sections",
                "RenderBackend::metrics(renderer).screenshot_pending",
                "RenderBackend::metrics(r).last_wait_ns",
                "RenderBackend::metrics(r).last_encode_ns"):
     if marker not in game:
         raise SystemExit(f"FAIL: Game does not use neutral renderer metrics: {marker}")
-owner = re.search(r"(?ms)^struct Game<'a> \{\n(.*?)^\}", game)
-if not owner or "renderer: Option<Renderer>" not in owner.group(1):
-    raise SystemExit("FAIL: Game WGPU owner changed before cross-module WGPU-only services were migrated")
-print("PASS: neutral renderer capability/metrics API is available; Game retains its concrete WGPU owner until the remaining service consumers are migrated.")
+print("PASS: neutral renderer capability/metrics API and single-consumption Loading GPU timing are available.")

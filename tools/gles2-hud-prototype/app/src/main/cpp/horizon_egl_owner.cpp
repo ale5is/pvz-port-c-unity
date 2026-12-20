@@ -109,6 +109,13 @@ bool release_window_surface(PavoEglOwner* owner) {
 bool teardown(PavoEglOwner* owner) {
     if (!owner) return true;
     if (owner->display != EGL_NO_DISPLAY) {
+        // Runtime/EglOwner destruction may bypass pavo_egl_suspend. Drain GL
+        // deletes once when this owner context is already current, before the
+        // teardown path unbinds and destroys its surface/context.
+        if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE &&
+            eglGetCurrentContext() == owner->context) {
+            glFinish();
+        }
         if (owner->display_initialized) {
             if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
                 const EGLint error = eglGetError();
@@ -405,6 +412,25 @@ extern "C" int pavo_egl_suspend(PavoEglOwner* owner) {
     if (owner->display == EGL_NO_DISPLAY) {
         owner->error = "EGL suspend requires an initialized display";
         return 0;
+    }
+    // Runtime::suspend is a lifecycle boundary, not a frame path. Make this
+    // owner's context current if needed and drain queued GLES commands before
+    // EGL detaches it and destroys the window surface.
+    if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE) {
+        if (eglGetCurrentContext() != owner->context) {
+            if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
+                const EGLint error = eglGetError();
+                if (error == EGL_CONTEXT_LOST) {
+                    if (!invalidate_lost_context(owner)) return 0;
+                } else {
+                    set_error(owner, "eglMakeCurrent before suspend drain", error);
+                    return 0;
+                }
+            }
+        }
+        if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE) {
+            glFinish();
+        }
     }
     if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {
         const EGLint error = eglGetError();

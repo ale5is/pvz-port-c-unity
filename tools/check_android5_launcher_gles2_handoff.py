@@ -33,8 +33,25 @@ checks = {
         "if let Some(renderer) = &mut self.gles2" in patcher
         and "renderer.resume(generation, &window)" in patcher
         and patcher.find("renderer.resume(generation, &window)") < patcher.find("super::gles2_egl::Runtime::new(&window)"),
-    "Loading -> Game remains fail-closed until the full Frame graph exists":
-        "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
+    "Loading retains the exact Runtime for the staged boxed Game backend":
+        "self.gles2.take()" in game
+        and "let renderer: Box<dyn GameRendererBackend>" in game
+        and "Gles2GameBackend::new(runtime, window.clone())" in game
+        and "match GameRendererBackend::set_world_assets(&mut backend, &loaded.pack, None)" in game
+        and "Ok(()) =>" in game
+        and "Err(error) =>" in game,
+    "Loading releases any stale WGPU surface and discards its prepared WGPU renderer":
+        "renderer.wait_idle();" in game
+        and "renderer.suspend_surface();" in game
+        and "RenderBackend::recreate_surface(previous)" in game
+        and "drop(self.prepared_renderer.take())" in game,
+    "Failed GLES2 initialization drops EGL ownership before WGPU fallback":
+        "drop(backend);" in game
+        and game.find("drop(backend);") < game.find("Box::new(build_wgpu_renderer!())"),
+    "Loading-to-Game Runtime transfer remains behind the fail-closed Frame-graph guard":
+        "Game still lacks the complete native Frame pass graph" in game
+        and game.find("Game still lacks the complete native Frame pass graph") < game.find("self.gles2.take()")
+        and "Box::new(build_wgpu_renderer!())" in game,
 }
 
 failed = []
@@ -44,4 +61,4 @@ for label, passed in checks.items():
         failed.append(label)
 if failed:
     raise SystemExit("Launcher/Loading EGL ownership contract is incomplete: " + "; ".join(failed))
-print("PASS: Launcher -> Loading uses one event-thread EGL Runtime; world entry remains safely blocked.")
+print("PASS: Launcher -> Loading transfers one event-thread EGL Runtime; Loading -> Game remains fail-closed with the WGPU fallback available.")

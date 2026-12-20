@@ -51,6 +51,68 @@ for name in (
     elif not target.exists():
         target.write_bytes(content)
 
+# Runtime::suspend is a lifecycle/recreation boundary, not a frame path. Drain
+# outstanding GL work exactly once while this EGL context is current, before
+# unbinding/destroying its window surface. Do not add glFinish to swap/render.
+egl_owner_path = destination / "horizon_egl_owner.cpp"
+egl_owner_source = egl_owner_path.read_text(encoding="utf-8")
+suspend_start = egl_owner_source.find('extern "C" int pavo_egl_suspend(')
+suspend_end = egl_owner_source.find('extern "C" int pavo_egl_resume(', suspend_start)
+if suspend_start < 0 or suspend_end < 0:
+    raise SystemExit("Could not isolate native EGL suspend for the one-shot GL drain")
+suspend_source = egl_owner_source[suspend_start:suspend_end]
+drain_block = """    // Lifecycle-only drain: complete queued GLES commands before EGL detaches
+    // the context and destroys its surface. This is never called per frame.
+    if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE) {
+        if (eglGetCurrentContext() != owner->context) {
+            if (eglMakeCurrent(owner->display, owner->surface, owner->surface, owner->context) != EGL_TRUE) {
+                const EGLint error = eglGetError();
+                if (error == EGL_CONTEXT_LOST) {
+                    if (!invalidate_lost_context(owner)) return 0;
+                } else {
+                    set_error(owner, "eglMakeCurrent before suspend drain", error);
+                    return 0;
+                }
+            }
+        }
+        if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE) {
+            glFinish();
+        }
+    }
+"""
+if "glFinish();" not in suspend_source:
+    anchor = "    if (eglMakeCurrent(owner->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) != EGL_TRUE) {\n"
+    if suspend_source.count(anchor) != 1:
+        raise SystemExit("Could not uniquely place the GLES drain before EGL unbind")
+    suspend_source = suspend_source.replace(anchor, drain_block + anchor, 1)
+    egl_owner_source = egl_owner_source[:suspend_start] + suspend_source + egl_owner_source[suspend_end:]
+    egl_owner_path.write_text(egl_owner_source, encoding="utf-8")
+elif suspend_source.find("glFinish();") > suspend_source.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE"):
+    raise SystemExit("Native EGL suspend drains GLES after unbinding the context")
+
+# Runtime/EglOwner destruction can bypass pavo_egl_suspend. Runtime::drop
+# makes its context current before dropping GL resources; drain those deletes
+# once in teardown before unbinding/destroying the context and surface.
+teardown_start = egl_owner_source.find("bool teardown(PavoEglOwner* owner) {")
+teardown_end = egl_owner_source.find("void discard_failed_creation(", teardown_start)
+if teardown_start < 0 or teardown_end < 0:
+    raise SystemExit("Could not isolate native EGL teardown for the final GL drain")
+teardown_source = egl_owner_source[teardown_start:teardown_end]
+destroy_drain = """            if (owner->context != EGL_NO_CONTEXT && owner->surface != EGL_NO_SURFACE &&
+                eglGetCurrentContext() == owner->context) {
+                glFinish();
+            }
+"""
+if "glFinish();" not in teardown_source:
+    anchor = "        if (owner->display_initialized) {\n"
+    if teardown_source.count(anchor) != 1:
+        raise SystemExit("Could not uniquely place the GLES drain before EGL teardown unbind")
+    teardown_source = teardown_source.replace(anchor, anchor + destroy_drain, 1)
+    egl_owner_source = egl_owner_source[:teardown_start] + teardown_source + egl_owner_source[teardown_end:]
+    egl_owner_path.write_text(egl_owner_source, encoding="utf-8")
+elif teardown_source.find("glFinish();") > teardown_source.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE"):
+    raise SystemExit("Native EGL teardown drains GLES after unbinding the context")
+
 lightmap_module = root / "crates/horizon-client-render/src/gles2_lightmap.rs"
 lightmap_source = r'''//! CPU lightmap generation shared by the Android GLES2 renderer.
 //! Equations and pixel order mirror gfx::Renderer::update_lightmap.

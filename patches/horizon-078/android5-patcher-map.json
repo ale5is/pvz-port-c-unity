@@ -61,6 +61,7 @@
     "test_gles2_stars.py",
     "gles2-lightning-pass-check.py",
     "renderer-gles2-game-backend.py",
+    "renderer-split-compositor-ownership.py",
     "renderer-game-trait-object.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
@@ -371,7 +372,7 @@
         "renderer-loading-gles2.py",
         "renderer-hud-boundary.py"
       ],
-      "reason": "Installs the object-safe backend contract and WGPU adapter, accepting both the HUD-boundary and Loading intermediate adapter states. Migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. It deliberately retains Game's concrete WGPU owner while remaining owner-level consumers are audited. Loading keeps its isolated WGPU fallback and fail-closed GLES2 handoff."
+      "reason": "Stages the object-safe GameRendererBackend contract and WGPU adapter, accepting both the HUD-boundary and Loading intermediate adapter states. Migrates Game options and overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, menu-blur/timing and world-asset operations, and routes local plus remote login/disconnect/dimension section clears through the fallible trait. Child chat/control screenshots and native-hook/saving framebuffer reads also use backend capabilities. This intermediate patcher leaves the final boxed owner, split/compositor boundary and Loading Runtime transfer to renderer-game-trait-object.py after renderer-split-compositor-ownership.py."
     },
     {
       "file": "renderer-game-screen-size.py",
@@ -593,13 +594,22 @@
       "reason": "Consumes Frame v1 field 56 as bounded 200-byte screen quads, derives the Rust decoder cap from the wire schema max_count, decodes validated wire records, and draws a clip-space GLES2 alpha/vignette pass from the shared HudAtlas between hand and crosshair; preserves GL/texture state and uses a separately preallocated schema-sized VBO."
     },
     {
+      "file": "renderer-split-compositor-ownership.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-gles2-game-backend.py"
+      ],
+      "reason": "Makes WGPU Surface ownership transactional for splitscreen: offscreen replacements retain the spare through background_context, onscreen replacements transfer it through replacement_context, release_surface is idempotent, compositor capability/config validation occurs before consuming the spare, and take_back returns Err(Compositor) instead of overwriting an occupied spare. Must run before renderer-game-trait-object.py, whose object-safe split adapter depends on these ownership guarantees."
+    },
+    {
       "file": "renderer-game-trait-object.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-game-object.py",
-        "renderer-gles2-game-backend.py"
+        "renderer-gles2-game-backend.py",
+        "renderer-split-compositor-ownership.py"
       ],
-      "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including backend-neutral GameRendererDiagnostics and fallible debug-control capabilities; all eight control-socket commands dispatch through the backend, and GLES2 reports unavailable diagnostics as null while rejecting unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
+      "reason": "Finalizes Game.renderer as Option<Box<dyn GameRendererBackend>> and installs the WGPU adapter plus staged GLES2 capability methods, object-safe GameSplitBackend/GameSplitFrame/GameSplitCompositor adapters, transactional split rollback, WGPU PreparedTextures recreation and GLES2 resource-pack reload gate. Loading::finish retains its fail-closed Frame-graph guard, and Android Game factory/recreation reject OpenGL until the complete native pass graph is implemented. WGPU split remains supported; GLES2 rejects split before player profile/options writes. WGPU resource-pack reload remains enabled and preserves PreparedTextures; GLES2 reload remains disabled while set_world_assets is destructive. Preserves Loading::draw and backend API changes/surface-loss recreation."
     }
   ],
   "module_sources": [
@@ -677,6 +687,21 @@
       "purpose": "Checks borrowed Frame lifetime, native terrain/LOD forwarding, Game surface methods, live settings and the retained Loading guard."
     },
     {
+      "file": "check_android5_renderer_capabilities.py",
+      "runs_after": "renderer-capabilities-api.py",
+      "purpose": "Checks backend-neutral metrics and exactly one Loading::draw GPU sample drain before frame-graph recording."
+    },
+    {
+      "file": "test_android5_renderer_capabilities_api_patcher.py",
+      "runs_after": "renderer-capabilities-api.py",
+      "purpose": "Exercises capability insertion, GPU sample drain normalization, fixture compilation and byte-idempotence."
+    },
+    {
+      "file": "test_android5_loading_gles2_patcher.py",
+      "runs_after": "renderer-game-object.py",
+      "purpose": "Replays the Loading/GLES2 and Game-object patchers on generated and pristine fixtures; requires the fail-closed Frame-graph guard to remain before Loading state consumption and verifies byte-idempotence."
+    },
+    {
       "file": "test_android5_remote_column_eviction_patcher.py",
       "runs_after": "renderer-lod-api.py",
       "purpose": "Re-runs the terrain/backend and remote-eviction patcher against the generated source tree and requires byte-for-byte idempotence."
@@ -747,14 +772,24 @@
       "purpose": "Checks the generated Rust module against the pinned source and verifies field 56's schema-derived max_count is enforced before encoder reservation and FrameArena storage, matching native C++ caps."
     },
     {
+      "file": "check_android5_renderer_split_compositor_ownership.py",
+      "runs_after": "renderer-split-compositor-ownership.py",
+      "purpose": "Checks capability/config validation before spare Surface extraction, preserves Err(Compositor) on take_back failure, verifies offscreen background_context vs onscreen replacement_context, and checks idempotent release_surface behavior."
+    },
+    {
+      "file": "test_android5_renderer_split_compositor_ownership_patcher.py",
+      "runs_after": "renderer-split-compositor-ownership.py",
+      "purpose": "Runs first-insertion, second-run byte-idempotence and mutation tests for early spare extraction, unconditional take_back overwrite, offscreen surface theft and release_surface overwrite."
+    },
+    {
       "file": "test_android5_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
-      "purpose": "Exercises the staged Game backend capability contract, verifies Game retains its concrete WGPU Renderer until legacy consumers are migrated, checks the fail-closed GLES2 Loading-to-Game guard and preserved Loading::draw, and requires byte-for-byte idempotence on the second run."
+      "purpose": "Exercises the boxed GameRendererBackend owner, fail-closed Loading Runtime handoff gate, WGPU fallback rollback template, object-safe split adapter, player preflight, guest GPU drain, pack reload policy and byte-for-byte idempotence."
     },
     {
       "file": "test_android5_renderer_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
-      "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 refuses shader packs, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path and verifies byte-for-byte patcher idempotence."
+      "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics, explicit shader-pack and resource-pack reload capabilities, boxed Game ownership, split-screen object boundary and retained fail-closed Runtime transfer guard, then verifies byte-for-byte patcher idempotence."
     },
     {
       "file": "check_android5_screen_pass.py",

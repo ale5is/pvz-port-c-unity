@@ -45,7 +45,6 @@ if (not game.is_file() or not options.is_file() or not remote.is_file()
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
-before = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -58,7 +57,20 @@ for patcher in patchers:
             f"{patcher.name} failed during idempotence replay:\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
-for path, original in before.items():
+after_first_pass = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)}
+for patcher in patchers:
+    result = subprocess.run(
+        [sys.executable, str(patcher), str(root)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise SystemExit(
+            f"{patcher.name} failed during second-pass idempotence replay:\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+for path, original in after_first_pass.items():
     after = path.read_bytes()
     if after != original:
         before_text = original.decode("utf-8").splitlines(keepends=True)
@@ -67,9 +79,20 @@ for path, original in before.items():
             before_text, after_text, fromfile="before", tofile="after", n=3,
         ))
         raise SystemExit(
-            "Loading/GLES2 and Game-owner patcher replay changed generated "
+            "Loading/GLES2 and Game-owner patcher second pass changed generated "
             f"{path.relative_to(root)}:\n{diff[:12000]}"
         )
+finish = game.read_text(encoding="utf-8").split("fn finish(&mut self, loaded: Loaded)", 1)[1]
+guard_at = finish.find("Game still lacks the complete native Frame pass graph")
+consume_at = finish.find("self.options.take()")
+if guard_at < 0 or consume_at < 0 or guard_at > consume_at:
+    raise SystemExit("Loading/GLES2 patcher chain must retain its fail-closed guard before consuming Loading state")
+generated_game = game.read_text(encoding="utf-8")
+draw_start = generated_game.find("fn draw(&mut self)", generated_game.find("impl Loading"))
+draw_end = generated_game.find("fn finish(&mut self, loaded: Loaded)", draw_start)
+gpu_sample = "horizon_render_api::RenderBackend::take_gpu_times(renderer)"
+if draw_start < 0 or draw_end < 0 or generated_game[draw_start:draw_end].count(gpu_sample) != 1:
+    raise SystemExit("Loading::draw must drain GPU samples exactly once after the Loading patcher chain")
 
 options_text = options.read_text(encoding="utf-8")
 for marker in (
@@ -204,6 +227,16 @@ with tempfile.TemporaryDirectory(prefix="android5-game-renderer-contract-") as t
     run_fixture_prerequisite(game_lifecycle_patcher)
     run_patchers()
     fixture_game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+    fixture_finish = fixture_game.split("fn finish(&mut self, loaded: Loaded)", 1)[1]
+    fixture_guard_at = fixture_finish.find("Game still lacks the complete native Frame pass graph")
+    fixture_consume_at = fixture_finish.find("self.options.take()")
+    if fixture_guard_at < 0 or fixture_consume_at < 0 or fixture_guard_at > fixture_consume_at:
+        raise SystemExit("Pristine Loading/GLES2 patcher fixture must install the fail-closed guard before state consumption")
+    fixture_draw_start = fixture_game.find("fn draw(&mut self)", fixture_game.find("impl Loading"))
+    fixture_draw_end = fixture_game.find("fn finish(&mut self, loaded: Loaded)", fixture_draw_start)
+    if (fixture_draw_start < 0 or fixture_draw_end < 0
+            or fixture_game[fixture_draw_start:fixture_draw_end].count(gpu_sample) != 1):
+        raise SystemExit("Pristine Loading/GLES2 fixture must normalize GPU sample drains to exactly one")
     fixture_remote = (fixture / "crates/horizon-client/src/game/remote.rs").read_text(encoding="utf-8")
     fixture_options = (fixture / "crates/horizon-client/src/game/options.rs").read_text(encoding="utf-8")
     fixture_chat = (fixture / "crates/horizon-client/src/game/chat.rs").read_text(encoding="utf-8")

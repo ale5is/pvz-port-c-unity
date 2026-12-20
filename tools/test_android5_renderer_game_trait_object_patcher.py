@@ -27,11 +27,16 @@ def main() -> None:
             "crates/horizon-client/src/android/gles2_game_backend.rs",
             "crates/horizon-client/src/game/shader_packs.rs",
             "crates/horizon-client/src/game/native_shaders.rs",
+            "crates/horizon-client/src/game/split.rs",
+            "crates/horizon-client/src/game/split/windows.rs",
+            "crates/horizon-client/src/game/split/players.rs",
+            "crates/horizon-client/src/game/packs.rs",
         )
         for relative in files:
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SOURCE / relative, destination)
+        shutil.copy2(ROOT / "patches/horizon-078/game/gles2_game_backend.rs", target / files[2])
 
         # Recreate the pre-slice state from the generated source so this test
         # exercises first insertion as well as the second-pass idempotence.
@@ -576,9 +581,56 @@ def main() -> None:
         require(all(signature in trait for signature in signatures),
                 "The backend capability signatures must all return explicit fallible Results")
 
-        require("renderer: Option<Renderer>" in game, "Game renderer ownership must remain concrete WGPU")
-        require("renderer: Option<Box<dyn GameRendererBackend>>" not in game,
-                "Debug-control migration must not change Game.renderer ownership")
+        game_owner_start = game.index("struct Game<'a> {")
+        game_owner_end = game.index("\n}", game_owner_start)
+        game_owner = game[game_owner_start:game_owner_end]
+        require("renderer: Option<Box<dyn GameRendererBackend>>" in game_owner,
+                "Game renderer ownership must be the boxed polymorphic backend")
+        loading_owner_start = game.index("struct Loading {")
+        loading_owner_end = game.index("\n}", loading_owner_start)
+        require("renderer: Option<Renderer>" in game[loading_owner_start:loading_owner_end],
+                "Loading must retain its separate concrete WGPU fallback owner")
+        guard_at = game.find("Android GLES2 world startup is blocked")
+        runtime_take_at = game.find("self.gles2.take()")
+        require(runtime_take_at >= 0 and "let renderer: Box<dyn GameRendererBackend>" in game
+                and guard_at >= 0 and guard_at < runtime_take_at,
+                "Loading::finish must retain its fail-closed guard before the staged Runtime transfer")
+        require("renderer.wait_idle();" in game and "renderer.suspend_surface();" in game
+                and "RenderBackend::recreate_surface(previous)" in game,
+                "Loading must drain and fully suspend WGPU before native EGL, with rollback recreation")
+        require("drop(backend);" in game and game.index("drop(backend);") < game.index("Box::new(build_wgpu_renderer!())"),
+                "Failed GLES2 initialization must drop EGL ownership before WGPU fallback")
+        require("Android GLES2 world startup is blocked" in game,
+                "Loading-to-Game must remain blocked until the complete native Frame graph exists")
+        factory_start = game.index("pub(super) fn build_game_renderer(")
+        factory_end = game.index("/// The loading screen's renderer:", factory_start)
+        factory = game[factory_start:factory_end]
+        require("Android GLES2 Game startup remains disabled until the complete native Frame graph is implemented" in factory
+                and "Gles2GameBackend::new(runtime, window.clone())" not in factory
+                and "if api == horizon_client::graphics::GraphicsApi::OpenGl" in factory,
+                "Game recreation factory must not instantiate GLES2 while the native Frame graph is incomplete")
+        require("+ GameSplitBackend" in game and "mod split_backend;" in game,
+                "GameRendererBackend must expose the opaque split-screen capability contract")
+        split = (target / files[5]).read_text(encoding="utf-8")
+        split_windows = (target / files[6]).read_text(encoding="utf-8")
+        split_players = (target / files[7]).read_text(encoding="utf-8")
+        packs = (target / files[8]).read_text(encoding="utf-8")
+        require("GameSplitBackend::split_take_back" in split and "GameSplitBackend::split_restore_compositor" in split
+                and "GameSplitBackend::split_wait_idle(old.as_mut());" in split
+                and "GameSplitBackend::split_wait_in_flight(renderer.as_mut());" in split,
+                "split transitions must preserve compositor and renderer on rollback")
+        require("GameSplitCompositor" in split_windows and "GameSplitBackend::split_compositor" in split_windows,
+                "split windows must use opaque backend compositor operations")
+        require(split_players.index("GameSplitBackend::split_supported(renderer.as_ref())?") < split_players.index("let seat = self.free_seat()"),
+                "players::join must reject GLES2 before profile/options writes")
+        require("GameRendererBackend::recreate(" in split_players and "build_renderer(" not in split_players,
+                "split guests must use the polymorphic backend factory")
+        require("GameSplitBackend::split_wait_idle(renderer.as_mut());" in split_players,
+                "guest disconnect must drain the renderer before destruction")
+        require("GameRendererBackend::recreate(" in packs and "Some(textures)" in packs,
+                "WGPU resource-pack reload must preserve PreparedTextures through recreate")
+        require("Resource-pack reload is disabled on GLES2" in packs and "build_renderer(" not in packs,
+                "GLES2 reload must remain gated and packs.rs must avoid concrete WGPU APIs")
         for method in methods:
             require(f"super::GameRendererBackend::{method}(" in control,
                     "Control socket does not dispatch through backend capability: " + method)

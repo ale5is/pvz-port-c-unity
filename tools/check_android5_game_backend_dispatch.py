@@ -42,10 +42,13 @@ for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"
     if stale in game:
         raise SystemExit(f"FAIL: concrete Game frame submission remains: {stale}")
 owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
-if not owner or "renderer: Option<Renderer>" not in owner.group(2) or "renderer: Option<Box<dyn GameRendererBackend>>" in owner.group(2):
-    raise SystemExit("FAIL: Game must retain the concrete WGPU renderer until legacy consumers are migrated")
-if "game.renderer = Some(renderer);" not in game:
-    raise SystemExit("FAIL: concrete WGPU handoff from Loading to Game is missing")
+if not owner or "renderer: Option<Box<dyn GameRendererBackend>>" not in owner.group(2) or "renderer: Option<Renderer>" in owner.group(2):
+    raise SystemExit("FAIL: Game must own the boxed WGPU/GLES2 backend")
+guard_at = game.find("Game still lacks the complete native Frame pass graph")
+runtime_take_at = game.find("self.gles2.take()")
+if ("let renderer: Box<dyn GameRendererBackend>" not in game or runtime_take_at < 0
+        or "game.renderer = Some(renderer);" not in game or guard_at < 0 or guard_at > runtime_take_at):
+    raise SystemExit("FAIL: staged Loading Runtime transfer must remain behind the fail-closed Frame-graph guard")
 loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", game)
 if not loading_owner or "renderer: Option<Renderer>" not in loading_owner.group(2):
     raise SystemExit("FAIL: Loading must retain its concrete WGPU fallback until event-thread handoff")
@@ -60,6 +63,6 @@ begin_frame_at = native_build.find("self.begin_frame(generation, frame_clear)?;"
 if render_start < 0 or guard_at < render_start or begin_frame_at < 0 or guard_at > begin_frame_at:
     raise SystemExit("FAIL: field-57 shader-pack rejection must precede GLES2 framebuffer clear")
 print("PASS: both ordinary frames use RenderBackend and all 5 Game loading frames carry their HUD through GameRendererBackend.")
-print("PASS: Game retains concrete WGPU ownership while frame submissions use the shared backend contract; Loading-to-Game GLES2 transfer remains fail-closed.")
+print("PASS: Game owns a boxed backend; Loading keeps native Runtime transfer fail-closed while frame submissions use the shared backend contract.")
 print("PASS: active shader-pack field-57 inputs are rejected before the native GLES2 framebuffer clear.")
-print("LIMITATION: native Runtime ownership transfer and the complete Horizon Frame graph remain separate requirements.")
+print("LIMITATION: complete Horizon Frame graph coverage and Android device validation remain separate requirements.")

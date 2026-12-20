@@ -222,9 +222,9 @@ require(
 )
 if native_text.count("if (!invalidate_lost_context(owner)) return false;") != 6:
     raise SystemExit("FAIL: every bool-returning EGL_CONTEXT_LOST path must stop when context destruction fails")
-if native_text.count("if (!invalidate_lost_context(owner)) return 0;") != 5:
+if native_text.count("if (!invalidate_lost_context(owner)) return 0;") != 6:
     raise SystemExit("FAIL: every int-returning EGL_CONTEXT_LOST path must stop when context destruction fails")
-print("PASS: all nine EGL context-loss call sites propagate cleanup failure")
+print("PASS: all twelve EGL context-loss call sites propagate cleanup failure")
 recreate_overflow_start = native_text.find("if (!advance_context_generation(owner))")
 recreate_overflow_end = native_text.find("EGLint width = 0, height = 0;", recreate_overflow_start)
 if recreate_overflow_start < 0 or recreate_overflow_end < 0:

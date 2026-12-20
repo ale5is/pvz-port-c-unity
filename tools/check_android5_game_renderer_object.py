@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the staged backend contract and concrete WGPU owner without weakening the GLES2 gate."""
+"""Verify the boxed Game backend, fail-closed GLES2 handoff and WGPU-only split contract."""
 import re
 import sys
 from pathlib import Path
@@ -20,6 +20,13 @@ saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding=
 block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
 render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
+split = (root / "crates/horizon-client/src/game/split.rs").read_text(encoding="utf-8")
+split_windows = (root / "crates/horizon-client/src/game/split/windows.rs").read_text(encoding="utf-8")
+split_players = (root / "crates/horizon-client/src/game/split/players.rs").read_text(encoding="utf-8")
+packs = (root / "crates/horizon-client/src/game/packs.rs").read_text(encoding="utf-8")
+split_backend = (root / "crates/horizon-client/src/game/split_backend.rs").read_text(encoding="utf-8")
+gfx = (root / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+compositor = (root / "crates/horizon-client-render/src/gfx/compositor.rs").read_text(encoding="utf-8")
 
 game_start = game.find("struct Game<'a> {")
 game_end = game.find("\n}", game_start)
@@ -36,6 +43,9 @@ game_impl = game[game_impl_start:game_impl_end] if game_impl_start >= 0 and game
 wgpu_impl_start = game.find("impl GameRendererBackend for Renderer {")
 wgpu_impl_end = game.find("\n}", wgpu_impl_start)
 wgpu_impl = game[wgpu_impl_start:wgpu_impl_end] if wgpu_impl_start >= 0 and wgpu_impl_end > wgpu_impl_start else ""
+factory_start = game.find("pub(super) fn build_game_renderer(")
+factory_end = game.find("/// The loading screen's renderer:", factory_start)
+game_factory = game[factory_start:factory_end] if factory_start >= 0 and factory_end > factory_start else ""
 backend_trait_start = game.find("trait GameRendererBackend:")
 backend_trait_end = game.find("\n}\n", backend_trait_start)
 backend_trait = game[backend_trait_start:backend_trait_end] if backend_trait_start >= 0 and backend_trait_end > backend_trait_start else ""
@@ -56,12 +66,20 @@ native_tick_end = native_shaders.find("\n    }", native_tick_start)
 native_shader_tick = native_shaders[native_tick_start:native_tick_end] if native_tick_start >= 0 and native_tick_end > native_tick_start else ""
 
 required = {
-    "Game retains concrete WGPU ownership until legacy consumers are migrated": "renderer: Option<Renderer>" in game_owner and "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner,
-    "The backend contract exposes a recreation capability for the future native owner": "fn recreate(\n        &self,\n        window: Arc<Window>," in backend_trait and "fn recreate(\n        &self,\n        window: Arc<Window>," in wgpu_impl and "fn recreate(\n        &self,\n        window: Arc<Window>," in gles2_backend,
-    "WGPU recreation preserves its previous background context": "fn recreate(\n        &self,\n        window: Arc<Window>," in wgpu_impl and "Some(self)," in wgpu_impl,
-    "GLES2 recreation creates a new EGL Runtime on the event thread": "fn recreate(\n        &self,\n        window: Arc<Window>," in gles2_backend and "super::gles2_egl::Runtime::new(&window)" in gles2_backend,
+    "Game owns the boxed polymorphic renderer backend": "renderer: Option<Box<dyn GameRendererBackend>>" in game_owner and "renderer: Option<Renderer>," not in game_owner,
+    "The backend contract exposes mutable polymorphic recreation with PreparedTextures": "fn recreate(\n        &mut self,\n        window: Arc<Window>," in backend_trait and "prepared: Option<horizon_client_render::gfx::PreparedTextures>" in backend_trait and "fn recreate(\n        &mut self,\n        window: Arc<Window>," in wgpu_impl and "fn recreate(\n        &mut self,\n        window: Arc<Window>," in gles2_backend,
+    "Trait and WGPU adapter each define exactly one recreation method": backend_trait.count("fn recreate(") == 1 and wgpu_impl.count("fn recreate(") == 1,
+    "WGPU recreation preserves its previous background context and prepared textures": "fn recreate(\n        &mut self,\n        window: Arc<Window>," in wgpu_impl and "Some(self), prepared, api" in wgpu_impl,
+    "WGPU refuses GLES2 recreation until the native Frame graph is complete": "Android GLES2 Game recreation remains disabled until the complete native Frame graph is implemented" in wgpu_impl,
+    "GLES2 recreation suspends the previous Runtime, restores it on failure, and reuploads HUD": "self.runtime.suspend(generation)" in gles2_backend and "super::gles2_egl::Runtime::new(&window)" in gles2_backend and "self.runtime.resume(generation, &self.window)" in gles2_backend and "GameRendererBackend::configure_hud(self, &gui.atlas)" in gles2_backend,
     "Loading keeps its separate concrete WGPU fallback": "renderer: Option<Renderer>" in loading_owner,
     "Loading retains the native GLES2 Runtime until world handoff": "gles2: Option<super::gles2_egl::Runtime>" in loading_owner,
+    "GameRendererBackend exposes the object-safe split contract": "+ GameSplitBackend" in backend_trait and "mod split_backend;" in game,
+    "The split backend exposes opaque frame and compositor handles": "pub(crate) struct GameSplitFrame" in split_backend and "pub(crate) struct GameSplitCompositor" in split_backend,
+    "The split backend separates one-shot device idle from frame pacing": "fn split_wait_idle(&mut self)" in split_backend and "fn split_wait_in_flight(&mut self)" in split_backend and "Renderer::wait_idle(self);" in split_backend,
+    "GLES2 explicitly inherits unsupported split-screen defaults": "impl GameSplitBackend for Gles2GameBackend {}" in gles2_backend,
+    "GLES2 live resource-pack reload remains disabled": "fn resource_pack_reload_supported(&self) -> bool" in gles2_backend and "false" in gles2_backend[gles2_backend.find("fn resource_pack_reload_supported"):gles2_backend.find("fn recreate(")],
+    "WGPU live resource-pack reload remains enabled": "fn resource_pack_reload_supported(&self) -> bool" in wgpu_impl and "true" in wgpu_impl[wgpu_impl.find("fn resource_pack_reload_supported"):wgpu_impl.find("fn recreate(")],
     "The Game backend interface includes section clearing": "fn clear_sections(" in game,
     "The Game backend interface exposes sprite-layout compatibility": "fn matches_sprite_layout(&self, layers: u32) -> bool;" in backend_trait,
     "The Game backend interface accepts CPU-owned world assets": "fn set_world_assets(" in backend_trait and "prepared: Option<horizon_client_render::gfx::PreparedTextures>" in backend_trait,
@@ -85,15 +103,33 @@ required = {
     "Options uses backend framebuffer size instead of WGPU config": "r.config.width" not in options and "r.config.height" not in options and (options.count("renderer.screen_size()") + options.count("super::GameRendererBackend::screen_size(renderer)") == 5),
     "Options routes HDR calibration through the backend-neutral contract": "super::GameRendererBackend::set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
     "WGPU implements the prepared backend capability boundary": "impl GameRendererBackend for Renderer" in game and "fn recreate(" in wgpu_impl,
-    "Game renderer recreation preserves the concrete WGPU context until the native handoff is ready": "fn renderer_for(\n        &self," in game and ") -> Result<Renderer>" in game and "self.renderer.as_ref()" in game and "Gles2GameBackend::new(runtime, window.clone())" not in game,
-    "Loading retains the fail-closed native handoff guard": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game and "if self.gles2.is_some()" in game,
-    "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
+    "Game renderer factory dispatches through the current backend and polymorphic fallback": "fn renderer_for(\n        &mut self," in game and ") -> Result<Box<dyn GameRendererBackend>>" in game and "self.renderer.as_mut()" in game and "GameRendererBackend::recreate(" in game and "build_game_renderer(" in game,
+    "Empty-owner factory keeps GLES2 Game startup fail-closed": "pub(super) fn build_game_renderer(" in game and "Android GLES2 Game startup remains disabled until the complete native Frame graph is implemented" in game_factory and "Gles2GameBackend::new(runtime, window.clone())" not in game_factory,
+    "Loading keeps Runtime transfer behind the fail-closed Frame-graph guard": "self.gles2.take()" in game and "let renderer: Box<dyn GameRendererBackend>" in game and "Game still lacks the complete native Frame pass graph" in game and game.find("Game still lacks the complete native Frame pass graph") < game.find("self.gles2.take()"),
+    "Loading drains and fully suspends WGPU before GLES2 startup, restoring it before fallback": "renderer.wait_idle();" in game and "renderer.suspend_surface();" in game and "RenderBackend::recreate_surface(previous)" in game and "drop(self.prepared_renderer.take())" in game,
+    "Loading handoff retains the WGPU fallback factory": "Box::new(build_wgpu_renderer!())" in game and "game.renderer = Some(renderer);" in game,
+    "Failed GLES2 initialization drops EGL ownership before WGPU fallback": game.find("drop(backend);") >= 0 and game.find("drop(backend);") < game.find("Box::new(build_wgpu_renderer!())"),
+    "Split enable/disable preserve renderer and compositor through rollback": "GameSplitBackend::split_take_back(old.as_ref(), &mut main.compositor)" in split and "GameSplitBackend::split_restore_compositor(old.as_ref(), &mut main.compositor)" in split,
+    "Split enable waits for device idle before releasing the original surface": split.find("GameSplitBackend::split_wait_idle(old.as_mut());") >= 0 and split.find("GameSplitBackend::split_wait_idle(old.as_mut());") < split.find("GameSplitBackend::split_release_surface(old.as_mut())"),
+    "Split disable waits for device idle before taking the compositor surface back": split.find("GameSplitBackend::split_wait_idle(old.as_mut());", split.find("fn disable(")) >= 0 and split.find("GameSplitBackend::split_wait_idle(old.as_mut());", split.find("fn disable(")) < split.find("GameSplitBackend::split_take_back(old.as_ref(), &mut main.compositor)"),
+    "Split present keeps the normal in-flight pacing wait after compositor presentation": split.find("GameSplitBackend::split_present(") < split.find("GameSplitBackend::split_wait_in_flight(renderer.as_mut());"),
+    "Guest disconnect drains the guest renderer before destruction": split_players.find("GameSplitBackend::split_wait_idle(renderer.as_mut());") >= 0 and split_players.find("GameSplitBackend::split_wait_idle(renderer.as_mut());") < split_players.find("self.guests.remove(k)"),
+    "Split adapter restores the exact compositor returned by Err(Compositor)": "Err(inner) => {\n                compositor.inner = Some(inner);" in split_backend,
+    "Split compositor restoration moves a recreated active surface back to spare": "Renderer::release_surface(self);\n            let mut inner = Renderer::compositor(self, compositor.window.clone())" in split_backend,
+    "Split disable reinserts renderer and compositor after take_back failure": "if let Err(error) = GameSplitBackend::split_take_back(old.as_ref(), &mut main.compositor) {\n            self.host.renderer = Some(old);\n            self.surfaces.insert(0, main);" in split,
+    "Renderer::take_back returns Err(compositor) without overwriting an occupied spare": "pub fn take_back(" in compositor and "if spare.is_some() {\n            return Err(compositor);" in compositor,
+    "Split frame presentation and resize use opaque backend operations": "GameSplitBackend::split_frame(renderer)" in split and "GameSplitBackend::split_present(" in split and "GameSplitBackend::split_resize(" in split,
+    "Split windows store opaque compositor handles": "GameSplitCompositor" in split_windows and "GameSplitBackend::split_compositor" in split_windows,
+    "Players reject unsupported split before profile/options writes": "GameSplitBackend::split_supported(renderer.as_ref())?;" in split_players and split_players.index("GameSplitBackend::split_supported(renderer.as_ref())?") < split_players.index("let seat = self.free_seat()"),
+    "Split guest renderer uses the polymorphic backend recreation factory": "GameRendererBackend::recreate(" in split_players and "build_renderer(" not in split_players,
+    "WGPU pack reload preserves PreparedTextures through backend recreation": "GameRendererBackend::recreate(" in packs and "Some(textures)" in packs and "build_renderer(" not in packs,
+    "GLES2 pack reload is rejected before destructive world-asset replacement": "Resource-pack reload is disabled on GLES2" in packs and "resource_pack_reload_supported" in packs,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
-    "All current build/loading HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 4,
+    "All five current build/loading HUD setup paths use the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 3 and game.count("GameRendererBackend::configure_hud(&mut prepared,") == 1 and game.count("GameRendererBackend::configure_hud(&mut backend,") == 1,
     "Game no longer accesses WGPU HUD/device fields directly": "renderer.hud" not in game and "renderer.device" not in game,
     "Sprite-layout reuse is queried through the backend capability": game.count("GameRendererBackend::matches_sprite_layout(\n                        renderer,\n                        loaded.pack.render.texture_layers,") == 1,
-    "Loading installs world assets through the backend capability while native recreation remains deferred": game.count("GameRendererBackend::set_world_assets(") == 1,
+    "Loading installs world assets through the backend capability for WGPU and GLES2": game.count("GameRendererBackend::set_world_assets(") == 2,
     "Menu blur invalidation is backend-dispatched": game.count("GameRendererBackend::invalidate_menu_blur(renderer);") == 1,
     "Menu blur cache queries are backend-dispatched": game.count("GameRendererBackend::has_cached_menu_blur(renderer, r)") == 1,
     "Pass timing is backend-dispatched": game.count("GameRendererBackend::set_pass_timing(renderer, self.debug);") == 1,
@@ -309,12 +345,12 @@ if "fn lod_distance_capped(&self, distance: u32) -> u32;" in backend_trait:
     failed.append("GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
     print("FAIL: GameRendererBackend must not redeclare the inherited RenderBackend LOD method")
 
-# Keep the WGPU owner concrete while direct WGPU-only Game services remain.
-if "renderer: Option<Renderer>" not in game_owner or "renderer: Option<Box<dyn GameRendererBackend>>" in game_owner:
-    failed.append("Game must keep its concrete WGPU owner until all legacy consumers are migrated")
-    print("FAIL: Game must keep its concrete WGPU owner until all legacy consumers are migrated")
+# Game owns the backend object; Loading keeps its separate concrete WGPU fallback.
+if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner or "renderer: Option<Renderer>" in game_owner:
+    failed.append("Game.renderer must own the boxed WGPU/GLES2 backend")
+    print("FAIL: Game.renderer must own the boxed WGPU/GLES2 backend")
 else:
-    print("PASS: Game keeps its concrete WGPU owner while the backend contract is prepared")
+    print("PASS: Game owns the boxed WGPU/GLES2 backend")
 
 options_settings_start = options.find("pub(super) fn apply_ui_settings(&mut self)")
 options_settings_end = options.find("\n    }", options_settings_start)
@@ -338,18 +374,25 @@ else:
 finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
 finish_end = game.find("\nenum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end >= 0 else ""
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
 handoff = finish.find("game.renderer = Some(renderer);")
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
-consume = finish.find("self.options.take()")
-wgpu_fallback = finish.find("let renderer = build_wgpu_renderer!();")
-if guard < 0 or consume < 0 or guard > consume or wgpu_fallback < 0 or handoff < 0:
-    failed.append("Loading::finish must reject incomplete GLES2 before consuming state and retain a concrete WGPU fallback")
-    print("FAIL: Loading::finish must fail closed before consuming Loading state and retain a concrete WGPU fallback")
+runtime_take = finish.find("self.gles2.take()")
+boxed_renderer = finish.find("let renderer: Box<dyn GameRendererBackend>")
+wgpu_fallback = finish.find("Box::new(build_wgpu_renderer!())")
+guard = finish.find("Game still lacks the complete native Frame pass graph")
+if (consume < 0 or runtime_take < 0 or boxed_renderer < 0 or wgpu_fallback < 0 or handoff < 0
+        or guard < 0 or guard > runtime_take or guard > consume
+        or finish.find("renderer.wait_idle();") < 0
+        or finish.find("renderer.suspend_surface();") < 0
+        or finish.find("RenderBackend::recreate_surface(previous)") < 0
+        or finish.find("drop(backend);") < 0
+        or finish.find("drop(backend);") > finish.find("Box::new(build_wgpu_renderer!())")
+        or finish.find("drop(self.prepared_renderer.take())") < 0):
+    failed.append("Loading::finish must retain the fail-closed guard before staged Runtime transfer and preserve WGPU fallback")
+    print("FAIL: Loading::finish must retain the fail-closed guard before staged Runtime transfer")
 else:
-    print("PASS: Loading::finish rejects incomplete GLES2 before state consumption and hands off a concrete WGPU renderer")
+    print("PASS: Loading::finish retains the fail-closed Frame-graph guard and WGPU fallback")
 
 if failed:
     raise SystemExit("Game renderer object boundary is incomplete: " + "; ".join(failed))
-print("PASS: backend contract and WGPU adapter are installed; Game ownership and native Loading-to-Game transfer remain fail-closed.")
+print("PASS: boxed Game backend, fail-closed GLES2 startup, WGPU resource-pack reload and split-surface rollback are installed.")

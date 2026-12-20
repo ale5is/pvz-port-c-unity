@@ -113,8 +113,20 @@ jobs:
             patches/horizon-078/renderer-game-dispatch.py \
             patches/horizon-078/renderer-loading-gles2.py \
             patches/horizon-078/renderer-game-object.py \
+            patches/horizon-078/renderer-game-trait-object.py \
+            patches/horizon-078/renderer-split-compositor-ownership.py \
             patches/horizon-078/renderer-game-screen-size.py \
             patches/horizon-078/renderer-gles2-game-backend.py \
+            tools/check_android5_renderer_split_compositor_ownership.py \
+            tools/test_android5_renderer_split_compositor_ownership_patcher.py \
+            tools/test_android5_game_trait_object_patcher.py \
+            tools/test_android5_renderer_game_trait_object_patcher.py \
+            tools/check_android5_event_thread_ownership.py \
+            tools/check_android5_renderer_ownership.py \
+            tools/check_android5_renderer_capabilities.py \
+            tools/check_android5_renderer_callsite_inventory.py \
+            tools/check_android5_launcher_gles2_handoff.py \
+            tools/check_gles2_egl_suspend_context_loss.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
@@ -290,7 +302,7 @@ jobs:
       - name: Verify GLES2 abandoned native handle ownership
         run: python3 tools/check_gles2_abandoned_handle_ownership.py tools/gles2-hud-prototype/app/src/main/cpp patches/horizon-078/gles2-native-build.py
       - name: Verify EGL suspend context-loss ownership
-        run: python3 tools/check_gles2_egl_suspend_context_loss.py tools/gles2-hud-prototype/app/src/main/cpp
+        run: python3 tools/check_gles2_egl_suspend_context_loss.py "$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native"
 
       - name: Install Horizon HUD GLES2 CPU adapter
         run: python3 patches/horizon-078/gles2-hud-adapter.py "$RUNNER_TEMP/horizon-078"
@@ -473,10 +485,18 @@ jobs:
         run: |
           python3 tools/test_android5_gles2_game_backend_patcher.py
           python3 patches/horizon-078/renderer-gles2-game-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-split-compositor-ownership.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_split_compositor_ownership.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_renderer_split_compositor_ownership_patcher.py
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_renderer_object.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_backend_dispatch.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_event_thread_ownership.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_ownership.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_capabilities.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_callsite_inventory.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_trait_object_patcher.py
           python3 tools/test_android5_renderer_game_trait_object_patcher.py
 

@@ -390,23 +390,59 @@ impl GameRendererBackend for Gles2GameBackend {
         false
     }
 
+    fn resource_pack_reload_supported(&self) -> bool {
+        // set_world_assets currently replaces atlas/runtime state destructively;
+        // keep live resource-pack reload disabled until that swap is transactional.
+        false
+    }
+
     fn recreate(
-        &self,
+        &mut self,
         window: Arc<Window>,
         offscreen: bool,
         pack: &PackResources,
         gui: &UiResources,
-        _api: horizon_client::graphics::GraphicsApi,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+        api: horizon_client::graphics::GraphicsApi,
     ) -> Result<Box<dyn GameRendererBackend>> {
-        if offscreen {
-            return Err(std::io::Error::other("native GLES2 cannot recreate an offscreen renderer").into());
+        let generation = self.runtime.window_generation();
+        self.runtime.suspend(generation).map_err(std::io::Error::other)?;
+        if !offscreen && api == horizon_client::graphics::GraphicsApi::OpenGl {
+            let replacement = (|| {
+                let runtime = super::gles2_egl::Runtime::new(&window)
+                    .map_err(std::io::Error::other)?;
+                let mut renderer = Gles2GameBackend::new(runtime, window.clone());
+                GameRendererBackend::set_world_assets(&mut renderer, pack, None)?;
+                GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);
+                Ok::<_, Box<dyn std::error::Error>>(Box::new(renderer) as Box<dyn GameRendererBackend>)
+            })();
+            return match replacement {
+                Ok(renderer) => Ok(renderer),
+                Err(error) => {
+                    let restore = self.runtime.resume(generation, &self.window);
+                    Err(match restore {
+                        Ok(_) => {
+                            GameRendererBackend::configure_hud(self, &gui.atlas);
+                            error
+                        }
+                        Err(restore) => format!("{error}; previous GLES2 Runtime restoration failed: {restore}").into(),
+                    })
+                }
+            };
         }
-        let runtime = super::gles2_egl::Runtime::new(&window)
-            .map_err(std::io::Error::other)?;
-        let mut renderer = Gles2GameBackend::new(runtime, window);
-        GameRendererBackend::set_world_assets(&mut renderer, pack, None)?;
-        GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);
-        Ok(Box::new(renderer))
+        match build_renderer(window, offscreen, pack, gui, None, prepared, api) {
+            Ok(renderer) => Ok(Box::new(renderer)),
+            Err(error) => {
+                let restore = self.runtime.resume(generation, &self.window);
+                Err(match restore {
+                    Ok(_) => {
+                        GameRendererBackend::configure_hud(self, &gui.atlas);
+                        error
+                    }
+                    Err(restore) => format!("{error}; previous GLES2 Runtime restoration failed: {restore}").into(),
+                })
+            }
+        }
     }
 
 
@@ -678,3 +714,6 @@ impl horizon_render_api::LodStreamBackend<horizon_client::mesher::SectionMesh>
         GameRendererBackend::lod_detail_columns(self)
     }
 }
+
+#[cfg(target_os = "android")]
+impl GameSplitBackend for Gles2GameBackend {}

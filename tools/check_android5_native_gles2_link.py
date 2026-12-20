@@ -417,6 +417,25 @@ for marker in ("pavo_egl_context_generation", "pavo_egl_suspend", "pavo_egl_resu
     if marker not in egl_header or marker not in egl_cpp:
         raise SystemExit(f"FAIL: native EGL lifecycle is missing {marker}")
     print(f"PASS: native EGL lifecycle {marker}")
+generated_egl_cpp = (native / "horizon_egl_owner.cpp").read_text(encoding="utf-8")
+generated_suspend_start = generated_egl_cpp.find('extern "C" int pavo_egl_suspend(')
+generated_suspend_end = generated_egl_cpp.find('extern "C" int pavo_egl_resume(', generated_suspend_start)
+generated_suspend = generated_egl_cpp[generated_suspend_start:generated_suspend_end]
+if (generated_suspend_start < 0 or generated_suspend_end < 0
+        or generated_suspend.count("glFinish();") != 1
+        or generated_suspend.find("glFinish();") > generated_suspend.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE")):
+    raise SystemExit("FAIL: generated EGL suspend must drain GLES once before unbind/surface destruction")
+if "glFinish()" in generated_egl_cpp[generated_egl_cpp.find('extern "C" int pavo_egl_swap('):generated_egl_cpp.find('extern "C" void pavo_egl_destroy(')]:
+    raise SystemExit("FAIL: GLES lifecycle drain must not enter the per-frame swap path")
+generated_teardown_start = generated_egl_cpp.find("bool teardown(PavoEglOwner* owner) {")
+generated_teardown_end = generated_egl_cpp.find("void discard_failed_creation(", generated_teardown_start)
+generated_teardown = generated_egl_cpp[generated_teardown_start:generated_teardown_end]
+if (generated_teardown_start < 0 or generated_teardown_end < 0
+        or generated_teardown.count("glFinish();") != 1
+        or generated_teardown.find("glFinish();") > generated_teardown.find("eglMakeCurrent(owner->display, EGL_NO_SURFACE")
+        or "eglGetCurrentContext() == owner->context" not in generated_teardown):
+    raise SystemExit("FAIL: generated EGL teardown must drain GL deletes before unbind when the owner context is current")
+print("PASS: generated EGL suspend and teardown drain GLES once before unbind; no per-frame glFinish")
 if "++owner->context_generation" not in egl_cpp:
     raise SystemExit("FAIL: EGL context generation is not advanced after context recreation")
 if "bool recreate_context(PavoEglOwner* owner)" not in egl_cpp or "return recreate_context(owner) ? 1 : 0;" not in egl_cpp:

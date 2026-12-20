@@ -59,8 +59,13 @@ required = (
     (backend, "integrated_gpu: true,", "mobile integrated GPU capability"),
     (backend, "is_gles: true,", "native GLES backend capability"),
     (backend, "is_vulkan: false,", "native GLES is not Vulkan"),
-    (backend, "fn recreate(\n        &self,\n        window: Arc<Window>,", "native GLES backend recreation capability"),
+    (backend, "fn recreate(\n        &mut self,\n        window: Arc<Window>,", "native GLES backend recreation capability"),
     (backend, "super::gles2_egl::Runtime::new(&window)", "native EGL context recreation"),
+    (backend, "self.runtime.suspend(generation)", "native Runtime suspension before backend replacement"),
+    (backend, "self.runtime.resume(generation, &self.window)", "native Runtime rollback after backend replacement failure"),
+    (backend, "GameRendererBackend::configure_hud(self, &gui.atlas)", "HUD atlas restoration after native Runtime rollback"),
+    (backend, "fn resource_pack_reload_supported(&self) -> bool", "native resource-pack reload policy"),
+    (backend, "impl GameSplitBackend for Gles2GameBackend {}", "native split-screen rejection through defaults"),
     (backend, "fn display_changed(&mut self) -> bool", "native display-change implementation"),
     (backend, "fn wants_water_plane(&self) -> bool", "native water-plane capability"),
     (backend, "fn set_pass_timing(&mut self, _on: bool)", "native timing implementation"),
@@ -126,12 +131,23 @@ if "fn lod_distance_capped(&self, distance: u32)" in backend:
 finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
 finish_end = game.find("enum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end > finish_start else ""
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
 consume = finish.find("self.options.take()")
-handoff = finish.find("let renderer = build_wgpu_renderer!();")
+runtime_take = finish.find("self.gles2.take()")
+boxed_renderer = finish.find("let renderer: Box<dyn GameRendererBackend>")
+handoff = finish.find("game.renderer = Some(renderer);")
+wgpu_fallback = finish.find("Box::new(build_wgpu_renderer!())")
 game_handoff = finish.find("game.renderer = Some(renderer);")
-if guard < 0 or consume < 0 or guard > consume or handoff < 0 or game_handoff < handoff:
-    raise SystemExit("Loading::finish must fail closed before consuming Loading state and hand off only the concrete WGPU fallback")
+guard = finish.find("Game still lacks the complete native Frame pass graph")
+if (consume < 0 or runtime_take < 0 or boxed_renderer < 0
+        or wgpu_fallback < 0 or handoff < 0 or game_handoff < handoff
+        or guard < 0 or guard > runtime_take or guard > consume
+        or "renderer.wait_idle();" not in finish
+        or "renderer.suspend_surface();" not in finish
+        or "RenderBackend::recreate_surface(previous)" not in finish
+        or "drop(backend);" not in finish
+        or finish.find("drop(backend);") > finish.find("Box::new(build_wgpu_renderer!())")
+        or "drop(self.prepared_renderer.take())" not in finish):
+    raise SystemExit("Loading::finish must retain the fail-closed Frame-graph guard before the staged EGL Runtime transfer")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
@@ -227,4 +243,4 @@ for marker in (
     if marker not in clouds_api:
         raise SystemExit("Native GLES2 cloud mesh API is missing " + marker)
 
-print("Android 5 GLES2 Game backend adapter contract: OK (native Loading-to-Game transfer remains fail-closed)")
+print("Android 5 GLES2 Game backend adapter contract: OK (boxed Game owner and live Runtime handoff)")

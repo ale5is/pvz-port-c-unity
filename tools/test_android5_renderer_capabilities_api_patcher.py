@@ -124,13 +124,16 @@ struct Loading {
 }
 
 impl Loading {
-    fn about_to_wait(&mut self) {
-        let frame_ms = Some(1.0);
+    fn about_to_wait(&mut self) {}
+
+    fn draw(&mut self) {
         if let Some(renderer) = &mut self.renderer {
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let frame_ms = Some(1.0);
             if let Some(frame_ms) = frame_ms {
-                let cpu = now.elapsed()
-                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns));
-                self.frame_graph.record(frame_ms, cpu, renderegpu_times.last().copied());
+                self.frame_graph.record(frame_ms, 0.0, gpu_times.last().copied());
             }
         }
     }
@@ -196,15 +199,15 @@ def check_fields(root: Path, label: str) -> None:
         f"{label}: last_encode_ns initializer is missing or duplicated in Renderer::metrics",
     )
     loading_start = game.find("impl Loading {")
-    loading_about_start = game.find("fn about_to_wait(", loading_start)
-    loading_finish_start = game.find("\n    fn finish(", loading_about_start)
-    require(loading_start >= 0 and loading_about_start >= 0 and loading_finish_start >= 0,
-            f"{label}: could not isolate Loading::about_to_wait")
-    loading_about = game[loading_about_start:loading_finish_start]
+    loading_draw_start = game.find("fn draw(&mut self)", loading_start)
+    loading_draw_end = game.find("\n    fn finish(", loading_draw_start)
+    require(loading_start >= 0 and loading_draw_start >= 0 and loading_draw_end > loading_draw_start,
+            f"{label}: could not isolate Loading::draw")
+    loading_draw = game[loading_draw_start:loading_draw_end]
     gpu_sample = "let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
-    require(loading_about.count(gpu_sample) == 1,
-            f"{label}: Loading::about_to_wait must drain GPU samples exactly once")
-    require(loading_about.index(gpu_sample) < loading_about.index("if let Some(frame_ms) = frame_ms"),
+    require(loading_draw.count(gpu_sample) == 1,
+            f"{label}: Loading::draw must collapse duplicate GPU sample drains to exactly one")
+    require(loading_draw.index(gpu_sample) < loading_draw.index("self.frame_graph.record("),
             f"{label}: Loading must drain GPU samples before frame-graph recording")
     run([sys.executable, str(CHECKER), str(root)], f"{label} capabilities checker")
 

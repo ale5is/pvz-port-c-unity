@@ -590,11 +590,9 @@ if old_clear in source:
 if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("World/dimension section clears are neither pristine nor fully backend-dispatched")
 
-# Keep Game's WGPU renderer concrete while legacy Game services still consume
-# WGPU-owned state (device, compositor, shader packs, screenshot buffers, etc.).
-# The object-safe GameRendererBackend contract and its WGPU adapter are ready,
-# but replacing this field before those consumers are migrated creates an
-# uncompilable partial abstraction. Loading keeps its separate concrete owner.
+# Stage the Game owner while legacy WGPU consumers are migrated by the later
+# renderer-game-trait-object.py pass. Loading keeps its separate WGPU fallback
+# owner; the final pass boxes Game.renderer after split/packs dispatch is ready.
 game_start = source.find("struct Game<'a> {")
 game_end = source.find("\n}", game_start)
 if game_start < 0 or game_end < 0:
@@ -1177,4 +1175,4 @@ if block_entity_anims_source != block_entity_anims_source_original:
     block_entity_anims.write_text(block_entity_anims_source, encoding="utf-8")
 if render_tick_source != render_tick_source_original:
     render_tick.write_text(render_tick_source, encoding="utf-8")
-print("Game retains its concrete WGPU owner until legacy services are migrated; frame/settings/terrain operations use the backend contract and Loading remains fail-closed.")
+print("Game frame/settings/terrain services are staged behind GameRendererBackend; renderer-game-trait-object.py finalizes the boxed owner and live GLES2 handoff.")

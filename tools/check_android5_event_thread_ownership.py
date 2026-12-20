@@ -59,33 +59,37 @@ if "fn check_owner(&self)" not in native or "thread::current().id() != self.owne
 if "pub(crate) struct Runtime" not in egl or "renderer: super::gles2_native::Backend" not in egl:
     blockers.append("EGL Runtime no longer owns the thread-affine native backend")
 
-if "game.renderer = Some(renderer);" not in finish or "game.renderer = Some(Box::new(renderer));" in finish:
-    blockers.append("Loading-to-Game WGPU fallback must retain the concrete Renderer owner until service migration is complete")
+if ("game.renderer = Some(renderer);" not in finish
+        or "let renderer: Box<dyn GameRendererBackend>" not in finish
+        or "self.gles2.take()" not in finish):
+    blockers.append("Loading must retain the staged thread-affine Runtime transfer in the boxed Game path")
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate Game renderer owner for event-thread affinity audit")
 else:
-    if "renderer: Option<Renderer>" not in game_owner.group(2):
-        blockers.append("Game must retain its concrete WGPU renderer while WGPU-only service consumers remain")
-    if "renderer: Option<Box<dyn GameRendererBackend + 'a>>" in game_owner.group(2):
-        blockers.append("Game object slot was enabled before WGPU-only service consumers were migrated")
+    if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_owner.group(2):
+        blockers.append("Game must own the boxed polymorphic renderer backend")
+    if "GameRendererBackend + Send" in game_owner.group(2):
+        blockers.append("Game renderer object incorrectly requires Send and cannot own the EGL thread-affine Runtime")
 loading_owner = section(game, "struct Loading {", "impl Loading", "Loading owner")
 if "renderer: Option<Renderer>" not in loading_owner:
     blockers.append("Loading must retain its separate concrete WGPU fallback renderer")
 if "gles2: Option<super::gles2_egl::Runtime>" not in loading_owner:
-    blockers.append("Loading must retain the thread-affine GLES2 Runtime until a complete Game handoff")
+    blockers.append("Loading must retain the thread-affine GLES2 Runtime until finish transfers it")
 
-guard_index = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+runtime_take_index = finish.find("self.gles2.take()")
 handoff_index = finish.find("game.renderer = Some(renderer);")
 consume_index = finish.find("self.options.take()")
-if guard_index < 0:
-    blockers.append("Loading::finish no longer fails closed while GLES2 Game rendering is incomplete")
-elif handoff_index < 0 or guard_index > handoff_index:
-    blockers.append("Loading::finish guard must run before any Game renderer handoff")
-elif consume_index >= 0 and guard_index > consume_index:
-    blockers.append("Loading::finish guard must run before consuming Loading state")
-if "self.gles2.take()" in finish:
-    blockers.append("Thread-affine GLES2 Runtime must remain in Loading until the complete Game handoff is implemented")
+guard_index = finish.find("Game still lacks the complete native Frame pass graph")
+if (runtime_take_index < 0 or handoff_index < 0 or consume_index < 0 or guard_index < 0
+        or guard_index > runtime_take_index or guard_index > consume_index or runtime_take_index > handoff_index):
+    blockers.append("Loading::finish must keep the EGL Runtime transfer behind the fail-closed Frame-graph guard")
+if ("renderer.wait_idle();" not in finish or "renderer.suspend_surface();" not in finish
+        or "RenderBackend::recreate_surface(previous)" not in finish
+        or "drop(self.prepared_renderer.take())" not in finish
+        or "drop(backend);" not in finish
+        or finish.find("drop(backend);") > finish.find("Box::new(build_wgpu_renderer!())")):
+    blockers.append("GLES2 handoff must drain/release WGPU, drop failed EGL ownership, and only then create WGPU fallback")
 if "GameRendererBackend + Send" in game:
     blockers.append("Game renderer object incorrectly requires Send and cannot own the EGL thread-affine Runtime")
 if "game::loading_renderer(" not in launcher_open or "renderer.set_loading_ui(" not in launcher_open:
@@ -97,5 +101,5 @@ if blockers:
         print(" - " + blocker)
     raise SystemExit(2)
 
-print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and the Runtime stays in Loading behind the fail-closed Game handoff.")
-print("NOTE: Game remains WGPU-concrete until its cross-module WGPU-only services are migrated; this is not proof of a live GLES2 renderer.")
+print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and Loading retains the fail-closed guard before the staged boxed-Game Runtime transfer.")
+print("NOTE: This source audit does not prove a successful Android ARMv7 build or Mali-450 device run.")

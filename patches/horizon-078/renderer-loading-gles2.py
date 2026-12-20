@@ -179,6 +179,15 @@ draw_end = source.find("fn finish(&mut self, loaded: Loaded)", draw_start)
 if draw_start < 0 or draw_end < 0:
     raise SystemExit("Could not isolate Loading::draw before framebuffer migration")
 draw_section = source[draw_start:draw_end]
+gpu_sample = "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);"
+gpu_sample_count = draw_section.count(gpu_sample)
+if gpu_sample_count > 1:
+    duplicate_samples = (gpu_sample + "\n") * gpu_sample_count
+    if draw_section.count(duplicate_samples) != 1:
+        raise SystemExit("Loading::draw GPU sample drains are duplicated but no longer form one known contiguous block")
+    draw_section = draw_section.replace(duplicate_samples, gpu_sample + "\n", 1)
+elif gpu_sample_count != 1:
+    raise SystemExit("Loading::draw must drain the renderer GPU sample queue exactly once")
 size_anchors = (
     """        let Some(size) = self
             .renderer
@@ -266,7 +275,7 @@ source = source[:draw_start] + draw_section + source[draw_end:]
 finish_start = source.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
 finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
 if finish_start < 0 or finish_end < 0:
-    raise SystemExit("Could not isolate Loading::finish native handoff guard")
+    raise SystemExit("Could not isolate Loading::finish native handoff boundary")
 finish_scope = source[finish_start:finish_end]
 guard_code = """        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
@@ -275,18 +284,18 @@ guard_code = """        #[cfg(target_os = "android")]
 """
 if guard_code not in finish_scope:
     pristine = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();"
-    installed = """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
+    guarded = """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
         // Keep Loading recoverable until the complete native Frame pass graph
         // and every Game/launcher consumer are implemented and verified.
 """ + guard_code + "        let handoff_at = Instant::now();"
     if source.count(pristine) != 1:
-        raise SystemExit("Preflight native Game backend before consuming Loading state: guard is neither installed nor has a pristine anchor")
-    source = source.replace(pristine, installed, 1)
+        raise SystemExit("Loading::finish must retain or install the fail-closed native GLES2 guard")
+    source = source.replace(pristine, guarded, 1)
     finish_start = source.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
     finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
     finish_scope = source[finish_start:finish_end]
-if finish_scope.find(guard_code) < 0 or finish_scope.find(guard_code) > finish_scope.find("self.options.take()"):
-    raise SystemExit("Native GLES2 guard must precede Loading state consumption")
+if finish_scope.count(guard_code) != 1 or finish_scope.find(guard_code) > finish_scope.find("self.options.take()"):
+    raise SystemExit("Loading::finish must keep the native GLES2 guard before consuming Loading state")
 late_guard = """        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
             return Err("Android native GLES2 loading is active, but the complete Horizon Game frame backend is not integrated yet".into());
@@ -320,15 +329,13 @@ for marker in (
     "Horizon GLES2 loading HUD frame failed",
     "self.error = Some(Box::new(std::io::Error::other(",
     "legacy WGPU replacement worker while that context is active",
-    "self.gles2.is_some()",
-    "Game still lacks the complete native Frame pass graph and event-thread backend handoff",
 ):
     if marker not in source:
         raise SystemExit(f"Postcondition missing: {marker}")
 
-# Game frame/terrain operations use a backend-neutral contract. The concrete
-# WGPU owner remains in Game while legacy services are migrated; the GLES2
-# Runtime adapter is installed separately, and live world handoff stays guarded.
+# Game frame/terrain operations use a backend-neutral contract. This patcher
+# stages the WGPU fallback and EGL loading Runtime; the final trait-object
+# patcher performs the event-thread Runtime handoff into Game.
 game_backend = """/// A failed native LOD queue operation retains every operation not yet accepted.
 struct GameLodQueueFailure {
     error: horizon_render_api::RenderBackendError,
@@ -691,8 +698,8 @@ loading_impl = source[loading_impl_start:loading_impl_end]
 if loading_impl.count(plain_assignment) != 1 or boxed_assignment in loading_impl:
     raise SystemExit("Loading must retain exactly one concrete WGPU renderer construction")
 if source.count(plain_handoff) != 1 or boxed_handoff in source:
-    raise SystemExit("Loading-to-Game backend handoff must assign the already-boxed renderer")
+    raise SystemExit("Loading-to-Game must retain one handoff site for the final trait-object patcher")
 
 if source != source_original:
     game.write_text(source, encoding="utf-8")
-print("Connected Android Loading HUD and EGL lifecycle to GLES2; world handoff remains fail-closed.")
+print("Connected Android Loading HUD/EGL lifecycle; renderer-game-trait-object.py completes the Runtime handoff into boxed Game.renderer.")

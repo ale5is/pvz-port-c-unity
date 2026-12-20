@@ -39,7 +39,7 @@ gfx = read("crates/horizon-client-render/src/gfx.rs")
 
 require(
     game,
-    "Game still stores a concrete renderer and exposes both construction paths",
+    "Loading retains a concrete WGPU fallback and the source exposes both construction paths",
     (
         "renderer: Option<Renderer>",
         "fn build_renderer(",
@@ -74,6 +74,35 @@ if "pub(crate) trait GameRendererBackend:" in game:
     if game.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
         raise SystemExit("FAIL: world and dimension clears must all use the fallible backend capability")
     print("PASS: all world/dimension clears use the fallible backend capability")
+    if "+ GameSplitBackend" in game:
+        owner_start = game.find("struct Game<'a> {")
+        owner_end = game.find("\n}", owner_start)
+        owner = game[owner_start:owner_end]
+        require(
+            owner,
+            "Final Game owner is the boxed polymorphic backend",
+            ("renderer: Option<Box<dyn GameRendererBackend>>",),
+        )
+        require(
+            game,
+            "Loading keeps the staged EGL Runtime transfer behind the Frame-graph guard",
+            (
+                "self.gles2.take()",
+                "let renderer: Box<dyn GameRendererBackend>",
+                "game.renderer = Some(renderer);",
+                "Box::new(build_wgpu_renderer!())",
+            ),
+        )
+        guard_at = game.find("Game still lacks the complete native Frame pass graph")
+        runtime_take_at = game.find("self.gles2.take()")
+        if guard_at < 0 or runtime_take_at < 0 or guard_at > runtime_take_at:
+            raise SystemExit("FAIL: Game owner must keep Loading Runtime transfer fail-closed until the native Frame graph is complete")
+    else:
+        require(
+            game,
+            "Pre-final backend stage keeps the concrete Game owner until the final trait-object patcher",
+            ("renderer: Option<Renderer>",),
+        )
 else:
     # The workflow runs this inventory before renderer-game-trait-object.py on
     # the clean pinned checkout. Keep that pre-patcher baseline check explicit.

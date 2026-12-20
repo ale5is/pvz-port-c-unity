@@ -2111,12 +2111,12 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Renderer>" in game_struct:
-        blockers.append("Game deliberately retains its concrete WGPU owner while WGPU-only shader-pack and split-window consumers remain unmigrated")
-    elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
-        blockers.append("Game renderer owner is neither the staged concrete WGPU owner nor the future object-safe backend")
+    if "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct or "renderer: Option<Renderer>" in game_struct:
+        blockers.append("Game.renderer is not the boxed polymorphic WGPU/GLES2 backend owner")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
+if "+ GameSplitBackend" not in game or "mod split_backend;" not in game:
+    blockers.append("GameRendererBackend does not expose the opaque WGPU-only split capability")
 game_backend_trait_start = game.find("trait GameRendererBackend:")
 game_backend_trait_end = game.find("\n}\n", game_backend_trait_start)
 game_backend_trait = game[game_backend_trait_start:game_backend_trait_end] if game_backend_trait_start >= 0 and game_backend_trait_end > game_backend_trait_start else ""
@@ -2323,9 +2323,9 @@ if "render_terrain_and_hud(" in game:
 game_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", game, flags=re.S)
 launcher_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher, flags=re.S)
 launcher_pages_code = re.sub(r"/\*.*?\*/|//[^\n]*", "", launcher_pages, flags=re.S)
-if not re.search(r"\.\s*upload_section\s*\(", game_code):
+if not re.search(r"(?:\.\s*upload_section\s*\(|GameRendererBackend::upload_section\s*\()", game_code):
     blockers.append("No Game call site submits streamed terrain through the generation-safe backend")
-if not re.search(r"\.\s*render_game_frame\s*\(", game_code):
+if not re.search(r"(?:\.\s*render_game_frame\s*\(|GameRendererBackend::render_game_frame\s*\()", game_code):
     blockers.append("No Game call site submits the live frame and HUD through GameRendererBackend")
 if "horizon_render_api::NativeGameRenderBackend<" not in game or "NativeTerrainStreamBackend::upload_native_section(" not in native_game_backend_source or "NativeLodStreamBackend::upload_queued_native_lods(" not in native_game_backend_source or "fn window_generation(&self) -> horizon_render_api::WindowGeneration" not in native_game_backend_source or "fn render_game_frame(" not in game:
     blockers.append("GameRendererBackend does not forward live world streaming through native generation-aware traits")
@@ -2988,9 +2988,6 @@ else:
 
 if "renderer.resume(generation, window)" not in game_code or "renderer.suspend(generation)" not in game_code:
     blockers.append("Loading EGL surface is not detached and restored across Android lifecycle")
-if "if self.gles2.is_some()" not in game_code or "Game still lacks the complete native Frame pass graph and event-thread backend handoff" not in game_code:
-    blockers.append("Loading-to-Game handoff does not fail closed before WGPU fallback")
-
 prepare_start = game_code.find("fn prepare_renderer(&mut self)")
 prepare_end = game_code.find("fn resumed(", prepare_start)
 if prepare_start < 0 or prepare_end < 0:
@@ -3011,11 +3008,23 @@ if finish_start < 0 or finish_end < 0:
     blockers.append("Cannot isolate Loading::finish handoff")
 else:
     finish_code = game_code[finish_start:finish_end]
-    handoff_guard = finish_code.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+    guard = finish_code.find("Game still lacks the complete native Frame pass graph")
+    runtime_take = finish_code.find("self.gles2.take()")
     consume_options = finish_code.find("self.options.take()")
-    renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
-    if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
-        blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
+    if (guard < 0 or runtime_take < 0 or consume_options < 0
+            or guard > runtime_take or guard > consume_options):
+        blockers.append("Loading::finish must retain the fail-closed Frame-graph guard before consuming Runtime or Loading state")
+
+factory_start = game.find("pub(super) fn build_game_renderer(")
+factory_end = game.find("/// The loading screen's renderer:", factory_start)
+factory_code = game[factory_start:factory_end] if factory_start >= 0 and factory_end > factory_start else ""
+wgpu_impl_start = game_code.find("impl GameRendererBackend for Renderer {")
+wgpu_impl_end = game_code.find("\n}\n", wgpu_impl_start)
+wgpu_impl_code = game_code[wgpu_impl_start:wgpu_impl_end] if wgpu_impl_start >= 0 and wgpu_impl_end > wgpu_impl_start else ""
+if ("Android GLES2 Game startup remains disabled until the complete native Frame graph is implemented" not in factory_code
+        or "Gles2GameBackend::new(runtime, window.clone())" in factory_code
+        or "Android GLES2 Game recreation remains disabled until the complete native Frame graph is implemented" not in wgpu_impl_code):
+    blockers.append("Game renderer factory/recreation must reject GLES2 until the complete native Frame graph is implemented")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")

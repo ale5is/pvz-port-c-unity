@@ -73,6 +73,19 @@ install_template(
     ),
 )
 
+gles2_backend_template = (HERE / "game/gles2_game_backend.rs").read_text(encoding="utf-8")
+for marker in (
+    "fn resource_pack_reload_supported(&self) -> bool",
+    "prepared: Option<horizon_client_render::gfx::PreparedTextures>",
+    "let generation = self.runtime.window_generation();",
+    "self.runtime.suspend(generation)",
+    "self.runtime.resume(generation, &self.window)",
+    "GameRendererBackend::configure_hud(self, &gui.atlas)",
+    "impl GameSplitBackend for Gles2GameBackend {}",
+):
+    if marker not in gles2_backend_template:
+        raise SystemExit("GLES2 Game backend template is missing polymorphic lifecycle capability: " + marker)
+
 game_source = game.read_text(encoding="utf-8")
 required_game_contract = (
     "fn screen_size(&self) -> [u32; 2];",
