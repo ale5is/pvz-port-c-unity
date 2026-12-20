@@ -157,6 +157,16 @@ the separate `Game` owner/`Loading::finish` handoff is enabled; the current
 fail-closed startup guard still prevents a live GLES2 Game from selecting this
 backend.
 
+The Game event-loop's detailed GPU timestamp toggle is now dispatched through
+`GameRendererBackend::set_detailed_gpu_timing`. The WGPU adapter still calls
+`Renderer::set_detailed_gpu_timing` unchanged; GLES2's implementation remains
+an explicit no-op because the native renderer has no timestamp-query pool.
+This removes one remaining concrete WGPU method call from `Game::idle` without
+inventing GPU timing values or changing the existing CPU/presentation metrics.
+The dedicated patcher fixture checks red/green behavior, idempotence and the
+WGPU/GLES2 capability contract. This is a callsite migration only; Game's
+concrete `Option<Renderer>` owner and Loading-to-Game guard remain unchanged.
+
 ## EGL suspend, context-loss and native-handle lifetime audit
 
 The current EGL/native ownership path has two distinct suspend outcomes; they must

@@ -22,6 +22,10 @@
     {
       "file": "tools/test_android5_game_menu_blur_capability_patcher.py",
       "purpose": "TDD red/green, idempotence and duplicate-anchor fixture for WGPU/GLES2 menu-blur capability routing."
+    },
+    {
+      "file": "tools/test_android5_game_detailed_gpu_timing_patcher.py",
+      "purpose": "TDD red/green, WGPU parity, GLES2 no-op and idempotence fixture for Game::idle backend dispatch."
     }
   ],
   "diagnostic_workflow_order": [
@@ -72,6 +76,7 @@
     "renderer-game-trait-object.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
+    "renderer-game-detailed-gpu-timing.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -636,6 +641,14 @@
         "renderer-game-resolution-scale.py"
       ],
       "reason": "Adds an explicit menu-blur capability: WGPU preserves its cached blur path; GLES2 suppresses menu_blur/menu_blur_cache so menu frames do not hit the unsupported Frame v1 preflight and the world continues rendering behind overlays."
+    },
+    {
+      "file": "renderer-game-detailed-gpu-timing.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-menu-blur-capability.py"
+      ],
+      "reason": "Routes Game::idle detailed-GPU-timing toggle through the existing GameRendererBackend capability; WGPU keeps timestamp collection and GLES2 remains an explicit no-op."
     }
   ],
   "module_sources": [
@@ -873,6 +886,11 @@
       "file": "check_android5_game_menu_blur_capability.py",
       "runs_after": "renderer-game-menu-blur-capability.py",
       "purpose": "Verifies WGPU retains menu blur, GLES2 reports unsupported, and Game suppresses menu_blur/cache before Frame v1 submission."
+    },
+    {
+      "file": "tools/check_android5_game_detailed_gpu_timing.py",
+      "runs_after": "renderer-game-detailed-gpu-timing.py",
+      "purpose": "Verifies Game::idle no longer calls the concrete WGPU setter while WGPU timing and GLES2 unsupported behavior remain explicit."
     }
   ]
 }

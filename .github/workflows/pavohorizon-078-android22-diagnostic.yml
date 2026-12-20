@@ -173,6 +173,9 @@ jobs:
             patches/horizon-078/renderer-game-menu-blur-capability.py \
             tools/check_android5_game_menu_blur_capability.py \
             tools/test_android5_game_menu_blur_capability_patcher.py \
+            patches/horizon-078/renderer-game-detailed-gpu-timing.py \
+            tools/check_android5_game_detailed_gpu_timing.py \
+            tools/test_android5_game_detailed_gpu_timing_patcher.py \
             tools/test_android5_input_api22_patcher.py \
             tools/test_android5_opensl_audio_patcher.py
       - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
@@ -522,6 +525,14 @@ jobs:
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
           python3 tools/check_android5_game_menu_blur_capability.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Route Game detailed GPU timing through its backend
+        run: |
+          python3 tools/test_android5_game_detailed_gpu_timing_patcher.py
+          python3 patches/horizon-078/renderer-game-detailed-gpu-timing.py "$RUNNER_TEMP/horizon-078"
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
+          python3 tools/check_android5_game_detailed_gpu_timing.py "$RUNNER_TEMP/horizon-078"
 
       - name: Migrate native GLES2 LOD cutout and section retirement
         run: |
