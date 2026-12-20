@@ -162,6 +162,91 @@ if shader_pack_signature not in trait:
     trait = source[trait_start:trait_end]
 elif trait.count(shader_pack_signature) != 1:
     raise SystemExit("GameRendererBackend shader-pack capability is duplicated")
+shader_pack_aliases = """pub(crate) type BuiltShaderPack = Box<dyn std::any::Any + Send>;
+pub(crate) type ShaderPackBuilder = Box<
+    dyn FnOnce(horizon_shaders::Post, Vec<i32>) -> BuiltShaderPack + Send,
+>;
+pub(crate) type NativeShaderPack = (
+    horizon_shader_api::Report,
+    Vec<(String, f64)>,
+    Vec<(u32, u32)>,
+    Vec<(u32, u32)>,
+    horizon_client::gfx::block_light::LightTable,
+);
+
+"""
+if "pub(crate) type ShaderPackBuilder =" not in source:
+    trait_anchor = "/// Renderer operations owned by the live Game event loop.\n"
+    if source.count(trait_anchor) != 1:
+        raise SystemExit("Could not locate GameRendererBackend alias insertion point")
+    source = source.replace(trait_anchor, shader_pack_aliases + trait_anchor, 1)
+elif not all(marker in source for marker in (
+    "pub(crate) type BuiltShaderPack = Box<dyn std::any::Any + Send>;",
+    "pub(crate) type NativeShaderPack = (",
+)):
+    raise SystemExit("GameRendererBackend shader-pack aliases are incomplete")
+elif any(source.count(marker) != 1 for marker in (
+    "pub(crate) type BuiltShaderPack =",
+    "pub(crate) type ShaderPackBuilder =",
+    "pub(crate) type NativeShaderPack =",
+)):
+    raise SystemExit("GameRendererBackend shader-pack aliases are duplicated")
+trait_start = source.find("trait GameRendererBackend:")
+trait_end = source.find("\n}\n", trait_start)
+trait = source[trait_start:trait_end]
+shader_pack_methods = """    /// CPU inputs allocated by a backend that supports Horizon shader packs.
+    fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> { None }
+    /// Device-specific macros available to the shader-pack compiler.
+    fn define_pack_macros(&self, _macros: &mut horizon_shaders::Macros) {}
+    /// Dimension whose folder shader pack is currently installed.
+    fn shader_pack_dimension(&self) -> Option<i32> { None }
+    /// Install or clear a translated `shaders/` pack on this backend.
+    fn set_shader_pack(
+        &mut self,
+        _dimension: i32,
+        _post: Option<horizon_shaders::Post>,
+        _block_ids: &[i32],
+    ) -> Option<(Vec<String>, Vec<String>)> { None }
+    /// Build WGPU shader pipelines away from the Android event thread.
+    fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> { None }
+    /// Install the type-erased result returned by `shader_pack_builder`.
+    fn install_built_shader_pack(
+        &mut self,
+        _dimension: i32,
+        _built: BuiltShaderPack,
+    ) -> Option<(Vec<String>, Vec<String>)> { None }
+    fn has_active_shader_pack(&self) -> bool { false }
+    fn drop_shader_packs(&mut self) {}
+    /// Install one of Horizon's own validated native shader packs.
+    fn set_native_shader_pack(
+        &mut self,
+        _pack: Option<NativeShaderPack>,
+    ) -> std::result::Result<Vec<String>, String> {
+        Err("Native GLES2 does not support WGPU shader packs".to_owned())
+    }
+"""
+trait_has_shader_methods = [
+    f"fn {name}(" in trait for name in (
+        "pack_inputs", "define_pack_macros", "shader_pack_dimension",
+        "set_shader_pack", "shader_pack_builder", "install_built_shader_pack",
+        "has_active_shader_pack", "drop_shader_packs", "set_native_shader_pack",
+    )
+]
+if not any(trait_has_shader_methods):
+    anchor = shader_pack_signature
+    if trait.count(anchor) != 1:
+        raise SystemExit("Could not locate shader-pack capability for backend operation insertion")
+    trait = trait.replace(anchor, anchor + shader_pack_methods, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+elif not all(trait_has_shader_methods):
+    raise SystemExit("GameRendererBackend has a partial shader-pack operation set")
+else:
+    if any(trait.count(f"fn {name}(") != 1 for name in (
+        "pack_inputs", "define_pack_macros", "shader_pack_dimension",
+        "set_shader_pack", "shader_pack_builder", "install_built_shader_pack",
+        "has_active_shader_pack", "drop_shader_packs", "set_native_shader_pack",
+    )):
+        raise SystemExit("GameRendererBackend shader-pack operations are duplicated")
 trait_method = """    /// Recreate the same backend after a window loss while preserving its
     /// backend-specific resource handoff and WGPU context reuse when present.
     fn recreate(
@@ -371,6 +456,71 @@ if "fn shader_packs_supported(&self) -> bool" not in wgpu_impl:
     source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
 elif wgpu_impl.count("fn shader_packs_supported(&self) -> bool") != 1:
     raise SystemExit("WGPU shader-pack capability is duplicated")
+wgpu_shader_pack_methods = """    fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> {
+        Some(Renderer::pack_inputs(self))
+    }
+    fn define_pack_macros(&self, macros: &mut horizon_shaders::Macros) {
+        Renderer::define_pack_macros(self, macros);
+    }
+    fn shader_pack_dimension(&self) -> Option<i32> {
+        Renderer::shader_pack_dimension(self)
+    }
+    fn set_shader_pack(
+        &mut self,
+        dimension: i32,
+        post: Option<horizon_shaders::Post>,
+        block_ids: &[i32],
+    ) -> Option<(Vec<String>, Vec<String>)> {
+        Renderer::set_shader_pack(self, dimension, post, block_ids)
+    }
+    fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> {
+        let context = Renderer::shader_pack_build_context(self);
+        Some(Box::new(move |post, block_ids| {
+            Box::new(context.build(post, &block_ids))
+        }))
+    }
+    fn install_built_shader_pack(
+        &mut self,
+        dimension: i32,
+        built: BuiltShaderPack,
+    ) -> Option<(Vec<String>, Vec<String>)> {
+        let built = built.downcast::<horizon_client::gfx::PackPost>().ok()?;
+        Renderer::install_built_shader_pack(self, dimension, Some(*built))
+    }
+    fn has_active_shader_pack(&self) -> bool {
+        Renderer::has_active_shader_pack(self)
+    }
+    fn drop_shader_packs(&mut self) {
+        Renderer::drop_shader_packs(self);
+    }
+    fn set_native_shader_pack(
+        &mut self,
+        pack: Option<NativeShaderPack>,
+    ) -> std::result::Result<Vec<String>, String> {
+        Renderer::set_native_shader_pack(self, pack)
+    }
+
+"""
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_shader_method_names = (
+    "pack_inputs", "define_pack_macros", "shader_pack_dimension", "set_shader_pack",
+    "shader_pack_builder", "install_built_shader_pack", "has_active_shader_pack",
+    "drop_shader_packs", "set_native_shader_pack",
+)
+wgpu_has_shader_methods = [f"fn {name}(" in wgpu_impl for name in wgpu_shader_method_names]
+if not any(wgpu_has_shader_methods):
+    anchor = wgpu_shader_pack_capability
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU shader-pack capability for forwarding insertion")
+    wgpu_impl = wgpu_impl.replace(anchor, anchor + wgpu_shader_pack_methods, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif not all(wgpu_has_shader_methods):
+    raise SystemExit("WGPU GameRendererBackend has a partial shader-pack forwarding set")
+else:
+    if any(wgpu_impl.count(f"fn {name}(") != 1 for name in wgpu_shader_method_names):
+        raise SystemExit("WGPU GameRendererBackend shader-pack forwarding is duplicated")
 
 native_recreate = """    fn recreate(
         &self,
@@ -532,7 +682,10 @@ shader_inputs = shader_inputs.replace(
     "            if let Some(renderer) = &mut self.renderer {\n                if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();\n                }\n            }",
     1,
 )
-if "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" not in shader_inputs:
+if not any(marker in shader_inputs for marker in (
+    "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();",
+    "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    super::GameRendererBackend::drop_shader_packs(renderer);",
+)):
     raise SystemExit("Picked-pack changes must clear WGPU state only when the backend supports shader packs")
 shader_packs_source = shader_packs_source[:shader_inputs_start] + shader_inputs + shader_packs_source[shader_inputs_end:]
 
@@ -601,7 +754,16 @@ for function_name, old_call, guarded_call in (
     function = shader_packs_source[function_start:function_end]
     if old_call in function:
         function = function.replace(old_call, guarded_call, 1)
-    elif guarded_call not in function:
+    elif guarded_call not in function and guarded_call.replace(
+        "renderer.define_pack_macros(&mut macros)",
+        "super::GameRendererBackend::define_pack_macros(renderer, &mut macros)",
+    ).replace(
+        "renderer.drop_shader_packs()",
+        "super::GameRendererBackend::drop_shader_packs(renderer)",
+    ).replace(
+        "renderer.set_shader_pack(dimension, None, &[])",
+        "super::GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])",
+    ) not in function:
         raise SystemExit(function_name + " shader-pack call is not capability-gated")
     shader_packs_source = shader_packs_source[:function_start] + function + shader_packs_source[function_end:]
 
@@ -624,6 +786,202 @@ elif native_tick.count("shader_packs_supported") != 1:
 if native_tick.index("shader_packs_supported") > native_tick.index("let now = Instant::now()"):
     raise SystemExit("Native shader-pack capability guard must precede fingerprint and polling state")
 native_shaders_source = native_shaders_source[:native_tick_start] + native_tick + native_shaders_source[native_tick_end:]
+
+# Shader-pack compilation and installation must dispatch through the same
+# object-safe contract as the rest of Game. The GPU builder is captured before
+# leaving the event thread, then consumes only owned CPU inputs on its worker.
+shader_call_migrations = (
+    (
+        "renderer.set_shader_pack(dimension, Some(prepared.post), &table)",
+        "super::GameRendererBackend::set_shader_pack(renderer, dimension, Some(prepared.post), &table)",
+        1,
+    ),
+    (
+        "renderer.set_shader_pack(dimension, None, &[])",
+        "super::GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])",
+        2,
+    ),
+    (
+        "renderer.has_active_shader_pack()",
+        "super::GameRendererBackend::has_active_shader_pack(renderer)",
+        2,
+    ),
+    (
+        "renderer.drop_shader_packs()",
+        "super::GameRendererBackend::drop_shader_packs(renderer)",
+        2,
+    ),
+    (
+        "r.shader_pack_dimension()",
+        "super::GameRendererBackend::shader_pack_dimension(r)",
+        1,
+    ),
+    (
+        "renderer.define_pack_macros(&mut macros)",
+        "super::GameRendererBackend::define_pack_macros(renderer, &mut macros)",
+        3,
+    ),
+    (
+        "renderer.pack_inputs()",
+        "super::GameRendererBackend::pack_inputs(renderer).expect(\"shader-pack-capable backend must provide shader inputs\")",
+        2,
+    ),
+)
+shader_call_formatted_variants = {
+    "renderer.set_shader_pack(dimension, Some(prepared.post), &table)": (
+        """super::GameRendererBackend::set_shader_pack(
+                        renderer,
+                        dimension,
+                        Some(prepared.post),
+                        &table,
+                    )""",
+    ),
+    "renderer.pack_inputs()": (
+        """super::GameRendererBackend::pack_inputs(renderer)
+                            .expect("shader-pack-capable backend must provide shader inputs")""",
+    ),
+}
+for old, new, expected_count in shader_call_migrations:
+    old_count = shader_packs_source.count(old)
+    new_count = shader_packs_source.count(new)
+    formatted_count = sum(
+        shader_packs_source.count(variant)
+        for variant in shader_call_formatted_variants.get(old, ())
+    )
+    if old_count:
+        if old_count != expected_count or new_count or formatted_count:
+            raise SystemExit("Shader-pack callsite migration is ambiguous: " + old)
+        shader_packs_source = shader_packs_source.replace(old, new)
+    elif new_count + formatted_count != expected_count:
+        raise SystemExit("Shader-pack backend dispatch is incomplete: " + new)
+
+old_builder = "let ctx = renderer.shader_pack_build_context();"
+new_builder = """let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)
+                                    .expect("shader-pack-capable backend must provide a pipeline builder");"""
+if old_builder in shader_packs_source:
+    if shader_packs_source.count(old_builder) != 1 or "let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)" in shader_packs_source:
+        raise SystemExit("Shader-pack builder capture is ambiguous")
+    shader_packs_source = shader_packs_source.replace(old_builder, new_builder, 1)
+elif shader_packs_source.count("let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)") != 1:
+    raise SystemExit("Shader-pack worker must capture one object-safe backend builder")
+old_build = "let built = ctx.build(prepared.post, &table);"
+new_build = "let built = build_shader_pack(prepared.post, table);"
+if old_build in shader_packs_source:
+    if shader_packs_source.count(old_build) != 1:
+        raise SystemExit("Shader-pack worker build call is ambiguous")
+    shader_packs_source = shader_packs_source.replace(old_build, new_build, 1)
+elif shader_packs_source.count(new_build) != 1:
+    raise SystemExit("Shader-pack worker does not invoke its captured backend builder")
+old_install = """renderer
+                                    .install_built_shader_pack(dimension, Some(built_pack.built))"""
+new_install = """super::GameRendererBackend::install_built_shader_pack(
+                                    renderer, dimension, built_pack.built,
+                                )"""
+if old_install in shader_packs_source:
+    if shader_packs_source.count(old_install) != 1:
+        raise SystemExit("Built shader-pack installation call is ambiguous")
+    shader_packs_source = shader_packs_source.replace(old_install, new_install, 1)
+elif shader_packs_source.count("super::GameRendererBackend::install_built_shader_pack(") != 1:
+    raise SystemExit("Built shader-pack installation is not dispatched through GameRendererBackend")
+
+if "built: horizon_client::gfx::PackPost," in shader_packs_source:
+    shader_packs_source = shader_packs_source.replace(
+        "built: horizon_client::gfx::PackPost,",
+        "built: super::BuiltShaderPack,",
+        1,
+    )
+elif "built: super::BuiltShaderPack," not in shader_packs_source:
+    raise SystemExit("BuiltShaderPack worker result must erase the WGPU PackPost type")
+
+old_native_install = """renderer
+                .set_native_shader_pack(Some((report, constants, tags, materials, lights)))"""
+new_native_install = """super::GameRendererBackend::set_native_shader_pack(
+                renderer, Some((report, constants, tags, materials, lights)),
+            )"""
+if old_native_install in native_shaders_source:
+    if native_shaders_source.count(old_native_install) != 1:
+        raise SystemExit("Native shader-pack installation call is ambiguous")
+    native_shaders_source = native_shaders_source.replace(old_native_install, new_native_install, 1)
+elif native_shaders_source.count("super::GameRendererBackend::set_native_shader_pack(") != 1:
+    raise SystemExit("Native shader-pack installation is not dispatched through GameRendererBackend")
+
+# Keep the newly generated Rust callsites rustfmt-shaped without reformatting
+# unrelated files in the vendored source snapshot.
+shader_format_migrations = (
+    (
+        """if let Some((programs, notes)) =
+                        super::GameRendererBackend::set_shader_pack(renderer, dimension, Some(prepared.post), &table)
+                    {""",
+        """if let Some((programs, notes)) = super::GameRendererBackend::set_shader_pack(
+                        renderer,
+                        dimension,
+                        Some(prepared.post),
+                        &table,
+                    ) {""",
+        "prepared shader-pack installation formatting",
+    ),
+    (
+        """} else if self
+            .renderer
+            .as_ref()
+            .is_some_and(|r| super::GameRendererBackend::shader_pack_dimension(r) != Some(dimension))
+        {""",
+        """} else if self.renderer.as_ref().is_some_and(|r| {
+            super::GameRendererBackend::shader_pack_dimension(r) != Some(dimension)
+        }) {""",
+        "shader-pack dimension query formatting",
+    ),
+    (
+        """let inputs = super::GameRendererBackend::pack_inputs(renderer).expect("shader-pack-capable backend must provide shader inputs");""",
+        """let inputs = super::GameRendererBackend::pack_inputs(renderer)
+                            .expect("shader-pack-capable backend must provide shader inputs");""",
+        "Android shader-pack input formatting",
+    ),
+    (
+        """(macros, super::GameRendererBackend::pack_inputs(renderer).expect("shader-pack-capable backend must provide shader inputs"))""",
+        """(
+                        macros,
+                        super::GameRendererBackend::pack_inputs(renderer)
+                            .expect("shader-pack-capable backend must provide shader inputs"),
+                    )""",
+        "desktop shader-pack input formatting",
+    ),
+    (
+        """if let Some((programs, notes)) = super::GameRendererBackend::install_built_shader_pack(
+                                    renderer, dimension, built_pack.built,
+                                )
+                                {""",
+        """if let Some((programs, notes)) =
+                                    super::GameRendererBackend::install_built_shader_pack(
+                                        renderer,
+                                        dimension,
+                                        built_pack.built,
+                                    )
+                                {""",
+        "built shader-pack installation formatting",
+    ),
+)
+for old, new, label in shader_format_migrations:
+    if old in shader_packs_source:
+        if shader_packs_source.count(old) != 1:
+            raise SystemExit(label + " is ambiguous")
+        shader_packs_source = shader_packs_source.replace(old, new, 1)
+    elif new not in shader_packs_source:
+        raise SystemExit(label + " is missing")
+
+for label, text, stale in (
+    ("shader_packs.rs", shader_packs_source, (
+        "renderer.set_shader_pack(", "renderer.has_active_shader_pack(",
+        "renderer.drop_shader_packs(", "renderer.shader_pack_dimension(",
+        "renderer.define_pack_macros(", "renderer.pack_inputs(",
+        "renderer.shader_pack_build_context(", "renderer.install_built_shader_pack(",
+        "ctx.build(prepared.post, &table)",
+    )),
+    ("native_shaders.rs", native_shaders_source, ("renderer.set_native_shader_pack(",)),
+):
+    for call in stale:
+        if call in text:
+            raise SystemExit(label + " retains concrete WGPU shader operation: " + call)
 
 # Route all eight control-socket commands through the fallible backend API.
 control_start = control_source.find('            "section-draws" => {')

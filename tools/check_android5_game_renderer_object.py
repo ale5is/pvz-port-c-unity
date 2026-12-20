@@ -211,9 +211,9 @@ required = {
         "renderer.pack_inputs()", "renderer.shader_pack_build_context()",
         "renderer.drop_shader_packs()", "renderer.set_shader_pack(",
     )),
-    "Shader-pack input preflight precedes WGPU atlas allocation and queue submission": "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()") and shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.shader_pack_build_context()"),
+    "Shader-pack input preflight precedes WGPU atlas allocation and queue submission": "GameRendererBackend::shader_packs_supported(renderer)" in shader_inputs and shader_inputs.index("shader_packs_supported") < shader_inputs.index("GameRendererBackend::pack_inputs(renderer)") and shader_inputs.index("shader_packs_supported") < shader_inputs.index("GameRendererBackend::shader_pack_builder(renderer)"),
     "Prepared shader-pack installation is gated before WGPU ID table and pipeline work": "shader_packs_supported" in prepared_shader_pack and prepared_shader_pack.index("shader_packs_supported") < prepared_shader_pack.index("block_id_table("),
-    "Prepared shader-pack failure cleanup also gates the WGPU clear call": prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])") >= 0 and prepared_shader_pack.rfind("shader_packs_supported", 0, prepared_shader_pack.rfind("renderer.set_shader_pack(dimension, None, &[])")) >= 0,
+    "Prepared shader-pack failure cleanup also gates the WGPU clear call": prepared_shader_pack.rfind("GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])") >= 0 and prepared_shader_pack.rfind("shader_packs_supported", 0, prepared_shader_pack.rfind("GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])")) >= 0,
     "Native shader-pack polling fails closed before fingerprint, file reads, install or LabPBR reload": "GameRendererBackend::shader_packs_supported(renderer)" in native_shader_tick and native_shader_tick.index("shader_packs_supported") < native_shader_tick.index("let now = Instant::now()") < native_shader_tick.index("fingerprint(path)") < native_shader_tick.index("Pack::read(path)") < native_shader_tick.index("set_native_shader_pack") < native_shader_tick.index("reload_packs()"),
     "Shader option and failure paths guard WGPU-only macros and pack mutations": all(
         "shader_packs_supported" in shader_packs[
@@ -228,12 +228,40 @@ required = {
             shader_packs.find("\n    }", shader_packs.find("fn " + name + "("))
         ].index(call)
         for name, call in (
-            ("open_shader_options", "renderer.define_pack_macros"),
-            ("save_shader_options", "renderer.drop_shader_packs"),
-            ("shader_pack_failed", "renderer.set_shader_pack"),
+            ("open_shader_options", "GameRendererBackend::define_pack_macros"),
+            ("save_shader_options", "GameRendererBackend::drop_shader_packs"),
+            ("shader_pack_failed", "GameRendererBackend::set_shader_pack"),
         )
     ),
-    "Dropping a picked pack only calls the WGPU clear operation on supporting backends": "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" in shader_inputs,
+    "Dropping a picked pack only calls the WGPU clear operation on supporting backends": "if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    super::GameRendererBackend::drop_shader_packs(renderer);" in shader_inputs,
+    "Shader-pack object-safe aliases erase the GPU artifact and own all worker inputs": "pub(crate) type BuiltShaderPack = Box<dyn std::any::Any + Send>;" in game and "dyn FnOnce(horizon_shaders::Post, Vec<i32>) -> BuiltShaderPack + Send" in game and "pub(crate) type NativeShaderPack = (" in game,
+    "GameRendererBackend exposes every WGPU shader operation with GLES2-safe defaults": all(
+        marker in backend_trait for marker in (
+            "fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> { None }",
+            "fn define_pack_macros(&self, _macros: &mut horizon_shaders::Macros) {}",
+            "fn shader_pack_dimension(&self) -> Option<i32> { None }",
+            "fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> { None }",
+            "fn has_active_shader_pack(&self) -> bool { false }",
+            "fn drop_shader_packs(&mut self) {}",
+            "Err(\"Native GLES2 does not support WGPU shader packs\".to_owned())",
+        )
+    ) and all(f"fn {method}(" in backend_trait for method in (
+        "set_shader_pack", "install_built_shader_pack", "set_native_shader_pack",
+    )),
+    "Shader pack worker captures a Send builder and erases PackPost before crossing the channel": "let context = Renderer::shader_pack_build_context(self);" in wgpu_impl and "Some(Box::new(move |post, block_ids| {" in wgpu_impl and "Box::new(context.build(post, &block_ids))" in wgpu_impl and "built.downcast::<horizon_client::gfx::PackPost>().ok()?" in wgpu_impl,
+    "Shader pack Game callsites dispatch every WGPU operation through GameRendererBackend": all(
+        marker in shader_packs for marker in (
+            "GameRendererBackend::set_shader_pack(",
+            "GameRendererBackend::has_active_shader_pack(renderer)",
+            "GameRendererBackend::drop_shader_packs(renderer)",
+            "GameRendererBackend::shader_pack_dimension(r)",
+            "GameRendererBackend::define_pack_macros(renderer, &mut macros)",
+            "GameRendererBackend::pack_inputs(renderer)",
+            "GameRendererBackend::shader_pack_builder(renderer)",
+            "GameRendererBackend::install_built_shader_pack(",
+        )
+    ) and "renderer.set_shader_pack(" not in shader_packs and "renderer.shader_pack_build_context()" not in shader_packs and "renderer.install_built_shader_pack(" not in shader_packs and "renderer.pack_inputs()" not in shader_packs,
+    "Native shader pack installation dispatches through GameRendererBackend": "GameRendererBackend::set_native_shader_pack(" in native_shaders and "renderer.set_native_shader_pack(" not in native_shaders,
     "Control status reads renderer diagnostics only through GameRendererBackend": "GameRendererBackend::diagnostics(r)" in control_status and all(
         marker not in control_status
         for marker in (
@@ -255,6 +283,9 @@ for method in (
     "has_cached_menu_blur", "set_detailed_gpu_timing", "apply_ui_settings",
     "set_hdr_calibration", "render_game_frame", "clear_sections", "diagnostics", "shader_packs_supported",
     "visible_block_entities", "block_entity_revision", "visit_block_entities", "matches_sprite_layout", "set_world_assets",
+    "pack_inputs", "define_pack_macros", "shader_pack_dimension", "set_shader_pack",
+    "shader_pack_builder", "install_built_shader_pack", "has_active_shader_pack",
+    "drop_shader_packs", "set_native_shader_pack",
 ):
     if f"fn {method}(" not in wgpu_impl:
         failed.append("WGPU GameRendererBackend implementation is missing " + method)

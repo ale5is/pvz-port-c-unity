@@ -60,6 +60,15 @@ def main() -> None:
         # Recreate the shader-pack callsites from before the capability slice,
         # so the first patcher pass proves that every guard is actually inserted.
         game = game_path.read_text(encoding="utf-8")
+        if "pub(crate) type BuiltShaderPack =" in game:
+            alias_start = game.index("pub(crate) type BuiltShaderPack =")
+            alias_end = game.index("/// Renderer operations owned by the live Game event loop.", alias_start)
+            game = game[:alias_start] + game[alias_end:]
+        if "    /// CPU inputs allocated by a backend" in game:
+            trait_start = game.index("pub(crate) trait GameRendererBackend:")
+            shader_methods_start = game.index("    /// CPU inputs allocated by a backend", trait_start)
+            shader_methods_end = game.index("    /// Recreate the same backend", shader_methods_start)
+            game = game[:shader_methods_start] + game[shader_methods_end:]
         game = game.replace("    fn shader_packs_supported(&self) -> bool;\n", "", 1)
         game = game.replace(
             """    fn shader_packs_supported(&self) -> bool {
@@ -72,6 +81,13 @@ def main() -> None:
         )
         require("shader_packs_supported" not in game,
                 "fixture setup must remove the WGPU capability method before first insertion")
+        if "    fn pack_inputs(&mut self)" in game:
+            wgpu_start = game.index("impl GameRendererBackend for Renderer {")
+            wgpu_shader_start = game.index("    fn pack_inputs(&mut self)", wgpu_start)
+            wgpu_shader_end = game.index("    fn recreate(", wgpu_shader_start)
+            game = game[:wgpu_shader_start] + game[wgpu_shader_end:]
+        require("ShaderPackBuilder" not in game and "fn pack_inputs(&mut self)" not in game,
+                "fixture setup must remove all shader-pack backend methods and aliases before first insertion")
         game_path.write_text(game, encoding="utf-8")
 
         backend = backend_path.read_text(encoding="utf-8")
@@ -90,6 +106,57 @@ def main() -> None:
 
         shader_path = target / files[3]
         shader = shader_path.read_text(encoding="utf-8")
+        for backend_call, concrete_call, expected in (
+            ("super::GameRendererBackend::set_shader_pack(renderer, dimension, Some(prepared.post), &table)", "renderer.set_shader_pack(dimension, Some(prepared.post), &table)", 1),
+            ("super::GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])", "renderer.set_shader_pack(dimension, None, &[])", 2),
+            ("super::GameRendererBackend::has_active_shader_pack(renderer)", "renderer.has_active_shader_pack()", 2),
+            ("super::GameRendererBackend::drop_shader_packs(renderer)", "renderer.drop_shader_packs()", 2),
+            ("super::GameRendererBackend::shader_pack_dimension(r)", "r.shader_pack_dimension()", 1),
+            ("super::GameRendererBackend::define_pack_macros(renderer, &mut macros)", "renderer.define_pack_macros(&mut macros)", 3),
+            ("super::GameRendererBackend::pack_inputs(renderer).expect(\"shader-pack-capable backend must provide shader inputs\")", "renderer.pack_inputs()", 2),
+        ):
+            if backend_call in shader:
+                require(shader.count(backend_call) == expected,
+                        "fixture source has duplicated generated backend call: " + backend_call)
+                shader = shader.replace(backend_call, concrete_call)
+            else:
+                require(shader.count(concrete_call) == expected,
+                        "fixture source is missing original concrete call (count "
+                        + str(shader.count(concrete_call)) + "): " + concrete_call)
+        builder_call = "let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)"
+        if builder_call in shader:
+            shader = shader.replace(
+                """let build_shader_pack = super::GameRendererBackend::shader_pack_builder(renderer)
+                                    .expect("shader-pack-capable backend must provide a pipeline builder");""",
+                "let ctx = renderer.shader_pack_build_context();",
+                1,
+            )
+            shader = shader.replace(
+                "let built = build_shader_pack(prepared.post, table);",
+                "let built = ctx.build(prepared.post, &table);",
+                1,
+            )
+        else:
+            require("let ctx = renderer.shader_pack_build_context();" in shader,
+                    "fixture source is missing the original WGPU shader-pack build context")
+        install_call = "super::GameRendererBackend::install_built_shader_pack("
+        if install_call in shader:
+            shader = shader.replace(
+                """super::GameRendererBackend::install_built_shader_pack(
+                                    renderer, dimension, built_pack.built,
+                                )""",
+                """renderer
+                                    .install_built_shader_pack(dimension, Some(built_pack.built))""",
+                1,
+            )
+        else:
+            require(".install_built_shader_pack(dimension, Some(built_pack.built))" in shader,
+                    "fixture source is missing original WGPU built-pack installation")
+        if "built: super::BuiltShaderPack," in shader:
+            shader = shader.replace("built: super::BuiltShaderPack,", "built: horizon_client::gfx::PackPost,", 1)
+        else:
+            require("built: horizon_client::gfx::PackPost," in shader,
+                    "fixture source is missing the original concrete PackPost worker field")
         shader = shader.replace(
             """        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
             self.pack_ids = None;
@@ -180,6 +247,8 @@ def main() -> None:
         )
         require("shader_packs_supported" not in shader,
                 "Shader-pack fixture still contains a capability guard before the first patcher pass")
+        require("super::GameRendererBackend::" not in shader,
+                "fixture setup must restore concrete shader-pack calls before first insertion")
         shader_path.write_text(shader, encoding="utf-8")
 
         native_shader_path = target / files[4]
@@ -192,8 +261,22 @@ def main() -> None:
             "",
             1,
         )
+        if "super::GameRendererBackend::set_native_shader_pack(" in native_shader:
+            native_shader = native_shader.replace(
+                """super::GameRendererBackend::set_native_shader_pack(
+                renderer, Some((report, constants, tags, materials, lights)),
+            )""",
+                """renderer
+                .set_native_shader_pack(Some((report, constants, tags, materials, lights)))""",
+                1,
+            )
+        else:
+            require(".set_native_shader_pack(Some((report, constants, tags, materials, lights)))" in native_shader,
+                    "fixture source is missing the original concrete native shader install")
         require("shader_packs_supported" not in native_shader,
                 "Native shader fixture still contains a capability guard before the first patcher pass")
+        require("GameRendererBackend::set_native_shader_pack" not in native_shader,
+                "fixture setup must restore the concrete native shader call before first insertion")
         native_shader_path.write_text(native_shader, encoding="utf-8")
 
         control_path = target / files[1]
@@ -344,22 +427,22 @@ def main() -> None:
         ):
             require(marker in unsupported_guard,
                     "Unsupported shader-pack preflight must clear stale CPU state: " + marker)
-        require(shader_inputs.index("shader_packs_supported") < shader_inputs.index("renderer.pack_inputs()"),
+        require(shader_inputs.index("shader_packs_supported") < shader_inputs.index("GameRendererBackend::pack_inputs(renderer)"),
                 "GLES2 must be rejected before WGPU pack_inputs can allocate an atlas or submit work")
-        require("if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    renderer.drop_shader_packs();" in shader_inputs,
+        require("if super::GameRendererBackend::shader_packs_supported(renderer) {\n                    super::GameRendererBackend::drop_shader_packs(renderer);" in shader_inputs,
                 "Picking no shader pack must retain WGPU clearing while skipping it on GLES2")
         prepared_start = shader_packs.index("fn apply_prepared_shader_pack(")
         prepared_end = shader_packs.index("\n    }", prepared_start)
         prepared = shader_packs[prepared_start:prepared_end]
         require("shader_packs_supported" in prepared and prepared.index("shader_packs_supported") < prepared.index("block_id_table("),
                 "Prepared shader packs must be rejected before building/installing WGPU state")
-        error_clear = prepared.rfind("renderer.set_shader_pack(dimension, None, &[])")
+        error_clear = prepared.rfind("GameRendererBackend::set_shader_pack(renderer, dimension, None, &[])")
         require(error_clear >= 0 and prepared.rfind("shader_packs_supported", 0, error_clear) >= 0,
                 "Prepared-pack failure cleanup must not call the WGPU clear path on GLES2")
         for function_name, forbidden_call in (
-            ("open_shader_options", "renderer.define_pack_macros"),
-            ("save_shader_options", "renderer.drop_shader_packs"),
-            ("shader_pack_failed", "renderer.set_shader_pack"),
+            ("open_shader_options", "GameRendererBackend::define_pack_macros"),
+            ("save_shader_options", "GameRendererBackend::drop_shader_packs"),
+            ("shader_pack_failed", "GameRendererBackend::set_shader_pack"),
         ):
             function_start = shader_packs.index("fn " + function_name + "(")
             function_end = shader_packs.index("\n    }", function_start)
@@ -375,6 +458,10 @@ def main() -> None:
                 "Native shader-pack polling must return before touching unsupported backends")
         require(native_tick.index("shader_packs_supported") < native_tick.index("let now = Instant::now()"),
                 "Native shader-pack polling must gate before changing polling/fingerprint state")
+        require("GameRendererBackend::set_native_shader_pack(" in native_tick,
+                "Native shader installation must dispatch through the object-safe backend")
+        require("renderer.set_native_shader_pack(" not in native_tick,
+                "Native shader installation must not call the concrete WGPU renderer")
         status_start = control.index("fn control_status(&self) -> Value {")
         status_end = control.index("\n    fn ", status_start + 1)
         status = control[status_start:status_end]
@@ -427,6 +514,54 @@ def main() -> None:
         native_start = backend.index("impl GameRendererBackend for Gles2GameBackend {")
         native_end = backend.index("\n}\n", native_start)
         native = backend[native_start:native_end]
+
+        for alias in (
+            "pub(crate) type BuiltShaderPack = Box<dyn std::any::Any + Send>;",
+            "pub(crate) type ShaderPackBuilder = Box<",
+            "dyn FnOnce(horizon_shaders::Post, Vec<i32>) -> BuiltShaderPack + Send,",
+            "pub(crate) type NativeShaderPack = (",
+            "horizon_client::gfx::block_light::LightTable,",
+        ):
+            require(alias in game, "Object-safe shader-pack alias is missing: " + alias)
+        shader_methods = (
+            "pack_inputs", "define_pack_macros", "shader_pack_dimension", "set_shader_pack",
+            "shader_pack_builder", "install_built_shader_pack", "has_active_shader_pack",
+            "drop_shader_packs", "set_native_shader_pack",
+        )
+        for method in shader_methods:
+            require(trait.count(f"fn {method}(") == 1,
+                    "GameRendererBackend shader method is missing or duplicated: " + method)
+            require(wgpu.count(f"fn {method}(") == 1,
+                    "WGPU shader operation forwarding is missing or duplicated: " + method)
+            require(f"fn {method}(" not in native,
+                    "GLES2 must inherit the unsupported default shader operation: " + method)
+        require("fn pack_inputs(&mut self) -> Option<horizon_shaders::GameInputs> { None }" in trait,
+                "GLES2 shader inputs must default to unsupported")
+        require("fn shader_pack_builder(&self) -> Option<ShaderPackBuilder> { None }" in trait,
+                "GLES2 must not fabricate a WGPU pipeline builder")
+        require("fn set_shader_pack(" in trait and ") -> Option<(Vec<String>, Vec<String>)> { None }" in trait,
+                "GLES2 folder-pack install must default to unsupported")
+        require("Err(\"Native GLES2 does not support WGPU shader packs\".to_owned())" in trait,
+                "GLES2 native-pack install must return an explicit unsupported error")
+        for marker in (
+            "let context = Renderer::shader_pack_build_context(self);",
+            "Some(Box::new(move |post, block_ids| {",
+            "Box::new(context.build(post, &block_ids))",
+            "built.downcast::<horizon_client::gfx::PackPost>().ok()?",
+            "Renderer::install_built_shader_pack(self, dimension, Some(*built))",
+            "Renderer::set_native_shader_pack(self, pack)",
+        ):
+            require(marker in wgpu, "WGPU shader-pack adapter lost behavior: " + marker)
+        for stale in (
+            "renderer.set_shader_pack(", "renderer.has_active_shader_pack(",
+            "renderer.drop_shader_packs(", "renderer.shader_pack_dimension(",
+            "renderer.define_pack_macros(", "renderer.pack_inputs(",
+            "renderer.shader_pack_build_context(", "renderer.install_built_shader_pack(",
+            "ctx.build(prepared.post, &table)",
+        ):
+            require(stale not in shader_packs, "shader_packs.rs still calls concrete WGPU API: " + stale)
+        require("built: super::BuiltShaderPack," in shader_packs,
+                "Worker result must erase concrete PackPost behind Any + Send")
 
         for method in methods:
             require(trait.count(f"fn {method}(") == 1, "Trait method is missing or duplicated: " + method)
