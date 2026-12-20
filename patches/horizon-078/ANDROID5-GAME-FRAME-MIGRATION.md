@@ -412,7 +412,7 @@ tiles keep the range selected by Horizon's bounded streaming plan and remain
 visible while their 600 ms retirement fade runs; applying the near-section
 radius to those tiles had hidden distant terrain and cut off that fade.
 
-### Frame v1 cave culling (field 19) — audited, still fail-closed
+### Frame v1 cave culling (field 19) — implemented; ARMv7/API-22 library compile verified
 
 Field 19 is only the `cave_culling` `BOOL32` option. `Game::frame` enables it
 when the Horizon setting is on and the camera's current block is not
@@ -431,30 +431,36 @@ sections propagate partial changes into the current graph so openings become
 visible promptly; when no usable graph reaches the camera, `contains` is
 conservative and returns visible.
 
-The current GLES2 upload receives `&SectionMesh` but copies only vertices,
-side ranges, sprite layers and block-entity metadata. `CachedSection` does not
-retain `mesh.visibility`; the EGL recovery cache therefore cannot reconstruct
-the graph. The Runtime also has no `Occlusion` instance, graph update/removal
-path, or key-based visible-set passed to the C++ `draw_sections` consumer.
-Consequently it cannot currently reproduce WGPU's exact visible set. Merely
-decoding field 19 or running a generic flood fill would be unsafe: missing
-connectivity must be treated as all-visible, not as an opaque barrier, and
-hidden keys must be filtered before both solid and translucent section draws.
+The generated GLES2 Runtime now retains `SectionMesh.visibility` in
+`CachedSection` and includes its eight bytes in recovery-cache accounting.
+Section uploads update the exact upstream
+`horizon_client_render::gfx::occlusion::Occlusion` graph; world-layout changes
+rebuild it from the retained masks, and column eviction/LOD retirement remove
+the corresponding graph keys. This deliberately reuses Horizon's traversal
+instead of implementing a second flood fill. The native Game backend forwards
+generation-checked camera and detail-distance updates through
+`NativeTerrainStreamBackend::update_native_occlusion` to the same
+`Occlusion::update` operation used by WGPU.
 
-The preflight rejection `the chunk visibility graph and cave-occlusion
-traversal` is intentionally retained before `begin_frame` clears the surface.
-The ABI checker now pins the upstream graph inputs/algorithm and asserts that
-GLES2 still rejects the option while `CachedSection` discards the visibility
-word. The smallest safe follow-up is to (1) retain each mesh's 64-bit
-connectivity in `CachedSection` and its recovery accounting, updating it on
-upload, column removal and world-layout reset; (2) expose/reuse the existing
-`gfx::occlusion::Occlusion` API rather than fork its traversal, feeding it
-those updates and the camera/full detail radius each frame; and (3) extend the
-native section draw contract with a key-based visible set, applying the same
-predicate to opaque and translucent draws while keeping the WGPU no-graph
-fallback (all visible). Step 3 touches the shared C++ terrain renderer owned
-by worker-2 and was deliberately not changed in this slice. Remove the
-preflight only after all three paths and their graph-transition tests pass.
+At frame time Runtime decodes field 19 and prepares one sorted visible-key set
+before `begin_frame` clears the surface. The vector reserves its full required
+capacity before clear; allocation failure therefore rejects the frame without
+clearing. When cave culling is disabled or no valid graph is available,
+`apply_occlusion` remains false and the native renderer draws every resident
+section, matching WGPU's conservative no-graph fallback. The same key set and
+visibility flag are passed to the C++ terrain renderer. Its allocation-free
+`section_key_is_visible` binary search filters the shared section draw loop,
+so opaque/cutout and translucent terrain use the identical predicate.
+
+`tools/check_android5_frame_v1_abi.py` now pins the complete producer-to-draw
+path: field-19 BOOL32 encoding/decoding, retained visibility masks, graph
+updates, world-layout and eviction synchronization, pre-clear visible-set
+preparation, native key filtering, and visible/hidden/all-visible C++ fixture
+cases. The previous preflight rejection has been removed. The ABI checker
+passes locally, and GitHub run #1832 compiled the full native ARMv7/API-22
+library with this field-19 path present. Android 5.1 runtime behavior is still
+unverified; the broader Frame graph and Loading-to-Game guard remain
+incomplete.
 
 ## HUD crosshair shader parity
 

@@ -493,5 +493,36 @@ the Android boxed-owner experiment was reverted after CI #1827 found 389
 ARMv7 errors from unmigrated WGPU consumers and Box trait dispatch. Other Frame
 passes remain unsupported, and Loading-to-Game remains fail-closed until the
 complete Frame graph and consumer migration are ready. The split adapter,
-Frame/HUD fixes and native backend compile corrections are being validated in
-the next ARMv7 run. Physical Mali-450 validation remains separate.
+Frame/HUD fixes and native backend compile corrections were validated by
+GitHub run #1832, including the ARMv7/API-22 native-library build. Physical
+Mali-450 validation remains separate.
+
+## 2026-12-20 backend-neutral chunk diagnostics
+
+The remaining `game/debug_lines.rs::debug_chunk_render_line` read
+`Renderer.drawn_sections` directly even though the backend-neutral
+`RendererMetrics.drawn_sections` is already optional. The Game trait patcher now
+queries `horizon_render_api::RenderBackend::metrics(r).drawn_sections` and
+renders `?` when the native backend cannot report a visibility count. WGPU
+continues to report its real count; GLES2 does not fabricate zero and the path
+does not request the heavier allocator diagnostics snapshot.
+
+`test_android5_game_backend_neutral_calls.py` runs the existing Game trait patcher
+on a fixture, checks the optional/unknown behavior and byte-identical replay,
+then runs `check_android5_game_renderer_object.py` on that fixture.
+
+The closing-save screen in `game/saving.rs` also called `renderer.render`
+directly. That would dispatch to `Gles2GameBackend::RenderBackend::render_frame`,
+which intentionally rejects Game frames without the HUD atlas. The patcher now
+captures the backend framebuffer size and submits the loading frame, HUD batch,
+atlas, gamma and fullbright through `GameRendererBackend::render_game_frame`.
+This is the existing shared contract implemented by both WGPU and GLES2; the
+native implementation still rejects unsupported OIT/HDR before drawing. The
+backend-neutral fixture checks the full argument set, the contract checker
+rejects a regression to `renderer.render`/generic `render_frame`, and the main
+trait-patcher regression asserts both callsites before rustfmt parsing. The
+dedicated fixture and checker pass locally; the full Rust parser test reaches
+its rustfmt requirement, which is unavailable in this Windows workspace.
+These changes remove one direct WGPU field read and one direct WGPU render call;
+F3 device/allocator/adapter diagnostics, debug keys, pack recreation and other
+consumers remain in the migration inventory.

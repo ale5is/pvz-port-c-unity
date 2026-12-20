@@ -17,8 +17,10 @@ backend_template_path = Path(__file__).resolve().parent / "game/gles2_game_backe
 control_path = root / "crates/horizon-client/src/game/control.rs"
 shader_packs_path = root / "crates/horizon-client/src/game/shader_packs.rs"
 native_shaders_path = root / "crates/horizon-client/src/game/native_shaders.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path)):
-    raise SystemExit("Missing Game source, GLES2 backend source, or backend handoff templates")
+debug_lines_path = root / "crates/horizon-client/src/game/debug_lines.rs"
+saving_path = root / "crates/horizon-client/src/game/saving.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path)):
+    raise SystemExit("Missing Game/debug-lines source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
 original_source = source
@@ -29,6 +31,8 @@ backend_template = backend_template_path.read_text(encoding="utf-8")
 control_source = control_path.read_text(encoding="utf-8")
 shader_packs_source = shader_packs_path.read_text(encoding="utf-8")
 native_shaders_source = native_shaders_path.read_text(encoding="utf-8")
+debug_lines_source = debug_lines_path.read_text(encoding="utf-8")
+saving_source = saving_path.read_text(encoding="utf-8")
 
 diagnostics_struct = """/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
 #[derive(Default)]
@@ -1182,6 +1186,76 @@ if "GameRendererBackend::diagnostics(r)" not in status or any(
 ):
     raise SystemExit("Control status still reads concrete WGPU renderer diagnostics")
 
+# The chunk-count debug line is available on WGPU, but GLES2 deliberately
+# reports no visibility count. Read the optional backend-neutral metric and
+# render an explicit unknown marker rather than reaching into Renderer or
+# fabricating zero on the native backend.
+debug_chunk_start = debug_lines_source.find("    fn debug_chunk_render_line(")
+debug_entity_start = debug_lines_source.find("    fn debug_entity_render_line(", debug_chunk_start)
+if debug_chunk_start < 0 or debug_entity_start < 0:
+    raise SystemExit("Could not isolate Game chunk-render debug diagnostics")
+debug_chunk = debug_lines_source[debug_chunk_start:debug_entity_start]
+old_chunk_count = '''        d.line(format!(
+            "C: {}/{total} (s) D: {distance}, pC: {:03}, aB: {:02}",
+            r.drawn_sections,
+            self.streaming.pending(),
+            0
+        ));'''
+new_chunk_count = '''        let drawn_sections = horizon_render_api::RenderBackend::metrics(r).drawn_sections
+            .map_or_else(|| "?".to_owned(), |count| count.to_string());
+        d.line(format!(
+            "C: {drawn_sections}/{total} (s) D: {distance}, pC: {:03}, aB: {:02}",
+            self.streaming.pending(),
+            0
+        ));'''
+if old_chunk_count in debug_chunk:
+    if debug_chunk.count(old_chunk_count) != 1:
+        raise SystemExit("Game chunk-render diagnostics have an ambiguous concrete WGPU count")
+    debug_chunk = debug_chunk.replace(old_chunk_count, new_chunk_count, 1)
+    debug_lines_source = debug_lines_source[:debug_chunk_start] + debug_chunk + debug_lines_source[debug_entity_start:]
+elif new_chunk_count not in debug_chunk:
+    raise SystemExit("Game chunk-render diagnostics are neither concrete nor backend-neutral")
+if "r.drawn_sections" in debug_chunk:
+    raise SystemExit("Game chunk-render diagnostics still read the concrete WGPU section count")
+
+# Saving uses a HUD-only loading frame. The generic RenderBackend::render_frame
+# path is intentionally unsupported by Gles2GameBackend because it lacks the
+# HUD atlas; dispatch through the existing HUD-aware GameRendererBackend path.
+saving_start = saving_source.find("    pub(super) fn render_closing_save(")
+saving_end = saving_source.find("\n    }", saving_start)
+if saving_start < 0 or saving_end < 0:
+    raise SystemExit("Could not isolate the Game closing-save renderer call")
+saving_method = saving_source[saving_start:saving_end]
+old_saving_size = "        let mut hud = HudBatch::new(super::GameRendererBackend::screen_size(renderer));"
+new_saving_size = """        let screen_size = super::GameRendererBackend::screen_size(renderer);
+        let mut hud = HudBatch::new(screen_size);"""
+if old_saving_size in saving_method:
+    if saving_method.count(old_saving_size) != 1:
+        raise SystemExit("Closing-save framebuffer-size callsite is ambiguous")
+    saving_method = saving_method.replace(old_saving_size, new_saving_size, 1)
+elif new_saving_size not in saving_method:
+    raise SystemExit("Closing-save HUD no longer uses the backend-neutral framebuffer size")
+
+old_saving_render = "        renderer.render(&loading_frame(&hud))?;"
+new_saving_render = """        super::GameRendererBackend::render_game_frame(
+            renderer,
+            &loading_frame(&hud),
+            &hud,
+            &self.gui.atlas,
+            self.settings.gamma,
+            self.settings.extras.fullbright,
+            screen_size,
+        )?;"""
+if old_saving_render in saving_method:
+    if saving_method.count(old_saving_render) != 1:
+        raise SystemExit("Closing-save concrete WGPU render callsite is ambiguous")
+    saving_method = saving_method.replace(old_saving_render, new_saving_render, 1)
+elif new_saving_render not in saving_method:
+    raise SystemExit("Closing-save frame is neither concrete WGPU nor HUD-aware backend-neutral")
+if "renderer.render(" in saving_method or "RenderBackend::render_frame" in saving_method:
+    raise SystemExit("Closing-save frame still bypasses the HUD-aware backend contract")
+saving_source = saving_source[:saving_start] + saving_method + saving_source[saving_end:]
+
 # The terrain stream already has backend-neutral upload/revision capabilities.
 # Route the two Game callsites through that contract instead of inherent WGPU
 # methods so the native backend owns the same section lifecycle.
@@ -1248,6 +1322,8 @@ for path, contents in (
     (control_path, control_source),
     (shader_packs_path, shader_packs_source),
     (native_shaders_path, native_shaders_source),
+    (debug_lines_path, debug_lines_source),
+    (saving_path, saving_source),
 ):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(

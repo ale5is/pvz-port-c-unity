@@ -19,7 +19,15 @@ native_hooks = (root / "crates/horizon-client/src/game/native_hooks.rs").read_te
 saving = (root / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
 block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
 render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
+debug_lines = (root / "crates/horizon-client/src/game/debug_lines.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
+
+debug_chunk_start = debug_lines.find("    fn debug_chunk_render_line(")
+debug_entity_start = debug_lines.find("    fn debug_entity_render_line(", debug_chunk_start)
+debug_chunk = debug_lines[debug_chunk_start:debug_entity_start] if debug_chunk_start >= 0 and debug_entity_start > debug_chunk_start else ""
+saving_start = saving.find("    pub(super) fn render_closing_save(")
+saving_end = saving.find("\n    }", saving_start)
+saving_frame = saving[saving_start:saving_end] if saving_start >= 0 and saving_end > saving_start else ""
 
 game_start = game.find("struct Game<'a> {")
 game_end = game.find("\n}", game_start)
@@ -101,6 +109,8 @@ required = {
     "Far-terrain range queries use the inherited RenderBackend capability": game.count("horizon_render_api::RenderBackend::lod_distance_capped(renderer,") == 2 and "GameRendererBackend::lod_distance_capped(" not in game and "renderer.info" not in game and "renderer.lod_distance_capped(" not in game,
     "Cave occlusion uses the generation-aware backend operation": game.count("GameRendererBackend::update_occlusion(") == 1 and "renderer.start_occlusion(" not in game and "renderer.update_occlusion(" not in game,
     "Frame timing and GPU samples use backend-neutral metrics": "horizon_render_api::RenderBackend::metrics(r).last_wait_ns" in game and "horizon_render_api::RenderBackend::metrics(r).last_encode_ns" in game and "horizon_render_api::RenderBackend::take_gpu_times(r)" in game and "&gpu_times" in game and all(marker not in game for marker in ("r.last_wait", "r.last_encode", "r.gpu_times", "renderer.last_wait", "renderer.gpu_times")),
+    "Chunk-count debug line uses optional backend metrics and displays unknown honestly": "horizon_render_api::RenderBackend::metrics(r).drawn_sections" in debug_chunk and 'map_or_else(|| "?".to_owned(), |count| count.to_string())' in debug_chunk and "r.drawn_sections" not in debug_chunk,
+    "Closing-save screen submits its HUD frame through the HUD-aware backend contract": "let screen_size = super::GameRendererBackend::screen_size(renderer);" in saving_frame and "super::GameRendererBackend::render_game_frame(" in saving_frame and "&loading_frame(&hud)" in saving_frame and "&hud" in saving_frame and "&self.gui.atlas" in saving_frame and "self.settings.gamma" in saving_frame and "self.settings.extras.fullbright" in saving_frame and "screen_size" in saving_frame and "renderer.render(" not in saving_frame and "RenderBackend::render_frame" not in saving_frame,
     "World-icon screenshots use the backend request capability": "horizon_render_api::RenderBackend::request_screenshot(" in game and "renderer.set_screenshot_request(" not in game,
     "RenderBackend exposes the metrics snapshot and GPU sample drains": "fn metrics(&self) -> RendererMetrics;" in render_api and "fn take_gpu_times(&mut self) -> Vec<f32>" in render_api and "fn take_latest_gpu_time(&mut self) -> Option<f32>" in render_api,
     "Remote join/disconnect/dimension clears use the fallible Game backend": remote.count("super::GameRendererBackend::clear_sections(") == 3 and "renderer.clear_sections(self.world.layout())" not in remote and "r.clear_sections(self.world.layout())" not in remote,

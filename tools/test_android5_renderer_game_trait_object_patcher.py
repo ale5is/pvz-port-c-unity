@@ -27,6 +27,8 @@ def main() -> None:
             "crates/horizon-client/src/android/gles2_game_backend.rs",
             "crates/horizon-client/src/game/shader_packs.rs",
             "crates/horizon-client/src/game/native_shaders.rs",
+            "crates/horizon-client/src/game/debug_lines.rs",
+            "crates/horizon-client/src/game/saving.rs",
         )
         for relative in files:
             destination = target / relative
@@ -375,6 +377,30 @@ def main() -> None:
         command = [sys.executable, str(PATCHER), str(target)]
         first = subprocess.run(command, capture_output=True, text=True)
         require(first.returncode == 0, "Game renderer trait patcher rejected fixture: " + first.stdout + first.stderr)
+        debug_lines = (target / files[5]).read_text(encoding="utf-8")
+        debug_chunk_start = debug_lines.index("    fn debug_chunk_render_line(")
+        debug_entity_start = debug_lines.index("    fn debug_entity_render_line(", debug_chunk_start)
+        debug_chunk = debug_lines[debug_chunk_start:debug_entity_start]
+        require("horizon_render_api::RenderBackend::metrics(r).drawn_sections" in debug_chunk,
+                "Chunk diagnostics must use the backend-neutral optional section count")
+        require('map_or_else(|| "?".to_owned(), |count| count.to_string())' in debug_chunk,
+                "Unavailable native section counts must display ? rather than a fabricated zero")
+        require("r.drawn_sections" not in debug_chunk,
+                "Chunk diagnostics still read the concrete WGPU renderer field")
+        saving = (target / files[6]).read_text(encoding="utf-8")
+        saving_start = saving.index("    pub(super) fn render_closing_save(")
+        saving_end = saving.index("\n    }", saving_start)
+        saving_frame = saving[saving_start:saving_end]
+        require("let screen_size = super::GameRendererBackend::screen_size(renderer);" in saving_frame,
+                "Closing-save HUD must use the backend framebuffer size")
+        require("super::GameRendererBackend::render_game_frame(" in saving_frame,
+                "Closing-save frame must use the HUD-aware backend contract")
+        require("&loading_frame(&hud)" in saving_frame and "&hud" in saving_frame and "&self.gui.atlas" in saving_frame,
+                "Closing-save frame lost its loading frame, HUD batch or atlas")
+        require("self.settings.gamma" in saving_frame and "self.settings.extras.fullbright" in saving_frame and "screen_size" in saving_frame,
+                "Closing-save frame lost live gamma/fullbright/framebuffer inputs")
+        require("renderer.render(" not in saving_frame and "RenderBackend::render_frame" not in saving_frame,
+                "Closing-save still bypasses the HUD-aware backend contract")
         rustfmt = shutil.which("rustfmt")
         require(rustfmt is not None, "rustfmt is required to parse-check the generated Game renderer trait")
         subprocess.run(
@@ -638,7 +664,7 @@ def main() -> None:
                     "Control socket does not dispatch through backend capability: " + method)
         require("r.multi_draw" not in control, "Control socket still reads WGPU multi_draw directly")
 
-    print("Android 5 Game renderer debug-control/diagnostics/shader-pack patcher and idempotence: PASS")
+    print("Android 5 Game renderer debug-control/diagnostics/shader-pack/debug/saving patcher and idempotence: PASS")
 
 
 if __name__ == "__main__":

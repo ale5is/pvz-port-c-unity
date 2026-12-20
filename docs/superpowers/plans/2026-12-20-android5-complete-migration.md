@@ -57,7 +57,7 @@
 - [x] Extend the trait-object patcher regression to assert intact `queue_lods`/`upload_lods` method boundaries and parse the generated Game Rust with `rustfmt` after both patcher passes.
 - [x] Parse-check the actual Game and GLES2 backend files after the patcher in the diagnostic workflow; replay the pinned-source patcher chain through native LOD cutout locally and confirm both modules parse.
 - [x] Fix the next Cargo error exposed by the corrected trait: own the selected shader-pack name before `all_sections_changed()` and pass `&picked` to `NativeShaders::picking`; extend the patcher regression and parse-check `shader_packs.rs`.
-- [ ] Verify the Game trait and shader-pack borrow fixes in CI and confirm the Game WGPU consumer boundary tests advance past compilation.
+- [x] Verify the Game trait and shader-pack borrow fixes in CI; run #1832 compiled the Game WGPU consumer boundary and section-upload tests successfully.
 - [x] Keep the migration source map anchored to the clean pinned upstream checkout, not the vendored port snapshot; restore the upstream callsite/type locations, 324/28/188 module counts and generated-target list.
 - [x] Run `tools/check_android5_audit_closure.py --upstream-root <clean-68a2c4d-checkout>` and `tools/check_android5_vendor_source_integrity.py` separately; both pass while the migration audit correctly remains open.
 - [x] Correct the Frame v1 compile-fixture stubs to mirror `crate::border_render::BorderTransforms` and the `crate::gfx::lightning::Bolt` re-export; local static/parser checks pass, pending CI Cargo verification.
@@ -65,7 +65,7 @@
 - [x] Make `gles2-native-lod-queue.py` install the revision-conditional invalidation at the fresh-source commit point while extending the known older partial block; make its fixture self-contained for pre-queue and post-queue inputs.
 - [x] Make `gles2-native-lod-cutout.py` preserve pending and in-flight byte/operation resets in both its replacement `remove_column` and `clear_lods` methods; add fixture and checker assertions for exactly one reset per counter.
 - [x] Replay the ordered queue/cutout dependency chain from clean pinned upstream and run both queue and cutout idempotence fixtures plus the LOD backend checker; all pass locally.
-- [ ] Re-run the complete diagnostic patcher chain and obtain a post-fix GitHub host + ARMv7/API-22 CI result. The current Windows workspace cannot run Cargo, rustfmt, NDK or GLSL compilation locally.
+- [x] Re-run the complete diagnostic patcher chain and obtain a post-fix GitHub host + ARMv7/API-22 CI result. GitHub run #1832 passed all patcher/source integration steps, host audit/contracts, Rust tests and the ARMv7/API-22 native-library build; no APK was produced. The current Windows workspace still cannot run Cargo, rustfmt, NDK or GLSL compilation locally.
 
 **Acceptance:** the OpenSL checker passes on the real workflow source root; the Android 5 bootstrap preserves the low-memory feature; desktop CPAL remains available off Android; OpenSL is selected only for Android; no ARMv7 build claim is made by a static-only run.
 
@@ -77,6 +77,8 @@
 
 - [ ] Reconcile the 71-field schema against the latest pinned-source producers and the current generated Rust/C++ descriptors.
 - [ ] For each field, record producer → encoder → ABI descriptor → native decoder → consumer → pass → ordering → bounds → failure behavior.
+- [x] Close Frame v1 field 19 cave culling end-to-end: retain SectionMesh visibility in the recovery cache, reuse Horizon's Occlusion graph, forward generation-checked Game updates, prepare sorted visible keys before clear, and apply the same key filter to opaque/translucent native terrain. The ABI checker and visible/hidden/all-visible C++ fixture contracts pass, and GitHub run #1832 compiled the ARMv7/API-22 library; device runtime behavior remains pending.
+- [ ] Implement Frame v1 field 46 emissive layers as a bounded fixed 32-record mapping. Preserve the upstream base/overlay lookup and solid/cutout fog blend, keep translucent terrain unchanged, validate count/stride/reserved words/layer bounds before clear, and add 0/1/32/33-record plus malformed-packet regressions. Do not change the terrain VBO ABI or allocate per frame.
 - [ ] Complete canonical camera, projection, eye, view, fog and dimension inputs from the actual Game Frame; remove caller-supplied substitute values.
 - [ ] Keep nested-span validation, finite-value validation, canonical BOOL32, arena preflight and borrowed-view lifetime checks paired between Rust and C++.
 - [x] Add the first allocation-free sizing pass: a fixed 71-entry stack layout computes counts, lengths and aligned offsets for every field and all five nested composites, including descriptor and final-padding overhead, before any payload `Vec` is allocated.
@@ -115,6 +117,8 @@
 
 - [x] Route shader-pack and native-shader operations through `GameRendererBackend`; GLES2 rejects unsupported pack operations before WGPU allocation/worker submission. The patcher regression and CI #1825 Game consumer compile pass.
 - [x] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type. Local patcher and Rust parser checks pass; CI #1827 also passed the split adapter and Game consumer host compile.
+- [x] Migrate `game/debug_lines.rs::debug_chunk_render_line` from the concrete `Renderer.drawn_sections` field to optional `RenderBackend::metrics(r).drawn_sections`; display `?` when GLES2 cannot report it. The dedicated patcher/checker fixture and idempotence test pass locally.
+- [x] Route `game/saving.rs::render_closing_save` through the existing HUD-aware `GameRendererBackend::render_game_frame` contract, preserving framebuffer size, loading Frame, HUD batch/atlas, gamma and fullbright. The generic `RenderBackend::render_frame` is deliberately rejected by GLES2 without HUD resources; the dedicated fixture verifies the correct path and idempotence.
 - [ ] Migrate the remaining direct WGPU Game consumers (diagnostics, agent/UI, settings, packs, screenshot, render services) through backend-neutral capabilities or explicit desktop-only gates. The first Android boxed-owner experiment produced 389 ARMv7 compile errors and was reverted; keep `Game.renderer: Option<Renderer>` concrete until this inventory compiles.
 - [ ] After the consumer inventory is clean, switch only Android Game ownership to `Box<dyn GameRendererBackend>`, retain concrete desktop WGPU `Renderer`, and route renderer recreation through the backend contract.
 - [ ] Prepare the Android Loading-to-Game native backend assignment and install world assets/HUD through the backend, but keep the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
