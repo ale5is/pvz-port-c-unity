@@ -74,6 +74,8 @@
     "gles2-lightning-pass-check.py",
     "renderer-gles2-game-backend.py",
     "renderer-game-trait-object.py",
+    "renderer-game-native-shadow.py",
+    "renderer-game-display-changed.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -618,6 +620,22 @@
       "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including heavyweight GameRendererDiagnostics for requested control/performance telemetry, a cheap GameRendererSystemInfo snapshot for standard F3 and Android SmartF3 System Specs (GPU/vendor/driver/device/HDR identity without allocator reporting), and optional shader-pass timing. Standard F3 and SmartF3 use backend-neutral present-mode labels (preserving all four WGPU suffixes and reporting no guessed GLES2 mode) and optional borrowed 16x16 CPU lightmap pixels; GLES2 hides its initially uploaded zero placeholder and exposes only the last valid computed lightmap from its CPU recovery cache, retaining that cache across failed updates and EGL context loss without GL readback. Both F3 surfaces also route indirect-draw state through the existing capability and report unsupported GLES2 state as unknown rather than fabricated naive; shader-pass medians are WGPU-only, optional, and queried only while the standard debug overlay is enabled. Android performance context and all eight control-socket commands dispatch through backend snapshots; GLES2 leaves unavailable WGPU metrics absent and rejects unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
     },
     {
+      "file": "renderer-game-native-shadow.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-trait-object.py"
+      ],
+      "reason": "Routes entity-shadow selection through GameRendererBackend::native_shadow; WGPU forwards its existing native shader-pack shadow result and GLES2 returns false so vanilla blob shadows remain enabled when requested."
+    },
+    {
+      "file": "renderer-game-display-changed.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-native-shadow.py"
+      ],
+      "reason": "Routes the Game display-change check through GameRendererBackend::display_changed; WGPU preserves Renderer::display_changed and GLES2 tracks physical drawable-size changes for UI refresh."
+    },
+    {
       "file": "renderer-game-resolution-scale.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -836,6 +854,26 @@
       "file": "test_android5_renderer_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
       "purpose": "Reconstructs clean first-install and pre-capability source states, verifies backend-neutral diagnostics, cheap standard/SmartF3 System Specs identity, exact WGPU present-mode labels, optional borrowed CPU lightmap access with placeholder-hidden validity, first-success/equal-update activation, failed-update/context-loss cache retention and no GL readback, Android performance telemetry, unknown-vs-naive indirect state, optional debug-gated shader-pass timing and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 reports only known adapter identity/no shader-pack timings, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path, rustfmt-parses Game, GLES2 Game backend, debug-key, SmartF3, Runtime and Android performance consumers, and verifies byte-for-byte patcher idempotence."
+    },
+    {
+      "file": "check_android5_game_native_shadow.py",
+      "runs_after": "renderer-game-native-shadow.py",
+      "purpose": "Checks the unique backend-neutral entity-shadow callsite, unchanged WGPU native-shadow forwarding, and GLES2's explicit false result so vanilla blob shadows are retained."
+    },
+    {
+      "file": "test_android5_game_native_shadow_patcher.py",
+      "runs_after": "renderer-game-native-shadow.py",
+      "purpose": "TDD red/green, WGPU/GLES2 parity, byte-idempotence and ambiguous-callsite rejection fixture for entity-shadow capability dispatch."
+    },
+    {
+      "file": "check_android5_game_display_changed.py",
+      "runs_after": "renderer-game-display-changed.py",
+      "purpose": "Checks the unique backend-neutral display-change callsite, unchanged WGPU forwarding, and GLES2 physical drawable-size comparison/cache update."
+    },
+    {
+      "file": "test_android5_game_display_changed_patcher.py",
+      "runs_after": "renderer-game-display-changed.py",
+      "purpose": "TDD red/green, WGPU/GLES2 parity, byte-idempotence and ambiguous-callsite rejection fixture for display-change capability dispatch."
     },
     {
       "file": "check_android5_game_resolution_scale.py",
