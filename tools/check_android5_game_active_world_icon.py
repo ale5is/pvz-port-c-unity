@@ -1,3 +1,4 @@
+# This contract also gates the explicitly requested ARMv7/API-22 native-library validation.
 from __future__ import annotations
 
 import sys
