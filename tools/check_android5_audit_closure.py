@@ -179,6 +179,7 @@ REQUIRED_FILES = [
     "tools/check_android5_wgsl_core_interface.py",
     "tools/check_android5_frame_contract.py",
     "tools/check_android5_live_renderer_integration.py",
+    "tools/check_android5_loading_guard.py",
     "tools/check_android5_vendor_source_integrity.py",
     "tools/check_android5_screen_pass.py",
     "tools/test_android5_screen_pass_patcher.py",

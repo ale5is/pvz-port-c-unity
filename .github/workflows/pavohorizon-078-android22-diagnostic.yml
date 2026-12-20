@@ -131,7 +131,6 @@ jobs:
             patches/horizon-078/renderer-game-active-inventory-ui.py \
             patches/horizon-078/renderer-game-active-world-icon.py \
             patches/horizon-078/renderer-game-desktop-wgpu-fallback.py \
-            patches/horizon-078/renderer-loading-game-handoff.py \
             patches/horizon-078/gles2-weather-pass-check.py \
             patches/horizon-078/test_gles2_weather_pass.py \
             patches/horizon-078/gles2-frame-v1-hud-check.py \
@@ -157,6 +156,7 @@ jobs:
             tools/test_android5_game_desktop_wgpu_fallback_patcher.py \
             tools/check_android5_loading_game_handoff.py \
             tools/test_android5_loading_game_handoff_patcher.py \
+            tools/check_android5_loading_guard.py \
             tools/check_android5_terrain_fog_metrics.py \
             tools/check_android5_audit_closure.py \
             tools/check_android5_egl_lifecycle.py \
@@ -568,9 +568,7 @@ jobs:
           python3 patches/horizon-078/renderer-game-desktop-wgpu-fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_desktop_wgpu_fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_desktop_wgpu_fallback_patcher.py
-          python3 patches/horizon-078/renderer-loading-game-handoff.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_loading_game_handoff.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/test_android5_loading_game_handoff_patcher.py
+          python3 tools/check_android5_loading_guard.py "$RUNNER_TEMP/horizon-078"
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
           python3 tools/check_android5_gles2_game_backend.py "$RUNNER_TEMP/horizon-078"

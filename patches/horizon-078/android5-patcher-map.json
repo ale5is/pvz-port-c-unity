@@ -13,7 +13,7 @@
     },
     {
       "file": "tools/check_android5_opensl_audio.py",
-      "purpose": "Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+      "purpose": "Replays the API-22 patch â†’ platform dependency split â†’ OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
     },
     {
       "file": "tools/test_android5_game_resolution_scale_patcher.py",
@@ -85,7 +85,6 @@
     "renderer-game-active-inventory-ui.py",
     "renderer-game-active-world-icon.py",
     "renderer-game-desktop-wgpu-fallback.py",
-    "renderer-loading-game-handoff.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -492,7 +491,7 @@
         "gles2-hud-adapter.py",
         "renderer-native-game-backend.py"
       ],
-      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and prevents WGPU replacement preparation while that Runtime is owned by Loading; renderer-loading-game-handoff.py performs the later validated transfer into Game."
+      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and prevents WGPU replacement preparation while that Runtime is owned by Loading. The Loading-to-Game transfer remains deferred until the complete native Frame pass graph and Game backend consumer inventory are validated."
     },
     {
       "file": "renderer-lod-api.py",
@@ -723,14 +722,14 @@
     },
     {
       "file": "renderer-loading-game-handoff.py",
-      "status": "active-diagnostic-workflow",
+      "status": "deferred-required",
       "depends_on": [
         "renderer-loading-gles2.py",
         "renderer-gles2-game-backend.py",
         "renderer-game-native-slot.py",
         "renderer-game-desktop-wgpu-fallback.py"
       ],
-      "reason": "Preinitializes world assets on Loading's existing EGL Runtime before consuming Loading state, then transfers that same Runtime exactly once into Game's native backend after start_game succeeds. Android Game keeps renderer=None; desktop retains the WGPU renderer path."
+      "reason": "Deferred-required: do not apply until the complete native Frame pass graph, Game consumer inventory, and Android target compile are validated. Applying this patcher early removes the fail-closed Loading guard and violates the migration gate."
     },
     {
       "file": "renderer-game-resolution-scale.py",
@@ -788,7 +787,7 @@
       "file": "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
       "test": "cargo test -p horizon-client-render --lib gles2_frame_v1::tests",
       "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
-      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1–10, and rejects truncated/overflow descriptors."
+      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1â€“10, and rejects truncated/overflow descriptors."
     },
     {
       "file": "crates/horizon-client-render/src/clouds.rs",
@@ -1063,14 +1062,9 @@
       "purpose": "TDD red/green, desktop WGPU construction preservation, Android fail-closed behavior, byte-idempotence and conflict rejection fixture."
     },
     {
-      "file": "check_android5_loading_game_handoff.py",
-      "runs_after": "renderer-loading-game-handoff.py",
-      "purpose": "Checks Loading initializes world assets on its existing Runtime before state consumption, transfers EGL ownership once after Game creation, and preserves the desktop WGPU handoff."
-    },
-    {
-      "file": "test_android5_loading_game_handoff_patcher.py",
-      "runs_after": "renderer-loading-game-handoff.py",
-      "purpose": "TDD red/green, single EGL ownership, Android native backend installation, desktop WGPU preservation, idempotence and conflict rejection."
+      "file": "check_android5_loading_guard.py",
+      "runs_after": "renderer-game-desktop-wgpu-fallback.py",
+      "purpose": "Requires the Android Loading-to-Game fail-closed guard to remain installed and verifies the transfer patcher is deferred and absent from the diagnostic workflow."
     },
     {
       "file": "check_android5_game_resolution_scale.py",
