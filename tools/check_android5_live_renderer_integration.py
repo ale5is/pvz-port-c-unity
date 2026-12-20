@@ -832,7 +832,7 @@ else:
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
         "crumbling_sprite_supported(frame_crumbling_sprite)",
-        "!frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
         "entity_quad_metadata_is_valid",
         "entity_vertices_are_finite",
         "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
@@ -914,12 +914,17 @@ else:
         water_stage < water_draw < additive_stage < translucent_terrain_stage <
         particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
         blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
-    entity_fog_draws = re.findall(
-        r"self\.renderer\.draw_entity_batch\(\s*&self\.entity_scratch,\s*&native_mvp,\s*&relative_origin,\s*&native_fog_color,\s*&native_fog_range,\s*frame_glint_alpha",
+    entity_draw_calls = re.findall(
+        r"self\.renderer\.draw_entity_batch\((.*?)\)\?;",
         runtime_frame,
+        flags=re.S,
     )
-    if "let relative_origin = [0.0f32; 3]" not in runtime_frame or len(entity_fog_draws) != 8:
-        blockers.append("Camera-relative entity fog must use the relative origin for all eight entity passes")
+    if (
+        "let relative_origin = [0.0f32; 3]" not in runtime_frame
+        or len(entity_draw_calls) < 8
+        or any("&relative_origin" not in call for call in entity_draw_calls)
+    ):
+        blockers.append("Every GLES2 entity-family draw must use camera-relative vertices and the shared relative fog origin")
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
@@ -960,7 +965,7 @@ else:
         "size_of::<Gles2EntityVertex>() == 60",
         "offset_of!(Gles2EntityVertex, entity_tier) == 48",
         "offset_of!(Gles2EntityVertex, glint_uv) == 52",
-        "glint_uv: if crumbling {",
+        "glint_uv: if packed_stage_sprite {",
         "(vertex.light & 0xffff) as f32 / 65535.0",
         "(vertex.light >> 16) as f32 / 65535.0",
         "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
@@ -1283,7 +1288,7 @@ else:
     else:
         entity_draw = terrain_renderer_cpp[entity_draw_start:entity_draw_end]
         for marker in (
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
             "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,\n    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]",
@@ -1302,11 +1307,11 @@ else:
             "if (water_mask)",
             "glDisable(GL_BLEND);",
             "const GLuint entity_program = water_mask ? water_mask_program_ :",
-            "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
+            "(entity_shadow ? entity_shadow_program_ :\n             (has_energy_swirl ? energy_swirl_program_ : translucent_program_));",
             "if (see_through || polygon_offset || entity_shadow || crumbling)",
             "if (polygon_offset || entity_shadow || crumbling)",
             "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
-            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+            "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
             "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
             "glEnable(GL_CULL_FACE);",
             "glCullFace(GL_BACK);",
@@ -2425,7 +2430,7 @@ else:
         "else if !frame.hud.inline_profiles.is_empty()",
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
         "else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty()",
+        "else if entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
         "frame.entities.iter().any(|vertex|",
         "frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)",
@@ -2462,12 +2467,16 @@ else:
     missing_lightning = [marker for marker in lightning_consumers if marker not in partial_frame]
     if missing_lightning:
         blockers.append("Frame v1 lightning field 48 is not connected to the bounded GLES2 additive pass: " + ", ".join(missing_lightning))
-    lightning_additive = partial_frame.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
     lightning_draw = partial_frame.find("if !self.lightning_scratch.is_empty()")
+    energy_swirl_draw = partial_frame.find("if has_energy_swirl", lightning_draw)
+    ordinary_additive = partial_frame.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch", energy_swirl_draw)
     lightning_outline = partial_frame.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
-    lightning_translucent = partial_frame.find("chunk_fade_ms, false, true)?", lightning_draw)
-    if min(lightning_additive, lightning_draw, lightning_outline, lightning_translucent) < 0 or not lightning_additive < lightning_draw < lightning_outline < lightning_translucent:
-        blockers.append("GLES2 lightning must draw after additive entities and before outline/translucent terrain")
+    lightning_translucent = partial_frame.find("chunk_fade_ms, false, true)?", ordinary_additive)
+    if (
+        min(lightning_draw, energy_swirl_draw, ordinary_additive, lightning_outline, lightning_translucent) < 0
+        or not lightning_draw < energy_swirl_draw < ordinary_additive < lightning_outline < lightning_translucent
+    ):
+        blockers.append("GLES2 lightning, EnergySwirlLayer and ordinary additive geometry must retain vanilla order before outline/translucent terrain")
     weather_decode = (
         "native_frame_fields.field(42)?",
         "native_frame_fields.field(43)?",
