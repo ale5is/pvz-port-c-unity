@@ -28,6 +28,8 @@ glint_phase_header = (root / "gles2_glint_phase.h").read_text(encoding="utf-8")
 glint_phase_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp").read_text(encoding="utf-8")
 portal_contract_header = (root / "gles2_end_portal_contract.h").read_text(encoding="utf-8")
 portal_contract_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp").read_text(encoding="utf-8")
+energy_swirl_header = (root / "gles2_energy_swirl_contract.h").read_text(encoding="utf-8")
+energy_swirl_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_energy_swirl_contract_test.cpp").read_text(encoding="utf-8")
 terrain_partition = (root / "gles2_terrain_partition.h").read_text(encoding="utf-8")
 terrain_partition_test = (repo_root / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_terrain_partition_test.cpp").read_text(encoding="utf-8")
 pinned_sides = (repo_root / "upstream/horizon-078/crates/horizon-client-render/src/mesher/sides.rs").read_text(encoding="utf-8")
@@ -117,6 +119,15 @@ for label, candidate, markers in [
         "assert(layer_count(10.0f) == 16)",
         "assert(!valid_sprites(invalid.data()))",
         "assert(std::fabs(layer16.x - 1.3017873f) < 0.0001f)",
+    )),
+    ("CPU EnergySwirlLayer packed atlas contract and tests", energy_swirl_header + energy_swirl_test, (
+        "inline Vec2 unpack_u16_pair(std::uint32_t packed)",
+        "inline bool valid_sprite_rect(Vec2 origin, std::uint32_t packed_size",
+        "inline Vec2 sample_uv(Vec2 uv, Vec2 origin, std::uint32_t packed_size",
+        "std::floor(fract(uv.x) * extent_x)",
+        "std::floor(fract(uv.y) * extent_y)",
+        "assert(valid_sprite_rect(origin, size, 1024, 512))",
+        "assert(!valid_sprite_rect(0xfffffff0u, size, 1024, 512))",
     )),
     ("End portal Rust/C++ bridge ABI", bridge_header + bridge_source, (
         "const float end_portal_sprites[8], float shader_game_time",
@@ -225,6 +236,10 @@ for label, candidate, markers in [
         "float glint_alpha",
         "float glint_ticks",
     )),
+    ("native bridge EnergySwirlLayer precision query", bridge_header + bridge_source, (
+        "pavo_gles2_supports_energy_swirl(PavoGles2Handle* handle, int atlas_width, int atlas_height)",
+        "handle->renderer.supports_energy_swirl(atlas_width, atlas_height) ? 1 : 0",
+    )),
     ("native bridge partial-initialization cleanup", bridge_source, (
         "void pavo_gles2_destroy(PavoGles2Handle* handle)",
         "handle->renderer.release();",
@@ -250,6 +265,13 @@ for label, candidate, markers in [
         "i32::from(entity_shadow)",
         "i32::from(translucent_item)",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
+        "pub(crate) fn energy_swirl_layers_supported(",
+        "let packed_stage_sprite = crumbling || energy_swirl;",
+        "if energy_swirl && overlay_filter.is_empty()",
+        "energy_swirl_contract_preserves_packed_sprite_origin_and_size",
+        "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
+        "&frame_entities, &[], &mut self.entity_scratch, &[34]",
+        "EnergySwirlLayer is a separate unlit ONE/ONE pass",
         "fn entity_converter_filters_supported_material_runs_without_reordering_quads()",
         "fn entity_converter_preserves_armor_glint_uv_when_filtered()",
         "overlay_filter: &[u16]",
@@ -285,7 +307,9 @@ if frame_start < 0 or frame_end < 0:
     raise SystemExit("FAIL: cannot isolate generated GLES2 Frame v1 transaction for pre-clear validation")
 frame_source = android_build_patch[frame_start:frame_end]
 preclear_contract = (
+    "energy_swirl_layers_supported(\n            frame.entities, frame_hud.atlas_width, frame_hud.atlas_height,\n        )",
     "let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;",
+    "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
     "end_portal_layers_supported(&frame_entities)",
     "let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;",
     "if !super::gles2_native::entity_vertices_are_finite(vertices)",
@@ -297,6 +321,12 @@ preclear_offsets = [frame_source.find(marker) for marker in preclear_contract]
 if any(offset < 0 for offset in preclear_offsets) or preclear_offsets != sorted(preclear_offsets):
     raise SystemExit("FAIL: portal, entity payload and dynamic-light finite checks must all run before GLES2 begin_frame clears the back buffer")
 print("PASS: portal/entity/dynamic-light validation is ordered before GLES2 frame clear")
+lightning_pass_at = frame_source.find("if !self.lightning_scratch.is_empty()")
+energy_swirl_pass_at = frame_source.find("// EnergySwirlLayer is a separate unlit ONE/ONE pass")
+additive_pass_at = frame_source.find("// Ordinary additive entities follow the vanilla energy-swirl pass.")
+if min(lightning_pass_at, energy_swirl_pass_at, additive_pass_at) < 0 or not lightning_pass_at < energy_swirl_pass_at < additive_pass_at:
+    raise SystemExit("FAIL: GLES2 entity pass order must match WGPU lightning -> EnergySwirlLayer -> additive")
+print("PASS: WGPU lightning/EnergySwirlLayer/additive entity order is preserved")
 print("PASS: EGL context loss abandons stale GL names before creating the replacement backend")
 
 error_clears = re.findall(r"error_\[0\]\s*=\s*'([^']*)';", source)
@@ -352,6 +382,8 @@ required_header = [
     "UniformLocations water_mask_uniforms_;",
     "GLuint entity_shadow_program_ = 0;",
     "UniformLocations entity_shadow_uniforms_;",
+    "GLuint energy_swirl_program_ = 0;",
+    "UniformLocations energy_swirl_uniforms_;",
     "bool additive = false, bool see_through = false,\n                           bool polygon_offset = false, bool water_mask = false,\n                           bool entity_shadow = false,",
 ]
 required_source = [
@@ -387,7 +419,7 @@ required_source = [
     "glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture2_))",
     "uniform sampler2D u_glint_item;",
     "uniform float u_glint_alpha;",
-    "varying mediump vec2 v_glint_uv;",
+    "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif",
     "uniform float u_crumbling;",
     "uniform vec2 u_crumbling_sprite;",
     "CRUMBLING_UV_BEGIN",
@@ -433,10 +465,18 @@ required_source = [
     "glPolygonOffset(polygon_offset_factor_, polygon_offset_units_)",
     "glCullFace(static_cast<GLenum>(cull_mode_))",
     "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
     "glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);",
     "const GLuint entity_program = water_mask ? water_mask_program_ :",
-    "(entity_shadow ? entity_shadow_program_ : translucent_program_);",
+    "(entity_shadow ? entity_shadow_program_ :\n             (has_energy_swirl ? energy_swirl_program_ : translucent_program_));",
+    "bool Gles2TerrainRenderer::supports_energy_swirl(int atlas_width, int atlas_height) const",
+    "fragment_highp_available_ || (atlas_width <= 512 && atlas_height <= 512)",
+    "pavo::gles2_energy_swirl::valid_sprite_rect(",
+    "glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE)",
+    "const char* kEnergySwirlFragmentShader = R\"GLSL(#version 100",
+    "energy_swirl_program_ = link_program(energy_swirl_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));",
+    "if (energy_swirl_program_) glDeleteProgram(energy_swirl_program_);",
+    "energy_swirl_program_ = 0;",
     "if (polygon_offset || entity_shadow || crumbling)",
     "glPolygonOffset(1.0f, 10.0f);",
     "const char* kWaterMaskFragmentShader = R\"GLSL(#version 100",
@@ -597,8 +637,8 @@ for item in required_atlas_contract:
         raise SystemExit(f"FAIL: renderer atlas contract missing {item}")
 print("PASS: gutter-packed 18px cells are accepted for 16px source sprites")
 
-if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
-    raise SystemExit("FAIL: renderer: all four fragment shaders need GLES2 fragment highp fallback")
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 5:
+    raise SystemExit("FAIL: renderer: all five fragment shaders need GLES2 fragment highp fallback")
 if "numeric_limits<GLsizeiptr>::max()" not in source:
     raise SystemExit("FAIL: renderer: VBO byte count must fit GLsizeiptr on 32-bit ARM")
 if "upload_texture(&atlas_texture_, atlas_rgba, atlas_width, atlas_height, GL_LINEAR)" not in source:
@@ -625,8 +665,8 @@ for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lo
         raise SystemExit(f"FAIL: renderer: missing cached shader uniform lookup for {uniform}")
 if "solid_uniforms_ = {};" not in source or "translucent_uniforms_ = {};" not in source:
     raise SystemExit("FAIL: renderer: cached uniform locations must reset on release")
-if source.count("if (!cache_uniforms(") != 5:
-    raise SystemExit("FAIL: renderer: all five linked GLES2 program variants must cache their own uniform locations")
+if source.count("if (!cache_uniforms(") != 6:
+    raise SystemExit("FAIL: renderer: all six linked GLES2 program variants must cache their own uniform locations")
 cache_start = source.index("bool Gles2TerrainRenderer::cache_uniforms(")
 cache_end = source.index("bool Gles2TerrainRenderer::upload_texture(", cache_start)
 cache_body = source[cache_start:cache_end]
@@ -912,7 +952,7 @@ for item in [
     "if (entity_shadow) glPolygonOffset(0.015f, 128.0f);",
     "glEnable(GL_CULL_FACE);",
     "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+    "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
     "const GLsizeiptr required_bytes =",
     "if (!entity_vbo_ || static_cast<std::size_t>(required_bytes) > entity_vbo_capacity_bytes_)",
     "glGenBuffers(1, &replacement_buffer);",

@@ -237,6 +237,7 @@ public:
                            const float crumbling_sprite_size[2] = nullptr,
                            const float end_portal_sprites[8] = nullptr,
                            float shader_game_time = 0.0f);
+    bool supports_energy_swirl(int atlas_width, int atlas_height) const;
     void draw(const float* mvp, const float section_origin[3],
               const float camera_position[3], const float fog_color[4],
               const float fog_range[4]);
@@ -349,11 +350,13 @@ private:
     GLuint translucent_program_ = 0;
     GLuint water_mask_program_ = 0;
     GLuint entity_shadow_program_ = 0;
+    GLuint energy_swirl_program_ = 0;
     UniformLocations opaque_uniforms_;
     UniformLocations solid_uniforms_;
     UniformLocations translucent_uniforms_;
     UniformLocations water_mask_uniforms_;
     UniformLocations entity_shadow_uniforms_;
+    UniformLocations energy_swirl_uniforms_;
     GLuint atlas_texture_ = 0;
     GLuint lightmap_texture_ = 0;
     GLuint crumbling_framebuffer_ = 0;

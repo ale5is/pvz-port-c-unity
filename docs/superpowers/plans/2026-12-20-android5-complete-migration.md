@@ -111,6 +111,7 @@
 - [x] Keep optional shader-pack water-plane reflection fail-closed before clear; it remains unsupported until a bounded GLES2 mirror FBO/pass and its resource lifetime are implemented.
 - [ ] Finish entity, block-entity, hand and held-item material groups, including supported glint/translucency; keep unsupported variants fail-closed.
 - [x] Implement the Frame v1 field58 vanilla world-border pass with bounded pre-clear VBO preparation, retained forcefield mip resources, EGL context recovery and verified ordering after weather/before see-through text.
+- [x] Implement the Frame v1 EnergySwirlLayer overlay 34 as a separate unlit ONE/ONE GLES2 pass. Preserve the packed atlas origin/size, validate the live shared-atlas rectangle before clear, sample repeated sprite UVs at texel centres, match vanilla 128/255 tint and fog, disable depth writes, and preserve lightning → swirl → ordinary-additive ordering. The vertex shader sources `v_glint_uv` from direct-UV attribute 7 (`a_opaque`), not attribute 6 (`a_material`). Local source-contract and crumbling regressions pass; C++/GLSL CI compilation remains pending.
 - [ ] Finish remaining selection/glow outline variants and their interactions with other effects using correct depth, blend and ordering.
 - [ ] Implement post-processing, menu blur and portal/screen-effect stages or reject their non-default inputs before clear.
 - [ ] Keep HDR, OIT and WGPU shader-pack custom stages unsupported until real GLES2 equivalents and their resource lifetimes exist.

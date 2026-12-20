@@ -478,10 +478,10 @@ for source_name, source in (
 ):
     if "fog_range[4]" not in source:
         blockers.append("GLES2 dual-fog ABI must carry four range values through " + source_name)
-if fog_cpp.count("uniform vec4 u_fog_range;") != 3:
-    blockers.append("All terrain/entity/shadow GLES2 fragment shaders must declare the dual-fog vec4 uniform")
-if fog_cpp.count("float environmental_fog =") != 3 or fog_cpp.count("float distance_fog =") != 3:
-    blockers.append("All terrain/entity/shadow fragment shaders must combine environmental and render-distance fog")
+if fog_cpp.count("uniform vec4 u_fog_range;") != 4:
+    blockers.append("All terrain/entity/shadow/EnergySwirl GLES2 fragment shaders must declare the dual-fog vec4 uniform")
+if fog_cpp.count("float environmental_fog =") != 5 or fog_cpp.count("float distance_fog =") != 5:
+    blockers.append("All terrain/entity/shadow/EnergySwirl fragment shaders must combine environmental and render-distance fog")
 if "glUniform4fv(uniforms.fog_range, 1, fog_range)" not in fog_cpp:
     blockers.append("Native GLES2 renderer must upload both fog intervals")
 native_build = read_repo("patches/horizon-078/gles2-native-build.py")
@@ -765,9 +765,9 @@ else:
         blockers.append("Partial native frame transaction must explicitly disclaim missing Horizon passes")
     if '"gles2_hud_runs.h"' not in native_build or "Could not uniquely add the HUD run header to the Cargo rerun list" not in native_build:
         blockers.append("Android native build must copy and rerun-track the HUD draw-run coverage header")
-    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36]" not in supported_frame:
+    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36]" not in supported_frame:
         blockers.append("Default entity batch must retain armour-glint overlay 36")
-    if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 36])" not in native_build:
+    if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36]).unwrap();" not in native_build:
         blockers.append("Entity converter regression fixture must cover default armour-glint overlay 36")
     unsupported_guard = supported_frame.find("let unsupported = if")
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
@@ -842,7 +842,7 @@ else:
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| {",
         "let overlay = vertex.layer & 0xffff;",
-        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
+        "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 34 && overlay != 35 && overlay != 36) || tier_or_oit != 0",
         "let tier_or_oit = vertex.layer & 0x01ff_0000;",
         "frame.additive.iter()",
         ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
@@ -851,7 +851,11 @@ else:
         "entity_scratch_capacity_for_batches",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
-        "Some(\"entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; energy swirls, HDR tiers, or OIT materials\")",
+        "Some(\"entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, breaking cracks and vanilla energy swirls; HDR tiers or OIT materials\")",
+        "energy_swirl_layers_supported(",
+        "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
+        "&frame_entities, &[], &mut self.entity_scratch, &[34]",
+        "EnergySwirlLayer is a separate unlit ONE/ONE pass",
         "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
@@ -932,7 +936,7 @@ else:
         "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
         "entity_scratch: Vec::new()",
         "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
-        "&[0, 7, 8, 36]",
+        "&[0, 7, 8, 9, 10, 36]",
         "&[35]",
         "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
@@ -1884,7 +1888,7 @@ for marker in (
 ):
     if marker not in terrain_renderer_cpp:
         blockers.append("GLES2 entity shader is missing armor-glint transform marker: " + marker)
-if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting);" not in terrain_bridge_h:
+if "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting," not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not expose all entity pass flags")
 if "float glint_alpha, float glint_ticks, int additive," not in terrain_bridge_h:
     blockers.append("GLES2 C ABI header does not carry frame glint alpha and armor animation clock")

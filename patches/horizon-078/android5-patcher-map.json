@@ -622,6 +622,11 @@
       "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_end_portal_contract.h",
       "installer": "gles2-native-build.py",
       "reason": "Pure CPU reference and preflight contract for normalized End portal atlas rectangles, field-60 shader time, 15/16 layer counts, projected UVs and the upstream portal-layer transform."
+    },
+    {
+      "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_energy_swirl_contract.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Pure CPU reference for packed EnergySwirlLayer origin/size, atlas bounds, fract-wrapped sprite UVs and texel-centre sampling; copied and tracked by the Android native build."
     }
   ],
   "native_tests": [
@@ -648,6 +653,12 @@
       "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp",
       "workflow": ".github/workflows/pavohorizon-gles2-terrain-host-checks.yml",
       "reason": "Host-tests both atlas rectangles, pixel extents, normalized shader time, overlay 9/10 layer counts, projected atlas UVs and the exact 16-layer portal transform without requiring an EGL device."
+    },
+    {
+      "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_energy_swirl_contract.h",
+      "test": "tools/gles2-hud-prototype/app/src/test/cpp/gles2_energy_swirl_contract_test.cpp",
+      "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
+      "reason": "Host-tests packed 16-bit atlas origin and sprite extent, texel-centre UV wrapping, out-of-bounds rectangles and non-finite UV rejection without an EGL device."
     },
     {
       "file": "tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_contract.h",
@@ -811,6 +822,11 @@
       "file": "check_android5_terrain_fog_metrics.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Checks exact upstream spherical/cylindrical terrain fog distances in the GLES2 vertex and all three fogged fragment paths, highp/mediump varying parity, field-46 ordering and a numerical regression that distinguishes the old single-distance result."
+    },
+    {
+      "file": "check_android5_energy_swirl.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks pinned EnergySwirlLayer producer metadata, shared-atlas texel-centre sampling, highp/mediump precision gate, ONE/ONE no-depth-write state and lightning -> energy swirl -> additive pass order."
     },
     {
       "file": "test_android5_colored_light_shader_contract.py",

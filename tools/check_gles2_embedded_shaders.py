@@ -22,12 +22,13 @@ expected = {
     "kTranslucentFragmentShader": "frag",
     "kWaterMaskFragmentShader": "frag",
     "kEntityShadowFragmentShader": "frag",
+    "kEnergySwirlFragmentShader": "frag",
 }
 missing = sorted(set(expected) - set(shaders))
 if missing:
     raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
-if "varying mediump vec2 v_glint_uv;" not in shaders["kVertexShader"]:
-    raise SystemExit("Entity vertex shader must retain the GLES2-mediump-safe stage-local UV attribute")
+if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif" not in shaders["kVertexShader"]:
+    raise SystemExit("Entity vertex shader must preserve atlas-origin precision for energy-swirl sampling")
 if "uniform float u_direct_uv;" not in shaders["kVertexShader"] or "clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w" not in shaders["kVertexShader"]:
     raise SystemExit("Entity vertex shader must expose the clip-projected varying for End portal textureProj")
 if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec3 v_local;" not in shaders["kVertexShader"]:
@@ -47,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 for marker in (
                     "uniform sampler2D u_glint_item;",
                     "uniform float u_glint_alpha;",
-                    "varying mediump vec2 v_glint_uv;",
+                    "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif",
                     "overlay == 7.0 || overlay == 8.0 || overlay == 33.0",
                     "texture2D(u_glint_item, v_glint_uv)",
                     "color.rgb += glint.rgb * glint.rgb;",
@@ -114,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 for marker in (
                     "uniform float u_crumbling;",
                     "uniform vec2 u_crumbling_sprite;",
-                    "varying mediump vec2 v_glint_uv;",
+                    "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif",
                     "bool is_crumbling = u_crumbling > 0.5 && (overlay == 11.0 || overlay == 12.0);",
                     "float stage = floor(v_glint_uv.x + 0.5);",
                     "vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0));",
@@ -139,6 +140,17 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range", "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));"):
                     if marker not in shader_source:
                         raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
+            if name == "kEnergySwirlFragmentShader":
+                for marker in (
+                    "vec2 sprite_size = (low + high * 256.0) / 257.0;",
+                    "floor(v_glint_uv * u_atlas_size + vec2(0.5))",
+                    "min(floor(fract(v_uv) * extent), extent - vec2(1.0))",
+                    "if (texel.a < 0.1) discard;",
+                    "texel.rgb * (128.0 / 255.0)",
+                    "max(environmental_fog, distance_fog) * u_fog_color.a",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Vanilla EnergySwirlLayer shader is missing " + marker)
             for highp in (True, False):
                 precision = "highp" if highp else "mediump"
                 for derivatives in (True, False):
@@ -167,14 +179,14 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
     # consume v_local in highp and mediump configurations.
     for precision in ("highp", "mediump"):
         vertex = root / f"kVertexShader-{precision}.{expected['kVertexShader']}"
-        for fragment_name in ("kSolidFragmentShader", "kTranslucentFragmentShader"):
+        for fragment_name in ("kSolidFragmentShader", "kTranslucentFragmentShader", "kEnergySwirlFragmentShader"):
             fragment = root / f"{fragment_name}-{precision}-derivatives.frag"
             subprocess.run([validator, "-l", str(vertex), str(fragment)], check=True)
             print(f"PASS: {precision} linked vertex/{fragment_name} GLSL ES 1.00 varying contract")
 
-if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 4:
-    raise SystemExit("All four embedded fragment shaders must include the GLES2 precision fallback")
-print("PASS: all four embedded fragment shaders include the optional-highp fallback")
+if source.count("#ifdef GL_FRAGMENT_PRECISION_HIGH") != 5:
+    raise SystemExit("All five embedded fragment shaders must include the GLES2 precision fallback")
+print("PASS: all five embedded fragment shaders include the optional-highp fallback")
 
 renderer = source_path.read_text(encoding="utf-8")
 translucent_match = re.search(r'const char\* kTranslucentFragmentShader = R"GLSL\((.*?)\)GLSL";', renderer, re.DOTALL)

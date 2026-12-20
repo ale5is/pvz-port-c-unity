@@ -24,6 +24,8 @@ int main() {
     // UVs repeat inside the sprite and sample texel centres, never a neighbour.
     const Vec2 uv = sample_uv({-0.25f, 1.75f}, origin, size, 1024, 512);
     assert(std::isfinite(uv.x) && std::isfinite(uv.y));
+    assert(std::fabs(uv.x - 176.5f / 1024.0f) < 1e-7f);
+    assert(std::fabs(uv.y - 176.5f / 512.0f) < 1e-7f);
     assert(uv.x >= decoded_origin.x && uv.x < decoded_origin.x + decoded_size.x);
     assert(uv.y >= decoded_origin.y && uv.y < decoded_origin.y + decoded_size.y);
 

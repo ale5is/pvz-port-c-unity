@@ -1,5 +1,6 @@
 #include "gles2_terrain_renderer.h"
 #include "gles2_end_portal_contract.h"
+#include "gles2_energy_swirl_contract.h"
 #include "gles2_glint_phase.h"
 #include "gles2_section_visibility.h"
 #include "gles2_lightning_batch_contract.h"
@@ -308,7 +309,11 @@ varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_glint_uv;
+#else
 varying mediump vec2 v_glint_uv;
+#endif
 varying mediump vec2 v_opaque;
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_fog_distance;
@@ -586,6 +591,51 @@ void main() {
 }
 )GLSL";
 
+const char* kEnergySwirlFragmentShader = R"GLSL(#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D u_terrain_atlas;
+uniform vec2 u_atlas_size;
+uniform vec4 u_fog_color;
+uniform vec4 u_fog_range;
+varying mediump vec2 v_uv;
+varying mediump vec4 v_color;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_glint_uv;
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_glint_uv;
+varying mediump vec2 v_fog_distance;
+#endif
+
+void main() {
+    // Vertex::light and Vertex::color each carry two normalized u16 values.
+    // Decode the color bytes without forming an intermediate above 257, which
+    // keeps the fallback mediump path inside GLES2's guaranteed range.
+    vec4 bytes = floor(v_color * 255.0 + 0.5);
+    vec2 low = vec2(bytes.r, bytes.b) / 255.0;
+    vec2 high = vec2(bytes.g, bytes.a) / 255.0;
+    vec2 sprite_size = (low + high * 256.0) / 257.0;
+    vec2 origin = floor(v_glint_uv * u_atlas_size + vec2(0.5));
+    vec2 extent = max(floor(sprite_size * u_atlas_size + vec2(0.5)), vec2(1.0));
+    vec2 local = min(floor(fract(v_uv) * extent), extent - vec2(1.0));
+    vec2 atlas_uv = (origin + local + vec2(0.5)) / u_atlas_size;
+    vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
+    if (texel.a < 0.1) discard;
+    vec4 color = vec4(texel.rgb * (128.0 / 255.0), texel.a);
+    float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float fog = max(environmental_fog, distance_fog) * u_fog_color.a;
+    color.rgb = mix(color.rgb, u_fog_color.rgb, fog);
+    gl_FragColor = color;
+}
+)GLSL";
+
 const char* kWaterMaskFragmentShader = R"GLSL(#version 100
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -629,7 +679,11 @@ varying mediump vec4 v_color;
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_glint_uv;
+#else
 varying mediump vec2 v_glint_uv;
+#endif
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_fog_distance;
 varying highp vec3 v_local;
@@ -1045,6 +1099,7 @@ bool Gles2TerrainRenderer::create_programs() {
     const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
     const std::string water_mask_fragment = prepare_fragment(kWaterMaskFragmentShader);
     const std::string entity_shadow_fragment = prepare_fragment(kEntityShadowFragmentShader);
+    const std::string energy_swirl_fragment = prepare_fragment(kEnergySwirlFragmentShader);
     opaque_program_ = link_program(opaque_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!opaque_program_) return false;
     solid_program_ = link_program(solid_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
@@ -1055,6 +1110,8 @@ bool Gles2TerrainRenderer::create_programs() {
     if (!water_mask_program_) return false;
     entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!entity_shadow_program_) return false;
+    energy_swirl_program_ = link_program(energy_swirl_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    if (!energy_swirl_program_) return false;
     if (!cache_uniforms(opaque_program_, &opaque_uniforms_)) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
     if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
@@ -1064,6 +1121,7 @@ bool Gles2TerrainRenderer::create_programs() {
     }
     if (!cache_uniforms(water_mask_program_, &water_mask_uniforms_)) return false;
     if (!cache_uniforms(entity_shadow_program_, &entity_shadow_uniforms_)) return false;
+    if (!cache_uniforms(energy_swirl_program_, &energy_swirl_uniforms_)) return false;
     return true;
 }
 
@@ -2520,6 +2578,13 @@ void Gles2TerrainRenderer::draw_section_range(
                       nullptr, section_visibility);
 }
 
+bool Gles2TerrainRenderer::supports_energy_swirl(int atlas_width, int atlas_height) const {
+    if (atlas_width <= 0 || atlas_height <= 0) return false;
+    // Without fragment highp, mediump cannot address every texel of larger
+    // atlases. 512px is the conservative limit for exact texel-centre sampling.
+    return fragment_highp_available_ || (atlas_width <= 512 && atlas_height <= 512);
+}
+
 bool Gles2TerrainRenderer::draw_entity_batch(
     const Gles2TerrainVertex* vertices, std::size_t count, const float* mvp,
     const float camera_position[3], const float fog_color[4], const float fog_range[4],
@@ -2574,12 +2639,61 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
     }
+    bool has_energy_swirl = false;
+    for (std::size_t index = 0; index < count; ++index) {
+        if (std::fabs(vertices[index].opaque_layer - 34.0f) <= 0.001f) {
+            has_energy_swirl = true;
+            break;
+        }
+    }
+    if (has_energy_swirl) {
+        if (count % 6 != 0 || !energy_swirl_program_ || additive || see_through ||
+            polygon_offset || water_mask || entity_shadow || translucent_item ||
+            celestial || crumbling || !supports_energy_swirl(entity_atlas_width, entity_atlas_height)) {
+            std::snprintf(error_, sizeof(error_), "Invalid GLES2 energy-swirl batch, atlas precision, or render state");
+            return false;
+        }
+        for (std::size_t quad = 0; quad < count; quad += 6) {
+            const auto& first = vertices[quad];
+            const std::uint32_t packed_size =
+                static_cast<std::uint32_t>(first.color[0]) |
+                (static_cast<std::uint32_t>(first.color[1]) << 8u) |
+                (static_cast<std::uint32_t>(first.color[2]) << 16u) |
+                (static_cast<std::uint32_t>(first.color[3]) << 24u);
+            const pavo::gles2_energy_swirl::Vec2 origin{first.glint_uv[0], first.glint_uv[1]};
+            if (!pavo::gles2_energy_swirl::valid_sprite_rect(
+                    origin, packed_size, entity_atlas_width, entity_atlas_height)) {
+                std::snprintf(error_, sizeof(error_), "Energy-swirl sprite rectangle is outside the live shared atlas");
+                return false;
+            }
+            for (std::size_t vertex = 0; vertex < 6; ++vertex) {
+                const auto& current = vertices[quad + vertex];
+                if (std::fabs(current.opaque_layer - 34.0f) > 0.001f ||
+                    current.entity_tier != 0.0f || current.material_flags != 34 ||
+                    current.emission[0] != 0 || current.emission[1] != 0 ||
+                    current.light[0] != 0 || current.light[1] != 0 ||
+                    current.atlas_origin[0] != 0.0f || current.atlas_origin[1] != 0.0f ||
+                    current.atlas_scale[0] != 0.0f || current.atlas_scale[1] != 0.0f ||
+                    std::fabs(current.glint_uv[0] - origin.x) > 0.000001f ||
+                    std::fabs(current.glint_uv[1] - origin.y) > 0.000001f ||
+                    std::memcmp(current.color, first.color, sizeof(first.color)) != 0 ||
+                    std::fabs(current.uv[0]) > 2.0f || std::fabs(current.uv[1]) > 2.0f) {
+                    std::snprintf(error_, sizeof(error_), "Energy-swirl quad has mixed packed sprite metadata or unsupported material flags");
+                    return false;
+                }
+            }
+        }
+    }
     bool has_end_portal = false;
     for (std::size_t index = 0; index < count; ++index) {
         if (gles2_end_portal::layer_count(vertices[index].opaque_layer) != 0) {
             has_end_portal = true;
             break;
         }
+    }
+    if (has_end_portal && has_energy_swirl) {
+        std::snprintf(error_, sizeof(error_), "End portals and energy swirls require separate ordered entity batches");
+        return false;
     }
     if (has_end_portal) {
         if (count % 6 != 0 || additive || see_through || polygon_offset || water_mask ||
@@ -2819,9 +2933,13 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);
-        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);
+        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
-        if (celestial) {
+        if (has_energy_swirl) {
+            glEnable(GL_BLEND);
+            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+        } else if (celestial) {
             glDisable(GL_SCISSOR_TEST);
             glEnable(GL_BLEND);
             glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -2838,9 +2956,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         }
         const GLuint entity_program = water_mask ? water_mask_program_ :
-            (entity_shadow ? entity_shadow_program_ : translucent_program_);
+            (entity_shadow ? entity_shadow_program_ :
+             (has_energy_swirl ? energy_swirl_program_ : translucent_program_));
         const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ :
-            (entity_shadow ? entity_shadow_uniforms_ : translucent_uniforms_);
+            (entity_shadow ? entity_shadow_uniforms_ :
+             (has_energy_swirl ? energy_swirl_uniforms_ : translucent_uniforms_));
         if (crumbling) {
             const float local_sprite_size[2] = {
                 static_cast<float>(crumbling_sprite_width) / crumbling_stage_texture_width_,
@@ -2962,11 +3082,13 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     translucent_program_ = 0;
     water_mask_program_ = 0;
     entity_shadow_program_ = 0;
+    energy_swirl_program_ = 0;
     opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    energy_swirl_uniforms_ = {};
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;
@@ -3001,6 +3123,7 @@ void Gles2TerrainRenderer::release() {
     if (translucent_program_) glDeleteProgram(translucent_program_);
     if (water_mask_program_) glDeleteProgram(water_mask_program_);
     if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);
+    if (energy_swirl_program_) glDeleteProgram(energy_swirl_program_);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -3019,12 +3142,13 @@ void Gles2TerrainRenderer::release() {
     crumbling_stage_count_ = 0;
     std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
     std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
-    opaque_program_ = solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
+    opaque_program_ = solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = energy_swirl_program_ = 0;
     opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    energy_swirl_uniforms_ = {};
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;

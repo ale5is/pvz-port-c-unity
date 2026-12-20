@@ -19,6 +19,7 @@ for name in (
     "gles2_glint_phase.h",
     "gles2_lightning_batch_contract.h",
     "gles2_end_portal_contract.h",
+    "gles2_energy_swirl_contract.h",
     "gles2_terrain_partition.h",
     "gles2_terrain_renderer.h",
     "gles2_terrain_renderer.cpp",
@@ -217,6 +218,7 @@ fn main() {
         "gles2_glint_phase.h",
         "gles2_lightning_batch_contract.h",
         "gles2_end_portal_contract.h",
+        "gles2_energy_swirl_contract.h",
         "gles2_terrain_partition.h",
         "gles2_terrain_renderer.h",
         "gles2_terrain_renderer.cpp",
@@ -309,6 +311,7 @@ if build_rs.exists():
         for marker, anchor, label in (
             ('        "gles2_section_visibility.h",\n', '        "gles2_terrain_renderer.h",\n', "section visibility header"),
             ('        "gles2_end_portal_contract.h",\n', '        "gles2_lightning_batch_contract.h",\n', "End portal contract header"),
+            ('        "gles2_energy_swirl_contract.h",\n', '        "gles2_end_portal_contract.h",\n', "energy-swirl contract header"),
             ('        "gles2_border_renderer.h",\n', '        "gles2_weather_renderer.cpp",\n', "border renderer header"),
             ('        "gles2_border_renderer.cpp",\n', '        "gles2_border_renderer.h",\n', "border renderer source"),
             ('        "gles2_entity_outline_contract.h",\n', '        "gles2_border_renderer.cpp",\n', "entity outline contract header"),
@@ -554,6 +557,37 @@ pub(crate) fn crumbling_layers_supported(
                     && vertex.light == quad[0].light
             })
     })
+}
+
+pub(crate) fn energy_swirl_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+    atlas_width: u32,
+    atlas_height: u32,
+) -> bool {
+    fn axis_fits(origin: u16, size: u16, dimension: u32) -> bool {
+        if dimension == 0 { return false; }
+        let origin_px = (f64::from(origin) / 65535.0 * f64::from(dimension)).round() as u64;
+        let size_px = (f64::from(size) / 65535.0 * f64::from(dimension)).round() as u64;
+        size_px >= 1 && origin_px.checked_add(size_px).is_some_and(|end| end <= u64::from(dimension))
+    }
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+            let layer = quad[0].layer;
+            if layer & 0xffff != 34 { return true; }
+            if atlas_width == 0 || atlas_height == 0 { return false; }
+            let origin = quad[0].light;
+            let size = quad[0].color;
+            layer & 0x01ff_0000 == 0
+                && layer & 0xfe00_0000 == 0
+                && axis_fits(origin as u16, size as u16, atlas_width)
+                && axis_fits((origin >> 16) as u16, (size >> 16) as u16, atlas_height)
+                && quad.iter().all(|vertex| {
+                    vertex.layer == layer && vertex.normal == [0; 4]
+                        && vertex.color == size && vertex.light == origin
+                        && vertex.pos.iter().all(|value| value.is_finite())
+                        && vertex.uv.iter().all(|value| value.is_finite() && value.abs() <= 2.0)
+                        && vertex.glint_uv == [0.0; 2]
+                })
+        })
 }
 
 pub(crate) fn end_sky_uv_supported(uv: [f32; 4]) -> bool {
@@ -1252,21 +1286,29 @@ pub(crate) fn copy_entity_vertices_filtered_into(
             }
             let overlay = vertex.layer & 0xffff;
             let crumbling = matches!(overlay, 11 | 12);
+            let energy_swirl = overlay == 34;
+            let packed_stage_sprite = crumbling || energy_swirl;
             if crumbling && overlay_filter.is_empty() {
                 return Err("Crumbling overlays require their dedicated ordered material pass".to_owned());
+            }
+            if energy_swirl && overlay_filter.is_empty() {
+                return Err("Energy-swirl overlays require their dedicated ordered material pass".to_owned());
             }
             if crumbling && vertex.color != 0xffff_ffff {
                 return Err("Crumbling overlay has a non-vanilla tint payload".to_owned());
             }
-            let dynamic_block_light = if crumbling { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
+            if energy_swirl && (vertex.normal != [0; 4] || vertex.color != quad[0].color || vertex.light != quad[0].light) {
+                return Err("Energy-swirl overlay has mixed packed atlas-origin/size metadata or a non-zero normal".to_owned());
+            }
+            let dynamic_block_light = if packed_stage_sprite { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
                 let distance = (0..3).map(|axis| {
                     (vertex.pos[axis] - light[axis]).powi(2)
                 }).sum::<f32>().sqrt();
                 level.max(light[3] - distance)
             }).clamp(0.0, 15.0) * 16.0 };
             let packed_light = vertex.light as u16;
-            let sky = if crumbling { 0 } else { (packed_light & 0xff) as u8 };
-            let block = if crumbling { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
+            let sky = if packed_stage_sprite { 0 } else { (packed_light & 0xff) as u8 };
+            let block = if packed_stage_sprite { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
             vertices[index] = Gles2EntityVertex {
                 // Horizon entity vertices are already camera-relative. Adding
                 // the camera here would translate them twice and break view projection.
@@ -1275,11 +1317,11 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // Direct-UV entity draws do not consume terrain atlas bounds.
                 // Reuse those four floats to preserve Horizon's packed face normal
                 // without requiring attributes beyond GLES2's guaranteed 8 slots.
-                atlas_origin: if crumbling { [0.0; 2] } else { [
+                atlas_origin: if packed_stage_sprite { [0.0; 2] } else { [
                     vertex.normal[0] as f32 / 127.0,
                     vertex.normal[1] as f32 / 127.0,
                 ] },
-                atlas_scale: if crumbling { [0.0; 2] } else { [
+                atlas_scale: if packed_stage_sprite { [0.0; 2] } else { [
                     vertex.normal[2] as f32 / 127.0,
                     vertex.normal[3] as f32 / 127.0,
                 ] },
@@ -1299,7 +1341,7 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // into both 16-bit halves of Vertex::light. Cracks are unlit, so
                 // move that exact normalized origin into the otherwise-unused
                 // glint UV slot instead of interpreting it as sky/block light.
-                glint_uv: if crumbling {
+                glint_uv: if packed_stage_sprite {
                     [
                         (vertex.light & 0xffff) as f32 / 65535.0,
                         (vertex.light >> 16) as f32 / 65535.0,
@@ -1544,6 +1586,53 @@ mod entity_vertex_tests {
         let mut non_finite_uv = ordinary;
         non_finite_uv[0].uv[0] = f32::INFINITY;
         assert!(!entity_vertices_are_finite(&non_finite_uv));
+    }
+
+    #[test]
+    fn energy_swirl_contract_preserves_packed_sprite_origin_and_size() {
+        let packed_origin = (16_384u32 << 16) | 8_192u32;
+        let packed_size = (8_192u32 << 16) | 4_096u32;
+        let source = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [-0.25, 1.75], layer: 34,
+            color: packed_size, light: packed_origin, normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4];
+        assert!(energy_swirl_layers_supported(&source, 1024, 512));
+        assert!(energy_swirl_layers_supported(&[], 1024, 512));
+        assert!(energy_swirl_layers_supported(&[], 0, 0));
+        assert!(!energy_swirl_layers_supported(&source, 0, 512));
+        assert!(!energy_swirl_layers_supported(&source, 1024, 0));
+        let mut output = Vec::new();
+        copy_entity_vertices_filtered_into(&source, &[], &mut output, &[34]).unwrap();
+        assert_eq!(output.len(), 6);
+        for vertex in &output {
+            assert_eq!(vertex.opaque_layer, 34.0);
+            assert_eq!(vertex.color, packed_size.to_le_bytes());
+            assert_eq!(vertex.light, [0, 0]);
+            assert_eq!(vertex.atlas_origin, [0.0; 2]);
+            assert_eq!(vertex.atlas_scale, [0.0; 2]);
+            assert_eq!(vertex.glint_uv, [8192.0 / 65535.0, 16384.0 / 65535.0]);
+        }
+        assert!(copy_entity_vertices(&source, &[]).is_err());
+
+        let mut invalid = source;
+        invalid[2].light ^= 1;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
+        invalid = source;
+        invalid[1].normal[0] = 1;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
+        invalid = source;
+        invalid[0].uv[0] = f32::NAN;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
+        invalid = source;
+        invalid[0].layer |= 1 << 24;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
+        invalid = source;
+        invalid[0].color = 0;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
+        invalid = source;
+        invalid[0].light = 0xffff_0000;
+        assert!(!energy_swirl_layers_supported(&invalid, 1024, 512));
     }
 
     #[test]
@@ -2408,6 +2497,7 @@ unsafe extern "C" {
         glint_alpha: f32, glint_ticks: f32, additive: i32, see_through: i32, polygon_offset: i32, water_mask: i32, entity_shadow: i32, translucent_item: i32, nether_lighting: i32,
         end_portal_sprites: *const f32, shader_game_time: f32,
     ) -> i32;
+    fn pavo_gles2_supports_energy_swirl(handle: *mut c_void, atlas_width: i32, atlas_height: i32) -> i32;
     fn pavo_gles2_prepare_entity_outline(
         handle: *mut c_void, vertices: *const Gles2EntityVertex, vertex_count: usize,
         drawable_width: i32, drawable_height: i32, entity_mvp: *const f32,
@@ -2838,6 +2928,16 @@ impl Backend {
             )
         };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn supports_energy_swirl(&self, atlas_width: u32, atlas_height: u32) -> Result<bool, String> {
+        let handle = self.check_owner()?;
+        let width = i32::try_from(atlas_width)
+            .map_err(|_| "Energy-swirl atlas width exceeds the native GLES2 range".to_owned())?;
+        let height = i32::try_from(atlas_height)
+            .map_err(|_| "Energy-swirl atlas height exceeds the native GLES2 range".to_owned())?;
+        let supported = unsafe { pavo_gles2_supports_energy_swirl(handle, width, height) };
+        if supported == 1 { Ok(true) } else { Ok(false) }
     }
 
     pub(crate) fn prepare_entity_outline(
@@ -5238,15 +5338,19 @@ impl Runtime {
             Some("End portal overlays outside the vanilla position-only four-vertex quad contract")
         } else if !super::gles2_native::crumbling_layers_supported(frame.entities) {
             Some("crumbling overlay metadata, stage origin or vanilla unlit vertex payload")
+        } else if !super::gles2_native::energy_swirl_layers_supported(
+            frame.entities, frame_hud.atlas_width, frame_hud.atlas_height,
+        ) {
+            Some("energy-swirl overlay metadata, packed sprite origin/size, or shared-atlas bounds")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 34 && overlay != 35 && overlay != 36) || tier_or_oit != 0
         }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; energy swirls, HDR tiers, or OIT materials")
+            Some("entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, breaking cracks and vanilla energy swirls; HDR tiers or OIT materials")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -5343,6 +5447,12 @@ impl Runtime {
         }
         let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
+        let has_energy_swirl = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 34);
+        if has_energy_swirl && !self.renderer.supports_energy_swirl(
+            frame_hud.atlas_width, frame_hud.atlas_height,
+        )? {
+            return Err("Energy-swirl atlas sampling requires fragment highp or an atlas no larger than 512x512".to_owned());
+        }
         if !super::gles2_native::end_portal_layers_supported(&frame_entities) {
             return Err("Frame v1 End portal geometry violates the vanilla position-only quad contract".to_owned());
         }
@@ -5721,16 +5831,8 @@ impl Runtime {
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
             false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
-        // Horizon's additive entity slice is drawn before translucent terrain.
-        super::gles2_native::copy_entity_vertices_into(
-            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
-        )?;
-        // Match gfx.rs additive ordering: lightning follows additive entities,
-        // uses SRC_ALPHA/ONE with GEQUAL and does not write depth.
+        // Match gfx.rs: lightning precedes EnergySwirlLayer and the ordinary
+        // additive entity slice; lightning uses SRC_ALPHA/ONE with GEQUAL.
         if !self.lightning_scratch.is_empty() {
             self.renderer.draw_entity_batch(
                 &self.lightning_scratch, &native_mvp, &relative_origin,
@@ -5739,6 +5841,28 @@ impl Runtime {
                 &frame_end_portal_sprites, frame_shader_game_time,
             )?;
         }
+        // EnergySwirlLayer is a separate unlit ONE/ONE pass. Its packed origin
+        // and size are preserved by the dedicated converter; the shared atlas
+        // is sampled directly and the pass does not write depth.
+        if has_energy_swirl {
+            super::gles2_native::copy_entity_vertices_filtered_into(
+                &frame_entities, &[], &mut self.entity_scratch, &[34],
+            )?;
+            self.renderer.draw_entity_batch(
+                &self.entity_scratch, &native_mvp, &relative_origin,
+                &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks,
+                false, false, false, false, false, false, frame_nether_lighting,
+                &frame_end_portal_sprites, frame_shader_game_time,
+            )?;
+        }
+        // Ordinary additive entities follow the vanilla energy-swirl pass.
+        super::gles2_native::copy_entity_vertices_into(
+            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
+            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        )?;
         // gfx.rs's ordinary outline and debug passes follow opaque world draws
         // and precede translucent terrain. High contrast draws black secondary
         // first (no depth write), then the bright primary stroke (depth write).

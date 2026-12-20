@@ -457,6 +457,12 @@ extern "C" int pavo_gles2_draw_entity_batch(
     return 1;
 }
 
+extern "C" int pavo_gles2_supports_energy_swirl(
+    PavoGles2Handle* handle, int atlas_width, int atlas_height) {
+    if (!handle || !handle->initialized) return 0;
+    return handle->renderer.supports_energy_swirl(atlas_width, atlas_height) ? 1 : 0;
+}
+
 extern "C" int pavo_gles2_prepare_entity_outline(
     PavoGles2Handle* handle, const PavoGles2EntityVertex* vertices,
     std::size_t vertex_count, int drawable_width, int drawable_height,

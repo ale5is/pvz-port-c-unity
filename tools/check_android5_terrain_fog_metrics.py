@@ -48,24 +48,40 @@ def check_renderer(source: str, label: str) -> None:
     solid = shader(source, "kSolidFragmentShader")
     shadow = shader(source, "kEntityShadowFragmentShader")
     translucent = shader(source, "kTranslucentFragmentShader")
-    distance_varying = (
-        "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_fog_distance;\n"
-        "#else\nvarying mediump vec2 v_fog_distance;\n#endif"
-    )
+    energy_swirl = shader(source, "kEnergySwirlFragmentShader")
+    def require_dual_precision_distance(shader_source: str, shader_label: str) -> None:
+        highp = shader_source.find("varying highp vec2 v_fog_distance;")
+        branch = shader_source.rfind("#if PAVO_FRAGMENT_HIGHP", 0, highp)
+        fallback = shader_source.find("#else", highp)
+        mediump = shader_source.find("varying mediump vec2 v_fog_distance;", fallback)
+        end = shader_source.find("#endif", mediump)
+        if min(highp, branch, fallback, mediump, end) < 0 or not branch < highp < fallback < mediump < end:
+            raise SystemExit(f"FAIL: {shader_label} must export matching highp/mediump fog-distance varyings")
+
+    require_dual_precision_distance(vertex, label + " vertex shader")
     require(vertex, (
-        distance_varying,
         "vec3 camera_relative_position = world_position - u_camera_position;",
         "v_fog_distance = vec2(",
         "length(camera_relative_position),",
         "max(length(camera_relative_position.xz), abs(camera_relative_position.y)));",
         "v_colored_light = native_colored_light(camera_relative_position);",
     ), label + " vertex shader")
-    for name, fragment in (("solid", solid), ("entity shadow", shadow), ("translucent", translucent)):
+    for name, fragment in (
+        ("solid", solid),
+        ("entity shadow", shadow),
+        ("translucent", translucent),
+        ("EnergySwirlLayer", energy_swirl),
+    ):
+        require_dual_precision_distance(fragment, label + " " + name + " fragment")
+        fog_combine = (
+            "float fog = max(environmental_fog, distance_fog) * u_fog_color.a;"
+            if name == "EnergySwirlLayer"
+            else "float fog = max(environmental_fog, distance_fog);"
+        )
         require(fragment, (
-            distance_varying,
             "float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);",
             "float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);",
-            "float fog = max(environmental_fog, distance_fog);",
+            fog_combine,
         ), label + " " + name + " fragment")
         if "v_distance" in fragment:
             raise SystemExit(f"FAIL: {label} {name} fragment still reuses spherical distance for both fog ranges")
@@ -102,6 +118,6 @@ if abs(expected - 0.5) > 1e-6 or abs(single_metric - 2.0 / 3.0) > 1e-6:
     raise SystemExit("FAIL: spherical/cylindrical fog reference case no longer distinguishes the two metrics")
 
 print("PASS: native GLES2 terrain exports Horizon's separate spherical and cylindrical camera-relative distances.")
-print("PASS: solid, entity-shadow and translucent fog use the matching WGSL range for each metric.")
+print("PASS: solid, entity-shadow, translucent and EnergySwirlLayer fog use the matching WGSL ranges.")
 print("PASS: field-46 solid mask remains between section visibility and fog; translucent remains unchanged.")
 print("PASS: numerical regression distinguishes the two-distance fog result from the old spherical-only result.")
