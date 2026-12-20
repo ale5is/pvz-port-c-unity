@@ -384,7 +384,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "GLuint atlas_override = 0", "int atlas_width_override = 0, int atlas_height_override = 0,\n                      float celestial_mode = 0.0f, bool crumbling = false",
     ), "entity renderer atlas override API")
     _tokens(errors, terrain_cpp, (
-        "GLuint atlas_override, int atlas_width_override", "int atlas_height_override, float celestial_mode,\n                                             bool crumbling, const float crumbling_sprite_size[2],\n                                             float section_visibility)",
+        "GLuint atlas_override, int atlas_width_override", "int atlas_height_override, float celestial_mode,\n                                             bool crumbling, const float crumbling_sprite_size[2],\n                                             float section_visibility,\n                                             const float end_portal_sprites[8],\n                                             float shader_game_time",
         "atlas_override ? atlas_override : atlas_texture_", "entity_atlas_texture, int entity_atlas_width, int entity_atlas_height",
         "entity_atlas_texture, entity_atlas_width, entity_atlas_height",
         "if (u_direct_uv > 0.5)", "atlas_uv = v_uv;",
