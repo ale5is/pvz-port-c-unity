@@ -927,22 +927,22 @@
       "purpose": "Verifies WGPU retains menu blur, GLES2 reports unsupported, and Game suppresses menu_blur/cache before Frame v1 submission."
     },
     {
-      "file": "tools/check_android5_game_detailed_gpu_timing.py",
+      "file": "check_android5_game_detailed_gpu_timing.py",
       "runs_after": "renderer-game-detailed-gpu-timing.py",
       "purpose": "Verifies Game::idle no longer calls the concrete WGPU setter while WGPU timing and GLES2 unsupported behavior remain explicit."
     },
     {
-      "file": "tools/check_android5_game_shader_pack_dimension.py",
+      "file": "check_android5_game_shader_pack_dimension.py",
       "runs_after": "renderer-game-shader-pack-dimension.py",
       "purpose": "Verifies shader-pack dimension is queried through GameRendererBackend and the WGPU/GLES2 implementations retain their intended behavior."
     },
     {
-      "file": "tools/check_android5_game_clear_shader_packs.py",
+      "file": "check_android5_game_clear_shader_packs.py",
       "runs_after": "renderer-game-clear-shader-packs.py",
       "purpose": "Verifies both shader-pack cleanup calls use the backend contract and remain behind the existing support gate."
     },
     {
-      "file": "tools/check_android5_game_active_shader_pack.py",
+      "file": "check_android5_game_active_shader_pack.py",
       "runs_after": "renderer-game-active-shader-pack.py",
       "purpose": "Verifies both active shader-pack state queries use the backend contract and remain behind the support gate."
     }
