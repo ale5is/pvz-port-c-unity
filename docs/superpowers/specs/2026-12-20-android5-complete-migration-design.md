@@ -42,15 +42,16 @@ Keep two real renderer implementations behind backend-neutral CPU contracts:
    contracts. Shared types must not import WGPU, EGL or raw GLES handles.
 
 This is an additive second backend, not a conversion of WGPU into GLES2.
-The Game owner is target-specific: desktop aliases `GameRenderer` to the
-concrete WGPU `Renderer`, while Android aliases it to
-`Box<dyn GameRendererBackend>`. Diagnostics, shader-pack/native-shader
-operations, frame submission, streaming, display capabilities and renderer
-recreation dispatch through the backend contract; GLES2 rejects unsupported
-shader packs before WGPU work. The Android split adapter keeps one host window
-and delegates events to `Game`, while the desktop WGPU compositor remains
-unchanged. The owner patcher also prepares the native backend and installs
-world assets/HUD in `Loading::finish` through the contract.
+The intended final Game owner is target-specific: desktop retains the concrete
+WGPU `Renderer`, while Android will own `Box<dyn GameRendererBackend>`. That
+owner switch is deliberately deferred until all direct WGPU-only Game
+consumers are migrated or desktop-gated. The first Android boxed-owner attempt
+produced 389 ARMv7 compile errors across gameplay, diagnostics, packs, settings
+and UI callsites, so it was reverted rather than adding fake WGPU fields or
+blindly rewriting hundreds of calls. Shader-pack/native-shader operations
+already dispatch through the backend contract and GLES2 rejects unsupported
+packs before WGPU work. The Android split adapter keeps one host window and
+delegates events to `Game`, while the desktop WGPU compositor remains unchanged.
 
 The Android EGL Runtime currently remains owned by Loading. The
 `Loading::finish` GLES2 guard is fail-closed and must remain until the complete

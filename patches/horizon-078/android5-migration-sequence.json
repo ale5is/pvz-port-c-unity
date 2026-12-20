@@ -9,22 +9,268 @@
     "No APK build or physical device test without explicit authorization."
   ],
   "steps": [
-    {"id":"source-pin","order":1,"state":"completed-static","depends_on":[],"deliverables":["android5-upstream-vendor.json","android5-migration-source-map.json","android5-patcher-map.json","Frame/WGSL manifests"],"acceptance":"The source commit, vendor tree hash and clean tracked-file count match; every required source path/symbol and relevant runtime source scope is inventoried."},
-    {"id":"api22-platform","order":2,"state":"pending","depends_on":["source-pin"],"deliverables":["API-22-safe Android manifest/Gradle profile","target-specific Cargo dependency closure","ARMv7 native runtime packaging"],"acceptance":"minSdk 22; armeabi-v7a; final GLES2 uses-feature required=true; no unguarded API-23+/API-26 calls; target dependency checker and ELF/native library checks pass."},
-    {"id":"frame-cpu-contract","order":3,"state":"pending","depends_on":["source-pin"],"deliverables":["CPU-only Frame/BorderDraw/EntitySpan/Lightning/PackInputs modules","71-field ABI schema and paired Rust/C++ layout checks"],"acceptance":"All 71 fields, 24 nested types, 25 wire records and 7 POD strides match upstream; exact offsets/sizes/alignments match on 32-bit ARM; no GPU implementation types leak into CPU contracts."},
-    {"id":"gles2-core","order":4,"state":"pending","depends_on":["api22-platform","frame-cpu-contract"],"deliverables":["GLES2 program/state/buffer/texture/FBO/presentation primitives","GLSL ES 1.00 shaders"],"acceptance":"All programs compile/link on ES2; checked GLsizei/GLsizeiptr and allocation math; explicit depth/blend/cull/scissor/texture state; no GLES3-only shader or texture-array feature."},
-    {"id":"resource-cache","order":5,"state":"pending","depends_on":["gles2-core"],"deliverables":["2D atlas conversion","lightmap/font/glyph/animation/glint/portal resource ownership","generation-aware cache/recovery"],"acceptance":"Every upstream texture input is mapped; sprite array layers map deterministically to padded 2D cells; limits checked before allocation; all GPU objects rebuild from bounded CPU data after context loss."},
-    {"id":"terrain-streaming","order":6,"state":"pending","depends_on":["gles2-core","resource-cache"],"deliverables":["SectionMesh conversion","solid/translucent material paths","event-thread upload/eviction queue","LOD and cutout policy","one documented terrain vertex conversion owner"],"acceptance":"Preserve side ranges, visibility, block entities, lights, sprite layers, bounds, keep flag, nearest-first budget, mesh ownership on error, unloaded-column eviction, LOD revision and cutout semantics. Prove the 24-byte TerrainVertexV1/HorizonTerrainVertex FFI, 60-byte native VBO layout and separate 48-byte Rust CPU staging record; never pass one layout as another and remove or justify the unused duplicate converter."},
-    {"id":"entities-block-entities","order":7,"state":"pending","depends_on":["gles2-core","resource-cache","frame-cpu-contract"],"deliverables":["entity material-group renderer","partial vanilla overlay coverage: item glint, text, shadows, water mask, translucent items, End flash and breaking cracks 11/12","block-entity renderer","particles and text batches"],"acceptance":"Preserve overlay IDs, HDR tier, OIT flags, glint, depth/write/blend/cull/offset ordering, EntitySpan shader-pack ownership, model transforms, animation and lighting; unsupported features fail closed."},
-    {"id":"world-effects","order":8,"state":"pending","depends_on":["terrain-streaming","entities-block-entities"],"deliverables":["sky/dimension/fog/water/weather/cloud/lightning/hand/outline/screen/post passes"],"progress":["Frame v1 field 40 glowing outline is decoded from 44-byte wire records into the 60-byte native VBO layout; four-vertex quads and a 65,536-vertex cap are preserved.","Outline MVP, VBO and bounded FBO targets are prepared before frame clear; composite order is after hand and before crosshair. Static live-renderer gate passes; ARMv7 compilation remains pending.","Frame v1 field 56 screen effects now derives its 256-quad cap from the wire schema at Rust encoder preflight and decoder; FrameArena rejects 257 before storage, generated Rust tests accept 256/reject 257, and native validator/VBO caps are checked against the same schema. Menu blur and custom post effects remain fail-closed.","Frame v1 field 57 PackInputs uses a pure pre-clear predicate: default no-pack values are accepted, while active packs with unknown or known biome metadata are rejected before begin_frame; regression coverage includes mod parameters under the active-pack sentinel.","Frame v1 field 58 world-border geometry now has a dedicated GLES2 forcefield owner: PackResources pixels/mips are installed and retained for EGL recovery, bounded VBO preparation occurs before frame clear, and the pass draws after weather/before see-through text. OIT/HDR remain fail-closed."],"acceptance":"Every mandatory vanilla Frame pass exists in source and matches upstream ordering/state; camera-relative transforms retain f64 origin subtraction; no silent omission of any required Frame field."},
-    {"id":"hud-loading","order":9,"state":"pending","depends_on":["resource-cache","world-effects"],"deliverables":["live HUD batch renderer","loading/menu UI renderer","text/animation/scissor/blur capability policy"],"progress":["Android Loading::draw submits the HUD batch through the single EGL Runtime and presents it; GLES2 draw/present errors propagate as fatal Loading errors.","Shader-pack/native-shader operations already dispatch through GameRendererBackend and GLES2 rejects them before WGPU work. The WGPU split compositor is now isolated behind an Android single-window Split adapter that delegates events to Game and reuses the shared HUD; desktop split behavior remains unchanged.  Full field-35 HUD text, animation, scissor and blur capability coverage remains open; the world handoff stays fail-closed."],"acceptance":"Frame field 35 and all HUD runs/patches/text/sprites/animations are rendered with correct framebuffer scaling; unsupported blur/custom shaders reject before clear; launcher/loading UI is not left on an unowned WGPU surface."},
-    {"id":"frame-transaction","order":10,"state":"pending","depends_on":["frame-cpu-contract","terrain-streaming","entities-block-entities","world-effects","hud-loading"],"deliverables":["pavo_gles2_submit_frame_v1","single Rust→C++ frame transaction"],"acceptance":"Bind/validate once; decode all 71 fields and nested arenas safely; preflight resources/capabilities before clear; execute full pass graph; propagate errors; present exactly once."},
-    {"id":"egl-owner","order":11,"state":"pending","depends_on":["api22-platform","gles2-core","resource-cache"],"deliverables":["one event-thread EGL owner","surface/context generation state machine","context-loss recovery"],"acceptance":"Initial attach, resize, suspend, surface-only resume, EGL_CONTEXT_LOST, window replacement, shutdown and failed transitions are idempotent and generation-checked; no stale GL name deletion."},
-    {"id":"game-launcher-handoff","order":12,"state":"pending","depends_on":["frame-transaction","egl-owner","hud-loading"],"deliverables":["backend-neutral Game/Loading/Launcher ownership","direct event-thread Loading→Game transfer"],"progress":["Launcher → Loading transfers one event-thread EGL Runtime and passes static lifecycle/handoff checks.","The target-specific owner patcher now aliases desktop GameRenderer to concrete WGPU Renderer and Android GameRenderer to Box<dyn GameRendererBackend>. Android recreation delegates to GameRendererBackend::recreate; Loading prepares the native backend and installs world assets/HUD through the backend. The existing Loading::finish GLES2 guard remains before state consumption, so world entry is intentionally still blocked. The new patcher and regression fixture pass on a clean pinned Horizon source copy; Android ARMv7 compilation is the next validation gate."],"acceptance":"Launcher, Loading and Game use one explicit owner; WGPU background replacement worker never captures EGL; Game's render/upload/query/metrics/resource/lifecycle call sites are neutralized or capability-gated; desktop remains unchanged."},
-    {"id":"input-and-audio","order":13,"state":"pending","depends_on":["game-launcher-handoff","api22-platform"],"deliverables":["live Android touch/gamepad/keyboard/IME route","integrated OpenSL ES API-22 mixer backend source; ARMv7 build/device proof still pending"],"acceptance":"Touch cancellation/multitouch, gamepad/remote reconnect, keyboard/IME and focus loss reach gameplay; the generated OpenSL ES backend is connected to Audio and CPAL is target-gated off Android; ARMv7/API-22 compile/link and physical playback tests must still pass."},
-    {"id":"optional-feature-policy","order":14,"state":"pending","depends_on":["frame-transaction","game-launcher-handoff","input-and-audio"],"deliverables":["explicit OIT/shader-pack/SVC support or disabled policy; narrator unavailable policy integrated"],"acceptance":"Each optional feature is either fully implemented and tested or rejected/disabled before frame clear; narrator's API-22 unavailable policy and SVC exclusion do not block vanilla startup."},
-    {"id":"static-integration-gate","order":15,"state":"pending","depends_on":["frame-transaction","game-launcher-handoff","input-and-audio"],"deliverables":["source integration gates and full source/callsite consistency"],"last_static_verification":"2026-12-20: GitHub CI #1825 passed both host and source-integration jobs, including Frame v1 Rust/C++ fixtures, Game WGPU-consumer boundary compile/section-upload tests, and cloud VBO EGL-generation tests. The live-renderer gate still reports the concrete Game owner and incomplete Frame/pass graph; the ARMv7/API-22 library build was skipped, and no APK/device/60 FPS result is claimed." ,"acceptance":"No concrete WGPU-only dependency remains on Android GLES2 paths; every Frame field/pass and resource has a consumer or explicit fail-closed rule; all patcher dependencies and source-map references validate."},
-    {"id":"armv7-api22-build","order":16,"state":"authorized","depends_on":["static-integration-gate","api22-platform"],"deliverables":["Rust client/cdylib ARMv7 build","native link; APK packaging only after separate authorization"],"authorization":"User explicitly requested GitHub ARMv7/API-22 compilation on 2026-12-19. This covers the Rust client/cdylib and native link only; APK packaging and physical-device testing remain separately unauthorized." ,"acceptance":"GitHub armeabi-v7a/API-22 Rust and native link build succeeds and the tested commit/workflow are recorded. APK packaging and device acceptance are separate gates and are not authorized by this build request."},
-    {"id":"philips-device-acceptance","order":17,"state":"authorization-required","depends_on":["armv7-api22-build"],"deliverables":["real Philips QM152E gameplay validation"],"acceptance":"Cold start, launcher/loading/game transition, world frame passes, HUD, touch/controller, sound, chunk streaming/LOD, texture reload, suspend/resume and forced context loss pass on Android 5.1 Mali-450. Do not run without user authorization."}
+    {
+      "id": "source-pin",
+      "order": 1,
+      "state": "completed-static",
+      "depends_on": [],
+      "deliverables": [
+        "android5-upstream-vendor.json",
+        "android5-migration-source-map.json",
+        "android5-patcher-map.json",
+        "Frame/WGSL manifests"
+      ],
+      "acceptance": "The source commit, vendor tree hash and clean tracked-file count match; every required source path/symbol and relevant runtime source scope is inventoried."
+    },
+    {
+      "id": "api22-platform",
+      "order": 2,
+      "state": "pending",
+      "depends_on": [
+        "source-pin"
+      ],
+      "deliverables": [
+        "API-22-safe Android manifest/Gradle profile",
+        "target-specific Cargo dependency closure",
+        "ARMv7 native runtime packaging"
+      ],
+      "acceptance": "minSdk 22; armeabi-v7a; final GLES2 uses-feature required=true; no unguarded API-23+/API-26 calls; target dependency checker and ELF/native library checks pass."
+    },
+    {
+      "id": "frame-cpu-contract",
+      "order": 3,
+      "state": "pending",
+      "depends_on": [
+        "source-pin"
+      ],
+      "deliverables": [
+        "CPU-only Frame/BorderDraw/EntitySpan/Lightning/PackInputs modules",
+        "71-field ABI schema and paired Rust/C++ layout checks"
+      ],
+      "acceptance": "All 71 fields, 24 nested types, 25 wire records and 7 POD strides match upstream; exact offsets/sizes/alignments match on 32-bit ARM; no GPU implementation types leak into CPU contracts."
+    },
+    {
+      "id": "gles2-core",
+      "order": 4,
+      "state": "pending",
+      "depends_on": [
+        "api22-platform",
+        "frame-cpu-contract"
+      ],
+      "deliverables": [
+        "GLES2 program/state/buffer/texture/FBO/presentation primitives",
+        "GLSL ES 1.00 shaders"
+      ],
+      "acceptance": "All programs compile/link on ES2; checked GLsizei/GLsizeiptr and allocation math; explicit depth/blend/cull/scissor/texture state; no GLES3-only shader or texture-array feature."
+    },
+    {
+      "id": "resource-cache",
+      "order": 5,
+      "state": "pending",
+      "depends_on": [
+        "gles2-core"
+      ],
+      "deliverables": [
+        "2D atlas conversion",
+        "lightmap/font/glyph/animation/glint/portal resource ownership",
+        "generation-aware cache/recovery"
+      ],
+      "acceptance": "Every upstream texture input is mapped; sprite array layers map deterministically to padded 2D cells; limits checked before allocation; all GPU objects rebuild from bounded CPU data after context loss."
+    },
+    {
+      "id": "terrain-streaming",
+      "order": 6,
+      "state": "pending",
+      "depends_on": [
+        "gles2-core",
+        "resource-cache"
+      ],
+      "deliverables": [
+        "SectionMesh conversion",
+        "solid/translucent material paths",
+        "event-thread upload/eviction queue",
+        "LOD and cutout policy",
+        "one documented terrain vertex conversion owner"
+      ],
+      "acceptance": "Preserve side ranges, visibility, block entities, lights, sprite layers, bounds, keep flag, nearest-first budget, mesh ownership on error, unloaded-column eviction, LOD revision and cutout semantics. Prove the 24-byte TerrainVertexV1/HorizonTerrainVertex FFI, 60-byte native VBO layout and separate 48-byte Rust CPU staging record; never pass one layout as another and remove or justify the unused duplicate converter."
+    },
+    {
+      "id": "entities-block-entities",
+      "order": 7,
+      "state": "pending",
+      "depends_on": [
+        "gles2-core",
+        "resource-cache",
+        "frame-cpu-contract"
+      ],
+      "deliverables": [
+        "entity material-group renderer",
+        "partial vanilla overlay coverage: item glint, text, shadows, water mask, translucent items, End flash and breaking cracks 11/12",
+        "block-entity renderer",
+        "particles and text batches"
+      ],
+      "acceptance": "Preserve overlay IDs, HDR tier, OIT flags, glint, depth/write/blend/cull/offset ordering, EntitySpan shader-pack ownership, model transforms, animation and lighting; unsupported features fail closed."
+    },
+    {
+      "id": "world-effects",
+      "order": 8,
+      "state": "pending",
+      "depends_on": [
+        "terrain-streaming",
+        "entities-block-entities"
+      ],
+      "deliverables": [
+        "sky/dimension/fog/water/weather/cloud/lightning/hand/outline/screen/post passes"
+      ],
+      "progress": [
+        "Frame v1 field 40 glowing outline is decoded from 44-byte wire records into the 60-byte native VBO layout; four-vertex quads and a 65,536-vertex cap are preserved.",
+        "Outline MVP, VBO and bounded FBO targets are prepared before frame clear; composite order is after hand and before crosshair. Static live-renderer gate passes; ARMv7 compilation remains pending.",
+        "Frame v1 field 56 screen effects now derives its 256-quad cap from the wire schema at Rust encoder preflight and decoder; FrameArena rejects 257 before storage, generated Rust tests accept 256/reject 257, and native validator/VBO caps are checked against the same schema. Menu blur and custom post effects remain fail-closed.",
+        "Frame v1 field 57 PackInputs uses a pure pre-clear predicate: default no-pack values are accepted, while active packs with unknown or known biome metadata are rejected before begin_frame; regression coverage includes mod parameters under the active-pack sentinel.",
+        "Frame v1 field 58 world-border geometry now has a dedicated GLES2 forcefield owner: PackResources pixels/mips are installed and retained for EGL recovery, bounded VBO preparation occurs before frame clear, and the pass draws after weather/before see-through text. OIT/HDR remain fail-closed."
+      ],
+      "acceptance": "Every mandatory vanilla Frame pass exists in source and matches upstream ordering/state; camera-relative transforms retain f64 origin subtraction; no silent omission of any required Frame field."
+    },
+    {
+      "id": "hud-loading",
+      "order": 9,
+      "state": "pending",
+      "depends_on": [
+        "resource-cache",
+        "world-effects"
+      ],
+      "deliverables": [
+        "live HUD batch renderer",
+        "loading/menu UI renderer",
+        "text/animation/scissor/blur capability policy"
+      ],
+      "progress": [
+        "Android Loading::draw submits the HUD batch through the single EGL Runtime and presents it; GLES2 draw/present errors propagate as fatal Loading errors.",
+        "Shader-pack/native-shader operations already dispatch through GameRendererBackend and GLES2 rejects them before WGPU work. The WGPU split compositor is now isolated behind an Android single-window Split adapter that delegates events to Game and reuses the shared HUD; desktop split behavior remains unchanged.  Full field-35 HUD text, animation, scissor and blur capability coverage remains open; the world handoff stays fail-closed."
+      ],
+      "acceptance": "Frame field 35 and all HUD runs/patches/text/sprites/animations are rendered with correct framebuffer scaling; unsupported blur/custom shaders reject before clear; launcher/loading UI is not left on an unowned WGPU surface."
+    },
+    {
+      "id": "frame-transaction",
+      "order": 10,
+      "state": "pending",
+      "depends_on": [
+        "frame-cpu-contract",
+        "terrain-streaming",
+        "entities-block-entities",
+        "world-effects",
+        "hud-loading"
+      ],
+      "deliverables": [
+        "pavo_gles2_submit_frame_v1",
+        "single Rust→C++ frame transaction"
+      ],
+      "acceptance": "Bind/validate once; decode all 71 fields and nested arenas safely; preflight resources/capabilities before clear; execute full pass graph; propagate errors; present exactly once."
+    },
+    {
+      "id": "egl-owner",
+      "order": 11,
+      "state": "pending",
+      "depends_on": [
+        "api22-platform",
+        "gles2-core",
+        "resource-cache"
+      ],
+      "deliverables": [
+        "one event-thread EGL owner",
+        "surface/context generation state machine",
+        "context-loss recovery"
+      ],
+      "acceptance": "Initial attach, resize, suspend, surface-only resume, EGL_CONTEXT_LOST, window replacement, shutdown and failed transitions are idempotent and generation-checked; no stale GL name deletion."
+    },
+    {
+      "id": "game-launcher-handoff",
+      "order": 12,
+      "state": "pending",
+      "depends_on": [
+        "frame-transaction",
+        "egl-owner",
+        "hud-loading"
+      ],
+      "deliverables": [
+        "backend-neutral Game/Loading/Launcher ownership",
+        "direct event-thread Loading→Game transfer"
+      ],
+      "progress": [
+        "Launcher ? Loading transfers one event-thread EGL Runtime and passes static lifecycle/handoff checks.",
+        "The Android single-window Split adapter is installed and the desktop WGPU split compositor remains unchanged. Shader-pack/native-shader calls dispatch through GameRendererBackend and GLES2 rejects unsupported packs before WGPU work. Game.renderer remains the concrete WGPU owner until remaining direct WGPU consumers are migrated or desktop-gated. The first Android boxed-owner attempt produced 389 ARMv7 compile errors across Game/UI/diagnostics/pack consumers and has been removed from the active patcher chain. Loading::finish remains fail-closed; do not reattempt owner replacement until the full consumer inventory compiles."
+      ],
+      "acceptance": "Launcher, Loading and Game use one explicit owner; WGPU background replacement worker never captures EGL; Game's render/upload/query/metrics/resource/lifecycle call sites are neutralized or capability-gated; desktop remains unchanged."
+    },
+    {
+      "id": "input-and-audio",
+      "order": 13,
+      "state": "pending",
+      "depends_on": [
+        "game-launcher-handoff",
+        "api22-platform"
+      ],
+      "deliverables": [
+        "live Android touch/gamepad/keyboard/IME route",
+        "integrated OpenSL ES API-22 mixer backend source; ARMv7 build/device proof still pending"
+      ],
+      "acceptance": "Touch cancellation/multitouch, gamepad/remote reconnect, keyboard/IME and focus loss reach gameplay; the generated OpenSL ES backend is connected to Audio and CPAL is target-gated off Android; ARMv7/API-22 compile/link and physical playback tests must still pass."
+    },
+    {
+      "id": "optional-feature-policy",
+      "order": 14,
+      "state": "pending",
+      "depends_on": [
+        "frame-transaction",
+        "game-launcher-handoff",
+        "input-and-audio"
+      ],
+      "deliverables": [
+        "explicit OIT/shader-pack/SVC support or disabled policy; narrator unavailable policy integrated"
+      ],
+      "acceptance": "Each optional feature is either fully implemented and tested or rejected/disabled before frame clear; narrator's API-22 unavailable policy and SVC exclusion do not block vanilla startup."
+    },
+    {
+      "id": "static-integration-gate",
+      "order": 15,
+      "state": "pending",
+      "depends_on": [
+        "frame-transaction",
+        "game-launcher-handoff",
+        "input-and-audio"
+      ],
+      "deliverables": [
+        "source integration gates and full source/callsite consistency"
+      ],
+      "last_static_verification": "2026-12-20: GitHub CI #1827 passed host audit, source-integration patchers, Frame v1 ABI/HUD/budget tests, Game WGPU-consumer host compile, section-upload tests and cloud VBO EGL-generation tests. The ARMv7/API-22 client library compile of the experimental boxed Android Game owner failed with 389 errors, dominated by Box trait-dispatch and direct WGPU-only Game consumers. The owner patcher was removed from the active workflow; Game.renderer remains concrete until consumers are migrated. The live-readiness checker also produced a false positive because it did not count the still-active Loading::finish guard; the local checker now reports that guard as a blocker. No APK/device/60 FPS result is claimed.",
+      "acceptance": "No concrete WGPU-only dependency remains on Android GLES2 paths; every Frame field/pass and resource has a consumer or explicit fail-closed rule; all patcher dependencies and source-map references validate."
+    },
+    {
+      "id": "armv7-api22-build",
+      "order": 16,
+      "state": "authorized",
+      "depends_on": [
+        "static-integration-gate",
+        "api22-platform"
+      ],
+      "deliverables": [
+        "Rust client/cdylib ARMv7 build",
+        "native link; APK packaging only after separate authorization"
+      ],
+      "authorization": "User explicitly requested GitHub ARMv7/API-22 compilation on 2026-12-19. This covers the Rust client/cdylib and native link only; APK packaging and physical-device testing remain separately unauthorized.",
+      "acceptance": "GitHub armeabi-v7a/API-22 Rust and native link build succeeds and the tested commit/workflow are recorded. APK packaging and device acceptance are separate gates and are not authorized by this build request."
+    },
+    {
+      "id": "philips-device-acceptance",
+      "order": 17,
+      "state": "authorization-required",
+      "depends_on": [
+        "armv7-api22-build"
+      ],
+      "deliverables": [
+        "real Philips QM152E gameplay validation"
+      ],
+      "acceptance": "Cold start, launcher/loading/game transition, world frame passes, HUD, touch/controller, sound, chunk streaming/LOD, texture reload, suspend/resume and forced context loss pass on Android 5.1 Mali-450. Do not run without user authorization."
+    }
   ]
 }

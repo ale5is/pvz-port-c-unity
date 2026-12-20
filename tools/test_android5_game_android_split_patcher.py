@@ -82,7 +82,8 @@ def main() -> None:
             require(f"self.host.{method}(" in android_split, f"Android Split must delegate {method} to Game")
         require(
             "pub(super) use hud::Hud;" in android_split
-            and "fn draw_split_hud(&self)" in hud_source,
+            and "fn draw_split_hud(&self)" in hud_source
+            and "pub(super) fn options_path() -> Option<std::path::PathBuf>" in android_split,
             "Android must keep the shared split HUD data/draw adapter available",
         )
         require(

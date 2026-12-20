@@ -13,7 +13,7 @@
     },
     {
       "file": "tools/check_android5_opensl_audio.py",
-      "purpose": "Replays the API-22 patch \u2192 platform dependency split \u2192 OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+      "purpose": "Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
     }
   ],
   "diagnostic_workflow_order": [
@@ -69,8 +69,7 @@
     "android-opensl-audio.py",
     "android5-sprite-policy.py",
     "renderer-display-backend.py",
-    "renderer-game-android-split.py",
-    "renderer-game-android-owner.py"
+    "renderer-game-android-split.py"
   ],
   "patchers": [
     {
@@ -611,16 +610,6 @@
         "renderer-display-backend.py"
       ],
       "reason": "Keeps the WGPU multi-window compositor and split controls on desktop, while Android selects a single-window Split adapter that delegates ApplicationHandler events to Game and reuses the shared split HUD. This removes the last split-window consumer from the Android Game owner path without changing desktop behavior."
-    },
-    {
-      "file": "renderer-game-android-owner.py",
-      "status": "active-diagnostic-workflow",
-      "depends_on": [
-        "renderer-game-android-split.py",
-        "renderer-gles2-game-backend.py",
-        "renderer-game-trait-object.py"
-      ],
-      "reason": "Selects concrete WGPU Renderer for desktop and Box<dyn GameRendererBackend> for Android Game; routes Android renderer recreation through the backend and prepares Loading world-asset/HUD installation while preserving the fail-closed world-entry guard."
     }
   ],
   "module_sources": [
@@ -635,7 +624,7 @@
       "file": "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
       "test": "cargo test -p horizon-client-render --lib gles2_frame_v1::tests",
       "workflow": ".github/workflows/pavohorizon-078-android22-diagnostic.yml",
-      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1\u201310, and rejects truncated/overflow descriptors."
+      "reason": "The Rust test exports a descriptor and all 71 field records from the actual pinned crate::frame::Frame; this C++ host runner binds FrameViewV1, bit-compares typed camera/view/sky fields 1–10, and rejects truncated/overflow descriptors."
     },
     {
       "file": "crates/horizon-client-render/src/clouds.rs",
@@ -781,11 +770,6 @@
       "file": "test_android5_game_android_split_patcher.py",
       "runs_after": "renderer-game-android-split.py",
       "purpose": "Verifies the unchanged desktop WGPU split compositor, Android single-window ApplicationHandler delegation, shared HUD preservation, desktop-only split controls and patcher idempotence."
-    },
-    {
-      "file": "test_android5_game_android_owner_patcher.py",
-      "runs_after": "renderer-game-android-owner.py",
-      "purpose": "Verifies desktop concrete WGPU and Android boxed GameRendererBackend aliases, backend-driven recreation, Loading world asset/HUD setup, the fail-closed pre-consumption guard, Rust syntax and patcher idempotence."
     },
     {
       "file": "check_android5_screen_pass.py",

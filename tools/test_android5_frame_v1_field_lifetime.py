@@ -14,8 +14,15 @@ if view_start < 0 or view_end < 0:
     raise SystemExit("NativeFrameFieldViewV1 declaration is missing")
 view_prefix = source[max(0, view_start - 96):view_start]
 view_decl = source[view_start:view_end + 2]
+view_impl_start = source.find("impl NativeFrameFieldViewV1 {", view_end)
+view_impl_end = source.find("\n}", view_impl_start)
+if view_impl_start < 0 or view_impl_end < 0:
+    raise SystemExit("NativeFrameFieldViewV1 accessor implementation is missing")
+view_impl = source[view_impl_start:view_impl_end + 2]
 if "#[derive(Clone, Copy)]" in view_prefix:
     raise SystemExit("NativeFrameFieldViewV1 must not implement Copy")
+if "pub(crate) fn element_count(&self) -> u32" not in view_impl:
+    raise SystemExit("NativeFrameFieldViewV1 must expose its validated element count through an accessor")
 
 owner_start = source.find("pub(crate) struct NativeFrameFieldViews<'frame> {")
 owner_end = source.find("\n}", owner_start)
@@ -58,6 +65,7 @@ fn borrow_while_owner_is_alive() {
     let frame = PavoGles2FrameV1;
     let views = make_views(&frame);
     let field = views.field(35).unwrap();
+    let _count = field.element_count();
     let _pointer = field.data;
 }
 """
@@ -76,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-lifetime-") as temporary:
     root = Path(temporary)
     valid_rs = root / "valid.rs"
     valid_rs.write_text(
-        prefix + view_decl + "\n" + owner_decl + "\n" + owner_impl + "\n" + initializer + valid,
+        prefix + view_decl + "\n" + view_impl + "\n" + owner_decl + "\n" + owner_impl + "\n" + initializer + valid,
         encoding="utf-8",
     )
     result = subprocess.run(
@@ -89,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-lifetime-") as temporary:
 
     invalid_rs = root / "copy_escape.rs"
     invalid_rs.write_text(
-        prefix + view_decl + "\n" + owner_decl + "\n" + owner_impl + "\n" + initializer + copy_escape,
+        prefix + view_decl + "\n" + view_impl + "\n" + owner_decl + "\n" + owner_impl + "\n" + initializer + copy_escape,
         encoding="utf-8",
     )
     result = subprocess.run(

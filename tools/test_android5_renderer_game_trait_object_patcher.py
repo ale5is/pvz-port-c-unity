@@ -48,6 +48,8 @@ def main() -> None:
         game_path.write_text(game, encoding="utf-8")
 
         backend_path = target / files[2]
+        backend_template = ROOT / "patches/horizon-078/game/gles2_game_backend.rs"
+        backend_path.write_text(backend_template.read_text(encoding="utf-8"), encoding="utf-8")
         backend = backend_path.read_text(encoding="utf-8")
         native_start = backend.index("impl GameRendererBackend for Gles2GameBackend {")
         native_methods_start = backend.index("    fn set_flat_draws(", native_start)
@@ -102,6 +104,15 @@ def main() -> None:
         )
         require("shader_packs_supported" not in backend,
                 "fixture setup must remove the GLES2 capability method before first insertion")
+        require(
+            "fn sprite_layout_matches(&self, layers: u32) -> bool" in backend,
+            "GLES2 RenderBackend must implement the required sprite-layout capability",
+        )
+        require(
+            "std::result::Result<(), horizon_render_api::RenderBackendError>" in backend
+            and ") -> Result<(), horizon_render_api::RenderBackendError>" not in backend,
+            "GLES2 native trait implementations must use the explicit RenderBackend Result type",
+        )
         backend_path.write_text(backend, encoding="utf-8")
 
         shader_path = target / files[3]

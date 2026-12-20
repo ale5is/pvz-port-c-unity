@@ -109,16 +109,17 @@
 **Primary source areas:** `renderer-game-trait-object.py`, `renderer-native-game-backend.py`, `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`, `renderer-loading-gles2.py`, `launcher-gles2-ui.py`, `launcher-gles2-runtime-handoff.py`, `crates/horizon-client/src/game.rs` and `src/game/`.
 
 - [x] Route shader-pack and native-shader operations through `GameRendererBackend`; GLES2 rejects unsupported pack operations before WGPU allocation/worker submission. The patcher regression and CI #1825 Game consumer compile pass.
-- [x] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type. Local patcher and Rust parser checks pass; CI verification is pending.
-- [x] Select target-specific Game renderer ownership: desktop keeps concrete `Renderer`; Android owns `Box<dyn GameRendererBackend>`. Route recreation through the backend's `recreate` method. The owner patcher and idempotence fixture pass locally; Android ARMv7 compile verification is pending.
-- [x] Prepare the Android Loading-to-Game native backend assignment and install world assets/HUD through the backend, while retaining the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
+- [x] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type. Local patcher and Rust parser checks pass; CI #1827 also passed the split adapter and Game consumer host compile.
+- [ ] Migrate the remaining direct WGPU Game consumers (diagnostics, agent/UI, settings, packs, screenshot, render services) through backend-neutral capabilities or explicit desktop-only gates. The first Android boxed-owner experiment produced 389 ARMv7 compile errors and was reverted; keep `Game.renderer: Option<Renderer>` concrete until this inventory compiles.
+- [ ] After the consumer inventory is clean, switch only Android Game ownership to `Box<dyn GameRendererBackend>`, retain concrete desktop WGPU `Renderer`, and route renderer recreation through the backend contract.
+- [ ] Prepare the Android Loading-to-Game native backend assignment and install world assets/HUD through the backend, but keep the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
 - [ ] Audit remaining Game callsites for direct WGPU field access (screen/world size, multi-draw, gamma/present mode) and route them through existing or narrowly added backend capabilities.
 - [ ] Preserve desktop WGPU adapter behavior and run its regression tests after every migration slice.
 - [ ] Connect the actual Game Frame, world assets, HUD, textures, lightmap, forcefield and sprite animation to the GLES2 Runtime.
 - [ ] Migrate normal world, world startup/open, pending entry, resource-pack reload, menu, screenshot and HUD paths.
 - [ ] Keep unsupported desktop-only features explicit on GLES2; no fake compositor, fake device or fabricated metrics.
 
-**Acceptance:** Game host compilation passes with the desktop WGPU owner unchanged; Android Game owns the native backend through the object-safe contract, uses one window, and never reaches WGPU-only shader-pack or compositor operations. World entry remains blocked until the complete native Frame/pass graph is ready.
+**Acceptance:** Game host and ARMv7 compilation pass with all direct WGPU consumers migrated or desktop-gated; desktop retains the WGPU owner and Android uses the native backend through the object-safe contract, with one window and no WGPU-only shader-pack/compositor calls. World entry remains blocked until the complete native Frame/pass graph is ready.
 
 ## Workstream 4 — Streaming, LOD, resource packs and memory
 

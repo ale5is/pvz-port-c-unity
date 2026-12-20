@@ -6,6 +6,11 @@ use super::*;
 mod hud;
 pub(super) use hud::Hud;
 
+/// Android has one host player only; there is no per-guest options file.
+pub(super) fn options_path() -> Option<std::path::PathBuf> {
+    None
+}
+
 pub(super) struct Split<'a> {
     pub(super) host: Game<'a>,
 }

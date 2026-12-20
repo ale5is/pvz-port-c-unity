@@ -23,12 +23,12 @@ than being fabricated. Native LOD quad/level fields serialize as null when the
 backend cannot report them; the no-renderer case retains its prior zero/empty
 defaults. Shader-pack/native-shader operations already dispatch through
 `GameRendererBackend` and GLES2 rejects them before WGPU work. The desktop WGPU
-split compositor is now isolated behind an Android single-window `Split`
-adapter. The target-specific owner patcher keeps desktop `GameRenderer` as the
-concrete WGPU `Renderer` and selects `Box<dyn GameRendererBackend>` for Android;
-Android renderer recreation uses the backend contract. Loading prepares the
-native backend and installs world assets/HUD through that contract, but the
-fail-closed world-entry guard remains until the full Frame/pass graph is ready.
+split compositor is isolated behind an Android single-window `Split` adapter.
+`Game.renderer` remains the concrete WGPU `Renderer` while remaining direct
+WGPU-only consumers are migrated. The first Android boxed-owner experiment
+produced 389 ARMv7 compile errors across those callsites and was removed from
+the active patcher chain. Loading continues to own the EGL Runtime and the
+fail-closed world-entry guard remains.
 
 Shader-pack execution is now an explicit `GameRendererBackend` capability:
 WGPU reports support and GLES2 refuses it. A non-empty picked pack is rejected
@@ -240,12 +240,13 @@ A complete integration must demonstrate all of the following in source:
 
 ## Current blockers
 
-At the current revision, the target-specific Game owner and Android single-
-window adapter are installed: desktop retains concrete WGPU `Renderer`, while
-Android stores `Box<dyn GameRendererBackend>`. Loading prepares the GLES2 backend
-and installs world assets/HUD through the contract, but its finish guard still
-refuses the Runtime handoff because the complete Frame/pass graph is not ready.
-No playable Game handoff, final build, APK or TV gameplay validation is claimed.
+At the current revision, the Android single-window adapter is installed, but
+`Game.renderer` remains the concrete WGPU owner. The boxed-owner experiment was
+reverted after ARMv7 exposed 389 compile errors from direct WGPU consumers and
+trait dispatch on `Box<dyn GameRendererBackend>`. The remaining consumers must
+be migrated before changing ownership. Loading still refuses the Runtime
+handoff because the complete Frame/pass graph is not ready. No playable Game
+handoff, final build, APK or TV gameplay validation is claimed.
 
 
 ## Frame v1 HUD consistency gate (partial)

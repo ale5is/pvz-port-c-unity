@@ -2116,12 +2116,8 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    target_owner_alias = (
-        '#[cfg(not(target_os = "android"))]\ntype GameRenderer = Renderer;\n'
-        '#[cfg(target_os = "android")]\ntype GameRenderer = Box<dyn GameRendererBackend>;'
-    )
-    if "renderer: Option<GameRenderer>" not in game_struct or target_owner_alias not in game:
-        blockers.append("Game must use the concrete WGPU Renderer on desktop and the boxed GameRendererBackend on Android")
+    if "renderer: Option<Renderer>" not in game_struct:
+        blockers.append("Game still needs a concrete WGPU owner until the remaining direct WGPU consumers are migrated or desktop-gated")
 split_android = read("crates/horizon-client/src/game/split_android.rs")
 split_hud = read("crates/horizon-client/src/game/split/hud.rs")
 split_desktop = read("crates/horizon-client/src/game/split.rs")
@@ -2332,12 +2328,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif ("renderer: Option<GameRenderer>," not in game_owner.group(2)
-      or '#[cfg(not(target_os = "android"))]\ntype GameRenderer = Renderer;' not in game
-      or '#[cfg(target_os = "android")]\ntype GameRenderer = Box<dyn GameRendererBackend>;' not in game):
-    blockers.append("Game renderer owner must be target-specific: concrete WGPU on desktop, boxed backend on Android")
+elif "renderer: Option<Renderer>," not in game_owner.group(2):
+    blockers.append("Game must retain its concrete WGPU owner until the Android consumer migration is complete")
 if "game.renderer = Some(renderer);" not in game:
-    blockers.append("The target-specific Game renderer handoff is missing")
+    blockers.append("The existing WGPU Game renderer handoff is missing")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
@@ -3038,17 +3032,10 @@ else:
     renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
     if handoff_guard >= 0:
         blockers.append("Loading::finish still blocks native GLES2 world entry; the complete Frame graph and Runtime handoff are not ready")
-    elif "Gles2GameBackend::new(runtime, window.clone())" not in finish_code:
-        blockers.append("Loading-to-Game no longer has its guard but still does not construct the native GLES2 Game backend")
     if consume_options < 0 or renderer_handoff < 0:
         blockers.append("Loading::finish must consume its state and hand off exactly one target-specific renderer")
     if handoff_guard >= 0 and (handoff_guard > consume_options or handoff_guard > renderer_handoff):
         blockers.append("Loading::finish must keep its GLES2 guard before consuming Loading state")
-    if ("GameRendererBackend::recreate(" not in game
-            or "Gles2GameBackend::new(runtime, window.clone())" not in game
-            or "GameRendererBackend::set_world_assets(&mut backend, &loaded.pack, loaded.renderer_cpu)?;" not in game
-            or "GameRendererBackend::configure_hud(&mut backend, &gui.atlas);" not in game):
-        blockers.append("Android Game renderer recreation and Loading asset/HUD preparation must use the native backend contract")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")

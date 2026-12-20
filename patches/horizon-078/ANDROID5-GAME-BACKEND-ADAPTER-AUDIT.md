@@ -8,7 +8,8 @@ Status: **partial; Game's section-upload policy is extracted, but the native Run
 - The full vanilla pass graph is not implemented: water/underwater, complete entity and hand material parity, post-processing, menu blur and shader-pack custom stages remain unsupported and must fail closed before clear. Frame field 58 now has a dedicated GLES2 border owner with PackResources forcefield handoff, context-loss restoration, pre-clear VBO preparation and ordered draw after weather/before see-through. Vanilla lightning has a bounded Frame v1 field-48 additive SDR pass; OIT and HDR settings are explicitly rejected by the GLES2 adapter before uploads or frame clear because its OIT graph and HDR alpha-mark/resolve are not implemented.
 - The GLES2 Runtime is not yet transferred from Loading into a playable Game owner. `Loading::finish` intentionally rejects that handoff before consuming Loading state.
 - CI #1825 completed both jobs successfully. The host job passed the Frame v1 Rust validator/C++ `FrameViewV1` fixture and HUD adapter tests; the source-integration job passed the Game consumer Rust compile, section-upload tests and cloud VBO EGL-generation tests. The optional ARMv7/API-22 client library build was skipped, so this is not Android target compilation. No APK packaging or Android 5.1 Mali-450 device validation has been performed.
-- Shader-pack and native-shader operations now dispatch through `GameRendererBackend`; GLES2 rejects them before WGPU pack work. The WGPU split-window compositor remains desktop-only. The Android single-window `Split` adapter preserves the shared HUD and delegates events to `Game`. The target-specific owner patcher now keeps `Renderer` concrete on desktop and selects `Box<dyn GameRendererBackend>` on Android; renderer recreation, world asset installation and HUD setup dispatch through the backend. Its clean-pin patcher regression passes locally; CI validation is pending. `Loading::finish` still rejects world entry before consuming the EGL Runtime until the complete Frame/pass graph is ready.
+- CI #1827 passed the host audit and source-integration tests, including the Android split adapter, Game consumer host compile and cloud VBO EGL-generation tests. Its first ARMv7/API-22 client-library compile of the boxed Android Game owner failed with 389 errors, primarily trait dispatch on `Box<dyn GameRendererBackend>` and direct WGPU-only Game consumers. The boxed-owner patcher was removed from the active workflow; the concrete WGPU owner remains until those consumers are migrated. This is a real Android target compile failure, not an APK or device result.
+- Shader-pack and native-shader operations now dispatch through `GameRendererBackend`; GLES2 rejects them before WGPU pack work. The WGPU split-window compositor remains desktop-only. The Android single-window `Split` adapter preserves the shared HUD and delegates events to `Game`. Game's renderer owner remains concrete WGPU while direct WGPU-only consumers in gameplay, diagnostics, packs, settings and UI are migrated; the premature Android boxed-owner experiment produced 389 ARMv7 compile errors and has been removed from the active patcher chain. `Loading::finish` remains fail-closed and the EGL Runtime stays in Loading.
 - The current static checks validate generated source contracts and patcher fixtures only; they do not prove a working renderer or runtime compatibility on hardware.
 
 ## Existing abstraction is not yet an adapter for Runtime
@@ -273,16 +274,16 @@ The pinned `game.rs` contains a concrete dependency inventory that must be migra
 
 The exact pinned call sites include the world icon and progress-frame logic around `game.rs:14669–14864`, occlusion at `14913`, live Frame submission at `15476–15480`, LOD distance/streaming at `15939–16189`, GPU timing at `18304`, HUD setup at `20011–20018` and `20834–20868`, and Loading's WGPU renderer construction/replacement at `20660` and `20800–20868`. These locations are in the pinned upstream revision and should be used as patcher anchors, not replaced by broad text substitutions.
 
-The active workflow runs `renderer-game-dispatch.py`, `renderer-game-object.py`, `renderer-loading-gles2.py`, `renderer-gles2-game-backend.py` and `renderer-game-trait-object.py`. Shader-pack/native-shader calls are now routed through the object-safe capability methods; GLES2 returns unsupported before any WGPU worker or allocation. The Android split adapter isolates the WGPU compositor and split controls while keeping the desktop `split.rs` unchanged. The target-specific owner patcher now defines desktop `GameRenderer = Renderer` and Android `GameRenderer = Box<dyn GameRendererBackend>`. Android renderer recreation uses `GameRendererBackend::recreate`; Loading prepares the GLES2 backend and installs world assets/HUD through the contract. The WGPU `Renderer` remains the desktop adapter, and the Loading-to-Game guard remains mandatory until the full Frame/pass graph is complete.
+The active workflow runs `renderer-game-dispatch.py`, `renderer-game-object.py`, `renderer-loading-gles2.py`, `renderer-gles2-game-backend.py` and `renderer-game-trait-object.py`. Shader-pack/native-shader calls are routed through object-safe capability methods; GLES2 returns unsupported before any WGPU worker or allocation. The Android split adapter isolates the WGPU compositor and split controls while keeping the desktop `split.rs` unchanged. `Game.renderer` deliberately remains `Option<Renderer>` until the direct WGPU consumers are migrated or capability-gated. The attempted target-specific owner patcher was removed after ARMv7 exposed the outstanding consumer inventory; do not reintroduce it until the owner acceptance gate passes. The Loading-to-Game guard remains mandatory.
 
-The next safe change is to install the target-specific Game owner after the Android split adapter is active. In particular:
+The next safe changes are to finish the remaining Game consumers while keeping the owner concrete. In particular:
 - Loading progress frames must submit through Runtime while Loading owns EGL; the WGPU replacement worker must remain disabled whenever Runtime exists.
 - `set_text_shader` cannot be called through a WGPU `Device`; Runtime must either implement the supported core text shader itself or fail closed for resource-pack custom text shaders.
 - Menu blur, screenshots, occlusion and GPU timing are optional capabilities; their absence must choose a correct fallback, not fabricate a successful result.
 - World atlas/terrain assets and animation state are CPU inputs; retain them across context loss and re-upload on the EGL owner thread.
 - Game's streaming queue must preserve rejected mesh ownership and unloaded column removal semantics while moving the actual upload to Runtime.
-- Desktop keeps `Option<Renderer>` and its WGPU split compositor. Android uses `Option<Box<dyn GameRendererBackend>>`; its `Split` adapter remains single-window and delegates winit events to the host Game.
-- Renderer replacement on Android must call the backend's `recreate` method; do not build or retain a second WGPU owner.
+- Desktop WGPU and the current Game owner remain unchanged while Android's `Split` adapter stays single-window and delegates winit events to the host Game.
+- Do not switch `Game.renderer` to `Box<dyn GameRendererBackend>` until every direct WGPU field/method consumer is migrated or explicitly desktop-gated and the ARMv7 compile reaches a clean baseline.
 
 ## Camera-relative terrain transform correction
 
@@ -429,9 +430,11 @@ back. `Game.renderer` remains `Option<Renderer>` in the current generated source
 the WGPU recreation path keeps its previous-renderer reuse, and the WGPU Loading
 fallback handoff remains concrete. Since that rollback, shader-pack operations
 have moved behind the backend capability and the Android split-window consumer
-has been isolated with a single-window adapter. The next change can now switch
-only the Android Game owner to `Box<dyn GameRendererBackend>` while keeping the
-desktop field concrete. The `Gles2GameBackend` adapter and native Runtime stay
+has been isolated with a single-window adapter. The next change must first
+migrate the remaining direct WGPU consumers in Game, control, packs, settings
+and UI. Only after those callsites compile through the backend contract should
+Android Game ownership switch to `Box<dyn GameRendererBackend>` while desktop
+remains concrete. The `Gles2GameBackend` adapter and native Runtime stay
 separate; the `Loading::finish` guard still runs before Loading state is
 consumed and before any native Runtime transfer.
 
@@ -483,12 +486,10 @@ The GL state mirrors the pinned WGPU world-border pipeline, including additive
 color blending, alpha replacement, reversed-Z depth writes, no culling and
 polygon offset. The adapter rejects OIT and HDR before entering Runtime.
 
-This closes the field58 pass itself. The target-specific Game owner patcher now
-keeps desktop `Renderer` concrete and selects `Box<dyn GameRendererBackend>` on
-Android. Android recreation and Loading world-asset/HUD setup dispatch through
-the backend contract. Other Frame passes remain unsupported, and
-Loading-to-Game remains fail-closed until the complete Frame graph is ready.
-The owner patcher's first CI verification is pending; CI #1825's successful
-host/source-integration jobs predate this owner change, and its optional
-ARMv7/API-22 library build was skipped. Physical Mali-450 validation remains
-separate.
+This closes the field58 pass itself. Game ownership remains concrete WGPU;
+the Android boxed-owner experiment was reverted after CI #1827 found 389
+ARMv7 errors from unmigrated WGPU consumers and Box trait dispatch. Other Frame
+passes remain unsupported, and Loading-to-Game remains fail-closed until the
+complete Frame graph and consumer migration are ready. The split adapter,
+Frame/HUD fixes and native backend compile corrections are being validated in
+the next ARMv7 run. Physical Mali-450 validation remains separate.

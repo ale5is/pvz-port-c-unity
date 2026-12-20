@@ -2080,6 +2080,12 @@ pub(crate) struct NativeFrameFieldViewV1 {
     data: *const u8,
 }
 
+impl NativeFrameFieldViewV1 {
+    pub(crate) fn element_count(&self) -> u32 {
+        self.element_count
+    }
+}
+
 #[repr(C)]
 pub(crate) struct Gles2BorderTransforms {
     color: [f32; 4],
@@ -5082,7 +5088,7 @@ impl Runtime {
         super::gles2_native::build_lightning_triangles(
             &frame_lightning_bolts, frame_lightning_uv, frame_camera, &mut self.lightning_scratch,
         )?;
-        if native_frame_fields.field(42)?.element_count != 0 {
+        if native_frame_fields.field(42)?.element_count() != 0 {
             let expected_atlas_bytes = (frame_hud.atlas_width as usize)
                 .checked_mul(frame_hud.atlas_height as usize)
                 .and_then(|pixels| pixels.checked_mul(4))

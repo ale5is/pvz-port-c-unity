@@ -245,6 +245,8 @@ impl GameRendererBackend for Gles2GameBackend {
             "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>",
             "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>",
             "impl GameRendererBackend for Gles2GameBackend",
+            "fn sprite_layout_matches(&self, layers: u32) -> bool",
+            "std::result::Result<(), horizon_render_api::RenderBackendError>",
             "fn window_generation(&self)",
             "fn visible_block_entities(",
             "self.runtime.visible_block_entities(fade_seconds)",
@@ -270,6 +272,10 @@ impl GameRendererBackend for Gles2GameBackend {
         ):
             require(marker in backend, "GLES2 Game adapter template missing " + marker)
         require(
+            ") -> Result<(), horizon_render_api::RenderBackendError>" not in backend,
+            "GLES2 native trait implementations must use the explicit RenderBackend Result type",
+        )
+        require(
             all(marker not in backend for marker in (
                 "sprite_animation_states", "animate_block_textures", "frame.ticks",
             )),
@@ -281,6 +287,7 @@ impl GameRendererBackend for Gles2GameBackend {
             "prepare_frame_v1_template(",
             "gamma: f32,",
             "fullbright: bool,",
+            "frame.environment_fog.map(|(start, end)| [start, end])",
             "self.render_terrain_and_hud(",
         ):
             require(marker in runtime, "GLES2 Runtime adapter template missing " + marker)
