@@ -157,6 +157,16 @@ the separate `Game` owner/`Loading::finish` handoff is enabled; the current
 fail-closed startup guard still prevents a live GLES2 Game from selecting this
 backend.
 
+The folder shader-pack reload path also reads `Renderer::shader_pack_dimension`
+directly to decide whether the selected pack must be rebuilt for the current
+dimension. `renderer-game-shader-pack-dimension.py` moves only this metadata
+query behind `GameRendererBackend::shader_pack_dimension`: WGPU forwards the
+existing `Option<i32>` unchanged, while GLES2 returns `None`. The surrounding
+`shader_packs_supported` gate still rejects custom WGPU shader packs on GLES2
+before CPU/GPU pack work; this query migration does not enable shader-pack
+execution or change pack selection. Its fixture covers first install,
+idempotence, duplicate callsites and the two backend results.
+
 The Game event-loop's detailed GPU timestamp toggle is now dispatched through
 `GameRendererBackend::set_detailed_gpu_timing`. The WGPU adapter still calls
 `Renderer::set_detailed_gpu_timing` unchanged; GLES2's implementation remains
