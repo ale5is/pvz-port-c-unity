@@ -93,6 +93,9 @@ def main() -> None:
 
         partial_root = temp / "partial-helper-state"
         copy_fixture(parser_source, partial_root)
+        # The test is self-contained: accept both the workflow's already-
+        # patched input and the fresh stream-adapter output before queue setup.
+        run_patcher(partial_root)
         egl_path = partial_root / EGL_REL
         partial = egl_path.read_text(encoding="utf-8")
         partial = remove_rust_function(partial, "lod_queue_peak_with_largest_pending")
@@ -107,15 +110,37 @@ def main() -> None:
         partial = partial.replace(largest_pending_marker,
                                   "lod_queue_peak_within_budget(measured, self.in_flight_lod_bytes)", 1)
         # Also simulate a partially migrated adapter: remove the new queue
-        # dispatch methods but retain the legacy methods and cutout policy.
-        # The patcher must rebuild streaming dispatch without losing cutout.
+        # dispatch methods but retain a later-stage cutout policy. In the real
+        # clean-source workflow this capability is added by the subsequent
+        # gles2-native-lod-cutout patcher, so model that state explicitly here.
+        cutout_default = "    fn supports_cutout_columns(&self) -> bool { false }\n"
+        cutout_supported = """    fn supports_cutout_columns(&self) -> bool { true }
+
+    fn set_native_cutout_columns(
+        &mut self,
+        _generation: WindowGeneration,
+        _columns: Option<Vec<(i32, i32)>>,
+    ) -> Result<(), horizon_render_api::RenderBackendError> {
+        Ok(())
+    }
+"""
+        if cutout_default in partial:
+            require(partial.count(cutout_default) == 1,
+                    "pre-cutout adapter should contain one conservative capability")
+            partial = partial.replace(cutout_default, cutout_supported, 1)
+        else:
+            # Also accept the actual later-stage chain state, where the
+            # cutout patcher has already installed the supported method.
+            require(partial.count("fn supports_cutout_columns(&self) -> bool { true }") == 1,
+                    "adapter should expose exactly one known cutout capability")
+            require(partial.count("fn set_native_cutout_columns(") == 1,
+                    "later-stage adapter should expose exactly one cutout setter")
         partial = remove_rust_function(partial, "queue_native_lod")
         partial = remove_rust_function(partial, "queue_native_lod_removal")
         partial = remove_rust_function(partial, "upload_queued_native_lods")
-        # This pinned Runtime already implements cutout-column residency.
-        # Queue repair must preserve that capability and its setter rather
-        # than replacing the adapter with the conservative unsupported stub.
-        cutout_marker = "    fn supports_cutout_columns(&self) -> bool { true }\n"
+        # Queue repair must preserve the supported capability and setter
+        # rather than replacing them with the conservative unsupported stub.
+        cutout_marker = "    fn supports_cutout_columns(&self) -> bool { true }"
         require(partial.count(cutout_marker) == 1,
                 "generated adapter should contain exactly one supported cutout capability method")
         egl_path.write_text(partial, encoding="utf-8")

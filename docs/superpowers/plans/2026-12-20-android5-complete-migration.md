@@ -61,6 +61,11 @@
 - [x] Keep the migration source map anchored to the clean pinned upstream checkout, not the vendored port snapshot; restore the upstream callsite/type locations, 324/28/188 module counts and generated-target list.
 - [x] Run `tools/check_android5_audit_closure.py --upstream-root <clean-68a2c4d-checkout>` and `tools/check_android5_vendor_source_integrity.py` separately; both pass while the migration audit correctly remains open.
 - [x] Correct the Frame v1 compile-fixture stubs to mirror `crate::border_render::BorderTransforms` and the `crate::gfx::lightning::Bolt` re-export; local static/parser checks pass, pending CI Cargo verification.
+- [x] Reproduce CI #1831's LOD queue patcher failure from a fresh pinned `68a2c4d` worktree; confirm the fresh `remove_column` method has no queue invalidation block at the queue-patcher stage.
+- [x] Make `gles2-native-lod-queue.py` install the revision-conditional invalidation at the fresh-source commit point while extending the known older partial block; make its fixture self-contained for pre-queue and post-queue inputs.
+- [x] Make `gles2-native-lod-cutout.py` preserve pending and in-flight byte/operation resets in both its replacement `remove_column` and `clear_lods` methods; add fixture and checker assertions for exactly one reset per counter.
+- [x] Replay the ordered queue/cutout dependency chain from clean pinned upstream and run both queue and cutout idempotence fixtures plus the LOD backend checker; all pass locally.
+- [ ] Re-run the complete diagnostic patcher chain and obtain a post-fix GitHub host + ARMv7/API-22 CI result. The current Windows workspace cannot run Cargo, rustfmt, NDK or GLSL compilation locally.
 
 **Acceptance:** the OpenSL checker passes on the real workflow source root; the Android 5 bootstrap preserves the low-memory feature; desktop CPAL remains available off Android; OpenSL is selected only for Android; no ARMv7 build claim is made by a static-only run.
 

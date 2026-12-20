@@ -638,10 +638,10 @@ if coverage_anchor in egl_text:
 elif "All queued LOD work was produced for the previous detail layout." not in egl_text:
     raise SystemExit("Could not invalidate queued LOD work on detail-layout changes")
 
-# set_detail_section and clear_sections already have complete generation-aware
-# queue invalidation in the current source. Older remove_column code has the
-# same invalidation but predates the in-flight accounting fields; extend that
-# existing block instead of appending a second conditional beside it.
+# set_detail_section and clear_sections already have generation-aware queue
+# invalidation. The fresh pinned source's remove_column predates the queue and
+# has no invalidation block yet, so install it at the revision commit point;
+# if an older partial queue patch already added the original block, extend it.
 remove_column_start = egl_text.find("    pub(crate) fn remove_column(")
 clear_sections_start = egl_text.find("    pub(crate) fn clear_sections(", remove_column_start)
 if remove_column_start < 0 or clear_sections_start < 0:
@@ -660,9 +660,19 @@ new_column_invalidation = """        if next_revision != self.detail_revision {
         }
         self.detail_revision = next_revision;"""
 if new_column_invalidation not in remove_column:
-    if remove_column.count(old_column_invalidation) != 1:
-        raise SystemExit("Could not uniquely extend existing LOD invalidation on column eviction")
-    remove_column = remove_column.replace(old_column_invalidation, new_column_invalidation, 1)
+    if old_column_invalidation in remove_column:
+        if remove_column.count(old_column_invalidation) != 1:
+            raise SystemExit("Could not uniquely extend existing LOD invalidation on column eviction")
+        remove_column = remove_column.replace(old_column_invalidation, new_column_invalidation, 1)
+    else:
+        revision_commit = "        self.detail_revision = next_revision;"
+        if remove_column.count(revision_commit) != 1:
+            raise SystemExit("Could not uniquely locate the column-eviction detail revision commit point")
+        remove_column = remove_column.replace(
+            revision_commit,
+            new_column_invalidation,
+            1,
+        )
     egl_text = egl_text[:remove_column_start] + remove_column + egl_text[clear_sections_start:]
 
 for start_marker, end_marker, label in (

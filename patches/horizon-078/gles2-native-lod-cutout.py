@@ -739,6 +739,8 @@ replacement = '''    pub(crate) fn remove_column(&mut self, generation: WindowGe
         if next_revision != self.detail_revision {
             self.pending_lods.clear();
             self.pending_lod_bytes = 0;
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
         }
         self.detail_revision = next_revision;
         Ok(())
@@ -845,6 +847,8 @@ clear_lods = '''    pub(crate) fn clear_lods(&mut self, generation: WindowGenera
         self.retiring_lods.clear();
         self.pending_lods.clear();
         self.pending_lod_bytes = 0;
+        self.in_flight_lod_bytes = 0;
+        self.in_flight_lod_operations = 0;
         self.recovery_cache_bytes = self.cached_sections.values().try_fold(0usize, |total, section| {
             total.checked_add(section_recovery_bytes(section)
                 .ok_or_else(|| "Horizon section recovery-cache size overflow".to_owned())?)

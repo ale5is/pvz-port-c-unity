@@ -84,6 +84,35 @@ with tempfile.TemporaryDirectory(prefix="android5-lod-cutout-") as temporary:
             patched_native_cpp = (fixture / relative[4]).read_text(encoding="utf-8")
             if final_near_fade not in patched_native_cpp or final_retiring_state not in patched_native_cpp:
                 raise SystemExit("LOD patcher did not restore near-section fade-in and retirement reset")
+            runtime = (fixture / relative[0]).read_text(encoding="utf-8")
+            remove_start = runtime.find("    pub(crate) fn remove_column(")
+            clear_start = runtime.find("    pub(crate) fn clear_sections(", remove_start)
+            if remove_start < 0 or clear_start <= remove_start:
+                raise SystemExit("Could not isolate Runtime column eviction after cutout migration")
+            remove_column = runtime[remove_start:clear_start]
+            for marker in (
+                "self.pending_lods.clear();",
+                "self.pending_lod_bytes = 0;",
+                "self.in_flight_lod_bytes = 0;",
+                "self.in_flight_lod_operations = 0;",
+            ):
+                if remove_column.count(marker) != 1:
+                    raise SystemExit(f"Cutout migration must preserve exactly one LOD queue invalidation: {marker}")
+            if remove_column.count("if next_revision != self.detail_revision {") != 1:
+                raise SystemExit("Cutout migration must invalidate the LOD queue only on detail revision changes")
+            clear_lods_start = runtime.find("    pub(crate) fn clear_lods(")
+            remove_column_start = runtime.find("    pub(crate) fn remove_column(", clear_lods_start)
+            if clear_lods_start < 0 or remove_column_start <= clear_lods_start:
+                raise SystemExit("Could not isolate Runtime LOD clearing after cutout migration")
+            clear_lods = runtime[clear_lods_start:remove_column_start]
+            for marker in (
+                "self.pending_lods.clear();",
+                "self.pending_lod_bytes = 0;",
+                "self.in_flight_lod_bytes = 0;",
+                "self.in_flight_lod_operations = 0;",
+            ):
+                if clear_lods.count(marker) != 1:
+                    raise SystemExit(f"Cutout migration must clear each queued/in-flight LOD counter exactly once: {marker}")
             backend = (fixture / relative[1]).read_text(encoding="utf-8")
             queue_result = "-> std::result::Result<(), GameLodQueueFailure>"
             if backend.count(queue_result) != 2 or "-> Result<(), GameLodQueueFailure>" in backend:

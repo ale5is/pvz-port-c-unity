@@ -45,6 +45,35 @@ require("runtime", [
     "self.renderer.set_section_lod_retiring(key, true)?;",
     "self.renderer.set_lod_cutout(&cutout)?;",
 ], "Runtime cutout/retirement state")
+remove_column_start = text["runtime"].find("    pub(crate) fn remove_column(")
+clear_sections_start = text["runtime"].find("    pub(crate) fn clear_sections(", remove_column_start)
+if remove_column_start < 0 or clear_sections_start <= remove_column_start:
+    raise SystemExit("Could not isolate Runtime column eviction for queue invalidation")
+remove_column = text["runtime"][remove_column_start:clear_sections_start]
+if remove_column.count("if next_revision != self.detail_revision {") != 1:
+    raise SystemExit("Column eviction must invalidate LOD work only when the detail revision changes")
+for marker in (
+    "self.pending_lods.clear();",
+    "self.pending_lod_bytes = 0;",
+    "self.in_flight_lod_bytes = 0;",
+    "self.in_flight_lod_operations = 0;",
+):
+    if remove_column.count(marker) != 1:
+        raise SystemExit(f"Column eviction must reset exactly one queued/in-flight LOD counter: {marker}")
+
+clear_lods_start = text["runtime"].find("    pub(crate) fn clear_lods(")
+remove_column_start = text["runtime"].find("    pub(crate) fn remove_column(", clear_lods_start)
+if clear_lods_start < 0 or remove_column_start <= clear_lods_start:
+    raise SystemExit("Could not isolate Runtime LOD clearing for queue invalidation")
+clear_lods = text["runtime"][clear_lods_start:remove_column_start]
+for marker in (
+    "self.pending_lods.clear();",
+    "self.pending_lod_bytes = 0;",
+    "self.in_flight_lod_bytes = 0;",
+    "self.in_flight_lod_operations = 0;",
+):
+    if clear_lods.count(marker) != 1:
+        raise SystemExit(f"LOD clearing must reset exactly one queued/in-flight counter: {marker}")
 require("runtime", [
     "occlusion.clear();",
     "self.occlusion_update_valid = false;",
