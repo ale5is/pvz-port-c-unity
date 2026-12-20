@@ -58,7 +58,7 @@ require(HEADER + TEST, (
 ), "native packed-origin/size atlas contract and host tests")
 
 require(CPP, (
-    "v_glint_uv = a_material;",
+    "v_glint_uv = a_opaque;",
     "const char* kEnergySwirlFragmentShader",
     "vec2 sprite_size = (low + high * 256.0) / 257.0;",
     "vec2 origin = floor(v_glint_uv * u_atlas_size + vec2(0.5));",
@@ -82,6 +82,8 @@ require(CPP, (
     "current.emission != 0",
     "pavo::gles2_energy_swirl::valid_sprite_rect(",
 ), "GLES2 shader, precision gate, validation and additive/no-depth-write state")
+if "v_glint_uv = a_material;" in CPP:
+    raise SystemExit("FAIL: EnergySwirlLayer must read its packed atlas origin from direct-UV attribute 7, not material attribute 6")
 
 require(PATCHER, (
     "pub(crate) fn energy_swirl_layers_supported(",

@@ -41,6 +41,8 @@ pub(crate) fn decode_frame_v1_screen_quads(
         {
             Some(\"screen effects, post-processing, or menu blur\")
         let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        self.renderer.ensure_hud_initialized(&frame_hud)?;
+        self.begin_frame(generation, frame_clear)?;
         // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
 """,
         encoding="utf-8",
@@ -84,6 +86,8 @@ def main() -> None:
             "decodes_all_four_vertices_and_preserves_blend_and_sampling",
             "rejects_bad_descriptors_and_oversized_batches_before_reading_payload",
             "rejects_nonfinite_vertices_unknown_tags_and_invalid_atlas_rectangles",
+            "pavo_gles2_supports_screen_quads",
+            "ensure_screen_quads_supported",
             "pavo_gles2_draw_screen_quads",
             "pub(crate) fn draw_screen_quads",
         ):
@@ -93,6 +97,9 @@ def main() -> None:
         assert "!frame.screen.is_empty()" not in runtime_text
         assert "Some(\"post-processing or menu blur\")" in runtime_text
         assert "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;" in runtime_text
+        assert runtime_text.index("ensure_hud_initialized(&frame_hud)") < runtime_text.index(
+            "ensure_screen_quads_supported"
+        ) < runtime_text.index("self.begin_frame(generation, frame_clear)")
         assert runtime_text.index("draw_screen_quads(&frame_screen_quads") < runtime_text.index(
             "gfx.rs opens a separate depth-cleared"
         )

@@ -211,7 +211,10 @@ elif decoder_tests_count != 1:
 if native_source.count(decoder_signature) != 1 or native_source.count(decoder_tests_marker) != 1:
     raise SystemExit("Frame v1 screen decoder and test module must each be installed exactly once")
 
-ffi_decl = r'''    fn pavo_gles2_draw_screen_quads(
+ffi_decl = r'''    fn pavo_gles2_supports_screen_quads(
+        handle: *mut c_void, atlas_width: i32, atlas_height: i32,
+    ) -> i32;
+    fn pavo_gles2_draw_screen_quads(
         handle: *mut c_void,
         quads: *const horizon_client_render::gles2_frame_v1::ScreenQuadV1,
         quad_count: usize,
@@ -243,11 +246,24 @@ backend_method = r'''    pub(crate) fn draw_screen_quads(
     }
 
 '''
+support_method = r'''    pub(crate) fn ensure_screen_quads_supported(
+        &mut self, atlas_width: u32, atlas_height: u32,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let atlas_width = i32::try_from(atlas_width)
+            .map_err(|_| "Screen-effects atlas width exceeds the GLES2 range".to_owned())?;
+        let atlas_height = i32::try_from(atlas_height)
+            .map_err(|_| "Screen-effects atlas height exceeds the GLES2 range".to_owned())?;
+        let ok = unsafe { pavo_gles2_supports_screen_quads(handle, atlas_width, atlas_height) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+'''
 native_source = once(
     native_source,
     "    pub(crate) fn draw_hud(\n",
-    backend_method + "    pub(crate) fn draw_hud(\n",
-    "Frame v1 screen backend draw method",
+    support_method + backend_method + "    pub(crate) fn draw_hud(\n",
+    "Frame v1 screen capability and draw backend methods",
 )
 
 # Admit only the now-implemented field-56 pass. Post chains and menu blur stay
@@ -273,6 +289,20 @@ runtime_source = once(
     "Frame v1 field-56 decode",
 )
 
+screen_preflight = '''        // Check the mediump atlas-size fallback before any frame clear or world draw.
+        if !frame_screen_quads.is_empty() {
+            self.renderer.ensure_screen_quads_supported(
+                frame_hud.atlas_width, frame_hud.atlas_height,
+            )?;
+        }
+'''
+runtime_source = once(
+    runtime_source,
+    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n",
+    "        self.renderer.ensure_hud_initialized(&frame_hud)?;\n" + screen_preflight,
+    "Frame v1 screen precision preflight",
+)
+
 screen_draw = '''        // gfx.rs Screen effects: preserve clip-space positions and sample the
         // same HudAtlas after the hand, before the debug crosshair and HUD.
         self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;
@@ -287,6 +317,9 @@ runtime_source = once(
 for marker in (
     "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
     "pavo_gles2_draw_screen_quads(",
+    "pavo_gles2_supports_screen_quads(",
+    "ensure_screen_quads_supported(",
+    "if !frame_screen_quads.is_empty()",
     "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
     "Some(\"post-processing or menu blur\")",
 ):

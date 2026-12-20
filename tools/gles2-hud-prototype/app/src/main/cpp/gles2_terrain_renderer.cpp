@@ -367,7 +367,7 @@ void main() {
     v_material = a_material;
     // Attribute 7 is a normalized byte pair for terrain, but direct-UV entity
     // draws bind the same slot as two floats containing Vertex::glint_uv.
-    v_glint_uv = a_material;
+    v_glint_uv = a_opaque;
     v_opaque = a_opaque;
     vec3 camera_relative_position = world_position - u_camera_position;
     v_fog_distance = vec2(

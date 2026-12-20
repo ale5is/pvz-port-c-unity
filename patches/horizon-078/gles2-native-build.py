@@ -4127,6 +4127,10 @@ fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInput
     pack.biome != 0 || pack.biome_known
 }
 
+fn entity_passes_unsupported(entity_span_count: usize, shadow_only_count: usize) -> bool {
+    entity_span_count != 0 || shadow_only_count != 0
+}
+
 impl Runtime {
     pub(crate) fn new(window: &Window) -> Result<Self, String> {
         let egl = EglOwner::new(window)?;
@@ -5322,7 +5326,7 @@ impl Runtime {
             Some("End flash geometry without the resident End sky sprite")
         } else if frame.dark_disc {
             Some("the dark disc")
-        } else if !frame.entity_spans.is_empty() || !frame.shadow_only.is_empty() {
+        } else if entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len()) {
             Some("shader-pack entity spans or shadow-only geometry")
         } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.additive)
@@ -5832,7 +5836,7 @@ impl Runtime {
             false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
         )?;
         // Match gfx.rs: lightning precedes EnergySwirlLayer and the ordinary
-        // additive entity slice; lightning uses SRC_ALPHA/ONE with GEQUAL.
+        // additive entity slice; lightning uses SRC_ALPHA/ONE with GEQUAL and does not write depth.
         if !self.lightning_scratch.is_empty() {
             self.renderer.draw_entity_batch(
                 &self.lightning_scratch, &native_mvp, &relative_origin,
@@ -6124,6 +6128,26 @@ mod detail_coverage_tests {
     use super::Runtime;
     use horizon_client_render::frame::PackInputs;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn entity_passes_fail_closed_before_frame_clear() {
+        assert!(
+            !super::entity_passes_unsupported(0, 0),
+            "empty entity spans and no shadow-only geometry are accepted",
+        );
+        assert!(
+            super::entity_passes_unsupported(1, 0),
+            "nonempty entity spans must be rejected",
+        );
+        assert!(
+            super::entity_passes_unsupported(0, 1),
+            "shadow-only geometry must be rejected",
+        );
+        assert!(
+            super::entity_passes_unsupported(1, 1),
+            "either unsupported entity pass is sufficient to reject the frame",
+        );
+    }
 
     #[test]
     fn shader_pack_inputs_fail_closed_before_frame_clear() {

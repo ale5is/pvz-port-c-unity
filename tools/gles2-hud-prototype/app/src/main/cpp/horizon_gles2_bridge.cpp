@@ -759,6 +759,17 @@ extern "C" int pavo_gles2_draw_hud(
     return 1;
 }
 
+extern "C" int pavo_gles2_supports_screen_quads(
+    PavoGles2Handle* handle, int atlas_width, int atlas_height) {
+    if (!handle) return 0;
+    if (!handle->hud_renderer.supports_screen_quads(atlas_width, atlas_height)) {
+        set_error(handle, "Screen effects require the initialized HudAtlas and fragment highp, or atlas dimensions no larger than 512px");
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_draw_screen_quads(
     PavoGles2Handle* handle,
     const PavoGles2ScreenQuad* quads, std::size_t quad_count,

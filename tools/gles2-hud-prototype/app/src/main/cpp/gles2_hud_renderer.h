@@ -77,6 +77,7 @@ public:
                     const std::uint8_t* glint_armor_rgba, int glint_armor_width, int glint_armor_height);
     bool upload_patches(const Gles2HudPatch* patches, std::size_t patch_count);
     bool draw(const Gles2HudFrame& frame, int framebuffer_width, int framebuffer_height);
+    bool supports_screen_quads(int atlas_width, int atlas_height) const;
     bool draw_screen_quads(const Gles2ScreenQuad* quads, std::size_t quad_count,
                            int framebuffer_width, int framebuffer_height);
     void release();

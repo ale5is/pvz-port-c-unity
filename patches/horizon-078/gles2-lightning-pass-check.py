@@ -100,7 +100,7 @@ def main() -> None:
         require(marker in game_backend, "GLES2 must explicitly reject OIT/HDR before frame rendering: " + marker)
     for marker in (
         "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
-        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);",
+        "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);",
         "const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);",
         "if (!valid_lightning || celestial)", "if (u_celestial > 1.5)",
@@ -120,11 +120,19 @@ def main() -> None:
             "OIT/HDR settings must fail closed before Runtime can upload animated sprites or clear")
 
     draw = native.find("if !self.lightning_scratch.is_empty()")
-    additive = native.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch")
-    outline = native.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
-    terrain = native.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?", draw)
-    require(min(draw, additive, outline, terrain) >= 0 and additive < draw < outline < terrain,
-            "lightning must follow additive entities and precede outline/terrain continuation")
+    swirl = native.find("// EnergySwirlLayer is a separate unlit ONE/ONE pass.", draw)
+    additive = native.find("// Ordinary additive entities follow the vanilla energy-swirl pass.", swirl)
+    outline = native.find("if !frame_outline_after_terrain && !outline_primary.is_empty()", additive)
+    terrain = native.find("self.draw_sections(", outline)
+    require(min(draw, swirl, additive, outline, terrain) >= 0
+            and draw < swirl < additive < outline < terrain,
+            "lightning must precede EnergySwirlLayer and ordinary additive entities, then outline/terrain continuation")
+    wgsl_lightning = gfx.find("if !frame.lightning.bolts.is_empty() && !oit_on")
+    wgsl_swirl = gfx.find("if swirl_quads > 0 && !oit_on", wgsl_lightning)
+    wgsl_additive = gfx.find("if additive_quads > 0 && !oit_on", wgsl_swirl)
+    require(min(wgsl_lightning, wgsl_swirl, wgsl_additive) >= 0
+            and wgsl_lightning < wgsl_swirl < wgsl_additive,
+            "native lightning/swirl/additive order must match the pinned WGPU pass order")
     lightning_shader = native_entity.find("if (u_celestial > 1.5)")
     celestial_shader = native_entity.find("if (u_celestial > 0.5)", lightning_shader)
     fog_shader = native_entity.find("float environmental_span", celestial_shader)

@@ -794,6 +794,13 @@ bool Gles2HudRenderer::draw(const Gles2HudFrame& frame, int framebuffer_width, i
     error_.clear(); return true;
 }
 
+bool Gles2HudRenderer::supports_screen_quads(int atlas_width, int atlas_height) const {
+    return screen_program_ != 0 && screen_vertex_buffer_ != 0 && atlas_texture_ != 0 &&
+        atlas_width > 0 && atlas_height > 0 &&
+        atlas_width_ == atlas_width && atlas_height_ == atlas_height &&
+        (screen_fragment_highp_ || (atlas_width <= 512 && atlas_height <= 512));
+}
+
 bool Gles2HudRenderer::draw_screen_quads(const Gles2ScreenQuad* quads,
                                          std::size_t quad_count,
                                          int framebuffer_width,

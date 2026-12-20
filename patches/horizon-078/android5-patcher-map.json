@@ -14,6 +14,10 @@
     {
       "file": "tools/check_android5_opensl_audio.py",
       "purpose": "Replays the API-22 patch → platform dependency split → OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+    },
+    {
+      "file": "tools/test_android5_game_resolution_scale_patcher.py",
+      "purpose": "Exercises the narrow SetResolutionScale capability patcher against pristine upstream, verifies exact WGPU argument forwarding and applied status, explicit GLES2 unsupported/no-op status, settings persistence and blur invalidation ordering, duplicate-anchor rejection and byte-for-byte idempotence."
     }
   ],
   "diagnostic_workflow_order": [
@@ -62,6 +66,7 @@
     "gles2-lightning-pass-check.py",
     "renderer-gles2-game-backend.py",
     "renderer-game-trait-object.py",
+    "renderer-game-resolution-scale.py",
     "gles2-native-lod-cutout.py",
     "launcher-gles2-ui.py",
     "launcher-gles2-runtime-handoff.py",
@@ -603,6 +608,14 @@
       "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including heavyweight GameRendererDiagnostics for requested control/performance telemetry, a cheap GameRendererSystemInfo snapshot for standard F3 and Android SmartF3 System Specs (GPU/vendor/driver/device/HDR identity without allocator reporting), and optional shader-pass timing. Standard F3 and SmartF3 use backend-neutral present-mode labels (preserving all four WGPU suffixes and reporting no guessed GLES2 mode) and optional borrowed 16x16 CPU lightmap pixels; GLES2 hides its initially uploaded zero placeholder and exposes only the last valid computed lightmap from its CPU recovery cache, retaining that cache across failed updates and EGL context loss without GL readback. Both F3 surfaces also route indirect-draw state through the existing capability and report unsupported GLES2 state as unknown rather than fabricated naive; shader-pass medians are WGPU-only, optional, and queried only while the standard debug overlay is enabled. Android performance context and all eight control-socket commands dispatch through backend snapshots; GLES2 leaves unavailable WGPU metrics absent and rejects unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
     },
     {
+      "file": "renderer-game-resolution-scale.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-trait-object.py"
+      ],
+      "reason": "Routes InGameMenuAction::SetResolutionScale through a truthful GameRendererBackend capability: WGPU forwards the exact scale/FXAA/TAA/upscaling ratio and reports applied; GLES2 leaves its rendering unchanged and reports unsupported. Settings persistence and menu-blur invalidation order remain unchanged."
+    },
+    {
       "file": "renderer-game-android-split.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
@@ -799,6 +812,11 @@
       "purpose": "Reconstructs clean first-install and pre-capability source states, verifies backend-neutral diagnostics, cheap standard/SmartF3 System Specs identity, exact WGPU present-mode labels, optional borrowed CPU lightmap access with placeholder-hidden validity, first-success/equal-update activation, failed-update/context-loss cache retention and no GL readback, Android performance telemetry, unknown-vs-naive indirect state, optional debug-gated shader-pass timing and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 reports only known adapter identity/no shader-pack timings, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path, rustfmt-parses Game, GLES2 Game backend, debug-key, SmartF3, Runtime and Android performance consumers, and verifies byte-for-byte patcher idempotence."
     },
     {
+      "file": "check_android5_game_resolution_scale.py",
+      "runs_after": "renderer-game-resolution-scale.py",
+      "purpose": "Checks the installed GameRendererBackend declaration, exact WGPU world-post forwarding, GLES2 unsupported result, backend-neutral menu dispatch and unchanged settings/blur/persistence ordering."
+    },
+    {
       "file": "test_android5_game_android_split_patcher.py",
       "runs_after": "renderer-game-android-split.py",
       "purpose": "Verifies the unchanged desktop WGPU split compositor, Android single-window ApplicationHandler delegation, shared HUD preservation, desktop-only split controls and patcher idempotence."
@@ -824,14 +842,19 @@
       "purpose": "Checks exact upstream spherical/cylindrical terrain fog distances in the GLES2 vertex and all three fogged fragment paths, highp/mediump varying parity, field-46 ordering and a numerical regression that distinguishes the old single-distance result."
     },
     {
-      "file": "check_android5_energy_swirl.py",
-      "runs_after": "gles2-native-build.py",
-      "purpose": "Checks pinned EnergySwirlLayer producer metadata, shared-atlas texel-centre sampling, highp/mediump precision gate, ONE/ONE no-depth-write state and lightning -> energy swirl -> additive pass order."
-    },
-    {
       "file": "test_android5_colored_light_shader_contract.py",
       "runs_after": "gles2-native-build.py",
       "purpose": "Runs independent numeric CPU oracles for the WGPU add-then-clamp colored-light contract and Frame v1 weather field-44 max/falloff, per-vertex bilinear lightmap sampling and UV clamps; checks the 56-byte Rust/C++ weather ABI, pre-clear staging order and runtime-matching highp/mediump GLSL define insertion."
+    },
+    {
+      "file": "test_android5_entity_pass_fail_closed.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Compiles and runs the pure Rust field-41 entity-span/field-51 shadow-only truth table, then verifies Runtime returns the unsupported-pass error before begin_frame/frame clear."
+    },
+    {
+      "file": "check_android5_energy_swirl.py",
+      "runs_after": "gles2-native-build.py",
+      "purpose": "Checks pinned EnergySwirlLayer producer metadata, shared-atlas texel-centre sampling, highp/mediump precision gate, ONE/ONE no-depth-write state and lightning -> energy swirl -> additive pass order."
     }
   ]
 }

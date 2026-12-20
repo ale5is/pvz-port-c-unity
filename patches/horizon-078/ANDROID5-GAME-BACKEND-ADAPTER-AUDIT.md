@@ -129,6 +129,19 @@ moved behind explicit neutral contracts or kept in a WGPU-only branch. In
 particular, never synthesize GPU wait timing for GLES2 just to satisfy the WGPU
 upload budget.
 
+The in-game `SetResolutionScale` consumer is now a narrow exception to that
+remaining list: `renderer-game-resolution-scale.py` adds
+`GameRendererBackend::set_world_post(scale, fxaa, taa, upscaling_ratio)`, with
+the WGPU adapter forwarding all four values unchanged and returning `true`.
+The GLES2 adapter deliberately performs no post-processing change and returns
+`false`; the menu logs that unsupported result rather than implying the scale
+was applied to world rendering. The caller still clamps and updates both
+settings structures before consulting the optional renderer, invalidates the
+menu blur after the post-processing attempt, and persists changed settings
+afterward even when GLES2 reports unsupported. Its fixture and checker are
+ordered immediately after `renderer-game-trait-object.py` in the diagnostic
+workflow. This is a source migration only; it does not add GLES2 post-processing.
+
 ## EGL suspend, context-loss and native-handle lifetime audit
 
 The current EGL/native ownership path has two distinct suspend outcomes; they must

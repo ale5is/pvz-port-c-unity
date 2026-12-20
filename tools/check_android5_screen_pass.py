@@ -97,15 +97,20 @@ def main() -> None:
         "offsetof(Gles2ScreenVertex, color) == 32",
         "struct Gles2ScreenQuad", "sizeof(Gles2ScreenQuad) == 200",
         "offsetof(Gles2ScreenQuad, blend_tag) == 192", "offsetof(Gles2ScreenQuad, sampling) == 196",
-        "draw_screen_quads(", "screen_program_",
+        "draw_screen_quads(", "supports_screen_quads(int atlas_width, int atlas_height) const", "screen_program_",
     ), "C++ screen ABI")
     require(abi, (
         "struct ScreenVertexV1", "struct ScreenQuadV1",
         "sizeof(ScreenVertexV1) == 48", "sizeof(ScreenQuadV1) == 200",
         "inline bool validate_screen_quads", f"n / 200u > {max_screen_quads}u", "read_u32_le(b + at, 192) > 1",
     ), "Frame v1 ABI")
-    require(bridge_h, ("using PavoGles2ScreenQuad", "pavo_gles2_draw_screen_quads("), "C bridge declaration")
+    require(bridge_h, (
+        "using PavoGles2ScreenQuad", "pavo_gles2_supports_screen_quads(",
+        "pavo_gles2_draw_screen_quads(",
+    ), "C bridge declaration")
     require(bridge_cpp, (
+        "extern \"C\" int pavo_gles2_supports_screen_quads(",
+        "handle->hud_renderer.supports_screen_quads(",
         "extern \"C\" int pavo_gles2_draw_screen_quads(",
         "handle->hud_renderer.draw_screen_quads(",
     ), "C bridge implementation")
@@ -124,6 +129,12 @@ def main() -> None:
         raise SystemExit("Screen pass must borrow the one resident HudAtlas, not allocate a duplicate texture")
     if "glBufferData(" in draw:
         raise SystemExit("Screen pass must reuse its preallocated bounded VBO, not resize it during a frame")
+    supports = function_body(renderer, "bool Gles2HudRenderer::supports_screen_quads(", "screen capability preflight")
+    require(supports, (
+        "screen_program_ != 0", "screen_vertex_buffer_ != 0", "atlas_texture_ != 0",
+        "atlas_width_ == atlas_width", "atlas_height_ == atlas_height",
+        "screen_fragment_highp_ || (atlas_width <= 512 && atlas_height <= 512)",
+    ), "screen capability preflight")
     initialize = function_body(renderer, "bool Gles2HudRenderer::initialize(", "HUD/screen initialization")
     require(initialize, (
         "glGenBuffers(1, &screen_vertex_buffer_)", f"{max_screen_quads}u * sizeof(Gles2ScreenQuad)",
@@ -189,6 +200,7 @@ def main() -> None:
     require(patcher, (
         "decode_frame_v1_screen_quads", "frame_v1_field_bytes(field, 56, 200)",
         "ScreenQuadV1::default()", "if field.element_count > __MAX_SCREEN_QUADS__", "blend > 1", "sampling & !3",
+        "pavo_gles2_supports_screen_quads", "ensure_screen_quads_supported", "if !frame_screen_quads.is_empty()",
         'screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)',
         'max_screen_quads = screen_field.get("max_count") if screen_field else None',
         "pavo_gles2_draw_screen_quads", "draw_screen_quads(&frame_screen_quads",
@@ -199,21 +211,28 @@ def main() -> None:
     require(native_rust, (
         "decode_frame_v1_screen_quads", "frame_v1_field_bytes(field, 56, 200)",
         "ScreenQuadV1::default()", "quad.blend_tag = blend",
+        "fn pavo_gles2_supports_screen_quads(", "ensure_screen_quads_supported(",
         "fn pavo_gles2_draw_screen_quads(", "pub(crate) fn draw_screen_quads(",
     ), "generated Rust native consumer")
     require(runtime, (
         "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
+        "self.renderer.ensure_screen_quads_supported(",
         "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
         "Some(\"post-processing or menu blur\")",
     ), "generated Game Runtime")
     if "!frame.screen.is_empty()" in runtime:
         raise SystemExit("Game Runtime still rejects implemented Frame v1 field 56")
     hand = runtime.find("if !frame_hand.is_empty()")
+    hud_init = runtime.find("self.renderer.ensure_hud_initialized(&frame_hud)?;")
+    preflight = runtime.find("ensure_screen_quads_supported(")
+    begin_frame = runtime.find("self.begin_frame(generation, frame_clear)?;")
     screen = runtime.find("draw_screen_quads(&frame_screen_quads")
     crosshair = runtime.find("gfx.rs opens a separate depth-cleared")
     hud = runtime.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?;")
     if min(hand, screen, crosshair, hud) < 0 or not hand < screen < crosshair < hud:
         raise SystemExit("Game pass order must remain hand -> screen -> crosshair -> HUD")
+    if min(hud_init, preflight, begin_frame) < 0 or not hud_init < preflight < begin_frame:
+        raise SystemExit("Screen fragment precision and HudAtlas capability must be checked before begin_frame clears the surface")
     if runtime.find("self.renderer.upload_hud_patches(&frame_hud)?;") > screen:
         raise SystemExit("HUD atlas glyph/animation patches must be uploaded before screen sampling")
 

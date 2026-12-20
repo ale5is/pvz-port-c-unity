@@ -172,6 +172,8 @@ int pavo_gles2_draw_hud(
     const PavoGles2HudRun* runs, std::size_t run_count,
     const PavoGles2HudPatch* patches, std::size_t patch_count,
     int framebuffer_width, int framebuffer_height);
+int pavo_gles2_supports_screen_quads(
+    PavoGles2Handle* handle, int atlas_width, int atlas_height);
 int pavo_gles2_draw_screen_quads(
     PavoGles2Handle* handle,
     const PavoGles2ScreenQuad* quads, std::size_t quad_count,

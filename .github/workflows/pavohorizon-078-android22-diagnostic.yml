@@ -167,6 +167,9 @@ jobs:
             patches/horizon-078/renderer-display-backend.py \
             tools/check_android5_display_backend.py \
             tools/test_android5_display_backend_patcher.py \
+            patches/horizon-078/renderer-game-resolution-scale.py \
+            tools/check_android5_game_resolution_scale.py \
+            tools/test_android5_game_resolution_scale_patcher.py \
             tools/test_android5_input_api22_patcher.py \
             tools/test_android5_opensl_audio_patcher.py
       - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
@@ -179,7 +182,6 @@ jobs:
         run: python3 tools/test_android5_frame_v1_field_lifetime.py
       - name: Compile and run native camera-relative, HUD-run and Energy Swirl contracts
         run: |
-          python3 tools/check_android5_energy_swirl.py
           c++ -std=c++17 -Wall -Wextra -Werror \
             -I tools/gles2-hud-prototype/app/src/main/cpp \
             tools/gles2-hud-prototype/app/src/test/cpp/gles2_lod_fade_test.cpp \
@@ -279,6 +281,8 @@ jobs:
         run: |
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_native_build.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_entity_pass_fail_closed.py
+          python3 tools/check_android5_energy_swirl.py
           python3 tools/test_android5_gles2_cloud_mesh.py
           python3 tools/test_android5_gles2_atlas_memory.py
           python3 tools/check_android5_gles2_atlas_memory.py
@@ -498,6 +502,15 @@ jobs:
           python3 tools/test_android5_renderer_game_trait_object_patcher.py
           python3 tools/test_android5_game_backend_neutral_calls.py
           python3 tools/check_android5_terrain_backend.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Route in-game resolution scale through GameRendererBackend
+        run: |
+          python3 tools/test_android5_game_resolution_scale_patcher.py
+          python3 patches/horizon-078/renderer-game-resolution-scale.py "$RUNNER_TEMP/horizon-078"
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/startup_menu.rs" >/dev/null
+          python3 tools/check_android5_game_resolution_scale.py "$RUNNER_TEMP/horizon-078"
 
       - name: Migrate native GLES2 LOD cutout and section retirement
         run: |
