@@ -55,7 +55,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Block entities | WGPU model render path, animation, textures and lighting | GLES2 model batches for chests/signs/block entities and their animated states, using the same CPU model transforms and texture data. | Block entities render in the correct world order with animation/lighting; memory-safe retained buffers. |
 | Water / fluids | WGPU water plane/reflection and translucent terrain passes | GLES2 fluid geometry, tint, depth ordering, underwater fog and boat-water mask. Optional mirror only if a valid bounded FBO path is implemented. | Water and fluid surfaces are visible and correctly sorted; unsupported reflection path is explicit. |
 | Weather / particles | WGPU weather pipeline, rain/snow, lightning and particle vertex buffers | Vanilla rain/snow fields 42/43 have a connected GLES2 ES 1.00 pass; Frame v1 field 48 expands bounded seeded vanilla lightning geometry into an alpha-preserving additive shader mode. Generic particles remain pending. | Weather and lightning source contracts, blend/depth/order and bounded geometry are statically checked; OIT/HDR settings are rejected before native frame mutation; generic particles remain fail-closed. |
-| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 compact cloud mesh matches upstream fast/fancy geometry; sky/celestial passes, vanilla lightning SDR additive pass and Frame v1 field-45 colored lights are connected through terrain and currently admitted lit entity-batch shader paths, including overlay-14 entity shadows. This is not full entity geometry/material parity. Field-44 dynamic block lights and emissive-layer rendering remain pending. | Default cloud range fits the bounded CPU/GPU mesh budget; lightning uses 224 quads per bolt, f64 camera subtraction and `SRC_ALPHA/ONE`; unsupported OIT/HDR and dynamic-block-light/emissive features remain rejected. |
+| Clouds / celestial / dynamic lights | WGPU cloud mesh, lightning, sun/moon, colored/dynamic lights | GLES2 compact cloud mesh matches upstream fast/fancy geometry; sky/celestial passes, vanilla lightning SDR additive pass, Frame v1 field-44 dynamic block lights and field-45 colored lights are connected through terrain plus entity/weather paths, including overlay-14 entity shadows. Field 46 emissive layers are applied to solid/cutout terrain. This is not full entity geometry/material parity. | Default cloud range fits the bounded CPU/GPU mesh budget; lightning uses 224 quads per bolt, f64 camera subtraction and `SRC_ALPHA/ONE`; unsupported OIT/HDR remains rejected. |
 | Hand / held items | WGPU hand pass and hand-specific projection/depth clear | A constrained GLES2 hand/item pass consumes Frame v1 fields 54/55, uses hand FOV plus bob/view, clears reversed-Z depth with full-surface state restoration, and draws supported entity/item-glint overlays through the shared atlas. Other material/arm variants and HDR/OIT remain unsupported. | Static pass-order/ABI/state checks and ARMv7 native compile; still requires visual/reference fixtures and device validation before claiming hand parity. |
 | Outlines / debug | WGPU line buffers, selection outline, high-contrast outline and debug gizmos | GLES2 line/triangle geometry with camera-relative transforms, widths and depth rules. | Selection, high contrast and debug overlays match intended depth/order; safe buffer bounds. |
 | Screen effects / portal / post | WGPU screen quads, portal/fire/pumpkin/powder-snow, menu blur, TAA, post chains | GLES2 fullscreen quads and supported effect shaders; bounded FBO chain only for effects actually supported. | All mandatory vanilla effects work; unsupported shader-pack/TAA/post options fail clearly, not silently. |
@@ -2427,7 +2427,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 41 | entity_spans | &'a [pack_draw::EntitySpan] | ENTITY_SPAN_SLICE | Pack ownership/stage spans; reject non-empty while packs unsupported |
 | 42 | weather | &'a [crate::weather::Vertex] | WEATHER_VERTEX_SLICE | Consumed by the vanilla rain/snow GLES2 pass; each vertex samples the current lightmap after applying field-44 dynamic block light |
 | 43 | weather_time | crate::weather::Time | WEATHER_TIME_V1 | Consumed by the vanilla rain/snow phase decoder; values: F32[4] |
-| 44 | dynamic_lights | &'a [[f32; 4]] | SLICE_F32[4] | Bounded nearest-first dynamic light list; consumed by entity vertices and per-vertex weather lightmap sampling |
+| 44 | dynamic_lights | &'a [[f32; 4]] | SLICE_F32[4] | Bounded nearest-first dynamic light list; consumed by terrain vertex uniforms, entity vertices and per-vertex weather lightmap sampling |
 | 45 | colored_lights | &'a [crate::dynamic_light::Colored] | COLORED_LIGHT_SLICE | Each Colored = [[f32; 4]; 2], stride 32, max_count 16; bounded Rust decoder, C++ Frame validator and fixed native arrays feed cached terrain/ordinary-entity/entity-shadow shader uniforms |
 | 46 | emissive_layers | &'a [[u32; 4]] | SLICE_U32[4] | Required-empty-legal, stride 16, max_count 32; records `[base, overlay, 0, 0]` are sorted/validated before clear and applied to solid/cutout terrain via fixed cached vertex uniforms; translucent terrain is unchanged |
 | 47 | clouds | Option<crate::clouds::Input<'a>> | OPTIONAL_CLOUDS_V1 | Explicit texture dimensions/bitset, uv, camera DVec3, time i64, partial_tick f64, range i32, fast bool, color[4]; reject Some initially |
@@ -5624,7 +5624,7 @@ may depend on state left by the previous frame.
 | 13–18, 25–27 | Render/detail distance, depth far, underwater/water plane, environment/water/frame fog | World renderer and terrain shader | Reject invalid ranges; preserve both environmental and distance fog, plus water fog. |
 | 19 | Cave culling | Game's live visibility graph + terrain backend | Reject enabled culling until graph data is supplied to the same frame. |
 | 42–43 | Vanilla rain/snow geometry and weather clock | `Gles2WeatherRenderer`, shared HudAtlas and terrain lightmap | Consume fields 42/43 and field 44 before clear; each weather vertex receives the upstream max(block,dynamic) lightmap sample and GLSL interpolates its RGBA value. |
-| 44–48, 53 | Dynamic/colored lights, emissive layers, clouds, lightning and stars | Effect/world renderer and retained CPU asset cache | Field 44 dynamic lights are consumed by entity vertices and weather; field 45 colored lights are consumed by terrain/ordinary-entity/entity-shadow shaders; field 46 is bounded to 32 sorted base/overlay records and applied to solid/cutout terrain before fog, with live atlas validation and unchanged translucent terrain; fields 47/48/53 have dedicated cloud/lightning/star paths. |
+| 44–48, 53 | Dynamic/colored lights, emissive layers, clouds, lightning and stars | Effect/world renderer and retained CPU asset cache | Field 44 dynamic lights are consumed by terrain vertex uniforms, entity vertices and weather; field 45 colored lights are consumed by terrain/ordinary-entity/entity-shadow shaders; field 46 is bounded to 32 sorted base/overlay records and applied to solid/cutout terrain before fog, with live atlas validation and unchanged translucent terrain; fields 47/48/53 have dedicated cloud/lightning/star paths. |
 | 52, 59–60 | Celestial vertices, game time and shader game time | World/effect renderer | Reject until the dimension/time transforms are implemented. |
 | 61–62 | End portal sprite rectangles and crumbling/destroy-stage sprite | Effect renderer and atlas | Reject portal/breaking stages until both UV and shader paths are wired. |
 | 64–70 | Darkness, night vision, flicker, boss darkening, menu blur/cache and chunk fade | Lightmap/effect/terrain | No fake blur; chunk fade must be attached to section residency. |
@@ -6527,11 +6527,15 @@ context recreation rebuilds them on the new owner thread. The atlas and
 lightmap remain borrowed from their existing owners and are never deleted by
 the weather renderer.
 
-**Explicit limits.** Weather frames with dynamic block lights are rejected
-before clear because a fragment-stage lightmap sample cannot reproduce the
-upstream per-vertex lightmap sampling followed by interpolation. Colored
-lights are rejected by the existing feature gate. The pass does not add cloud,
-lightning, water, particle, hand, screen or post-processing support.
+**Explicit limits.** Weather frames with field-44 dynamic block lights are
+supported through CPU per-vertex lightmap sampling before the GLES2 pass; this
+avoids requiring vertex texture units. Terrain also consumes field 44 through a
+cached 16-entry vertex-uniform array and applies the pinned max(level-distance)
+rule before lightmap lookup. Entity vertices retain their existing CPU path, so
+the direct-UV entity shader explicitly skips a second dynamic-light evaluation.
+Field-45 colored lights remain terrain/entity/entity-shadow-only and are not
+applied to the weather material. The pass does not add cloud, lightning, water,
+particle, hand, screen or post-processing support.
 
 `gles2-weather-pass-check.py` verifies the live field 42/43 decode-to-FFI-to-GL
 route, shared-atlas identity for both weather and entity batches, nearest atlas
@@ -7122,3 +7126,35 @@ rejections and the native Runtime/Frame work. Separate ARM compile errors in
 the GLES2 adapter (Result signatures, required sprite-layout method, Frame/HUD
 bridge, split options path and fog type conversion) are being corrected before
 the next ARMv7 run. No APK or device validation is claimed.
+
+## 102. Frame v1 field-44 terrain dynamic block lights (2026-12-20)
+
+The pinned `terrain.wgsl::dynamic_block_light` evaluates at each terrain vertex
+the maximum of `light.w - distance(position, light.xyz)` over the nearest-first
+camera-relative field-44 list, then multiplies the resulting block-light level
+by 16 before taking the maximum with packed block light. The GLES2 terrain
+vertex shader now performs the same calculation using `u_dynamic_lights[16]`
+and `u_dynamic_light_count`. `world_position - u_camera_position` is the same
+camera-relative position passed to the WGPU shader; the result raises only the
+block-light component, leaving sky light and the subsequent lightmap lookup
+unchanged.
+
+The Runtime copies the validated field-44 records into native fixed storage
+before `begin_frame`. The C++ setter rejects counts above 16, null nonempty
+spans, non-finite components and non-integer/out-of-range levels, and commits
+only after the full list validates. Uniform uploads are revision-cached per
+program and the arrays are reset on EGL context abandonment/release. The
+direct-UV entity path explicitly skips the shader calculation because its
+existing CPU converter already applies field 44; weather retains its CPU
+per-vertex lightmap sampling so GLES2 vertex texture fetches are not required.
+
+The shared vertex shader's declared uniform budget is 92 vectors (including
+32 colored-light vectors, 16 dynamic-light vectors and the 32-entry emissive
+table), below GLES2's guaranteed 128-vector minimum. The host C++ contract test
+covers the 16-record maximum, invalid and non-finite inputs, transactional
+rejection, max-not-sum attenuation, and the 16-units-per-level conversion. The
+diagnostic shader checker also verifies the pinned WGPU formula, generated
+Rust/FFI call order, cached uniform path and GLSL ES 1.00 source. The Windows
+workspace has no local C++ compiler or glslang installation, so native test
+execution and shader compilation remain CI checks rather than locally claimed
+results.

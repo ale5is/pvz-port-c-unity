@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the complete bounded Frame v1 field-45 GLES2 consumer path."""
+"""Verify bounded Frame v1 field-44 dynamic and field-45 colored GLES2 lighting."""
 import argparse
 import json
 import re
@@ -59,6 +59,7 @@ template_frame_abi_h = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/ho
 template_bridge_h = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
 template_bridge_cpp = read(repo, "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 colored_light_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/gles2_colored_light_policy_test.cpp")
+dynamic_light_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/gles2_dynamic_light_contract_test.cpp")
 frame_abi_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp")
 rust_fixture_test = read(repo, "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp")
 shader_contract_test = read(repo, "tools/test_android5_colored_light_shader_contract.py")
@@ -70,6 +71,9 @@ blockers = []
 field45 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 45), None)
 if not field45 or field45.get("max_count") != 16:
     blockers.append("Frame v1 field 45 wire schema must bound colored_lights to max_count=16")
+field44 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 44), None)
+if not field44 or field44.get("max_count") != 16:
+    blockers.append("Frame v1 field 44 wire schema must bound dynamic_lights to max_count=16")
 field46 = next((field for field in wire_schema.get("fields", []) if field.get("id") == 46), None)
 if not field46 or field46.get("max_count") != 32:
     blockers.append("Frame v1 field 46 wire schema must bound emissive_layers to max_count=32")
@@ -127,6 +131,9 @@ for label, source, markers in (
         "out.color = vec4(min(out.color.rgb + color.rgb * native_colored_light(pos), vec3(1.0)), out.color.a);",
     )),
     ("WGPU entity shader", entity_wgsl, (
+        "fn dynamic_block_light(pos: vec3<f32>) -> f32",
+        "level = max(level, l.w - distance(pos, l.xyz));",
+        "let l = vec2(max(f32(light.y), dynamic_block_light(position)), f32(light.x));",
         "fn native_colored_light(pos: vec3<f32>) -> vec3<f32>",
         "out.light_color = vec4(min(out.light_color.rgb + native_colored_light(position), vec3(1.0)), out.light_color.a);",
         "@fragment fn fs_entity_shadow(in: Out) -> @location(0) vec4<f32>",
@@ -149,6 +156,12 @@ for label, source in (("native Rust generator", native_generator), ("generated n
     ):
         if marker not in source:
             blockers.append(f"{label} is missing the field-45 native bridge: {marker}")
+for marker in (
+    "decode_frame_v1_dynamic_lights",
+    "pavo_gles2_set_dynamic_lights",
+):
+    if marker not in native_generator and marker not in native:
+        blockers.append("Frame v1 field-44 native terrain-light bridge is missing " + marker)
 for marker in ("gles2_lightning_batch_contract.h", "gles2_terrain_partition.h"):
     if marker not in native_generator:
         blockers.append("Android native source-copy manifest is missing a required header: " + marker)
@@ -170,6 +183,16 @@ if "native_frame_fields.field(45)?.element_count != 0" in egl:
     blockers.append("Runtime still rejects non-empty Frame v1 field 45")
 
 for label, source in (("native renderer header", terrain_h), ("native renderer template", template_h)):
+    for marker in (
+        "kMaxDynamicLights = 16",
+        "set_dynamic_lights(const float* records, std::size_t count)",
+        "decode_gles2_dynamic_light_records(",
+        "dynamic_lights_",
+        "dynamic_light_count_",
+        "dynamic_lights_revision_",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing fixed-capacity field-44 terrain-light storage: {marker}")
     for marker in (
         "kMaxColoredLights = 16",
         "set_colored_lights(const float* records, std::size_t count)",
@@ -202,6 +225,22 @@ for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer t
     vertex_shader = raw_glsl(source, "kVertexShader")
     if "varying mediump vec3 v_colored_light;" not in vertex_shader:
         blockers.append(f"{label} shared vertex shader does not export interpolated colored light")
+    for marker in (
+        "This stage uses at most 92 vertex-uniform vectors",
+        "3 light counts and 9 core vectors",
+        "uniform int u_dynamic_light_count;",
+        "uniform vec4 u_dynamic_lights[16];",
+        "native_dynamic_block_light(vec3 camera_relative_position)",
+        "light.w - length(camera_relative_position - light.xyz)",
+        "return level * 16.0;",
+        "if (u_direct_uv < 0.5)",
+        "v_light.y = max(v_light.y, native_dynamic_block_light(camera_relative_position));",
+        "glUniform4fv(uniforms.dynamic_lights",
+        "uniforms.dynamic_lights_revision != dynamic_lights_revision_",
+        "decode_gles2_dynamic_light_records(records, count, next)",
+    ):
+        if marker not in source:
+            blockers.append(f"{label} is missing the field-44 terrain dynamic-light path: {marker}")
     for marker in (
         "native_colored_light(vec3 camera_relative_position)",
         "u_colored_light_position_radius[16]",
@@ -244,12 +283,30 @@ for label, header, implementation in (
 ):
     if "pavo_gles2_set_colored_lights" not in header or "pavo_gles2_set_colored_lights" not in implementation:
         blockers.append(f"{label} does not expose the field-45 copy operation")
+    if "pavo_gles2_set_dynamic_lights" not in header or "pavo_gles2_set_dynamic_lights" not in implementation:
+        blockers.append(f"{label} does not expose the field-44 terrain-light copy operation")
 
 if "native_frame_fields.field(45)?.element_count != 0" in weather_check:
     blockers.append("Weather validation must not reject field 45; colored lights are consumed by terrain/entity/entity-shadow shaders")
 for marker in ("decode_frame_v1_colored_lights_into(", "self.renderer.set_colored_lights(", "native_frame_fields.field(44)?"):
     if marker not in weather_check:
         blockers.append("Weather contract checker is not aligned with the field-45/field-44 split: " + marker)
+
+for marker in (
+    "Gles2DynamicLightDecodeError::TooMany",
+    "Gles2DynamicLightDecodeError::MissingRecords",
+    "Gles2DynamicLightDecodeError::NonFinite",
+    "Gles2DynamicLightDecodeError::InvalidLevel",
+    "gles2_dynamic_block_light_level_at({{3.0f, 4.0f, 0.0f}}, lights, 1) == 160.0f",
+    "decode_gles2_dynamic_light_records(nullptr, 0, lights)",
+    "lights == preserved",
+):
+    if marker not in dynamic_light_test:
+        blockers.append("Host field-44 dynamic-light setter/attenuation test is missing behavior coverage: " + marker)
+
+for marker in ("let block = max(f32(light.y), dynamic_block_light(pos));", "return level * 16.0;"):
+    if marker not in terrain_wgsl:
+        blockers.append("Pinned WGPU terrain dynamic-block-light oracle changed: " + marker)
 
 for marker in (
     "Gles2ColoredLightDecodeError::TooMany",
@@ -291,10 +348,58 @@ for marker in (
     if marker not in abi_generator and marker not in rust_fixture_test:
         blockers.append("Rust-to-C++ field-45 encoder fixture is missing: " + marker)
 
+if "MAX_DYNAMIC_LIGHTS: usize = 16" in abi:
+    for marker in (
+        "fn preflight_dynamic_light_count(count: usize)",
+        "preflight_dynamic_light_count(frame.dynamic_lights.len())?",
+        "fn dynamic_light_encoder_accepts_sixteen_and_rejects_seventeen",
+    ):
+        if marker not in abi_generator:
+            blockers.append("Frame v1 field-44 encoder is missing its schema-derived count cap: " + marker)
+else:
+    # The pinned generator version uses the same schema bound as a literal
+    # argument to its checked reservation helper; accept that exact upstream
+    # implementation as well as the newer named-constant form.
+    for marker in (
+        "preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), 16)?",
+        "reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?",
+        "output.try_reserve_exact(count.min(16))",
+        "chunks_exact(STRIDE).take(16)",
+    ):
+        if marker not in abi_generator:
+            blockers.append("Frame v1 field-44 encoder/decoder is missing the pinned 16-record bound: " + marker)
+
+if "self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;" not in egl:
+    blockers.append("Runtime must copy field-44 dynamic lights into native terrain storage before begin_frame")
+dynamic_set_at = egl.find("self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;")
+dynamic_clear_at = egl.find("self.begin_frame(", dynamic_set_at)
+if dynamic_set_at < 0 or dynamic_clear_at < 0 or dynamic_set_at > dynamic_clear_at:
+    blockers.append("Frame v1 field 44 must be copied to native terrain uniforms before begin_frame clears the surface")
+
 if blockers:
     for blocker in blockers:
         print("BLOCKED:", blocker)
     raise SystemExit(1)
+
+compiler = shutil.which("c++") or shutil.which("g++")
+if args.require_glslang and not compiler:
+    raise SystemExit("BLOCKED: a C++17 compiler is required for the field-44 dynamic-light contract test")
+dynamic_cpp_test_passed = False
+if compiler:
+    with tempfile.TemporaryDirectory(prefix="pavo-field44-cpp-") as temporary:
+        executable = Path(temporary) / "gles2-dynamic-light-contract-test"
+        result = subprocess.run(
+            [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic",
+             "-I", str(repo / "tools/gles2-hud-prototype/app/src/main/cpp"),
+             str(repo / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_dynamic_light_contract_test.cpp"),
+             "-o", str(executable)], capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise SystemExit("BLOCKED: field-44 dynamic-light C++ contract test did not compile:\n" + result.stdout + result.stderr)
+        result = subprocess.run([str(executable)], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise SystemExit("BLOCKED: field-44 dynamic-light C++ contract test failed:\n" + result.stdout + result.stderr)
+        dynamic_cpp_test_passed = True
 
 validator = shutil.which("glslangValidator")
 if args.require_glslang and not validator:
@@ -335,6 +440,10 @@ if validator:
                                 + result.stdout + result.stderr
                             )
 
-print("PASS: Frame v1 field 45 is decoded, bounded, copied before frame clear, and applied by cached GLES2 terrain/entity/entity-shadow shader uniforms; field 46 has its own bounded terrain-overlay path.")
+print("PASS: Frame v1 field 44 dynamic block light is consumed by terrain/entity/weather; field 45 colored light is consumed by terrain/entity/entity-shadow; both are bounded and copied before frame clear. Field 46 has its own bounded terrain-overlay path.")
+if dynamic_cpp_test_passed:
+    print("PASS: field-44 native C++ contract test (16-light bound, atomic validation and max-distance attenuation).")
+else:
+    print("SKIP: field-44 native C++ contract test (no C++ compiler available).")
 if validator:
     print("PASS: GLES2 prototype and vendored colored-light vertex/solid/translucent/entity-shadow shaders link across highp/mediump and derivative/fallback variants.")

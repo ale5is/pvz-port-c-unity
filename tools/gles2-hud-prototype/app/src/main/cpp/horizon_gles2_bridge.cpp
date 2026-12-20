@@ -412,6 +412,20 @@ extern "C" int pavo_gles2_set_colored_lights(
     return 1;
 }
 
+extern "C" int pavo_gles2_set_dynamic_lights(
+    PavoGles2Handle* handle, const float* records, std::size_t count) {
+    if (!handle || !handle->initialized || (count != 0 && !records)) {
+        set_error(handle, "Invalid or uninitialized GLES2 dynamic-light frame");
+        return 0;
+    }
+    if (!handle->renderer.set_dynamic_lights(records, count)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_set_emissive_layers(
     PavoGles2Handle* handle, const std::uint32_t* records, std::size_t count) {
     if (!handle || !handle->initialized || (count != 0 && !records)) {

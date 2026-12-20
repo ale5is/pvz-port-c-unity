@@ -783,6 +783,9 @@ else:
     runtime_begin_frame_call = runtime_frame.find("self.begin_frame(generation, frame_clear)?")
     if capacity_reserve < 0 or hud_initialize < 0 or runtime_begin_frame_call < 0 or not capacity_reserve < hud_initialize < runtime_begin_frame_call:
         blockers.append("Entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
+    dynamic_light_upload = runtime_frame.find("self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;")
+    if dynamic_light_upload < 0 or runtime_begin_frame_call < 0 or dynamic_light_upload > runtime_begin_frame_call:
+        blockers.append("Frame v1 field 44 dynamic block lights must reach the native terrain shader before framebuffer clear")
     for metadata_guard in (
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",

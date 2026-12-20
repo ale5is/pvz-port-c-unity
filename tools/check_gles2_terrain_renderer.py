@@ -63,6 +63,20 @@ for label, candidate, markers in [
         "lightmap: &[u8; 16 * 16 * 4]",
         "light_color: weather_vertex_light_color(position, sky_light, block_light, dynamic_lights, lightmap)?",
     )),
+    ("Frame v1 field-44 terrain dynamic-light shader and bridge", header + source + bridge_header + bridge_source + android_build_patch, (
+        "kMaxDynamicLights = 16",
+        "decode_gles2_dynamic_light_records(",
+        "set_dynamic_lights(const float* records, std::size_t count)",
+        "u_dynamic_light_count",
+        "u_dynamic_lights[16]",
+        "native_dynamic_block_light(vec3 camera_relative_position)",
+        "light.w - length(camera_relative_position - light.xyz)",
+        "v_light.y = max(v_light.y, native_dynamic_block_light(camera_relative_position));",
+        "if (u_direct_uv < 0.5)",
+        "glUniform4fv(uniforms.dynamic_lights",
+        "pavo_gles2_set_dynamic_lights",
+        "self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;",
+    )),
     ("renderer split terrain phases", header, (
         "float max_section_distance, std::uint64_t chunk_fade_ms,\n                       std::int32_t world_min_y,\n                       const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,\n                       bool apply_visibility,\n                       bool draw_solid, bool draw_translucent);",
     )),
@@ -650,8 +664,8 @@ draw_start = source.index("void Gles2TerrainRenderer::draw_buffer_range")
 draw_end = source.index("void Gles2TerrainRenderer::draw(", draw_start)
 if "glGetUniformLocation" in source[draw_start:draw_end]:
     raise SystemExit("FAIL: renderer: uniform locations must not be queried in the per-frame draw path")
-if source.count("glGetUniformLocation(") != 29:
-    raise SystemExit("FAIL: renderer: expected 29 cached uniform lookup call sites shared by the five GLES2 program variants")
+if source.count("glGetUniformLocation(") != 31:
+    raise SystemExit("FAIL: renderer: expected 31 cached uniform lookup call sites shared by the five GLES2 program variants")
 for uniform, field in (("u_lod_fade_code", "lod_fade_code"), ("u_lod_level", "lod_level"),
                        ("u_section_visibility", "section_visibility"), ("u_celestial", "celestial"),
                        ("u_crumbling", "crumbling"), ("u_crumbling_sprite", "crumbling_sprite"),

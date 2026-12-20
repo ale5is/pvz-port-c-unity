@@ -299,8 +299,11 @@ uniform float u_sprite_size;
 uniform int u_colored_light_count;
 uniform vec4 u_colored_light_position_radius[16];
 uniform vec4 u_colored_light_color_intensity[16];
-// This stage uses at most 74 vertex-uniform vectors (including the existing
-// 32 colored-light vectors and this 32-entry vec2 table); GLES2 guarantees 128.
+uniform int u_dynamic_light_count;
+uniform vec4 u_dynamic_lights[16];
+// This stage uses at most 92 vertex-uniform vectors (32 colored-light, 16
+// dynamic-light, 32 emissive-table, 3 light counts and 9 core vectors); GLES2
+// guarantees 128. Keep the bounded arrays fixed at the Frame v1 limits.
 uniform int u_emissive_layer_count;
 uniform vec2 u_emissive_layers[32];
 varying mediump vec2 v_uv;
@@ -343,6 +346,15 @@ vec3 native_colored_light(vec3 camera_relative_position) {
     }
     return min(accumulated, vec3(1.0));
 }
+float native_dynamic_block_light(vec3 camera_relative_position) {
+    float level = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        if (i >= u_dynamic_light_count) break;
+        vec4 light = u_dynamic_lights[i];
+        level = max(level, light.w - length(camera_relative_position - light.xyz));
+    }
+    return level * 16.0;
+}
 void main() {
     vec3 world_position = a_position + u_section_origin;
     // Horizon section/LOD keys and uploaded vertices stay in world coordinates.
@@ -363,13 +375,19 @@ void main() {
     v_atlas_origin = a_atlas_origin;
     v_atlas_scale = a_atlas_scale;
     v_color = a_color;
-    v_light = a_light * 255.0;
     v_material = a_material;
     // Attribute 7 is a normalized byte pair for terrain, but direct-UV entity
     // draws bind the same slot as two floats containing Vertex::glint_uv.
     v_glint_uv = a_opaque;
     v_opaque = a_opaque;
     vec3 camera_relative_position = world_position - u_camera_position;
+    v_light = a_light * 255.0;
+    // Frame v1 field 44 is already applied on the CPU for direct-UV entities
+    // and weather. Terrain vertices use the pinned WGPU max(level-distance)
+    // rule here; do not double-apply it to the direct-UV entity batch.
+    if (u_direct_uv < 0.5) {
+        v_light.y = max(v_light.y, native_dynamic_block_light(camera_relative_position));
+    }
     v_fog_distance = vec2(
         length(camera_relative_position),
         max(length(camera_relative_position.xz), abs(camera_relative_position.y)));
@@ -1200,6 +1218,9 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->colored_light_position_radius = glGetUniformLocation(program, "u_colored_light_position_radius[0]");
     uniforms->colored_light_color_intensity = glGetUniformLocation(program, "u_colored_light_color_intensity[0]");
     uniforms->colored_lights_revision = 0;
+    uniforms->dynamic_light_count = glGetUniformLocation(program, "u_dynamic_light_count");
+    uniforms->dynamic_lights = glGetUniformLocation(program, "u_dynamic_lights[0]");
+    uniforms->dynamic_lights_revision = 0;
     uniforms->emissive_layer_count = glGetUniformLocation(program, "u_emissive_layer_count");
     uniforms->emissive_layers = glGetUniformLocation(program, "u_emissive_layers[0]");
     uniforms->emissive_layers_revision = 0;
@@ -1212,6 +1233,12 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
         (uniforms->colored_light_position_radius >= 0) !=
             (uniforms->colored_light_color_intensity >= 0)) {
         std::snprintf(error_, sizeof(error_), "GLES2 colored-light uniform contract is only partially linked");
+        return false;
+    }
+    const bool dynamic_count_active = uniforms->dynamic_light_count >= 0;
+    const bool dynamic_array_active = uniforms->dynamic_lights >= 0;
+    if (dynamic_count_active != dynamic_array_active) {
+        std::snprintf(error_, sizeof(error_), "GLES2 dynamic-light uniform contract is only partially linked");
         return false;
     }
     const bool emissive_count_active = uniforms->emissive_layer_count >= 0;
@@ -2108,6 +2135,37 @@ void Gles2TerrainRenderer::clear_sections() {
     for (const auto& entry : lods_) resident_bytes_ += entry.second.byte_size;
 }
 
+bool Gles2TerrainRenderer::set_dynamic_lights(const float* records, std::size_t count) {
+    if (!check_owner_thread("set_dynamic_lights")) return false;
+    Gles2DynamicLightArray next{};
+    const auto validation = decode_gles2_dynamic_light_records(records, count, next);
+    if (validation != Gles2DynamicLightDecodeError::None) {
+        const char* reason = validation == Gles2DynamicLightDecodeError::TooMany ? "count exceeds 16" :
+            validation == Gles2DynamicLightDecodeError::MissingRecords ? "record pointer is null" :
+            validation == Gles2DynamicLightDecodeError::NonFinite ? "record contains a non-finite value" :
+            "record level is not an integer in 1..=15";
+        std::snprintf(error_, sizeof(error_), "Frame v1 dynamic-light %s", reason);
+        return false;
+    }
+    if (dynamic_light_count_ == count && dynamic_lights_ == next) {
+        error_[0] = '\0';
+        return true;
+    }
+    dynamic_lights_ = next;
+    dynamic_light_count_ = count;
+    if (++dynamic_lights_revision_ == 0) {
+        dynamic_lights_revision_ = 1;
+        opaque_uniforms_.dynamic_lights_revision = 0;
+        solid_uniforms_.dynamic_lights_revision = 0;
+        translucent_uniforms_.dynamic_lights_revision = 0;
+        water_mask_uniforms_.dynamic_lights_revision = 0;
+        entity_shadow_uniforms_.dynamic_lights_revision = 0;
+        energy_swirl_uniforms_.dynamic_lights_revision = 0;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 bool Gles2TerrainRenderer::set_colored_lights(const float* records, std::size_t count) {
     if (!check_owner_thread("set_colored_lights")) return false;
     std::array<std::array<float, 4>, kMaxColoredLights> positions{};
@@ -2497,6 +2555,15 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              float shader_game_time) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
+    if (uniforms.dynamic_light_count >= 0 &&
+        uniforms.dynamic_lights_revision != dynamic_lights_revision_) {
+        glUniform1i(uniforms.dynamic_light_count, static_cast<GLint>(dynamic_light_count_));
+        if (dynamic_light_count_ != 0) {
+            glUniform4fv(uniforms.dynamic_lights, static_cast<GLsizei>(dynamic_light_count_),
+                         dynamic_lights_[0].data());
+        }
+        uniforms.dynamic_lights_revision = dynamic_lights_revision_;
+    }
     if (uniforms.colored_light_count >= 0 &&
         uniforms.colored_lights_revision != colored_lights_revision_) {
         glUniform1i(uniforms.colored_light_count, static_cast<GLint>(colored_light_count_));
@@ -3132,6 +3199,9 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
     energy_swirl_uniforms_ = {};
+    dynamic_lights_ = {};
+    dynamic_light_count_ = 0;
+    dynamic_lights_revision_ = 1;
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;
@@ -3192,6 +3262,9 @@ void Gles2TerrainRenderer::release() {
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
     energy_swirl_uniforms_ = {};
+    dynamic_lights_ = {};
+    dynamic_light_count_ = 0;
+    dynamic_lights_revision_ = 1;
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;

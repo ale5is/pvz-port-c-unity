@@ -2564,6 +2564,7 @@ unsafe extern "C" {
     fn pavo_gles2_clear_lods(handle: *mut c_void);
     fn pavo_gles2_remove_column(handle: *mut c_void, x: i32, z: i32);
     fn pavo_gles2_clear_sections(handle: *mut c_void);
+    fn pavo_gles2_set_dynamic_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
     fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
     fn pavo_gles2_set_emissive_layers(handle: *mut c_void, records: *const u32, count: usize) -> i32;
     fn pavo_gles2_draw_sections(
@@ -2922,6 +2923,13 @@ impl Backend {
         let handle = self.check_owner()?;
         unsafe { pavo_gles2_clear_sections(handle) };
         Ok(())
+    }
+
+    pub(crate) fn set_dynamic_lights(&mut self, lights: &[[f32; 4]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };
+        let ok = unsafe { pavo_gles2_set_dynamic_lights(handle, records, lights.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
     pub(crate) fn set_colored_lights(&mut self, lights: &[[[f32; 4]; 2]]) -> Result<(), String> {
@@ -5846,6 +5854,10 @@ impl Runtime {
         // from the shared terrain resource during its later world pass.
         self.update_lightmap(generation, &frame_lightmap)?;
         self.prepare_visible_sections(frame_cave_culling)?;
+        // Copy the validated field-44 dynamic block lights into native fixed
+        // storage before clear; the terrain vertex shader evaluates the same
+        // max(level - distance) rule as Horizon's WGPU path.
+        self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;
         // Copy the fixed, validated field-45 records into native renderer state
         // before clearing the surface. The C++ side retains no Rust pointers.
         self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;

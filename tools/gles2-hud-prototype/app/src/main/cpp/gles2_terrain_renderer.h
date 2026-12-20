@@ -3,6 +3,7 @@
 #include <GLES2/gl2.h>
 #include "gles2_mesh_bounds.h"
 #include "gles2_lod_fade.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -18,7 +19,51 @@ namespace pavo {
 // 1 GiB Android profile: includes the per-sprite 1px filtering gutters.
 constexpr std::size_t kMaxPackedTerrainAtlasBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kMaxColoredLights = 16;
+constexpr std::size_t kMaxDynamicLights = 16;
 constexpr std::size_t kMaxEmissiveLayers = 32;
+using Gles2DynamicLightVec4 = std::array<float, 4>;
+using Gles2DynamicLightArray = std::array<Gles2DynamicLightVec4, kMaxDynamicLights>;
+enum class Gles2DynamicLightDecodeError : std::uint8_t {
+    None, TooMany, MissingRecords, NonFinite, InvalidLevel,
+};
+
+// Frame v1 field 44 is camera-relative xyz plus an integer block-light level.
+// Commit only after every record passes, so invalid input cannot partially
+// replace the previous frame's terrain-light set.
+inline Gles2DynamicLightDecodeError decode_gles2_dynamic_light_records(
+    const float* records, std::size_t count, Gles2DynamicLightArray& output) noexcept {
+    if (count > kMaxDynamicLights) return Gles2DynamicLightDecodeError::TooMany;
+    if (count != 0 && !records) return Gles2DynamicLightDecodeError::MissingRecords;
+    Gles2DynamicLightArray next{};
+    for (std::size_t index = 0; index < count; ++index) {
+        const float* record = records + index * 4;
+        for (std::size_t component = 0; component < 4; ++component) {
+            if (!std::isfinite(record[component]))
+                return Gles2DynamicLightDecodeError::NonFinite;
+        }
+        if (record[3] < 1.0f || record[3] > 15.0f || std::floor(record[3]) != record[3])
+            return Gles2DynamicLightDecodeError::InvalidLevel;
+        next[index] = {record[0], record[1], record[2], record[3]};
+    }
+    output = next;
+    return Gles2DynamicLightDecodeError::None;
+}
+
+inline float gles2_dynamic_block_light_level_at(
+    const std::array<float, 3>& position,
+    const Gles2DynamicLightArray& lights, std::size_t count) noexcept {
+    float level = 0.0f;
+    count = std::min(count, kMaxDynamicLights);
+    for (std::size_t index = 0; index < count; ++index) {
+        const float dx = position[0] - lights[index][0];
+        const float dy = position[1] - lights[index][1];
+        const float dz = position[2] - lights[index][2];
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        level = std::max(level, lights[index][3] - distance);
+    }
+    return level * 16.0f;
+}
+
 enum class Gles2ColoredLightDecodeError : std::uint8_t {
     None, TooMany, MissingRecords, NonFinite, OutOfRange,
 };
@@ -214,8 +259,10 @@ public:
                        const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
                        bool apply_visibility,
                        bool draw_solid, bool draw_translucent);
-    // Copy the bounded Frame v1 field-45 records. The caller's frame storage is
-    // borrowed only for this call; fixed arrays are retained by the renderer.
+    // Copy bounded Frame v1 field-44 dynamic lights and field-45 colored lights.
+    // The caller's frame storage is borrowed only for the call; fixed arrays
+    // are retained by the renderer.
+    bool set_dynamic_lights(const float* records, std::size_t count);
     bool set_colored_lights(const float* records, std::size_t count);
     bool set_emissive_layers(const std::uint32_t* records, std::size_t count,
                              std::size_t atlas_layer_count);
@@ -304,6 +351,9 @@ private:
         GLint celestial = -1;
         GLint crumbling = -1;
         GLint crumbling_sprite = -1;
+        GLint dynamic_light_count = -1;
+        GLint dynamic_lights = -1;
+        mutable std::uint64_t dynamic_lights_revision = 0;
         GLint colored_light_count = -1;
         GLint colored_light_position_radius = -1;
         GLint colored_light_color_intensity = -1;
@@ -385,6 +435,9 @@ private:
     // Capacity is retained across frames to avoid repeated visible-list heap churn.
     std::vector<VisibleSection> visible_scratch_;
     std::size_t resident_bytes_ = 0;
+    Gles2DynamicLightArray dynamic_lights_{};
+    std::size_t dynamic_light_count_ = 0;
+    std::uint64_t dynamic_lights_revision_ = 1;
     std::array<std::array<float, 4>, kMaxColoredLights> colored_light_position_radius_{};
     std::array<std::array<float, 4>, kMaxColoredLights> colored_light_color_intensity_{};
     std::size_t colored_light_count_ = 0;
