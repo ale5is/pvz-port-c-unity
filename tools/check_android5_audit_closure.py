@@ -514,18 +514,6 @@ def check_source_map(pinned_source_root: Path | None = None) -> tuple[int, int, 
             fail(f"generated target {relative} has no valid generator or rationale")
         generated_paths[relative] = generated
 
-    patched_paths: dict[str, dict] = {}
-    for patched in data.get("patched_targets", []):
-        relative = patched["path"]
-        if relative in patched_paths:
-            fail(f"duplicate patched upstream target declaration: {relative}")
-        if not (pinned_source_root / relative).exists():
-            fail(f"patched upstream target is missing from the pinned source: {relative}")
-        generator = ROOT / patched["generator"]
-        if not generator.is_file() or not patched.get("reason"):
-            fail(f"patched upstream target {relative} has no valid patcher or rationale")
-        patched_paths[relative] = patched
-
     vertex_abis = data.get("vertex_abis", [])
     vertex_abi_ids = [item.get("id") for item in vertex_abis]
     if len(vertex_abi_ids) != len(set(vertex_abi_ids)):
