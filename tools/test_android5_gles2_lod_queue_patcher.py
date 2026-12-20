@@ -74,13 +74,22 @@ def main() -> None:
 
         full_root = temp / "already-patched"
         copy_fixture(parser_source, full_root)
-        before = snapshot(full_root)
         run_patcher(full_root)
         after_first = snapshot(full_root)
         run_patcher(full_root)
         after_second = snapshot(full_root)
         require(after_first == after_second, "reapplying the native LOD queue patcher changed an already-patched source")
-        require(after_first == before, "the patcher changed a complete source unexpectedly")
+        full_egl = (full_root / EGL_REL).read_text(encoding="utf-8")
+        remove_start = full_egl.find("    pub(crate) fn remove_column(")
+        clear_start = full_egl.find("    pub(crate) fn clear_sections(", remove_start)
+        remove_method = full_egl[remove_start:clear_start]
+        require(remove_start >= 0 and clear_start > remove_start,
+                "could not isolate repaired column-removal method")
+        require(remove_method.count("self.in_flight_lod_bytes = 0;") == 1
+                and remove_method.count("self.in_flight_lod_operations = 0;") == 1,
+                "full-source repair did not extend the existing column invalidation with in-flight accounting")
+        require(remove_method.count("if next_revision != self.detail_revision {") == 1,
+                "full-source repair duplicated the existing column invalidation conditional")
 
         partial_root = temp / "partial-helper-state"
         copy_fixture(parser_source, partial_root)
@@ -97,10 +106,18 @@ def main() -> None:
                 "generated queue should contain exactly one largest-pending accounting gate")
         partial = partial.replace(largest_pending_marker,
                                   "lod_queue_peak_within_budget(measured, self.in_flight_lod_bytes)", 1)
-        cutout_marker = "    fn supports_cutout_columns(&self) -> bool { false }\n"
+        # Also simulate a partially migrated adapter: remove the new queue
+        # dispatch methods but retain the legacy methods and cutout policy.
+        # The patcher must rebuild streaming dispatch without losing cutout.
+        partial = remove_rust_function(partial, "queue_native_lod")
+        partial = remove_rust_function(partial, "queue_native_lod_removal")
+        partial = remove_rust_function(partial, "upload_queued_native_lods")
+        # This pinned Runtime already implements cutout-column residency.
+        # Queue repair must preserve that capability and its setter rather
+        # than replacing the adapter with the conservative unsupported stub.
+        cutout_marker = "    fn supports_cutout_columns(&self) -> bool { true }\n"
         require(partial.count(cutout_marker) == 1,
-                "generated adapter should contain exactly one cutout capability method")
-        partial = partial.replace(cutout_marker, "", 1)
+                "generated adapter should contain exactly one supported cutout capability method")
         egl_path.write_text(partial, encoding="utf-8")
 
         run_patcher(partial_root)
@@ -114,7 +131,13 @@ def main() -> None:
         require(repaired.count(largest_pending_marker) == 1,
                 "partial-state repair did not restore the largest-pending staging reservation gate")
         require(repaired.count(cutout_marker) == 1,
-                "partial-state repair did not restore the complete backend adapter")
+                "partial-state repair changed the existing cutout capability")
+        require(repaired.count("fn set_native_cutout_columns(") == 1,
+                "partial-state repair removed the existing cutout-column setter")
+        for method in ("fn queue_native_lod(", "fn queue_native_lod_removal(",
+                       "fn upload_queued_native_lods("):
+            require(repaired.count(method) == 1,
+                    f"partial-state repair did not restore exactly one {method} method")
         repaired_snapshot = snapshot(partial_root)
         run_patcher(partial_root)
         require(snapshot(partial_root) == repaired_snapshot,

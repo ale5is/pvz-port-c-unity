@@ -600,13 +600,26 @@ else:
     if impl_end < 0:
         raise SystemExit("Could not isolate existing Runtime NativeLodStreamBackend implementation")
     existing_impl = egl_text[impl_start:impl_end + 3]
-    required_methods = ("fn supports_cutout_columns(&self) -> bool { false }",
+    # Preserve an already implemented GLES2 cutout policy. Older partial
+    # adapters may still need the default false capability, but a complete
+    # adapter returning true must not be replaced by the conservative stub.
+    required_methods = ("fn supports_cutout_columns(&self) -> bool",
                         "fn queue_native_lod(", "fn queue_native_lod_removal(",
                         "fn upload_queued_native_lods(", "fn clear_native_lods(")
     if not all(marker in existing_impl for marker in required_methods):
         legacy_methods = ("fn upload_native_lod(", "fn remove_native_lod(", "fn clear_native_lods(")
         if not all(marker in existing_impl for marker in legacy_methods):
             raise SystemExit("Existing Runtime NativeLodStreamBackend implementation has an unknown shape")
+        # Rebuild the streaming methods while retaining any cutout capability
+        # and setter already implemented by this Runtime.
+        cutout_start = existing_impl.find("    fn supports_cutout_columns(")
+        upload_start = existing_impl.find("    fn upload_native_lod(")
+        default_cutout = "    fn supports_cutout_columns(&self) -> bool { false }\n\n"
+        if cutout_start >= 0 and upload_start > cutout_start:
+            preserved_cutout = existing_impl[cutout_start:upload_start]
+            if default_cutout not in native_lod_impl:
+                raise SystemExit("Could not locate default cutout capability in native LOD adapter template")
+            native_lod_impl = native_lod_impl.replace(default_cutout, preserved_cutout, 1)
         egl_text = egl_text[:impl_start] + native_lod_impl + egl_text[impl_end + 3:]
 
 coverage_anchor = """        if coverage_changed {
@@ -625,9 +638,35 @@ if coverage_anchor in egl_text:
 elif "All queued LOD work was produced for the previous detail layout." not in egl_text:
     raise SystemExit("Could not invalidate queued LOD work on detail-layout changes")
 
+# set_detail_section and clear_sections already have complete generation-aware
+# queue invalidation in the current source. Older remove_column code has the
+# same invalidation but predates the in-flight accounting fields; extend that
+# existing block instead of appending a second conditional beside it.
+remove_column_start = egl_text.find("    pub(crate) fn remove_column(")
+clear_sections_start = egl_text.find("    pub(crate) fn clear_sections(", remove_column_start)
+if remove_column_start < 0 or clear_sections_start < 0:
+    raise SystemExit("Could not isolate Runtime column eviction for LOD queue accounting")
+remove_column = egl_text[remove_column_start:clear_sections_start]
+old_column_invalidation = """        if next_revision != self.detail_revision {
+            self.pending_lods.clear();
+            self.pending_lod_bytes = 0;
+        }
+        self.detail_revision = next_revision;"""
+new_column_invalidation = """        if next_revision != self.detail_revision {
+            self.pending_lods.clear();
+            self.pending_lod_bytes = 0;
+            self.in_flight_lod_bytes = 0;
+            self.in_flight_lod_operations = 0;
+        }
+        self.detail_revision = next_revision;"""
+if new_column_invalidation not in remove_column:
+    if remove_column.count(old_column_invalidation) != 1:
+        raise SystemExit("Could not uniquely extend existing LOD invalidation on column eviction")
+    remove_column = remove_column.replace(old_column_invalidation, new_column_invalidation, 1)
+    egl_text = egl_text[:remove_column_start] + remove_column + egl_text[clear_sections_start:]
+
 for start_marker, end_marker, label in (
     ("    fn set_detail_section(", "    fn ensure_window_generation(", "section coverage changes"),
-    ("    pub(crate) fn remove_column(", "    pub(crate) fn clear_sections(", "column eviction"),
     ("    pub(crate) fn clear_sections(", "    pub(crate) fn draw_sections(", "section cache clearing"),
 ):
     egl_text = replace_runtime_method(
@@ -703,7 +742,7 @@ for marker in (
 
 for marker in (
     impl_anchor,
-    "fn supports_cutout_columns(&self) -> bool { false }",
+    "fn supports_cutout_columns(&self) -> bool",
     "fn upload_native_lod(",
     "fn queue_native_lod(",
     "fn queue_native_lod_removal(",
