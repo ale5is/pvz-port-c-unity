@@ -953,8 +953,8 @@
     },
     {
       "file": "check_android5_terrain_backend.py",
-      "runs_after": "renderer-game-trait-object.py",
-      "purpose": "Checks the final UFCS GameRendererBackend terrain upload, eviction, LOD revision and occlusion dispatch after the trait-object patcher converts the intermediate method-syntax calls."
+      "runs_after": "renderer-game-active-stream.py",
+      "purpose": "Checks the final active-backend GameRendererBackend terrain upload, eviction, LOD revision and occlusion dispatch after stream routing, retaining the WGPU adapter and native GLES2 backend path."
     },
     {
       "file": "test_android5_renderer_game_trait_object_patcher.py",
