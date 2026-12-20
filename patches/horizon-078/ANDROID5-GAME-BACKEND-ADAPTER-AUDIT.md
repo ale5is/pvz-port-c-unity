@@ -645,6 +645,21 @@ removes both structs from its generated source before the first patcher run,
 verifies the clean first-install path, and still checks second-pass byte
 idempotence.
 
+## 2026-12-20 entity-shadow capability dispatch
+
+The entity extraction path previously called `Renderer::native_shadow()`
+through the concrete `self.renderer` owner. The narrow
+`renderer-game-native-shadow.py` patcher now routes that query through the
+existing `GameRendererBackend::native_shadow` capability. WGPU still forwards
+to the exact existing `Renderer::native_shadow` result; GLES2 returns `false`
+because custom shader-pack sun shadows are unsupported, so vanilla entity
+blob shadows remain enabled when requested. The standalone checker verifies
+the trait, both backend implementations and the unique migrated callsite. Its
+TDD fixture proves the pre-migration source fails, the patched source passes,
+replay is byte-idempotent, and duplicate/ambiguous callsites are rejected.
+This removes one concrete WGPU callsite only; it does not change the concrete
+Game owner, enable the GLES2 world handoff, or relax the Loading guard.
+
 ## 2026-12-20 F3 present-mode and valid lightmap capabilities
 
 The remaining standard F3 `debug_fps_line` and Android SmartF3 `smartf3_fps`
