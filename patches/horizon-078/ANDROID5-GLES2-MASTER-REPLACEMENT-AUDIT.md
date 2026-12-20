@@ -583,7 +583,7 @@ Do not substitute a newer upstream revision without regenerating all anchors.
 
 | Existing source | Replace / extend | Concrete target behavior | Must run after |
 |---|---|---|---|
-| `crates/horizon-client/src/game.rs::Game.renderer` | Existing concrete `Option<Renderer>` owner | Control-status diagnostics and LOD stats now use `GameRendererBackend::diagnostics`. Shader-pack support is explicitly false on GLES2 and all current load/install/drop/options paths preflight before WGPU work, but their WGPU-specific calls still need an object-safe builder/install wrapper or desktop-only compilation. Compositor, split-window and renderer-internal consumers also remain to migrate before changing this field to `Option<Box<dyn GameRendererBackend + 'a>>`. Then implement the complete trait for WGPU `Renderer` and GLES2 Runtime and transfer the single event-thread Runtime from Loading. Do not add a second renderer field or box the owner prematurely. | backend API, frame family, native backend composition, full Game consumer inventory |
+| `crates/horizon-client/src/game.rs::Game.renderer` | Existing concrete `Option<Renderer>` owner | Control-status diagnostics, LOD stats, shader-pack/native-shader operations and display/frame/lifecycle calls now dispatch through `GameRendererBackend`; GLES2 rejects unsupported packs before WGPU work. The Android single-window `Split` adapter isolates the desktop WGPU compositor while preserving the shared HUD. The remaining change is target-specific ownership: desktop retains concrete `Renderer`; Android stores `Box<dyn GameRendererBackend>` and recreates through the backend. Then transfer the single event-thread Runtime from Loading. Do not add a second renderer field or remove the Loading guard before the full Frame graph is ready. | backend API, frame family, native backend composition, Android split adapter, full Game consumer inventory |
 | `game.rs::build_renderer` / `loading_renderer` | Existing construction sites currently construct concrete WGPU `Renderer` | Split construction by `GraphicsApi`: desktop path remains exactly the current WGPU constructor; Android GLES2 path constructs `Runtime` on the window event thread after EGL is current. Build the atlas/pack CPU assets before selecting the GPU owner. | Runtime constructor and CPU asset conversion |
 | `game.rs::Loading` renderer and transition to `Game` | `renderer-loading-gles2.py` loading owner and transition block | Store the GLES2 Runtime in a single-use handoff slot. At transition, move—not recreate—the owner into Game. Keep WGPU fallback handoff only for non-Android. Reject duplicate transfer and mismatched `WindowGeneration`. | Game backend trait + Runtime owner |
 | `game.rs::ApplicationHandler for Game` | Existing normal frame call, five loading-frame calls, lifecycle calls, direct renderer services | Route live Game frame only through `render_game_frame`; route lifecycle, metrics, queries, screenshots, section/LOD streaming and capabilities through trait methods. Keep Loading-only rendering on its own HUD operation. | trait method inventory and all API adapters |
@@ -930,7 +930,7 @@ explicitly labelled a diagnostic EGL/GLES2 surface probe.
 | `gles2-hud-adapter.py`, `gles2-terrain-adapter.py` | Extract CPU-side HUD and terrain data for native upload. | Do not create the complete world render graph. |
 | `renderer-frame-contract.py`, `renderer-frame-inputs.py` | Move CPU frame types and several input types out of WGPU implementation modules. | Do not prove that every Frame input is consumed by GLES2. |
 | `renderer-backend-api.py`, `renderer-terrain-api.py`, `renderer-lod-api.py`, `renderer-unified-backend.py`, `renderer-unified-lod-backend.py`, `renderer-frame-family-neutral.py` | Add neutral contracts and WGPU-side adapters for frame, lifecycle, terrain and LOD responsibilities. | Do not provide a complete Runtime implementation of the composed Game backend. |
-| `renderer-game-dispatch.py`, `renderer-game-lifecycle.py` | Rewrite selected Game/Launcher method calls through neutral trait methods. | The dispatch patcher explicitly requires Game to retain `Option<Renderer>` and Loading to retain a concrete WGPU renderer. This is not Android GLES2 selection. |
+| `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`, `renderer-game-android-split.py`, `renderer-game-android-owner.py` | Rewrite selected Game/Launcher calls through neutral trait methods, select an Android single-window Split adapter, and use a target-specific Game renderer alias. | Desktop keeps concrete WGPU `Renderer`; Android stores `Box<dyn GameRendererBackend>`. Backend recreation and Loading asset/HUD preparation are wired, but Loading-to-Game remains fail-closed until the full Frame/pass graph is ready. |
 | `renderer-native-game-backend.py` | Composes native-only terrain/LOD/frame trait contracts and adds WGPU implementations of the native streaming traits. | Does not implement those traits for `gles2_egl::Runtime`, nor transfer Runtime into Game. |
 | `renderer-opaque-context.py` | Makes WGPU replacement context opaque and backend-tagged. | Its payload is `Box<dyn Any + Send>`; it is not a legal transport for the deliberately `!Send + !Sync` EGL Runtime. Runtime must not cross this worker replacement context. |
 | `renderer-loading-gles2.py` | Adds GLES2 Loading HUD drawing, surface lifecycle and a fail-closed handoff. | It intentionally leaves world rendering on the WGPU fallback and refuses the incomplete native Game handoff. |
@@ -2742,7 +2742,7 @@ only creates an abstraction seam is not counted as implementing the renderer.
 |---|---|---|
 | `crates/horizon-client-render/src/gfx.rs::Frame<'a>, BorderDraw, Renderer::draw_frame` | Extract the CPU Frame into `frame.rs`; retain WGPU Renderer for desktop; connect a native Frame dispatcher that consumes every supported Frame field and runs the ordered GLES2 passes. | `renderer-frame-contract.py`, `renderer-frame-inputs.py` extract CPU inputs; no complete GLES2 Frame dispatcher exists. |
 | `crates/horizon-client-render/src/gfx.rs::Renderer::new/render/upload/clear_sections/remove_columns/queue_lods/upload_lods` | Keep WGPU implementation desktop-only; replace Android calls with one Game-owned `GameRenderBackend` backed by the event-thread Runtime. | API/trait patchers create seams; Game still has direct WGPU field reads and the Loading-to-Game guard remains fail-closed. |
-| `crates/horizon-client/src/game.rs::Game.renderer` | Own one object-safe backend for the entire Ready lifetime; route world construction, render, upload, eviction, LOD, queries, metrics, lifecycle and shutdown through it. | `renderer-game-object.py` changes the owner slot; full native implementation/dispatch is not complete. |
+| `crates/horizon-client/src/game.rs::Game.renderer` | Own one object-safe backend on Android for the entire Ready lifetime; retain concrete WGPU on desktop; route world construction, render, upload, eviction, LOD, queries, metrics, lifecycle and shutdown through the backend. | `renderer-game-android-owner.py` selects `Renderer` on desktop and `Box<dyn GameRendererBackend>` on Android, and routes Android recreation through the trait. Full native Frame implementation and Loading-to-Game activation are not complete. |
 | `crates/horizon-client/src/game.rs::Loading::prepare_renderer/resumed/draw/finish` | Keep CPU preparation on workers; create/resume EGL only on the event thread; draw loading HUD; atomically transfer the same Runtime into Game; on failure retain a defined no-surface state and never fall back to WGPU on Android GLES2. | `renderer-loading-gles2.py` routes loading HUD/lifecycle and deliberately rejects finish until the complete Game Frame graph exists. |
 | `crates/horizon-client/src/android/launcher.rs` and `launcher_pages.rs` | Launcher OpenGL selection creates native Runtime; draw pages, touch dimensions, activation, suspend/resume and return-to-Launcher use the same event-thread owner and explicit surface handoff. | `launcher-gles2-ui.py` covers a HUD/UI subset; verify full input, modal, atlas and lifecycle coverage before acceptance. |
 | `crates/horizon-client/src/android/gles2_egl.rs` | Rust owner for EGL Runtime, native handle, context/window generations, per-call generation checks, CPU recovery cache and typed error propagation. | `gles2-native-build.py` generates the module and native link; the Runtime exists but is not yet Game-owned/fully connected. |
@@ -7023,22 +7023,23 @@ border renderer as host C++ against GLES2 headers, and builds/runs the C++ Frame
 validator fixtures. These checks are source/host validation only; they do not
 establish an ARMv7/API-22 Rust build, APK, or Mali-450 visual result.
 
-## Current ownership correction (2026-12-19)
+## Current ownership correction (2026-12-20)
 
-The ARMv7/API-22 GitHub compile exposed 78 remaining `Game` callsites that still
-consume concrete WGPU diagnostics, shader-pack state, compositor/split-window
-operations and renderer-internal fields. A premature `Box<dyn
-GameRendererBackend>` owner therefore does not compile and must not be treated
-as the current architecture. The active `renderer-game-trait-object.py` now
-keeps `Game.renderer: Option<Renderer>`, while retaining the object-safe
-`GameRendererBackend` contract and its WGPU/GLES2 adapters as preparation for
-the next migration slices. `renderer_for` and `Loading::finish` continue to
-hand off the concrete WGPU renderer; the separate EGL Runtime stays in Loading
-and the Loading-to-Game GLES2 guard remains fail-closed. The remaining Game
-consumer inventory must be migrated or explicitly desktop-gated before the
-field can become a trait object. The host compile is the acceptance gate for
-each subsequent slice; no placeholder methods or fake success paths are
-permitted.
+An earlier ARMv7/API-22 GitHub compile exposed 78 `Game` callsites when the
+owner was prematurely boxed; that result is historical and must not be treated
+as the current consumer inventory. Diagnostics, shader-pack/native-shader
+operations, frame submission, streaming and display/lifecycle calls now route
+through `GameRendererBackend`. GLES2 rejects unsupported shader packs before
+WGPU work. The new `renderer-game-android-split.py` patcher selects a
+single-window Android adapter and leaves the desktop WGPU split compositor
+unchanged. `Game.renderer` still remains `Option<Renderer>` until the
+target-specific Android owner and renderer-replacement path are installed.
+`Loading::finish` continues to fail closed; the separate EGL Runtime remains in
+Loading and no Runtime is handed to Game yet. CI #1825 passed both host and
+source-integration jobs, including Game consumer compilation, but the optional
+ARMv7/API-22 library build was skipped. Each ownership slice still requires a
+host compile and patcher regressions; no placeholder methods or fake success
+paths are permitted.
 
 ## Android5 sprite-policy fixture correction (2026-12-20)
 
@@ -7059,3 +7060,25 @@ The Rust sprite/resample tests after this workflow step were skipped in runs
 Visual Studio's `link.exe` but could not link host build scripts because the
 Windows SDK `kernel32.lib` was unavailable (LNK1181); it is not a Rust test
 result. No Android library build or device validation is claimed here.
+
+## Target-specific Game renderer owner (2026-12-20)
+
+The Android owner slice now follows the intended dual-backend architecture
+without replacing the desktop renderer. `renderer-game-android-owner.py`
+introduces `GameRenderer`: desktop aliases it to the concrete WGPU `Renderer`,
+while Android aliases it to `Box<dyn GameRendererBackend>`. The shared Game
+field is `Option<GameRenderer>`, so desktop keeps its existing concrete type
+and Android can own the event-thread GLES2 adapter. Android renderer recreation
+dispatches through `GameRendererBackend::recreate`; the GLES2 implementation
+creates a fresh Runtime on the current window and reinstalls world assets/HUD.
+
+`Loading::finish` now has target-specific renderer construction: desktop keeps
+the original WGPU replacement macro and Android prepares `Gles2GameBackend`
+from the transferred Runtime, then installs world assets and HUD through the
+backend contract. This is only prepared ownership: the pre-consumption
+`Loading::finish` guard remains in place, so no incomplete Frame can reach
+world rendering. The patcher regression checks both target aliases, recreation,
+asset/HUD setup, guard ordering and idempotence. It passes against a synthetic
+fixture and a clean copy of pinned upstream `68a2c4d`; `rustfmt` accepts the
+generated source. The first GitHub source-integration compile is still pending,
+and no ARMv7/API-22, APK or device result is claimed.

@@ -530,6 +530,19 @@ jobs:
           python3 patches/horizon-078/renderer-display-backend.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_display_backend.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Keep WGPU split compositor desktop-only
+        run: |
+          python3 patches/horizon-078/renderer-game-android-split.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_android_split_patcher.py
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/split_android.rs" >/dev/null
+
+      - name: Give Android Game the native renderer owner; keep desktop WGPU concrete
+        run: |
+          python3 patches/horizon-078/renderer-game-android-owner.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_game_android_owner_patcher.py
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+
       - name: Run GLES2 terrain sprite-animation tracker Rust tests
         working-directory: ${{ runner.temp }}/horizon-078
         env:
@@ -578,7 +591,7 @@ jobs:
           {
             echo "## Live GLES2 integration remains incomplete"
             echo "The host and ARMv7 jobs continue as compile validation only. This does not claim a working Android 5 Game world, APK, or device result."
-            echo "The Game renderer owner remains concrete WGPU until the remaining consumers and complete native Frame graph are migrated."
+            echo "The Android split-window compositor is isolated and shader packs fail closed, but Game still needs its target-specific native backend owner and the complete native Frame pass graph."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compile the Game WGPU consumer boundary and run section-upload tests

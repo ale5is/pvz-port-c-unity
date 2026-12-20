@@ -107,14 +107,17 @@
 
 **Primary source areas:** `renderer-game-trait-object.py`, `renderer-native-game-backend.py`, `renderer-game-dispatch.py`, `renderer-game-lifecycle.py`, `renderer-loading-gles2.py`, `launcher-gles2-ui.py`, `launcher-gles2-runtime-handoff.py`, `crates/horizon-client/src/game.rs` and `src/game/`.
 
-- [ ] Inventory and migrate every remaining Game callsite that directly reads WGPU diagnostics, device/queue state, shader-pack builders, compositor, screenshot/framebuffer and split-window internals.
-- [ ] Keep `Game.renderer: Option<Renderer>` concrete until all those callsites compile against neutral services or are explicitly desktop-only; do not repeat the premature trait-object conversion.
+- [x] Route shader-pack and native-shader operations through `GameRendererBackend`; GLES2 rejects unsupported pack operations before WGPU allocation/worker submission. The patcher regression and CI #1825 Game consumer compile pass.
+- [ ] Isolate the WGPU split-window compositor as desktop-only and provide Android's single-window `Split` adapter that delegates events to `Game` while preserving the shared HUD type.
+- [ ] Change Game renderer ownership only after the split consumer is isolated: desktop keeps `Option<Renderer>`; Android owns `Option<Box<dyn GameRendererBackend>>`. Route recreation through the backend's `recreate` method.
+- [ ] Prepare the Android Loading-to-Game native backend assignment, but keep the current fail-closed guard until the complete Frame pass graph and event-thread handoff are verified.
+- [ ] Audit remaining Game callsites for direct WGPU field access (screen/world size, multi-draw, gamma/present mode) and route them through existing or narrowly added backend capabilities.
 - [ ] Preserve desktop WGPU adapter behavior and run its regression tests after every migration slice.
 - [ ] Connect the actual Game Frame, world assets, HUD, textures, lightmap, forcefield and sprite animation to the GLES2 Runtime.
 - [ ] Migrate normal world, world startup/open, pending entry, resource-pack reload, menu, screenshot and HUD paths.
 - [ ] Keep unsupported desktop-only features explicit on GLES2; no fake compositor, fake device or fabricated metrics.
 
-**Acceptance:** Game host compilation passes with the concrete WGPU owner preserved until the final ownership slice; WGPU behavior is unchanged; Android uses the native backend without reaching WGPU-only operations.
+**Acceptance:** Game host compilation passes with the desktop WGPU owner unchanged; Android Game owns the native backend through the object-safe contract, uses one window, and never reaches WGPU-only shader-pack or compositor operations. World entry remains blocked until the complete native Frame/pass graph is ready.
 
 ## Workstream 4 — Streaming, LOD, resource packs and memory
 

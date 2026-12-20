@@ -42,11 +42,15 @@ Keep two real renderer implementations behind backend-neutral CPU contracts:
    contracts. Shared types must not import WGPU, EGL or raw GLES handles.
 
 This is an additive second backend, not a conversion of WGPU into GLES2.
-`Game.renderer` currently remains the concrete WGPU owner because many Game
-call sites still consume WGPU diagnostics, shader-pack state, compositor and
-split-window internals. The object-safe `GameRendererBackend` contract is a
-migration boundary, not permission to replace that owner prematurely. Migrate
-or explicitly desktop-gate those consumers before changing ownership.
+`Game.renderer` currently remains the concrete WGPU owner while the desktop
+split-window compositor and renderer-replacement lifecycle still depend on
+WGPU-owned state. Diagnostics, shader-pack/native-shader operations, frame
+submission, streaming and display capabilities already dispatch through
+`GameRendererBackend`; GLES2 rejects unsupported shader packs before WGPU work.
+The Android split adapter keeps one host window and delegates events to `Game`,
+while the desktop WGPU compositor remains unchanged. The next ownership change
+is target-specific: desktop keeps `Renderer`, Android stores
+`Box<dyn GameRendererBackend>`.
 
 The Android EGL Runtime currently remains owned by Loading. The
 `Loading::finish` GLES2 guard is fail-closed and must remain until the complete

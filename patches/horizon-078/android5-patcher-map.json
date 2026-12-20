@@ -68,7 +68,9 @@
     "android-api22-input.py",
     "android-opensl-audio.py",
     "android5-sprite-policy.py",
-    "renderer-display-backend.py"
+    "renderer-display-backend.py",
+    "renderer-game-android-split.py",
+    "renderer-game-android-owner.py"
   ],
   "patchers": [
     {
@@ -600,6 +602,25 @@
         "renderer-gles2-game-backend.py"
       ],
       "reason": "Keeps Game renderer ownership on the concrete WGPU Renderer while legacy consumers remain. Prepares the object-safe GameRendererBackend contract and WGPU adapter, including backend-neutral GameRendererDiagnostics and fallible debug-control capabilities; all eight control-socket commands dispatch through the backend, and GLES2 reports unavailable diagnostics as null while rejecting unsupported setters/queries. Shader packs are an explicit capability (WGPU true, GLES2 false) and preflight before section-lighting changes, WGPU pack input/atlas/queue work, native file polling/install or LabPBR reload; desktop WGPU behavior and the no-pack lighting path are preserved. Preserves Loading::draw and WGPU context recreation. Loading-to-Game transfer remains fail-closed until the full native Frame pass graph and every remaining Game/launcher consumer are complete."
+    },
+    {
+      "file": "renderer-game-android-split.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-trait-object.py",
+        "renderer-display-backend.py"
+      ],
+      "reason": "Keeps the WGPU multi-window compositor and split controls on desktop, while Android selects a single-window Split adapter that delegates ApplicationHandler events to Game and reuses the shared split HUD. This removes the last split-window consumer from the Android Game owner path without changing desktop behavior."
+    },
+    {
+      "file": "renderer-game-android-owner.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-game-android-split.py",
+        "renderer-gles2-game-backend.py",
+        "renderer-game-trait-object.py"
+      ],
+      "reason": "Selects concrete WGPU Renderer for desktop and Box<dyn GameRendererBackend> for Android Game; routes Android renderer recreation through the backend and prepares Loading world-asset/HUD installation while preserving the fail-closed world-entry guard."
     }
   ],
   "module_sources": [
@@ -755,6 +776,16 @@
       "file": "test_android5_renderer_game_trait_object_patcher.py",
       "runs_after": "renderer-game-trait-object.py",
       "purpose": "Reconstructs the pre-debug-control source state, verifies backend-neutral diagnostics and explicit shader-pack support are reinstalled exactly once, confirms WGPU forwards existing Renderer behavior and GLES2 refuses shader packs, checks picked-pack guards precede lighting mutation, atlas/queue work and native file polling/install, preserves the ordinary no-pack path and verifies byte-for-byte patcher idempotence."
+    },
+    {
+      "file": "test_android5_game_android_split_patcher.py",
+      "runs_after": "renderer-game-android-split.py",
+      "purpose": "Verifies the unchanged desktop WGPU split compositor, Android single-window ApplicationHandler delegation, shared HUD preservation, desktop-only split controls and patcher idempotence."
+    },
+    {
+      "file": "test_android5_game_android_owner_patcher.py",
+      "runs_after": "renderer-game-android-owner.py",
+      "purpose": "Verifies desktop concrete WGPU and Android boxed GameRendererBackend aliases, backend-driven recreation, Loading world asset/HUD setup, the fail-closed pre-consumption guard, Rust syntax and patcher idempotence."
     },
     {
       "file": "check_android5_screen_pass.py",

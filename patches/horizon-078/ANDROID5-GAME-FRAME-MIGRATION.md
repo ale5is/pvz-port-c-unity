@@ -21,8 +21,14 @@ The GLES2 adapter reports its backend identity, framebuffer size and suspension
 state through `RenderBackend`, while WGPU-only values remain unavailable rather
 than being fabricated. Native LOD quad/level fields serialize as null when the
 backend cannot report them; the no-renderer case retains its prior zero/empty
-defaults. The Game owner intentionally remains concrete WGPU until shader-pack,
-compositor, split-window and other renderer-internal consumers are migrated.
+defaults. Shader-pack/native-shader operations already dispatch through
+`GameRendererBackend` and GLES2 rejects them before WGPU work. The desktop WGPU
+split compositor is now isolated behind an Android single-window `Split`
+adapter. The target-specific owner patcher keeps desktop `GameRenderer` as the
+concrete WGPU `Renderer` and selects `Box<dyn GameRendererBackend>` for Android;
+Android renderer recreation uses the backend contract. Loading prepares the
+native backend and installs world assets/HUD through that contract, but the
+fail-closed world-entry guard remains until the full Frame/pass graph is ready.
 
 Shader-pack execution is now an explicit `GameRendererBackend` capability:
 WGPU reports support and GLES2 refuses it. A non-empty picked pack is rejected
@@ -33,9 +39,11 @@ state. It returns before `pack_inputs`, pack-atlas allocation or queue submissio
 Native-pack polling is
 rejected before fingerprinting, file reads, installation, LabPBR toggles or
 resource reloads; option and failure paths also skip WGPU-only calls when the
-backend refuses shader packs. This is a runtime fail-closed boundary, not yet
-the final object-safe shader-pack builder API; direct WGPU calls remain behind
-the capability guard while `Game.renderer` stays concrete.
+backend refuses shader packs. Pack inputs, build context, install/drop and
+native-shader operations now dispatch through the object-safe backend
+capability. WGPU preserves its existing implementation; GLES2 returns
+unsupported before WGPU work. Shader packs no longer require a concrete Game
+renderer owner, although the desktop split compositor still does.
 
 The partial Runtime now has a supported daytime Overworld sky slice: the
 vanilla sky background/sunrise pass runs before the shared Frame field-52

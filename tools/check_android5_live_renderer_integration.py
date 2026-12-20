@@ -1545,6 +1545,11 @@ stars_at = diagnostic_workflow.find("python3 patches/horizon-078/gles2-stars.py"
 game_backend_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-gles2-game-backend.py")
 if min(metrics_at, dispatch_at, object_at, cutout_at, stars_at, game_backend_at) < 0 or not (metrics_at < dispatch_at < object_at < stars_at < game_backend_at < cutout_at):
     blockers.append("GLES2 Game adapter must be installed after frame, metrics, Loading and sky passes; native LOD cutout must extend that generated adapter afterward")
+display_backend_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-display-backend.py")
+android_split_at = diagnostic_workflow.find("python3 patches/horizon-078/renderer-game-android-split.py")
+live_gate_at = diagnostic_workflow.find("python3 tools/check_android5_live_renderer_integration.py")
+if min(display_backend_at, android_split_at, live_gate_at) < 0 or not (display_backend_at < android_split_at < live_gate_at):
+    blockers.append("Android single-window split adapter must be installed after display capabilities and before live Game readiness is evaluated")
 for marker in (
     "byte-idempotent",
     "impl<'frame> horizon_render_api::RenderBackend<horizon_client_render::frame::Frame<'frame>>",
@@ -2111,10 +2116,28 @@ if game_struct_start < 0 or game_struct_end < 0:
     blockers.append("Cannot isolate Game's renderer ownership boundary")
 else:
     game_struct = game[game_struct_start:game_struct_end]
-    if "renderer: Option<Renderer>" in game_struct:
-        blockers.append("Game deliberately retains its concrete WGPU owner while WGPU-only shader-pack and split-window consumers remain unmigrated")
-    elif "renderer: Option<Box<dyn GameRendererBackend>>" not in game_struct:
-        blockers.append("Game renderer owner is neither the staged concrete WGPU owner nor the future object-safe backend")
+    target_owner_alias = (
+        '#[cfg(not(target_os = "android"))]\ntype GameRenderer = Renderer;\n'
+        '#[cfg(target_os = "android")]\ntype GameRenderer = Box<dyn GameRendererBackend>;'
+    )
+    if "renderer: Option<GameRenderer>" not in game_struct or target_owner_alias not in game:
+        blockers.append("Game must use the concrete WGPU Renderer on desktop and the boxed GameRendererBackend on Android")
+split_android = read("crates/horizon-client/src/game/split_android.rs")
+split_hud = read("crates/horizon-client/src/game/split/hud.rs")
+split_desktop = read("crates/horizon-client/src/game/split.rs")
+if ('#[cfg(not(target_os = "android"))]\nmod split;' not in game or
+        '#[cfg(target_os = "android")]\n#[path = "game/split_android.rs"]\nmod split;' not in game):
+    blockers.append("Game must keep the WGPU split module on desktop and select the single-window adapter on Android")
+if ("pub(super) struct Split<'a>" not in split_android or
+        "pub(super) host: Game<'a>" not in split_android or
+        "self.host.window_event(" not in split_android or
+        "self.host.resumed(" not in split_android or
+        "pub(super) use hud::Hud;" not in split_android):
+    blockers.append("Android single-window Split adapter must preserve the shared HUD and delegate lifecycle/input events to Game")
+if "#[cfg(not(target_os = \"android\"))]\nimpl<'a> Split<'a>" not in split_hud or "impl Game<'_>" not in split_hud:
+    blockers.append("Split-only HUD controls must be desktop-only while Game's shared HUD drawing remains available on Android")
+if "Compositor" not in split_desktop or "impl ApplicationHandler for Split" not in split_desktop:
+    blockers.append("Desktop WGPU split compositor/event handler must remain intact")
 if "trait GameRendererBackend:" not in game or "impl GameRendererBackend for Renderer" not in game:
     blockers.append("Game has no object-safe backend interface or WGPU fallback adapter")
 game_backend_trait_start = game.find("trait GameRendererBackend:")
@@ -2130,7 +2153,7 @@ game_app_impl = game.find("impl ApplicationHandler for Game<'_>")
 game_next_impl = game.find("\nimpl ApplicationHandler for ", game_app_impl + 1)
 game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
 if game_app_source.count("self.renderer = Some(r);") != 2 or "game.renderer = Some(renderer);" not in game:
-    blockers.append("Game WGPU renderer construction/handoff must remain concrete until all direct consumers are migrated")
+    blockers.append("Game must retain its two renderer replacement paths and the single Loading handoff")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -2309,11 +2332,10 @@ else:
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate the Game renderer owner")
-elif not (
-    "renderer: Option<Renderer>," in game_owner.group(2)
-    or "renderer: Option<Box<dyn GameRendererBackend>>," in game_owner.group(2)
-):
-    blockers.append("Game renderer owner is not a recognized staged backend type")
+elif ("renderer: Option<GameRenderer>," not in game_owner.group(2)
+      or '#[cfg(not(target_os = "android"))]\ntype GameRenderer = Renderer;' not in game
+      or '#[cfg(target_os = "android")]\ntype GameRenderer = Box<dyn GameRendererBackend>;' not in game):
+    blockers.append("Game renderer owner must be target-specific: concrete WGPU on desktop, boxed backend on Android")
 if "game.renderer = Some(renderer);" not in game:
     blockers.append("The concrete WGPU fallback handoff is missing")
 if "render_terrain_and_hud(" in game:
@@ -3018,7 +3040,12 @@ else:
     consume_options = finish_code.find("self.options.take()")
     renderer_handoff = finish_code.find("game.renderer = Some(renderer);")
     if handoff_guard < 0 or consume_options < 0 or renderer_handoff < 0 or handoff_guard > consume_options or handoff_guard > renderer_handoff:
-        blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off WGPU")
+        blockers.append("Loading::finish must reject the incomplete GLES2 backend before consuming Loading state or handing off the renderer")
+    if ("GameRendererBackend::recreate(" not in game
+            or "Gles2GameBackend::new(runtime, window.clone())" not in game
+            or "GameRendererBackend::set_world_assets(&mut backend, &loaded.pack, loaded.renderer_cpu)?;" not in game
+            or "GameRendererBackend::configure_hud(&mut backend, &gui.atlas);" not in game):
+        blockers.append("Android Game renderer recreation and Loading asset/HUD preparation must use the native backend contract")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
