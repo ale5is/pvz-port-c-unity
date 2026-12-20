@@ -32,6 +32,7 @@ def main() -> None:
             "crates/horizon-client/src/game/android_input.rs",
             "crates/horizon-client/src/game/debug_keys.rs",
             "crates/horizon-client/src/game/android_bundled/smartf3/native.rs",
+            "crates/horizon-client/src/android/gles2_egl.rs",
         )
         for relative in files:
             destination = target / relative
@@ -43,6 +44,15 @@ def main() -> None:
         game_path = target / files[0]
         game = game_path.read_text(encoding="utf-8")
         trait_start = game.index("pub(crate) trait GameRendererBackend:")
+        game = game.replace(
+            """    /// Exact WGPU present-mode suffix; native backends may not expose an equivalent.
+    fn present_mode_label(&self) -> Option<&'static str>;
+    /// Borrow the last CPU lightmap image when this backend retains one.
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;
+""",
+            "",
+            1,
+        )
         trait_methods_start = game.index("    fn set_flat_draws(", trait_start)
         trait_methods_end = game.index("    fn display_changed(", trait_methods_start)
         game = game[:trait_methods_start] + game[trait_methods_end:]
@@ -62,6 +72,25 @@ def main() -> None:
                     "Could not recreate clean first-install state for renderer diagnostics structs")
             game = game[:structs_start] + game[structs_end:]
         wgpu_start = game.index("impl GameRendererBackend for Renderer {")
+        game = game.replace(
+            """    fn present_mode_label(&self) -> Option<&'static str> {
+        Some(match self.config.present_mode {
+            wgpu::PresentMode::Immediate => " (immediate)",
+            wgpu::PresentMode::Mailbox => " (mailbox)",
+            wgpu::PresentMode::Fifo => " (fifo)",
+            wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+            _ => return None,
+        })
+    }
+
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        Some(&self.lightmap_pixels)
+    }
+
+""",
+            "",
+            1,
+        )
         wgpu_methods_start = game.index("    fn set_flat_draws(", wgpu_start)
         wgpu_methods_end = game.index("    fn display_changed(", wgpu_methods_start)
         game = game[:wgpu_methods_start] + game[wgpu_methods_end:]
@@ -71,6 +100,19 @@ def main() -> None:
         backend_template = ROOT / "patches/horizon-078/game/gles2_game_backend.rs"
         backend_path.write_text(backend_template.read_text(encoding="utf-8"), encoding="utf-8")
         backend = backend_path.read_text(encoding="utf-8")
+        backend = backend.replace(
+            """    fn present_mode_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        self.runtime.lightmap_pixels()
+    }
+
+""",
+            "",
+            1,
+        )
         native_start = backend.index("impl GameRendererBackend for Gles2GameBackend {")
         native_methods_start = backend.index("    fn set_flat_draws(", native_start)
         native_methods_end = backend.index("    fn display_changed(", native_methods_start)
@@ -134,6 +176,109 @@ def main() -> None:
             "GLES2 native trait implementations must use the explicit RenderBackend Result type",
         )
         backend_path.write_text(backend, encoding="utf-8")
+
+        runtime_path = target / files[10]
+        runtime = runtime_path.read_text(encoding="utf-8")
+        runtime = runtime.replace(
+            """    /// Borrow the retained 16x16 RGBA lightmap; no GL readback is performed.
+    pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        if !self.initialized {
+            return None;
+        }
+        self.cached_assets.as_ref()?.lightmap.as_ref().try_into().ok()
+    }
+
+""",
+            "",
+            1,
+        )
+        runtime_path.write_text(runtime, encoding="utf-8")
+
+        debug_keys_path = target / files[8]
+        debug_keys = debug_keys_path.read_text(encoding="utf-8")
+        debug_keys = debug_keys.replace(
+            """        let present = self
+            .renderer
+            .as_ref()
+            .and_then(|r| super::GameRendererBackend::present_mode_label(r))
+            .unwrap_or("");""",
+            """        let present = self
+            .renderer
+            .as_ref()
+            .map_or("", |r| match r.config.present_mode {
+                wgpu::PresentMode::Immediate => " (immediate)",
+                wgpu::PresentMode::Mailbox => " (mailbox)",
+                wgpu::PresentMode::Fifo => " (fifo)",
+                wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+                _ => "",
+            });""",
+            1,
+        ).replace(
+            """            if self.debug_charts.lightmap
+                && let Some(r) = &self.renderer
+                && let Some(pixels) = super::GameRendererBackend::lightmap_pixels(r)
+            {
+                draws.extend(horizon_client::debug_chart::lightmap(
+                    pixels,
+                    width,
+                    height,
+                ));
+            }""",
+            """            if self.debug_charts.lightmap
+                && let Some(r) = &self.renderer
+            {
+                draws.extend(horizon_client::debug_chart::lightmap(
+                    &r.lightmap_pixels,
+                    width,
+                    height,
+                ));
+            }""",
+            1,
+        )
+        debug_keys_path.write_text(debug_keys, encoding="utf-8")
+
+        smartf3_path = target / files[9]
+        smartf3 = smartf3_path.read_text(encoding="utf-8")
+        smartf3 = smartf3.replace(
+            """        let present = self
+            .renderer
+            .as_ref()
+            .and_then(|r| super::super::GameRendererBackend::present_mode_label(r))
+            .unwrap_or("");""",
+            """        let present = self
+            .renderer
+            .as_ref()
+            .map_or("", |r| match r.config.present_mode {
+                wgpu::PresentMode::Immediate => " (immediate)",
+                wgpu::PresentMode::Mailbox => " (mailbox)",
+                wgpu::PresentMode::Fifo => " (fifo)",
+                wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+                _ => "",
+            });""",
+            1,
+        ).replace(
+            """        if self.debug_charts.lightmap
+            && let Some(r) = &self.renderer
+            && let Some(pixels) = super::super::GameRendererBackend::lightmap_pixels(r)
+        {
+            draws.extend(horizon_client::debug_chart::lightmap(
+                pixels,
+                width,
+                height,
+            ));
+        }""",
+            """        if self.debug_charts.lightmap
+            && let Some(r) = &self.renderer
+        {
+            draws.extend(horizon_client::debug_chart::lightmap(
+                &r.lightmap_pixels,
+                width,
+                height,
+            ));
+        }""",
+            1,
+        )
+        smartf3_path.write_text(smartf3, encoding="utf-8")
 
         shader_path = target / files[3]
         shader = shader_path.read_text(encoding="utf-8")
@@ -440,7 +585,7 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        for relative in (files[3], files[7], files[8], files[9]):
+        for relative in (files[2], files[3], files[7], files[8], files[9], files[10]):
             subprocess.run(
                 [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
                 check=True,
@@ -467,7 +612,7 @@ def main() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        for relative in (files[3], files[7], files[8], files[9]):
+        for relative in (files[2], files[3], files[7], files[8], files[9], files[10]):
             subprocess.run(
                 [rustfmt, "--emit", "stdout", "--edition", "2024", "--config", "skip_children=true", str(target / relative)],
                 check=True,
@@ -640,6 +785,16 @@ def main() -> None:
                 "F3 must report unknown, not naive, when the backend does not expose indirect-draw state")
         require("r.multi_draw" not in performance_lines,
                 "F3 performance line must not read concrete Renderer.multi_draw")
+        fps_start = debug_keys.index("pub(super) fn debug_fps_line(")
+        fps_end = debug_keys.index("\n    /// `DebugEntrySimplePerformanceImpactors`", fps_start)
+        fps_line = debug_keys[fps_start:fps_end]
+        require("super::GameRendererBackend::present_mode_label(r)" in fps_line,
+                "Standard F3 FPS line must use the backend present-mode capability")
+        require(all(marker not in fps_line for marker in ("r.config.present_mode", "wgpu::PresentMode")),
+                "Standard F3 FPS line still reads concrete WGPU present-mode state")
+        require("super::GameRendererBackend::lightmap_pixels(r)" in debug_keys
+                and "&r.lightmap_pixels" not in debug_keys,
+                "Standard F3 lightmap chart must borrow optional backend CPU pixels")
         debug_lines = (target / files[5]).read_text(encoding="utf-8")
         system_block_start = debug_lines.index('"system_specs" => {')
         system_block_end = debug_lines.index('\n                "tps" =>', system_block_start)
@@ -654,6 +809,55 @@ def main() -> None:
         smart_system = smartf3[smart_system_start:smart_system_end]
         require("super::super::GameRendererBackend::system_info(r, false)" in smart_system and "r.info" not in smart_system,
                 "SmartF3 System Specs must use the shared backend adapter-identity capability")
+        smart_fps_start = smartf3.index("fn smartf3_fps(&self) -> sf::Fps {")
+        smart_fps_end = smartf3.index("\n    /// `DebugEntryTps`", smart_fps_start)
+        smart_fps = smartf3[smart_fps_start:smart_fps_end]
+        require("super::super::GameRendererBackend::present_mode_label(r)" in smart_fps
+                and all(marker not in smart_fps for marker in ("r.config.present_mode", "wgpu::PresentMode")),
+                "SmartF3 FPS line must use the optional backend present-mode capability")
+        require("super::super::GameRendererBackend::lightmap_pixels(r)" in smartf3
+                and "&r.lightmap_pixels" not in smartf3,
+                "SmartF3 lightmap chart must borrow optional backend CPU pixels")
+        runtime = (target / files[10]).read_text(encoding="utf-8")
+        runtime_getter_start = runtime.index("pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]>")
+        runtime_getter_end = runtime.index("pub(crate) fn update_lightmap(", runtime_getter_start)
+        runtime_getter = runtime[runtime_getter_start:runtime_getter_end]
+        require("if !self.lightmap_valid" in runtime_getter
+                and "self.cached_assets.as_ref()?.lightmap.as_ref().try_into().ok()" in runtime_getter
+                and "initialized" not in runtime_getter
+                and "glReadPixels" not in runtime_getter,
+                "GLES2 Runtime must expose only valid cached CPU lightmap bytes without GL readback")
+        runtime_update_start = runtime.index("pub(crate) fn update_lightmap(")
+        runtime_update_end = runtime.index("\n    /// Collect and upload the visible terrain animation layers", runtime_update_start)
+        runtime_update = runtime[runtime_update_start:runtime_update_end]
+        require("lightmap_valid: bool" in runtime and "lightmap_valid: false" in runtime
+                and "lightmap_valid = false" not in runtime
+                and runtime_update.count("self.lightmap_valid = true;") == 2
+                and "if assets.lightmap.as_ref() == rgba" in runtime_update
+                and runtime_update.index("self.lightmap_valid = true;")
+                < runtime_update.index("return Ok(());", runtime_update.index("if assets.lightmap.as_ref() == rgba")),
+                "GLES2 lightmap cache must start invalid and become valid only on a successful/equal update")
+        require(runtime_update.index("self.renderer.update_lightmap(rgba)?;")
+                < runtime_update.index("assets.lightmap = replacement;")
+                < runtime_update.index("self.lightmap_valid = true;", runtime_update.index("assets.lightmap = replacement;"))
+                and "lightmap_valid = false" not in runtime_update,
+                "Failed GLES2 lightmap updates must preserve the previous cache and validity")
+        trait_start = game.index("pub(crate) trait GameRendererBackend:")
+        trait_end = game.index("\n}\n", trait_start)
+        trait = game[trait_start:trait_end]
+        wgpu_start = game.index("impl GameRendererBackend for Renderer {")
+        wgpu_end = game.index("\n}\n", wgpu_start)
+        wgpu = game[wgpu_start:wgpu_end]
+        require("fn present_mode_label(&self) -> Option<&'static str>;" in trait
+                and "fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;" in trait,
+                "GameRendererBackend must generate both optional F3 capabilities")
+        require(all(marker in wgpu for marker in (
+            'wgpu::PresentMode::Immediate => " (immediate)"',
+            'wgpu::PresentMode::Mailbox => " (mailbox)"',
+            'wgpu::PresentMode::Fifo => " (fifo)"',
+            'wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)"',
+            "Some(&self.lightmap_pixels)",
+        )), "WGPU adapter must preserve exact F3 labels and CPU lightmap pixels")
         smart_render_start = smartf3.index("fn smartf3_rendering(&self) -> Vec<String> {")
         smart_render_end = smartf3.index("\n    /// The block at `pos`", smart_render_start)
         smart_rendering = smartf3[smart_render_start:smart_render_end]

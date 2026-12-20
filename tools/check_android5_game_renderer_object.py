@@ -22,6 +22,7 @@ render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text
 debug_lines = (root / "crates/horizon-client/src/game/debug_lines.rs").read_text(encoding="utf-8")
 debug_keys = (root / "crates/horizon-client/src/game/debug_keys.rs").read_text(encoding="utf-8")
 smartf3 = (root / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs").read_text(encoding="utf-8")
+runtime = (root / "crates/horizon-client/src/android/gles2_egl.rs").read_text(encoding="utf-8")
 android_input = (root / "crates/horizon-client/src/game/android_input.rs").read_text(encoding="utf-8")
 render_api = (root / "crates/horizon-render-api/src/lib.rs").read_text(encoding="utf-8")
 
@@ -71,6 +72,15 @@ smartf3_system = smartf3[smartf3_system_start:smartf3_system_end] if smartf3_sys
 smartf3_rendering_start = smartf3.find("fn smartf3_rendering(&self) -> Vec<String> {")
 smartf3_rendering_end = smartf3.find("\n    /// The block at `pos`", smartf3_rendering_start)
 smartf3_rendering = smartf3[smartf3_rendering_start:smartf3_rendering_end] if smartf3_rendering_start >= 0 and smartf3_rendering_end > smartf3_rendering_start else ""
+fps_start = debug_keys.find("pub(super) fn debug_fps_line(")
+fps_end = debug_keys.find("\n    /// `DebugEntrySimplePerformanceImpactors`", fps_start)
+fps_line = debug_keys[fps_start:fps_end] if fps_start >= 0 and fps_end > fps_start else ""
+smartf3_fps_start = smartf3.find("fn smartf3_fps(&self) -> sf::Fps {")
+smartf3_fps_end = smartf3.find("\n    /// `DebugEntryTps`", smartf3_fps_start)
+smartf3_fps = smartf3[smartf3_fps_start:smartf3_fps_end] if smartf3_fps_start >= 0 and smartf3_fps_end > smartf3_fps_start else ""
+lightmap_update_start = runtime.find("pub(crate) fn update_lightmap(")
+lightmap_update_end = runtime.find("\n    /// Collect and upload the visible terrain animation layers", lightmap_update_start)
+lightmap_update = runtime[lightmap_update_start:lightmap_update_end] if lightmap_update_start >= 0 and lightmap_update_end > lightmap_update_start else ""
 shader_inputs_start = shader_packs.find("pub(super) fn shader_pack_inputs(")
 shader_inputs_end = shader_packs.find("\n    }", shader_inputs_start)
 shader_inputs = shader_packs[shader_inputs_start:shader_inputs_end] if shader_inputs_start >= 0 and shader_inputs_end > shader_inputs_start else ""
@@ -243,6 +253,53 @@ required = {
         "if self.debug" in debug_system_lines
         and "GameRendererBackend::shader_pass_times(r)" in debug_system_lines
         and "r.shader_pass_times()" not in debug_system_lines
+    ),
+    "F3 present-mode and lightmap consumers use optional backend capabilities": (
+        "fn present_mode_label(&self) -> Option<&'static str>;" in backend_trait
+        and "fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;" in backend_trait
+        and "super::GameRendererBackend::present_mode_label(r)" in fps_line
+        and "super::GameRendererBackend::lightmap_pixels(r)" in debug_keys
+        and "&& let Some(pixels) = super::GameRendererBackend::lightmap_pixels(r)" in debug_keys
+        and all(marker not in fps_line for marker in ("r.config.present_mode", "wgpu::PresentMode"))
+        and "&r.lightmap_pixels" not in debug_keys
+        and "GameRendererBackend::diagnostics" not in fps_line
+    ),
+    "WGPU preserves all four exact F3 present-mode suffixes and borrows its CPU lightmap": (
+        "fn present_mode_label(&self) -> Option<&'static str>" in wgpu_impl
+        and all(marker in wgpu_impl for marker in (
+            'wgpu::PresentMode::Immediate => " (immediate)"',
+            'wgpu::PresentMode::Mailbox => " (mailbox)"',
+            'wgpu::PresentMode::Fifo => " (fifo)"',
+            'wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)"',
+            "_ => return None", "Some(&self.lightmap_pixels)",
+        ))
+    ),
+    "GLES2 reports no present mode and borrows only a valid cached CPU lightmap": (
+        "fn present_mode_label(&self) -> Option<&'static str>" in gles2_backend
+        and "        None" in gles2_backend[gles2_backend.find("fn present_mode_label("):gles2_backend.find("fn lightmap_pixels(")]
+        and "self.runtime.lightmap_pixels()" in gles2_backend
+        and "pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]>" in runtime
+        and "lightmap_valid: bool" in runtime
+        and "lightmap_valid: false" in runtime
+        and "if !self.lightmap_valid" in runtime[runtime.find("pub(crate) fn lightmap_pixels(&self)"):runtime.find("pub(crate) fn update_lightmap(")]
+        and "initialized" not in runtime[runtime.find("pub(crate) fn lightmap_pixels(&self)"):runtime.find("pub(crate) fn update_lightmap(")]
+        and "self.cached_assets.as_ref()?.lightmap.as_ref().try_into().ok()" in runtime
+        and "glReadPixels" not in runtime[runtime.find("pub(crate) fn lightmap_pixels(&self)"):runtime.find("pub(crate) fn update_lightmap(")]
+        and "self.lightmap_valid = true;" in lightmap_update
+        and lightmap_update.count("self.lightmap_valid = true;") == 2
+        and "if assets.lightmap.as_ref() == rgba" in lightmap_update
+        and lightmap_update.index("self.lightmap_valid = true;") < lightmap_update.index("return Ok(());", lightmap_update.index("if assets.lightmap.as_ref() == rgba"))
+        and lightmap_update.index("self.renderer.update_lightmap(rgba)?;") < lightmap_update.index("assets.lightmap = replacement;") < lightmap_update.index("self.lightmap_valid = true;", lightmap_update.index("assets.lightmap = replacement;"))
+        and "lightmap_valid = false" not in lightmap_update
+        and "lightmap_valid = false" not in runtime
+    ),
+    "SmartF3 present-mode and lightmap consumers use optional backend capabilities": (
+        "super::super::GameRendererBackend::present_mode_label(r)" in smartf3_fps
+        and "super::super::GameRendererBackend::lightmap_pixels(r)" in smartf3
+        and "&& let Some(pixels) = super::super::GameRendererBackend::lightmap_pixels(r)" in smartf3
+        and all(marker not in smartf3_fps for marker in ("r.config.present_mode", "wgpu::PresentMode"))
+        and "&r.lightmap_pixels" not in smartf3
+        and "GameRendererBackend::diagnostics" not in smartf3_fps
     ),
     "GameRendererBackend exposes optional shader-pass timing with honest GLES2 absence": (
         "fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>;" in backend_trait

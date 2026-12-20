@@ -22,7 +22,8 @@ saving_path = root / "crates/horizon-client/src/game/saving.rs"
 android_input_path = root / "crates/horizon-client/src/game/android_input.rs"
 debug_keys_path = root / "crates/horizon-client/src/game/debug_keys.rs"
 smartf3_path = root / "crates/horizon-client/src/game/android_bundled/smartf3/native.rs"
-if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path, android_input_path, debug_keys_path, smartf3_path)):
+runtime_path = root / "crates/horizon-client/src/android/gles2_egl.rs"
+if any(not path.is_file() for path in (game_path, template_path, renderer_for_template_path, backend_path, backend_template_path, control_path, shader_packs_path, native_shaders_path, debug_lines_path, saving_path, android_input_path, debug_keys_path, smartf3_path, runtime_path)):
     raise SystemExit("Missing Game/debug-lines source, GLES2 backend source, or backend handoff templates")
 
 source = game_path.read_text(encoding="utf-8")
@@ -39,6 +40,7 @@ saving_source = saving_path.read_text(encoding="utf-8")
 android_input_source = android_input_path.read_text(encoding="utf-8")
 debug_keys_source = debug_keys_path.read_text(encoding="utf-8")
 smartf3_source = smartf3_path.read_text(encoding="utf-8")
+runtime_source = runtime_path.read_text(encoding="utf-8")
 
 system_info_struct = """/// Cheap adapter identity for the per-frame F3 System Specs overlay.
 #[derive(Default)]
@@ -202,6 +204,33 @@ trait = source[trait_start:trait_end]
 system_info_signature = "    fn system_info(&self, include_hdr: bool) -> GameRendererSystemInfo;\n"
 shader_pass_times_signature = "    fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>;\n"
 diagnostics_signature = "    fn diagnostics(&self) -> GameRendererDiagnostics;\n"
+f3_capabilities = """    /// Exact WGPU present-mode suffix; native backends may not expose an equivalent.
+    fn present_mode_label(&self) -> Option<&'static str>;
+    /// Borrow the last CPU lightmap image when this backend retains one.
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;
+"""
+if not all(signature in trait for signature in (
+    "    fn present_mode_label(&self) -> Option<&'static str>;\n",
+    "    fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;\n",
+)):
+    if any(signature in trait for signature in (
+        "    fn present_mode_label(&self) -> Option<&'static str>;\n",
+        "    fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;\n",
+    )):
+        raise SystemExit("GameRendererBackend has a partial F3 present/lightmap capability set")
+    anchor = "    fn screen_size(&self) -> [u32; 2];\n"
+    if trait.count(anchor) != 1:
+        raise SystemExit("Could not locate GameRendererBackend screen-size capability for F3 accessors")
+    trait = trait.replace(anchor, anchor + f3_capabilities, 1)
+    source = source[:trait_start] + trait + source[trait_end:]
+    trait_start = source.find("trait GameRendererBackend:")
+    trait_end = source.find("\n}\n", trait_start)
+    trait = source[trait_start:trait_end]
+elif any(trait.count(signature) != 1 for signature in (
+    "    fn present_mode_label(&self) -> Option<&'static str>;\n",
+    "    fn lightmap_pixels(&self) -> Option<&[u8; 1024]>;\n",
+)):
+    raise SystemExit("GameRendererBackend F3 present/lightmap capabilities are duplicated")
 if system_info_signature not in trait:
     if trait.count(diagnostics_signature) != 1:
         raise SystemExit("Could not locate GameRendererBackend diagnostics capability for cheap system-info insertion")
@@ -424,6 +453,37 @@ if "fn recreate(\n        &self,\n        window: Arc<Window>," not in wgpu_impl
         raise SystemExit("Could not locate WGPU screen-size adapter for renderer recreation")
     wgpu_impl = wgpu_impl.replace(anchor, anchor + "\n" + wgpu_recreate, 1)
     source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+wgpu_f3_accessors = """    fn present_mode_label(&self) -> Option<&'static str> {
+        Some(match self.config.present_mode {
+            wgpu::PresentMode::Immediate => " (immediate)",
+            wgpu::PresentMode::Mailbox => " (mailbox)",
+            wgpu::PresentMode::Fifo => " (fifo)",
+            wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+            _ => return None,
+        })
+    }
+
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        Some(&self.lightmap_pixels)
+    }
+
+"""
+wgpu_start = source.find("impl GameRendererBackend for Renderer {")
+wgpu_end = source.find("\n}\n", wgpu_start)
+wgpu_impl = source[wgpu_start:wgpu_end]
+wgpu_f3_methods = [
+    "fn present_mode_label(&self) -> Option<&'static str>",
+    "fn lightmap_pixels(&self) -> Option<&[u8; 1024]>",
+]
+present_wgpu_f3 = [marker in wgpu_impl for marker in wgpu_f3_methods]
+if not any(present_wgpu_f3):
+    anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+    if wgpu_impl.count(anchor) != 1:
+        raise SystemExit("Could not locate WGPU recreation adapter for F3 present/lightmap accessors")
+    wgpu_impl = wgpu_impl.replace(anchor, wgpu_f3_accessors + anchor, 1)
+    source = source[:wgpu_start] + wgpu_impl + source[wgpu_end:]
+elif not all(present_wgpu_f3) or any(wgpu_impl.count(marker) != 1 for marker in wgpu_f3_methods):
+    raise SystemExit("WGPU GameRendererBackend has a partial or duplicated F3 present/lightmap adapter")
 if "Some(self)," not in source[wgpu_start:source.find("\n}\n", wgpu_start)]:
     raise SystemExit("WGPU recreation must preserve its previous background context")
 
@@ -825,6 +885,27 @@ for label, path, current in (
         impl_text = impl_text.replace(anchor, native_shader_times + anchor, 1)
     elif impl_text.count("fn shader_pass_times(&self) -> Option<Vec<(String, f32)>>") != 1:
         raise SystemExit(label + " shader-pass timing capability is duplicated")
+    native_f3_accessors = """    fn present_mode_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        self.runtime.lightmap_pixels()
+    }
+
+"""
+    native_f3_methods = (
+        "fn present_mode_label(&self) -> Option<&'static str>",
+        "fn lightmap_pixels(&self) -> Option<&[u8; 1024]>",
+    )
+    present_native_f3 = [marker in impl_text for marker in native_f3_methods]
+    if not any(present_native_f3):
+        anchor = "    fn recreate(\n        &self,\n        window: Arc<Window>,"
+        if impl_text.count(anchor) != 1:
+            raise SystemExit("Could not locate " + label + " recreation adapter for F3 present/lightmap insertion")
+        impl_text = impl_text.replace(anchor, native_f3_accessors + anchor, 1)
+    elif not all(present_native_f3) or any(impl_text.count(marker) != 1 for marker in native_f3_methods):
+        raise SystemExit(label + " has a partial or duplicated F3 present/lightmap adapter")
     native_shader_pack_capability = """    fn shader_packs_supported(&self) -> bool {
         false
     }
@@ -842,6 +923,82 @@ for label, path, current in (
         backend_template = current
     else:
         backend_source = current
+
+# The initial atlas install deliberately uploads a zero-filled placeholder
+# lightmap. Track validity separately from Runtime::initialized so F3 does not
+# mistake that placeholder for the first computed Sky lightmap.
+runtime_valid_field = "    /// A computed frame lightmap has replaced the uploaded zero-filled placeholder.\n    lightmap_valid: bool,\n"
+if "    lightmap_valid: bool,\n" not in runtime_source:
+    runtime_field_anchor = "    initialized: bool,\n"
+    if runtime_source.count(runtime_field_anchor) != 1:
+        raise SystemExit("Could not locate Runtime::initialized field for valid-lightmap state")
+    runtime_source = runtime_source.replace(runtime_field_anchor, runtime_field_anchor + runtime_valid_field, 1)
+elif runtime_source.count("    lightmap_valid: bool,\n") != 1:
+    raise SystemExit("Runtime lightmap-valid field is duplicated")
+runtime_init_anchor = "            surface_attached: true, initialized: false, hud_ready: false,\n"
+runtime_init_replacement = "            surface_attached: true, initialized: false, lightmap_valid: false, hud_ready: false,\n"
+if runtime_init_anchor in runtime_source:
+    runtime_source = runtime_source.replace(runtime_init_anchor, runtime_init_replacement, 1)
+elif runtime_source.count("lightmap_valid: false") != 1:
+    raise SystemExit("Could not initialize Runtime lightmap-valid state to false")
+
+old_same_lightmap = """        if assets.lightmap.as_ref() == rgba {
+            return Ok(());
+        }"""
+new_same_lightmap = """        if assets.lightmap.as_ref() == rgba {
+            // The placeholder already uploaded these exact pixels; the live
+            // frame has now confirmed them as a valid lightmap.
+            self.lightmap_valid = true;
+            return Ok(());
+        }"""
+if old_same_lightmap in runtime_source:
+    runtime_source = runtime_source.replace(old_same_lightmap, new_same_lightmap, 1)
+elif new_same_lightmap not in runtime_source:
+    raise SystemExit("Could not mark an identical, already-uploaded lightmap as valid")
+old_lightmap_commit = """        if let Some(assets) = self.cached_assets.as_mut() {
+            assets.lightmap = replacement;
+        }
+        Ok(())"""
+new_lightmap_commit = """        if let Some(assets) = self.cached_assets.as_mut() {
+            assets.lightmap = replacement;
+        }
+        // Commit validity only after both the GL upload and CPU cache replace succeed.
+        self.lightmap_valid = true;
+        Ok(())"""
+if old_lightmap_commit in runtime_source:
+    runtime_source = runtime_source.replace(old_lightmap_commit, new_lightmap_commit, 1)
+elif new_lightmap_commit not in runtime_source:
+    raise SystemExit("Could not commit valid-lightmap state after the successful GL/cache transaction")
+
+# Borrow only a real computed lightmap. The zero-filled initialization texture
+# is intentionally not a valid F3 chart; no GL readback is needed.
+runtime_getter = """    /// Borrow the last valid 16x16 RGBA lightmap; no GL readback is performed.
+    pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        if !self.lightmap_valid {
+            return None;
+        }
+        self.cached_assets.as_ref()?.lightmap.as_ref().try_into().ok()
+    }
+
+"""
+runtime_anchor = "    pub(crate) fn update_lightmap(&mut self, generation: WindowGeneration, rgba: &[u8]) -> Result<(), String> {\n"
+old_runtime_getter = """    /// Borrow the retained 16x16 RGBA lightmap; no GL readback is performed.
+    pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        if !self.initialized {
+            return None;
+        }
+        self.cached_assets.as_ref()?.lightmap.as_ref().try_into().ok()
+    }
+
+"""
+if old_runtime_getter in runtime_source:
+    runtime_source = runtime_source.replace(old_runtime_getter, runtime_getter, 1)
+elif "pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]>" not in runtime_source:
+    if runtime_source.count(runtime_anchor) != 1:
+        raise SystemExit("Could not locate Runtime::update_lightmap for cached F3 lightmap getter")
+    runtime_source = runtime_source.replace(runtime_anchor, runtime_getter + runtime_anchor, 1)
+elif runtime_source.count("pub(crate) fn lightmap_pixels(&self) -> Option<&[u8; 1024]>") != 1:
+    raise SystemExit("Runtime cached lightmap getter is duplicated")
 
 # Shader packs remain a WGPU-only capability. Preflight before pack loading or
 # GPU work, and clear stale CPU pack metadata if the active backend changes.
@@ -1609,6 +1766,57 @@ if "GameRendererBackend::system_info(r, self.settings.horizon.hdr)" not in syste
 elif any(marker in system_lines for marker in ("r.info", "r.hdr_line()", "GameRendererBackend::diagnostics(r)")):
     raise SystemExit("F3 System Specs still reads concrete or heavyweight renderer diagnostics")
 
+# The FPS line and optional lightmap chart are also F3 consumers. Keep the
+# four original WGPU suffixes byte-for-byte, while native GLES2 reports no
+# guessed present mode and borrows its retained CPU lightmap without readback.
+old_fps_present = '''        let present = self
+            .renderer
+            .as_ref()
+            .map_or("", |r| match r.config.present_mode {
+                wgpu::PresentMode::Immediate => " (immediate)",
+                wgpu::PresentMode::Mailbox => " (mailbox)",
+                wgpu::PresentMode::Fifo => " (fifo)",
+                wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+                _ => "",
+            });'''
+new_fps_present = '''        let present = self
+            .renderer
+            .as_ref()
+            .and_then(|r| super::GameRendererBackend::present_mode_label(r))
+            .unwrap_or("");'''
+if old_fps_present in debug_keys_source:
+    debug_keys_source = debug_keys_source.replace(old_fps_present, new_fps_present, 1)
+elif debug_keys_source.count("super::GameRendererBackend::present_mode_label(r)") != 1:
+    raise SystemExit("Standard F3 FPS line is neither concrete WGPU nor backend-neutral")
+if debug_keys_source.count("super::GameRendererBackend::present_mode_label(r)") != 1:
+    raise SystemExit("Standard F3 FPS line has a missing or duplicated present-mode query")
+
+old_lightmap_chart = '''            if self.debug_charts.lightmap
+                && let Some(r) = &self.renderer
+            {
+                draws.extend(horizon_client::debug_chart::lightmap(
+                    &r.lightmap_pixels,
+                    width,
+                    height,
+                ));
+            }'''
+new_lightmap_chart = '''            if self.debug_charts.lightmap
+                && let Some(r) = &self.renderer
+                && let Some(pixels) = super::GameRendererBackend::lightmap_pixels(r)
+            {
+                draws.extend(horizon_client::debug_chart::lightmap(
+                    pixels,
+                    width,
+                    height,
+                ));
+            }'''
+if old_lightmap_chart in debug_keys_source:
+    debug_keys_source = debug_keys_source.replace(old_lightmap_chart, new_lightmap_chart, 1)
+elif "super::GameRendererBackend::lightmap_pixels(r)" not in debug_keys_source:
+    raise SystemExit("Standard F3 lightmap chart is neither concrete WGPU nor backend-neutral")
+if "&r.lightmap_pixels" in debug_keys_source:
+    raise SystemExit("Standard F3 still reads Renderer.lightmap_pixels directly")
+
 # Shader-pack pass timing is a requested debug feature, not a reason to query
 # WGPU every frame. Ask for the optional timing capability only while the F3
 # overlay is enabled; Some(empty) means WGPU has no samples yet, None means the
@@ -1701,6 +1909,54 @@ if "GameRendererBackend::system_info(r, false)" not in smartf3_system:
 elif "r.info" in smartf3_system:
     raise SystemExit("SmartF3 System Specs still reads Renderer.info")
 smartf3_system = smartf3_source[smartf3_system_start:smartf3_source.find("\n    /// `simple_performance_impactors`", smartf3_system_start)]
+
+old_smart_fps_present = '''        let present = self
+            .renderer
+            .as_ref()
+            .map_or("", |r| match r.config.present_mode {
+                wgpu::PresentMode::Immediate => " (immediate)",
+                wgpu::PresentMode::Mailbox => " (mailbox)",
+                wgpu::PresentMode::Fifo => " (fifo)",
+                wgpu::PresentMode::FifoRelaxed => " (fifo relaxed)",
+                _ => "",
+            });'''
+new_smart_fps_present = '''        let present = self
+            .renderer
+            .as_ref()
+            .and_then(|r| super::super::GameRendererBackend::present_mode_label(r))
+            .unwrap_or("");'''
+if old_smart_fps_present in smartf3_source:
+    smartf3_source = smartf3_source.replace(old_smart_fps_present, new_smart_fps_present, 1)
+elif smartf3_source.count("super::super::GameRendererBackend::present_mode_label(r)") != 1:
+    raise SystemExit("SmartF3 FPS line is neither concrete WGPU nor backend-neutral")
+if smartf3_source.count("super::super::GameRendererBackend::present_mode_label(r)") != 1:
+    raise SystemExit("SmartF3 FPS line has a missing or duplicated present-mode query")
+
+old_smart_lightmap_chart = '''        if self.debug_charts.lightmap
+            && let Some(r) = &self.renderer
+        {
+            draws.extend(horizon_client::debug_chart::lightmap(
+                &r.lightmap_pixels,
+                width,
+                height,
+            ));
+        }'''
+new_smart_lightmap_chart = '''        if self.debug_charts.lightmap
+            && let Some(r) = &self.renderer
+            && let Some(pixels) = super::super::GameRendererBackend::lightmap_pixels(r)
+        {
+            draws.extend(horizon_client::debug_chart::lightmap(
+                pixels,
+                width,
+                height,
+            ));
+        }'''
+if old_smart_lightmap_chart in smartf3_source:
+    smartf3_source = smartf3_source.replace(old_smart_lightmap_chart, new_smart_lightmap_chart, 1)
+elif "super::super::GameRendererBackend::lightmap_pixels(r)" not in smartf3_source:
+    raise SystemExit("SmartF3 lightmap chart is neither concrete WGPU nor backend-neutral")
+if "&r.lightmap_pixels" in smartf3_source:
+    raise SystemExit("SmartF3 still reads Renderer.lightmap_pixels directly")
 
 smartf3_rendering_start = smartf3_source.find("    fn smartf3_rendering(&self) -> Vec<String> {")
 smartf3_rendering_end = smartf3_source.find("\n    /// The block at `pos`", smartf3_rendering_start)
@@ -1827,6 +2083,7 @@ for path, contents in (
     (android_input_path, android_input_source),
     (debug_keys_path, debug_keys_source),
     (smartf3_path, smartf3_source),
+    (runtime_path, runtime_source),
 ):
     if path.read_text(encoding="utf-8") != contents:
         with tempfile.NamedTemporaryFile(
@@ -1837,4 +2094,4 @@ for path, contents in (
             temporary_path = Path(temporary.name)
         os.replace(temporary_path, path)
 
-print("Game retains its concrete WGPU renderer; control/performance diagnostics, standard F3 and Android SmartF3 identity/indirect/timing consumers, debug/status and shader-pack capabilities dispatch through GameRendererBackend; GLES2 shader packs fail closed before GPU work and Loading-to-Game remains fail-closed.")
+print("Game retains its concrete WGPU renderer; control/performance diagnostics, standard F3 and Android SmartF3 identity/present-mode/lightmap/indirect/timing consumers, debug/status and shader-pack capabilities dispatch through GameRendererBackend; GLES2 hides the zero placeholder and exposes only its last valid cached CPU lightmap, shader packs fail closed before GPU work, and Loading-to-Game remains fail-closed.")

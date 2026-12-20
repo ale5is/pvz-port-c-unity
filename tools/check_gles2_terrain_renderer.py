@@ -120,7 +120,7 @@ for label, candidate, markers in [
     )),
     ("End portal Rust/C++ bridge ABI", bridge_header + bridge_source, (
         "const float end_portal_sprites[8], float shader_game_time",
-        "false, false, nullptr, end_portal_sprites, shader_game_time",
+        "false, false, false, nullptr, end_portal_sprites, shader_game_time",
     )),
     ("HUD adapter armor-glint image", hud_adapter, (
         "pub glint_armor_rgba: &'a [u8],",
@@ -219,7 +219,7 @@ for label, candidate, markers in [
     ("native bridge entity-pass ABI", bridge_header, ("int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,\n    const float end_portal_sprites[8], float shader_game_time);", "float glint_alpha, float glint_ticks, int additive,")),
     ("native bridge entity-pass ABI implementation", bridge_source, (
         "int see_through, int polygon_offset, int water_mask, int entity_shadow, int translucent_item, int nether_lighting,\n    const float end_portal_sprites[8], float shader_game_time)",
-        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0,\n            false, false, nullptr, end_portal_sprites, shader_game_time",
+        "entity_shadow != 0, translucent_item != 0, nether_lighting != 0,\n            false, false, false, nullptr, end_portal_sprites, shader_game_time",
         "handle->hud_renderer.glint_texture()",
         "handle->hud_renderer.glint_armor_texture()",
         "float glint_alpha",

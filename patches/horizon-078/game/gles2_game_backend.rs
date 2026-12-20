@@ -377,6 +377,14 @@ impl GameRendererBackend for Gles2GameBackend {
         [size.width.max(1), size.height.max(1)]
     }
 
+    fn present_mode_label(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn lightmap_pixels(&self) -> Option<&[u8; 1024]> {
+        self.runtime.lightmap_pixels()
+    }
+
     fn diagnostics(&self) -> GameRendererDiagnostics {
         let info = horizon_render_api::RenderBackend::backend_info(self);
         let metrics = horizon_render_api::RenderBackend::metrics(self);

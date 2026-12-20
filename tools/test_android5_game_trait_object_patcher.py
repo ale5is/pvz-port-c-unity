@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     game_path = horizon / "crates/horizon-client/src/game.rs"
     control_path = horizon / "crates/horizon-client/src/game/control.rs"
     backend_path = horizon / "crates/horizon-client/src/android/gles2_game_backend.rs"
+    runtime_path = horizon / "crates/horizon-client/src/android/gles2_egl.rs"
     shader_packs_path = horizon / "crates/horizon-client/src/game/shader_packs.rs"
     native_shaders_path = horizon / "crates/horizon-client/src/game/native_shaders.rs"
     debug_lines_path = horizon / "crates/horizon-client/src/game/debug_lines.rs"
@@ -32,6 +33,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-trait-object-") as tempor
     shutil.copy2(source_root / "crates/horizon-client/src/game.rs", game_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/control.rs", control_path)
     shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_game_backend.rs", backend_path)
+    shutil.copy2(source_root / "crates/horizon-client/src/android/gles2_egl.rs", runtime_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/shader_packs.rs", shader_packs_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/native_shaders.rs", native_shaders_path)
     shutil.copy2(source_root / "crates/horizon-client/src/game/debug_lines.rs", debug_lines_path)

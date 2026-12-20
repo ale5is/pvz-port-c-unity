@@ -597,3 +597,42 @@ then installs diagnostics immediately after it. The regression fixture now
 removes both structs from its generated source before the first patcher run,
 verifies the clean first-install path, and still checks second-pass byte
 idempotence.
+
+## 2026-12-20 F3 present-mode and valid lightmap capabilities
+
+The remaining standard F3 `debug_fps_line` and Android SmartF3 `smartf3_fps`
+consumers no longer read `Renderer.config.present_mode`. The new object-safe
+`GameRendererBackend::present_mode_label() -> Option<&'static str>` preserves
+the exact WGPU suffixes `(immediate)`, `(mailbox)`, `(fifo)` and `(fifo relaxed)`;
+GLES2 returns `None`, so the overlay does not invent a swap/present mode for
+the native EGL surface. Neither F3 path calls the heavyweight diagnostics
+snapshot.
+
+Both standard F3 and SmartF3 lightmap charts now use the optional borrowed
+`lightmap_pixels() -> Option<&[u8; 1024]>` capability. WGPU returns its exact
+CPU-side `[u8; 1024]` array. GLES2 borrows the retained 16x16 RGBA bytes from
+`Runtime::CachedAssets`; it performs no GL readback and keeps the getter
+available during context loss while the CPU recovery cache remains valid.
+
+The native startup path deliberately uploads an all-zero 16x16 placeholder
+before the first live Sky lightmap. Therefore `Runtime::initialized` is not a
+validity signal: a separate `lightmap_valid` flag starts false and hides that
+placeholder. `update_lightmap` sets the flag on the byte-identical fast path
+(the already-uploaded placeholder is now confirmed as the live frame value),
+or only after a changed value has been successfully uploaded and committed to
+the CPU recovery cache. Allocation or GL-update failures do not change the
+flag or cached bytes; context loss also does not clear validity, preserving the
+last successful CPU image for recovery and the F3 chart.
+
+`renderer-game-trait-object.py` now owns the Runtime field/constructor/update
+transaction, the generated Game trait and WGPU adapter, the GLES2 adapter
+template, and both F3 callsite migrations. The generated-source checker and
+both fixtures verify exact WGPU labels, GLES2 `None`, placeholder-hidden
+validity, first/equal update activation, cache/flag preservation on failed
+updates and context loss, and absence of direct `present_mode`/`lightmap_pixels`
+reads. The first-install fixture removes the new methods/getter before applying
+the patcher and verifies byte-identical second-pass output. Focused patcher and
+backend-neutral tests, Python syntax checks, patcher-map JSON parsing and
+rustfmt parsing of generated Game/GLES2/debug/SmartF3/Runtime sources pass
+locally. This is static/source validation only: no full Cargo compile, APK,
+ARMv7 build or device run was performed.

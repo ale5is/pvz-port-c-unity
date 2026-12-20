@@ -449,7 +449,7 @@ extern "C" int pavo_gles2_draw_entity_batch(
             glint_alpha, glint_ticks,
             additive != 0, see_through != 0, polygon_offset != 0, water_mask != 0,
             entity_shadow != 0, translucent_item != 0, nether_lighting != 0,
-            false, false, nullptr, end_portal_sprites, shader_game_time)) {
+            false, false, false, nullptr, end_portal_sprites, shader_game_time)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }
