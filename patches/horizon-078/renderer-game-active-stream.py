@@ -16,7 +16,7 @@ source = game_path.read_text(encoding="utf-8")
 if "fn game_backend_mut_from<'a>(" not in source:
     raise SystemExit("Install renderer-game-native-slot.py before active stream dispatch")
 if (
-    "renderer.lod_distance_capped(distance)" in source
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)" in source
     and source.count("self.game_backend().is_some()") == 2
     and source.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3
     and "self.streaming.mesh = self.game_backend().is_some();" in source
@@ -48,11 +48,6 @@ if lod_method.count("match &self.renderer {") != 1 or lod_method.count(
         f"method={lod_method[:260]!r}"
     )
 lod_method = lod_method.replace("match &self.renderer {", "match self.game_backend() {", 1)
-lod_method = lod_method.replace(
-    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",
-    "renderer.lod_distance_capped(distance)",
-    1,
-)
 source = source[:lod_start] + lod_method + source[lod_end:]
 
 replace_once(

@@ -34,6 +34,7 @@ if "self.game_backend().is_some()" not in section("    fn prepare_lod(&mut self)
 if "renderer.upload_wait()" not in section("    fn update_world(&mut self) {", "\n}\nimpl ApplicationHandler for Game<'_>"):
     raise SystemExit("Adaptive section upload budget must retain backend upload-wait feedback")
 for marker in (
+    "horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)",
     "GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)",
     "GameRendererBackend::evict_columns(renderer, &pending_columns)",
     "GameRendererBackend::queue_lods(renderer, meshes, removed, cutout)",
