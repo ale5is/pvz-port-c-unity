@@ -6848,14 +6848,16 @@ and nested offset, an aggregate preflight including descriptor allocations,
 and a second pass that writes all 71 payloads directly into one final aligned
 allocation. No partial conversion or reduced cap is accepted as a substitute.
 
-This direct-writer conversion is deliberately blocked rather than partially
-implemented: the current host has no Cargo/Rust compiler available to validate
-a complete 71-field rewrite, and the five composite layouts need byte-for-byte
-differential coverage against the existing legacy encoder. Keep the legacy
-`FrameArena::new(Vec<OwnedFrameField>)` implementation as the oracle until the
-full writer, exact-16-MiB/reject-before-write tests, allocation-failure tests,
-and peak-requested-byte accounting test can land together. Do not describe the
-16 MiB wire cap as a 16 MiB peak-memory guarantee before that work is complete.
+This direct-writer conversion remains unimplemented, but the earlier toolchain
+blocker is no longer current: the shared Windows environment now has Cargo and
+rustc 1.100.1 installed under `C:\Users\Administrator\.cargo\bin` (not on
+PATH), so host Rust tests can be run locally. The five composite layouts still
+need byte-for-byte differential coverage against the legacy encoder. Keep the
+legacy `FrameArena::new(Vec<OwnedFrameField>)` implementation as the oracle
+until the full writer, exact-16-MiB/reject-before-write tests, allocation-failure
+tests, and peak-requested-byte accounting test can land together. Do not
+describe the 16 MiB wire cap as a 16 MiB peak-memory guarantee before that work
+is complete.
 
 The Rust→C++ fixture now refers to the extracted CPU contract types at their
 actual paths, `crate::frame::LightningInput` and `crate::frame::PackInputs`;

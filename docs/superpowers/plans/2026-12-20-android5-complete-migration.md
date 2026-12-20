@@ -61,8 +61,10 @@
 - [ ] For each field, record producer → encoder → ABI descriptor → native decoder → consumer → pass → ordering → bounds → failure behavior.
 - [ ] Complete canonical camera, projection, eye, view, fog and dimension inputs from the actual Game Frame; remove caller-supplied substitute values.
 - [ ] Keep nested-span validation, finite-value validation, canonical BOOL32, arena preflight and borrowed-view lifetime checks paired between Rust and C++.
+- [ ] Replace the per-frame `Vec<OwnedFrameField>` plus second aligned-arena copy with a two-pass direct Frame writer: size every field and nested payload first, include 71 descriptors and final alignment in the 16 MiB aggregate preflight, then write all 71 payloads into one aligned allocation.
+- [ ] Keep the legacy encoder as a test oracle until byte-for-byte differential tests cover all 71 fields and the five composite layouts (HUD, clouds, lightning, border and post effects); add exact-limit, reject-before-write, allocation-failure and peak-requested-byte tests before switching production.
 - [ ] Add one failing fixture for each uncovered field family before implementation; assert actual decoded/rendered behavior, not marker strings alone.
-- [ ] Run the relevant Frame schema/ABI Rust tests, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.
+- [ ] Run `tools/test_android5_frame_v1_aggregate_budget.py`, generated `cargo test -p horizon-client-render --lib gles2_frame_v1::tests`, C++ `FrameViewV1` fixtures and clean-source patcher tests after each contract slice.
 
 **Acceptance:** every field is either consumed by its correct native pass or explicitly rejected before frame clear; no ABI pointer outlives its arena; WGPU uses the same CPU frame identity without importing GLES2 implementation details.
 
