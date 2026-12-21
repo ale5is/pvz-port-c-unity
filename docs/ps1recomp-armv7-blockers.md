@@ -19,6 +19,8 @@ The write guard is opt-in at runtime through `PS1_WRITE_GUARD`, but its handler 
 
 **First-port policy:** make this diagnostic feature compile-time optional and compile it out on non-x86 targets. Keep no-op `installWriteGuard`, `armWriteGuard`, and `dumpWriteGuard` hooks plus the state used by the VBlank callback, or move the feature into a separate x86-only translation unit. Do not pretend ARM's signal context has x86 `REG_RIP/REG_EFL` semantics. A real ARM single-step implementation is not needed for normal gameplay.
 
+**Patch application evidence:** the x86 write-guard isolation patch applies cleanly to the pinned PS1Recomp source in the Crash 1 ARMv7 patch-audit workflow (run `50926250358`). This validates patch context only; it does not compile the complete PS1Recomp runtime or prove Android lifecycle/rendering.
+
 ### 1.2 Desktop OpenGL 3.3 is mandatory in current CMake
 
 At the pinned source:
