@@ -7176,3 +7176,12 @@ Verified identity:
 - Vendor mode: ordinary tracked upstream snapshot, not a gitlink.
 
 The earlier values 99791165940dc4157de426276fa23320b59652ee, 4,579 files, and the claim of 50 port-only / 67 modified files described a previous repository snapshot and must not be used for current verification. The diagnostic workflow applies Android port patchers to its separate clean CI checkout; it does not mutate the tracked upstream mirror. The manifest, vendor verifier and required audit evidence now agree on this exact identity.
+
+
+---
+
+## 91. Cargo path graph corrected to the pinned upstream manifests — 2026-12-20
+
+The current committed vendor tree is the exact pinned Horizon 0.7.8 source, so the Cargo graph must contain only crates reachable from its real `horizon-android` manifest. The previous 28-node / 87-edge graph was generated from an Android-port working tree and incorrectly included two render API crates that are created by the port patcher chain, not present in the pinned upstream source.
+
+The corrected upstream graph has 26 reachable crates, 82 reachable normal/build/target path edges, and 3 excluded dev-dependency path edges. `horizon-render-api` and `horizon-render-types` are intentionally absent from this upstream graph; they remain generated port-side crates and are verified by their own patcher and render-boundary checks. The canonical graph JSON and source-map summary now match the pinned manifests. This is a source-inventory correction, not a claim that the Android render backend is complete.
