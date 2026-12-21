@@ -27,16 +27,23 @@ if finish_start < 0 or finish_end < 0:
     fail("could not isolate Loading::finish")
 finish = source[finish_start:finish_end]
 guard = """        #[cfg(target_os = "android")]
-        if self.gles2.is_some() {
+        {
+            let _ = loaded;
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
 """
 if finish.count(guard) != 1:
-    fail("Loading::finish must retain exactly one Android complete-Frame-graph guard")
+    fail("Loading::finish must fail closed unconditionally on Android while the complete Frame graph is deferred")
 guard_at = finish.find(guard)
+desktop_body = """        #[cfg(not(target_os = "android"))]
+        {
+"""
+desktop_at = finish.find(desktop_body)
+if finish.count(desktop_body) != 1:
+    fail("Loading::finish WGPU construction must be compiled only for desktop")
 state_take_at = finish.find("self.options.take()")
-if state_take_at < 0 or guard_at > state_take_at:
-    fail("the Android guard must run before Loading state is consumed")
+if state_take_at < 0 or guard_at > state_take_at or state_take_at < desktop_at:
+    fail("the Android guard must run before state consumption and the WGPU body must remain desktop-only")
 for marker in (
     "Gles2GameBackend::initialize_runtime_world_assets(",
     "self.gles2.take()",

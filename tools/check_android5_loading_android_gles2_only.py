@@ -58,4 +58,36 @@ if "        if !use_gles2 {\n            match loading_renderer(" in unguarded_r
 if resume.count("loading_renderer(") != 1:
     raise SystemExit("Desktop WGPU Loading construction must remain present exactly once")
 
+finish_signature = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {"
+finish_start = source.find(finish_signature, loading_impl)
+finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
+if finish_start < 0 or finish_end < 0:
+    raise SystemExit("Cannot isolate Loading::finish")
+finish = source[finish_start:finish_end]
+android_finish = """        #[cfg(target_os = "android")]
+        {
+            let _ = loaded;
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
+"""
+desktop_finish = """        #[cfg(not(target_os = "android"))]
+        {
+"""
+if finish.count(android_finish) != 1:
+    raise SystemExit("Loading::finish must fail closed unconditionally on Android before consuming Loaded")
+if finish.count(desktop_finish) != 1:
+    raise SystemExit("The complete WGPU Loading::finish path must be compiled only for desktop")
+desktop_at = finish.find(desktop_finish)
+for marker in (
+    "self.options.take()",
+    "macro_rules! build_wgpu_renderer",
+    "let renderer = build_wgpu_renderer!();",
+    "game.renderer = Some(renderer);",
+):
+    position = finish.find(marker)
+    if position < 0 or position < desktop_at:
+        raise SystemExit("Desktop-only Loading::finish block does not contain " + marker)
+if finish.find(android_finish) > finish.find("self.options.take()"):
+    raise SystemExit("Android Loading::finish guard must run before state is consumed")
+
 print("Android Loading is GLES2-only and fail-closed; desktop WGPU construction remains intact: PASS")

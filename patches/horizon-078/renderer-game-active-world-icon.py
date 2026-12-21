@@ -124,11 +124,18 @@ dispatched_method_trait_metrics = dispatched_method.replace(
     "renderer.metrics()",
     "horizon_render_api::RenderBackend::metrics(renderer)",
 )
-
+dispatched_method_trait_metrics_ignored_result = dispatched_method_trait_metrics.replace(
+    "        horizon_render_api::RenderBackend::request_screenshot(",
+    "        let _ = horizon_render_api::RenderBackend::request_screenshot(",
+)
 method = source[start:end]
 if method == installed_method:
     pass
-elif method in (dispatched_method, dispatched_method_trait_metrics):
+elif method in (
+    dispatched_method,
+    dispatched_method_trait_metrics,
+    dispatched_method_trait_metrics_ignored_result,
+):
     updated = source[:start] + installed_method + source[end:]
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,

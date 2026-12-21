@@ -78,6 +78,61 @@ if resume.count("loading_renderer(") != 1:
     raise SystemExit("Loading must retain exactly one desktop WGPU construction path")
 
 updated = source[:resume_start] + resume + source[resume_end:]
+
+# Loading::finish still owns the desktop WGPU world-startup path. Keep that
+# entire body out of Android compilation until the native Frame graph and the
+# event-thread Runtime handoff are complete; an early runtime return alone is
+# not sufficient because it still compiles WGPU construction on API 22.
+finish_signature = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {"
+finish_start = updated.find(finish_signature, updated.find("impl Loading {"))
+finish_end = updated.find("\n}\n\n/// The application", finish_start)
+if finish_start < 0 or finish_end < 0:
+    raise SystemExit("Could not isolate Loading::finish for Android WGPU compile exclusion")
+finish = updated[finish_start:finish_end]
+old_finish_guard = """        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
+"""
+android_finish_guard = """        #[cfg(target_os = "android")]
+        {
+            let _ = loaded;
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
+"""
+desktop_finish_body = """        #[cfg(not(target_os = "android"))]
+        {
+"""
+if android_finish_guard in finish and desktop_finish_body in finish:
+    if finish.count(android_finish_guard) != 1 or finish.count(desktop_finish_body) != 1 or old_finish_guard in finish:
+        raise SystemExit("Loading::finish Android/desktop cfg guards are duplicated or conflicting")
+elif finish.count(old_finish_guard) == 1 and desktop_finish_body not in finish and android_finish_guard not in finish:
+    finish = finish.replace(old_finish_guard, android_finish_guard + desktop_finish_body, 1)
+    method_close = finish.rfind("\n    }")
+    if method_close < 0:
+        raise SystemExit("Could not locate Loading::finish method close for desktop-only WGPU body")
+    finish = finish[:method_close] + "\n        }" + finish[method_close:]
+else:
+    raise SystemExit("Loading::finish has neither the pristine fail-closed guard nor the installed Android/desktop cfg form")
+
+desktop_at = finish.find(desktop_finish_body)
+for marker in (
+    "self.options.take()",
+    "macro_rules! build_wgpu_renderer",
+    "let renderer = build_wgpu_renderer!();",
+    "game.renderer = Some(renderer);",
+):
+    position = finish.find(marker)
+    if position < 0 or position < desktop_at:
+        raise SystemExit("Desktop-only Loading::finish body does not contain " + marker)
+if finish.find(android_finish_guard) > desktop_at or finish.find("\n        }") > finish.rfind("\n    }"):
+    raise SystemExit("Loading::finish Android guard or desktop block is not correctly scoped")
+if finish.count("let renderer = build_wgpu_renderer!();") != 1:
+    raise SystemExit("Loading must retain exactly one desktop WGPU world-renderer construction path")
+if "self.gles2.take()" in finish or "Gles2GameBackend::new(" in finish:
+    raise SystemExit("Loading-to-Game GLES2 Runtime transfer must remain deferred until the complete Frame graph")
+updated = updated[:finish_start] + finish + updated[finish_end:]
+
 if updated != source:
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,

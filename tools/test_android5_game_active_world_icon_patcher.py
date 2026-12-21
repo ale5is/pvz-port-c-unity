@@ -77,7 +77,19 @@ def main() -> None:
         root = Path(temp)
         game_path = root / "crates/horizon-client/src/game.rs"
         game_path.parent.mkdir(parents=True, exist_ok=True)
-        game_path.write_text(source, encoding="utf-8")
+        # The clean-upstream workflow's GameRendererBackend migration
+        # intentionally discards the bool returned by request_screenshot.
+        # Reproduce that exact post-patcher source form, not only the vendored
+        # snapshot's already-dispatched no-let form.
+        ci_original = SOURCE.read_text(encoding="utf-8")
+        ci_source = ci_original.replace(
+            "        horizon_render_api::RenderBackend::request_screenshot(\n",
+            "        let _ = horizon_render_api::RenderBackend::request_screenshot(\n",
+            1,
+        )
+        if ci_source == ci_original:
+            raise SystemExit("CI fixture did not find the unique world-icon screenshot request")
+        game_path.write_text(ci_source, encoding="utf-8")
         run(sys.executable, str(SLOT), str(root))
         red = run(sys.executable, str(CHECKER), str(root), success=False)
         if "active backend exactly once" not in red.stderr:

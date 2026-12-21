@@ -550,8 +550,8 @@ else:
         "if !super::gles2_native::entity_vertices_are_finite(vertices)",
         "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
-        "if !super::gles2_native::dynamic_lights_are_finite(&frame_dynamic_lights)",
-        "Frame v1 dynamic entity lights contain non-finite values before GLES2 frame clear",
+        "if !super::gles2_native::dynamic_lights_are_valid(&frame_dynamic_lights)",
+        "Frame v1 dynamic lights must contain at most 16 finite positions with integer levels 1..=15 before GLES2 frame work",
         "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
         "decode_frame_v1_weather_vertices_into(",
         "self.renderer.ensure_hud_initialized(&frame_hud)?",
@@ -991,10 +991,12 @@ else:
         "entity_converter_preserves_vertex_alpha_byte",
 
         "position: vertex.pos",
-        "vertex.normal[0] as f32 / 127.0",
-        "vertex.normal[1] as f32 / 127.0",
-        "vertex.normal[2] as f32 / 127.0",
-        "vertex.normal[3] as f32 / 127.0",
+        "fn snorm8(value: i8) -> f32",
+        "f32::from(value.max(-127)) / 127.0",
+        "snorm8(vertex.normal[0])",
+        "snorm8(vertex.normal[1])",
+        "snorm8(vertex.normal[2])",
+        "snorm8(vertex.normal[3])",
         "dynamic_lights: &[[f32; 4]]",
         "light[3] - distance",
         "}).clamp(0.0, 15.0) * 16.0 }",
@@ -1025,8 +1027,10 @@ else:
         blockers.append("Entity vertex colour flags must retain sufficient varying precision")
     if "float flags = floor(v_color.a * 255.0 + 0.5);" in terrain_renderer_cpp:
         blockers.append("Entity material pass incorrectly treats vertex-colour alpha flags as emission")
-    if "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));" not in terrain_renderer_cpp:
-        blockers.append("Entity alpha flags are incorrectly treated as tint opacity")
+    if ("float tint_alpha = v_color.a;" not in terrain_renderer_cpp
+            or "if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;" not in terrain_renderer_cpp
+            or "texel.a * tint_alpha" not in terrain_renderer_cpp):
+        blockers.append("GLES2 shader must preserve terrain tint alpha while ignoring packed entity flags (except Beacon overlay 6)")
     if ("offsetof(Gles2TerrainVertex, entity_tier) == 48" not in terrain_renderer_h or
         "offsetof(Gles2TerrainVertex, glint_uv) == 52" not in terrain_renderer_h or
         "sizeof(Gles2TerrainVertex) == 60" not in terrain_renderer_h):
@@ -1401,7 +1405,8 @@ else:
         "u_direct_uv",
         "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
-        "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));",
+        "float tint_alpha = v_color.a;",
+        "if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;",
         "texel.a * tint_alpha",
         "const GLsizeiptr required_bytes =\n        static_cast<GLsizeiptr>(count * sizeof(Gles2TerrainVertex));\n    clear_gl_errors();",
         "const GLenum allocation_error = glGetError();",
@@ -2199,12 +2204,12 @@ if "fn lod_distance_capped(&self, distance: u32) -> u32" not in render_api:
 if "fn lod_distance_capped(&self, distance: u32)" in native_game_backend_source:
     blockers.append("Native GLES2 Game backend must inherit the base LOD policy rather than implement a duplicate subtrait method")
 game_app_impl = game.find("impl ApplicationHandler for Game<'_>")
-game_next_impl = game.find("\nimpl ApplicationHandler for ", game_app_impl + 1)
+game_next_impl = game.find("\nstruct Loading {", game_app_impl + 1)
 game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
-if (game_app_source.count("self.renderer = Some(r);") != 2
-        or "game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" not in game
-        or "game.renderer = renderer;" not in game):
-    blockers.append("Game must retain its two renderer replacement paths and the single Loading handoff")
+if game_app_source.count("self.renderer = Some(r);") != 1:
+    blockers.append("Game must retain its single desktop WGPU renderer construction path")
+if game.count("game.renderer = Some(renderer);") != 1:
+    blockers.append("Loading must retain the desktop WGPU Game renderer handoff")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -2396,8 +2401,11 @@ if ('#[cfg(not(target_os = "android"))]\n    fn new_renderer(&self, window: Arc<
         or "Android Game cannot construct a WGPU renderer" not in game
         or "Android Game resumed without the native GLES2 backend transferred by Loading" not in game):
     blockers.append("Game's concrete WGPU renderer construction must remain desktop-only; Android must fail closed without Loading's native backend handoff")
-if "game.renderer = renderer;" not in game or "game.renderer = None;" not in game:
+if "game.renderer = Some(renderer);" not in game:
     blockers.append("The existing WGPU Game renderer handoff is missing")
+if ("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" in game
+        and "game.renderer = None;" not in game):
+    blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
 if "render_terrain_and_hud(" in game:
     blockers.append("Game must not substitute the partial GLES2 terrain/HUD transaction for the complete Horizon Frame graph")
 # A bare substring also matches comments and method definitions. Require
@@ -3061,8 +3069,12 @@ else:
     if unsupported_guard not in loading_resume or loading_resume.find(unsupported_guard) > loading_resume.find("if use_gles2"):
         blockers.append("Android offscreen/non-OpenGL Loading must fail closed before renderer creation")
     desktop_fallback = '#[cfg(not(target_os = "android"))]\n        if !use_gles2 {\n            match loading_renderer('
-    if desktop_fallback not in loading_resume or "        if !use_gles2 {\n            match loading_renderer(" in loading_resume:
+    if loading_resume.count(desktop_fallback) != 1:
         blockers.append("WGPU Loading fallback must be compiled only for desktop; Android must not retain a fallback callsite")
+    else:
+        without_desktop_fallback = loading_resume.replace(desktop_fallback, "", 1)
+        if "        if !use_gles2 {\n            match loading_renderer(" in without_desktop_fallback:
+            blockers.append("An unguarded WGPU Loading fallback remains in Android code")
 
 loading_draw_start = game_code.find("fn draw(&mut self)", loading_impl)
 loading_draw_end = game_code.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)
@@ -3110,20 +3122,24 @@ else:
     start_game_at = finish_code.find("start_game(")
     runtime_transfer = finish_code.find("self.gles2.take()")
     native_handoff = finish_code.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
-    desktop_handoff = finish_code.find("game.renderer = renderer;")
+    desktop_handoff = finish_code.find("game.renderer = Some(renderer);")
     if "Android GLES2 world startup is blocked" in finish_code or native_preflight < 0:
         blockers.append("Loading::finish has not preflighted and initialized the Loading-owned GLES2 Runtime")
-    if consume_options < 0 or native_handoff < 0 or desktop_handoff < 0:
-        blockers.append("Loading::finish must hand the existing GLES2 Runtime to Android Game and retain the desktop WGPU handoff")
+    if consume_options < 0 or desktop_handoff < 0:
+        blockers.append("Loading::finish must retain the desktop WGPU Game renderer handoff")
+    if native_handoff < 0:
+        blockers.append("Loading::finish must eventually transfer its existing GLES2 Runtime to Android Game")
     if native_preflight >= 0 and consume_options >= 0 and native_preflight > consume_options:
         blockers.append("Loading must initialize GLES2 world assets before consuming Loading state")
     if runtime_transfer < 0 or start_game_at < 0 or runtime_transfer < start_game_at:
         blockers.append("Loading must retain EGL Runtime ownership until start_game returns a Game")
     if native_handoff < 0 or (runtime_transfer >= 0 and native_handoff < runtime_transfer):
         blockers.append("Game must receive the unique event-thread GLES2 backend after Loading transfers Runtime ownership")
-    if "game.renderer = None;" not in finish_code:
+    if native_handoff >= 0 and "game.renderer = None;" not in finish_code:
         blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
-    if '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish_code:
+    desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
+    if (finish_code.count(desktop_finish_body) != 1
+            or finish_code.find("let renderer = build_wgpu_renderer!();") < finish_code.find(desktop_finish_body)):
         blockers.append("Loading WGPU renderer construction must be desktop-only")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
