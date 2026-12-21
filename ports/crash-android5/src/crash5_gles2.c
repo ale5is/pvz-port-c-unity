@@ -361,7 +361,7 @@ int crash5_gles2_present_vram(const uint16_t *vram,
   glVertexAttribPointer((GLuint)vram_position_location, 2, GL_FLOAT, GL_FALSE,
     4 * (GLsizei)sizeof(GLfloat), (const void *)0);
   glVertexAttribPointer((GLuint)vram_uv_location, 2, GL_FLOAT, GL_FALSE,
-    4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+    4 * (GLsizei)sizeof(GLfloat), (const void *)(uintptr_t)(2u * sizeof(GLfloat)));
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   glDisableVertexAttribArray((GLuint)vram_uv_location);
   glDisableVertexAttribArray((GLuint)vram_position_location);
