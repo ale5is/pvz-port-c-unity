@@ -1,5 +1,6 @@
 #include "crash5_gles2.h"
 #include "crash5_pixel.h"
+#include "crash5_viewport.h"
 
 #include <GLES2/gl2.h>
 #include <android/log.h>
@@ -284,8 +285,9 @@ int crash5_gles2_init(void)
 
 void crash5_gles2_resize(int width, int height)
 {
-  if (width > 0 && height > 0) {
-    glViewport(0, 0, width, height);
+  const crash5_viewport viewport = crash5_fit_viewport(width, height);
+  if (viewport.width > 0 && viewport.height > 0) {
+    glViewport(viewport.x, viewport.y, viewport.width, viewport.height);
   }
 }
 
