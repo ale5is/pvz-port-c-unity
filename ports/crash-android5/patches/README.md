@@ -38,3 +38,5 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 - `psxrecomp-armv7-force-software-renderer.patch`: pins the Android ARMv7 runtime to the SDL software presentation path even if saved settings or CLI request OpenGL/Vulkan. See its companion explanation; it is a proposal and has not been applied or built.
 
 - `ps1recomp-armv7-write-guard.patch`: separate PS1Recomp patch that compiles out its x86-64 Linux single-step write-guard on non-x86 targets while preserving no-op hooks and the VBlank state variables. It does not change gameplay code. Patch applicability is checked separately against pinned PS1Recomp source.
+
+- `psxrecomp-armv7-fiber.patch`: proposed ARMv7 Thumb/VFP context-switch backend for the PSXRecomp runtime's cooperative BIOS fibers. The Crash 2 CI applies it, executes a register/FPSCR/stack-alignment smoke test under QEMU, then cross-builds the full ARMv7 runtime.
