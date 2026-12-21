@@ -231,7 +231,7 @@ The ARMv7/API22 Gradle and build-script patch is not enough to lower the app's m
 - `BuildService` and `Crash2SDLActivity` use `getSystemService(Class)`, an API23 overload, without an API22 alternative.
 - `BuildService` also calls `String.join` (API26).
 - The Java build step still hard-codes `lib/aarch64-linux-android/28`, `__ANDROID_API__=28`, `include/aarch64-linux-android`, and `/system/lib64`, so the original NDK/Gradle-only patch would still leave on-device TinyCC linking against the wrong sysroot and system libraries.
-- The revised patch now proposes `coreLibraryDesugaringEnabled true` plus `desugar_jdk_libs_nio:2.0.2`, uses API22 ARMv7 sysroot paths, replaces `String.join` with `TextUtils.join`, and changes class-based service lookup to API1 string lookup. These patch hunks are not yet validated by a successful `git apply --check` or build.
+- The revised patch now proposes `coreLibraryDesugaringEnabled true` plus `desugar_jdk_libs_nio:2.0.1`, uses API22 ARMv7 sysroot paths, replaces `String.join` with `TextUtils.join`, and changes class-based service lookup to API1 string lookup. These patch hunks are not yet validated by a successful `git apply --check` or build.
 
 These are concrete runtime blockers, not warnings. The exact files and required compatibility work are documented in [Crash 2 API22 Java compatibility blockers](crash2-api22-java-compatibility.md).
 
