@@ -22,9 +22,9 @@ Last updated: 2026-12-21
 - 4:3 viewport fitting preserves PS1 aspect on portrait and landscape surfaces, with host tests for 800x600, 1080x2400, and 2400x1080.
 - PS1 GPUSTAT display-mode helper mirrors the upstream width/height mapping, including 256/320/368/512/640 and 240/480-line modes.
 - A pinned PS1Recomp ABI compile test asserts `sizeof(Color16)==2`, `offsetof(raw)==0`, and compiles a call to the new packed-rectangle GLES2 presenter.
-- GLES2 API exposes full-VRAM RGB565, tightly packed display-rectangle RGB565, and tightly packed ARGB8888 frame presentation. The rectangle path is intended for a mutex-protected PS1Recomp snapshot copy; ARGB8888 is intended for PSXRecomp's CPU software renderer.
+- GLES2 API exposes full-VRAM RGB565, tightly packed display-rectangle RGB565, and tightly packed ARGB8888 frame presentation. The rectangle path is intended for a mutex-protected PS1Recomp snapshot copy; ARGB8888 is intended for PSXRecomp's CPU software renderer and swaps little-endian BGRA bytes in the fragment shader.
 - Android JNI bridge exposes initialization, resize, clear, RGB565 VRAM presentation, ARGB8888 frame presentation, shutdown, and EGL context-loss reset.
-- Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
+- Minimal Java `GLSurfaceView` app requests GLES2 and toggles between a synthetic PS1 RGB565 VRAM pattern and a synthetic PSXRecomp-style ARGB8888 software frame; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
 - GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, compiles C++20 smoke and a real adapter against pinned PS1Recomp `Color16` headers for ARMv7/API22, checks all C API exports, builds a debug APK, checks the packaged ARMv7 `.so`, and publishes the APK artifact.
 - Research records and upstream commit/license pins are committed under `docs/`.
@@ -50,14 +50,15 @@ Last updated: 2026-12-21
 - Its CPU software rasterizer writes a PS1 VRAM image; the new GLES2 presenter is intended to display that image.
 - Keep C1 as read-only research until license permission is explicit.
 - Crash 2 Recomp remains read-only until its own licensing is clarified. Crash 3's game project has an MIT `LICENCE`, but the shared PSXRecomp framework is PolyForm Noncommercial 1.0.0; the combined project is not MIT-only.
-- The newer PSXRecomp software renderer + SDL2 streaming-texture present path is a promising separate Crash 2/3 Android route, but its desktop GL source is still compiled and must be stubbed/guarded for an API22 GLES2-only build. Its shared framework license is PolyForm Noncommercial 1.0.0.
+- The existing dguillot PSXRecomp Android framework is now the strongest common Android host candidate: it has SDL3/Java Android integration and a CPU software renderer, but its published app/overlay pipeline is arm64-only. Its software frame is ARGB8888, now supported by this GLES2 presenter. Porting the framework's ABI/overlay path to ARMv7 and checking API22 Java/SDL behavior are still required. Its license is PolyForm Noncommercial 1.0.0.
 - The MIT CrashBandicoot-Launcher Android host is a useful lifecycle/audio/input reference but targets API 26, ES3+, and .NET 10/CoreCLR, so it is not directly suitable for this target.
 
 ## Immediate next engineering gates
 
-1. Install the current probe APK on Android 5.1/Mali-450 and validate EGL ES2 shader compile/link, color bars, orientation and context recreation.
-2. Replace the synthetic color bars with an actual PS1Recomp VRAM snapshot only after cross-compiling the runtime.
-3. Cross-compile PS1Recomp's generated Crash 1 C++ and runtime for ARMv7; isolate x86-only `REG_RIP`/`REG_EFL` write-guard code.
+1. Install the current probe APK on Android 5.1/Mali-450 and validate both RGB565 VRAM and ARGB8888 frame modes, orientation and context recreation.
+2. Port the dguillot PSXRecomp Android framework's arm64-only ABI and AOT overlay paths to armeabi-v7a/API22, initially with AOT overlays disabled if necessary.
+3. Bring up the CPU software renderer through `crash5_gles2_present_argb8888()` and profile it on the target device.
+4. Test Crash 2/3 game projects from the user's own discs; evaluate Crash 1 in the same framework against the PS1Recomp-specific path.
 4. Cross-compile PS1Recomp's generated Crash 1 C++ and runtime for ARMv7; isolate x86-only `REG_RIP`/`REG_EFL` write-guard code.
 5. Port PS1Recomp's SDL2/OpenGL 3.3 window/output path to Android SDL2 + GLES2.
 6. Only after these gates pass, generate and run Crash 1 using the user's own disc; then evaluate Crash 2 and Crash 3 against the same runtime.
