@@ -17,13 +17,13 @@ Last updated: 2026-12-21
 - PS1 1024x512 VRAM texture presenter.
 - PS1 1:5:5:5 to GLES2 RGB565 conversion; green is expanded to 6 bits and STP is discarded.
 - CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture upload uses a 16-bit RGB565 format. Actual GPU allocation size is implementation-dependent.
-- Host-side C test covers black, red, green, blue, white, STP-only conversion, a strided 2x2 VRAM sub-rectangle, and PS1 GPUSTAT display-mode widths (256/320/368/512/640) plus 240/480-line modes.
+- Host-side C test covers black, red, green, blue, white, STP-only conversion, a strided 2x2 VRAM sub-rectangle, ARGB8888 BGRA byte layout, and PS1 GPUSTAT display-mode widths (256/320/368/512/640) plus 240/480-line modes.
 - Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 16-bit texture capacity remain reserved for maximum-size display regions.
 - 4:3 viewport fitting preserves PS1 aspect on portrait and landscape surfaces, with host tests for 800x600, 1080x2400, and 2400x1080.
 - PS1 GPUSTAT display-mode helper mirrors the upstream width/height mapping, including 256/320/368/512/640 and 240/480-line modes.
 - A pinned PS1Recomp ABI compile test asserts `sizeof(Color16)==2`, `offsetof(raw)==0`, and compiles a call to the new packed-rectangle GLES2 presenter.
-- GLES2 API exposes full-VRAM and tightly packed display-rectangle presentation; the latter is intended for a mutex-protected PS1Recomp snapshot copy.
-- Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
+- GLES2 API exposes full-VRAM RGB565, tightly packed display-rectangle RGB565, and tightly packed ARGB8888 frame presentation. The rectangle path is intended for a mutex-protected PS1Recomp snapshot copy; ARGB8888 is intended for PSXRecomp's CPU software renderer.
+- Android JNI bridge exposes initialization, resize, clear, RGB565 VRAM presentation, ARGB8888 frame presentation, shutdown, and EGL context-loss reset.
 - Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
 - GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, compiles C++20 smoke and a real adapter against pinned PS1Recomp `Color16` headers for ARMv7/API22, checks all C API exports, builds a debug APK, checks the packaged ARMv7 `.so`, and publishes the APK artifact.
@@ -39,7 +39,7 @@ Last updated: 2026-12-21
 - **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow runs 28, 30, 32 and 44.
 - **PASS:** C++20 smoke source compiled for `armv7a-linux-androideabi22` in run 44; this validates the NDK's C++20 headers/compiler, not the full PS1Recomp runtime.
 - **PASS:** Latest APK artifact `crash-android5-api22-armv7-probe` (workflow run 44, artifact ID `17488316719`, expires 2027-01-04) contains `app-debug.apk` built from commit `e19b6ab`. Inspected package contents include `classes.dex`, `AndroidManifest.xml`, and `lib/armeabi-v7a/libcrash_android5_gles2.so` (13,580 bytes).
-- **PASS:** Extracted native library reports `ELF32`, `Machine: ARM`, EABI5, and Android API 22. Dynamic dependencies are only Android system libraries (`libGLESv2.so`, `liblog.so`, `libm.so`, `libdl.so`, `libc.so`); no desktop GL library is required. All six JNI bridge methods and eight public GLES2 C API functions are exported. APK SHA-256: `56cec09cbc6a46a04431fc2ba0dc72dfb69657da2e37f23df62ffdd50345bc64`. This is a renderer probe app, not a game.
+- **PASS:** Extracted native library reports `ELF32`, `Machine: ARM`, EABI5, and Android API 22. Dynamic dependencies are only Android system libraries (`libGLESv2.so`, `liblog.so`, `libm.so`, `libdl.so`, `libc.so`); no desktop GL library is required. All seven JNI bridge methods and nine public GLES2 C API functions are exported. APK SHA-256: `56cec09cbc6a46a04431fc2ba0dc72dfb69657da2e37f23df62ffdd50345bc64`. This is a renderer probe app, not a game.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, and real context-loss behavior.
 - **NOT IMPLEMENTED:** complete game runtime, full game launcher, disc reader integration, audio backend, touch UI, and gamepad mapping. The Java Activity is only the GLES2 probe.
