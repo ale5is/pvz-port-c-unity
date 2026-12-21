@@ -37,9 +37,9 @@ jobs:
       - name: Verify and apply Crash 2 ARMv7/API22 build-script patch
         run: |
           git -C build/crash2-upstream apply --check \
-            ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
+            $GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
           git -C build/crash2-upstream apply \
-            ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
+            $GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
 
       - name: Verify and apply ARMv7 software-renderer runtime guard
         run: |
@@ -69,7 +69,7 @@ jobs:
 
       - name: Verify runtime ELF ABI
         run: |
-          llvm-readelf -h build/crash2-runtime-armv7/libmain.so \
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build/crash2-runtime-armv7/libmain.so \
             | tee build/crash2-runtime-armv7/elf-header.txt
           grep -q 'Class:.*ELF32' build/crash2-runtime-armv7/elf-header.txt
           grep -q 'Machine:.*ARM' build/crash2-runtime-armv7/elf-header.txt
