@@ -19,7 +19,7 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
 @@ -51 +56 @@
 -    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang")
 +    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang")
-@@ -69,6 +74,6 @@
+@@ -69,8 +74,8 @@
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-game.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-bios.so'),
