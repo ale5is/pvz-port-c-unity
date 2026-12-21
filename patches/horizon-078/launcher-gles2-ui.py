@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Patch the Android launcher to submit its existing HUD through native GLES2."""
 import argparse
+import re
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument("source",type=Path)
@@ -18,8 +19,26 @@ def once(src,old,new,label):
         raise SystemExit("{} pristine/installed anchor count {}".format(label,n))
     return src.replace(old,new)
 
-ls=once(ls,"    renderer: Option<Renderer>,\n    gui: Option<game::UiResources>,",
-"    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    surface_lost: bool,\n    gui: Option<game::UiResources>,","field")
+def once_in_method(src,signature,old,new,label):
+    start=src.find(signature)
+    if start<0:
+        raise SystemExit("{} method signature missing".format(label))
+    next_method=re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(",src[start+len(signature):])
+    end=(start+len(signature)+next_method.start()+1) if next_method else len(src)
+    method=once(src[start:end],old,new,label)
+    return src[:start]+method+src[end:]
+
+field_old="    renderer: Option<Renderer>,\n    gui: Option<game::UiResources>,"
+field_legacy="    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    gui: Option<game::UiResources>,"
+field_new="    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    surface_lost: bool,\n    gui: Option<game::UiResources>,"
+if ls.count(field_new)==1:
+    pass
+elif ls.count(field_legacy)==1:
+    ls=ls.replace(field_legacy,field_new,1)
+elif ls.count(field_old)==1:
+    ls=ls.replace(field_old,field_new,1)
+else:
+    raise SystemExit("field pristine/legacy/installed anchor count {}, {}, {}".format(ls.count(field_old),ls.count(field_legacy),ls.count(field_new)))
 
 old=("        if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {\n"
 "            if let Some(size) = crate::display::prepare(window)? {\n"
@@ -77,12 +96,28 @@ new=("        let gui = game::UiResources {\n"
 ls=once(ls,old,new,"open")
 ls=once(ls,"            self.renderer = None;\n            self.window = None;\n            self.gui = None;",
 "            self.renderer = None;\n            self.window = None;\n            self.gui = None;","handoff")
-ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            surface_lost: false,\n            gui: None,","constructor")
+constructor_old="            renderer: None,\n            gui: None,"
+constructor_legacy="            renderer: None,\n            gles2: None,\n            gui: None,"
+constructor_new="            renderer: None,\n            gles2: None,\n            surface_lost: false,\n            gui: None,"
+if ls.count(constructor_new)==1:
+    pass
+elif ls.count(constructor_legacy)==1:
+    ls=ls.replace(constructor_legacy,constructor_new,1)
+elif ls.count(constructor_old)==1:
+    ls=ls.replace(constructor_old,constructor_new,1)
+else:
+    raise SystemExit("constructor pristine/legacy/installed anchor count {}, {}, {}".format(ls.count(constructor_old),ls.count(constructor_legacy),ls.count(constructor_new)))
 
 old=("        if let Some(renderer) = &mut self.renderer {\n"
 "            horizon_render_api::RenderBackend::suspend_surface(renderer);\n"
 "        }")
-new=("        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
+suspend_legacy=("        if let Some(renderer) = &mut self.gles2 {\n"
+"            let generation = renderer.window_generation();\n"
+"            if let Err(error) = renderer.suspend(generation) {\n"
+"                log::error!(\"Native GLES2 launcher suspend failed: {error}\");\n"
+"            }\n"
+"        }\n")
+suspend_new=("        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
 "            let generation = renderer.window_generation();\n"
 "            renderer.suspend(generation).err()\n"
 "        } else {\n"
@@ -92,42 +127,71 @@ new=("        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
 "            self.fail(error);\n"
 "            events.exit();\n"
 "            return;\n"
-"        }\n"+old)
-ls=once(ls,old,new,"suspend")
+"        }\n")
+if ls.count(suspend_new + old)==1:
+    pass
+elif ls.count(suspend_legacy)==1:
+    ls=ls.replace(suspend_legacy,suspend_new,1)
+elif ls.count(old)==1:
+    ls=ls.replace(old,suspend_new+old,1)
+else:
+    raise SystemExit("Launcher native suspend pristine/legacy/installed anchor mismatch")
 
-ls=once(ls,
-    """    fn suspended(&mut self, events: &ActiveEventLoop) {
-        if let Some(game) = &mut self.game {""",
-    """    fn suspended(&mut self, events: &ActiveEventLoop) {
-        self.surface_lost = true;
-        if let Some(game) = &mut self.game {""",
-    "Launcher surface-loss latch before game dispatch")
+ls=once(
+    ls,
+    "    fn suspended(&mut self, events: &ActiveEventLoop) {\n",
+    "    fn suspended(&mut self, events: &ActiveEventLoop) {\n        self.surface_lost = true;\n",
+    "Launcher surface-loss latch before game dispatch",
+)
 
-ls=once(ls,
-    """        if let Some(game) = &mut self.game {
-            game.resumed(events);
-            return;
-        }""",
-    """        if let Some(game) = &mut self.game {
+resume_game_new="""        if let Some(game) = &mut self.game {
             game.resumed(events);
             self.surface_lost = false;
             return;
-        }""",
-    "Launcher resume clears surface-loss latch after Game resume")
+        }"""
+resume_game_old="""        if let Some(game) = &mut self.game {
+            game.resumed(events);
+            return;
+        }"""
+resume_game_old_return="""        if let Some(game) = &mut self.game {
+            return game.resumed(events);
+        }"""
+if ls.count(resume_game_new)==1:
+    pass
+elif ls.count(resume_game_old)==1:
+    ls=ls.replace(resume_game_old,resume_game_new,1)
+elif ls.count(resume_game_old_return)==1:
+    ls=ls.replace(resume_game_old_return,resume_game_new,1)
+else:
+    raise SystemExit("Launcher Game-resume latch pristine/legacy/installed anchor mismatch")
 
-ls=once(ls,
-    """        if let Err(error) = self.open(events) {
+open_old="""        if let Err(error) = self.open(events) {
             self.fail(error);
             events.exit();
-        }""",
-    """        if let Err(error) = self.open(events) {
+        }"""
+open_new="""        if let Err(error) = self.open(events) {
             self.surface_lost = true;
             self.fail(error);
             events.exit();
             return;
         }
-        self.surface_lost = false;""",
-    "Launcher resume surface state")
+        self.surface_lost = false;"""
+ls=once_in_method(
+    ls,
+    "    fn restore_launcher(&mut self, events: &ActiveEventLoop)",
+    open_old,
+    open_new,
+    "Launcher restore resume surface state",
+)
+ls=once_in_method(
+    ls,
+    "    fn resumed(&mut self, events: &ActiveEventLoop)",
+    open_old,
+    open_new,
+    "Launcher resumed surface state",
+)
+if ls.count(open_new)!=2:
+    raise SystemExit("Launcher restore/resumed EGL reopen paths must both fail closed")
 
 ls=once(ls,
     """    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -263,7 +327,21 @@ new=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
 "    }\n\n"
 "    fn draw_pages_with(&mut self,width:u32,height:u32,gui:&game::UiResources,\n"
 "        mut submit:impl FnMut(&HudBatch)->Result<bool>) -> Result<()> {")
-ps=once(ps,old,new,"draw dispatcher")
+if ps.count(new)==1:
+    pass
+elif ps.count(old)==1:
+    ps=ps.replace(old,new,1)
+elif "if let Some(mut r) = self.gles2.take()" in ps and "r.draw_pages(generation,batch,atlas,[width,height])" in ps:
+    draw_signature="    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
+    draw_guard=draw_signature+"        if self.surface_lost { return Ok(()); }\n"
+    if ps.count(draw_guard)==1:
+        pass
+    elif ps.count(draw_signature)==1:
+        ps=ps.replace(draw_signature,draw_guard,1)
+    else:
+        raise SystemExit("Could not uniquely add lost-surface guard to installed Launcher draw dispatcher")
+else:
+    raise SystemExit("draw dispatcher pristine/legacy/installed anchor mismatch")
 draw_start=ps.index("    fn draw_pages_with(")
 draw_end=ps.index("    /// Material Design 3 Library",draw_start)
 draw=ps[draw_start:draw_end]

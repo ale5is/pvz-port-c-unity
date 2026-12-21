@@ -32,6 +32,19 @@ if "self.error = Some(Box::new(horizon_render_api::RenderBackendError::new(" not
     raise SystemExit("Android Game suspend failure must use the established error/exit path")
 if handler.count("RenderBackend::recreate_surface(renderer)") != 1:
     raise SystemExit("Android Game surface recreation must remain exactly once")
+resumed_start = handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)")
+resumed_end = handler.find("fn window_event(", resumed_start)
+if resumed_start < 0 or resumed_end < 0:
+    raise SystemExit("Game::resumed callback could not be isolated")
+resumed = handler[resumed_start:resumed_end]
+recreate_at = resumed.find("RenderBackend::recreate_surface(renderer)")
+clear_at = resumed.find("self.surface_lost = false;")
+if recreate_at < 0 or clear_at < recreate_at:
+    raise SystemExit("Game must keep surface_lost set until backend surface recreation succeeds")
+if "crate::game::exit_app(event_loop);\n                return;" not in resumed:
+    raise SystemExit("Game surface recreation failure must return before clearing surface_lost")
+if "self.sync_server_pause();" not in resumed[clear_at:]:
+    raise SystemExit("Game must synchronize integrated-server pause only after surface reattachment")
 if handler.count("RenderBackend::resize(renderer, size[0], size[1])") != 1:
     raise SystemExit("Android display-scale resume resize must be preserved")
 if handler.count("RenderBackend::resize(renderer, size.width, size.height)") != 1:

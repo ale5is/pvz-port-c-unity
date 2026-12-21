@@ -119,18 +119,28 @@ if len({culls_back(value) for value in (1, 1, 0, 1)}) == 1:
     raise SystemExit("Mixed flat cull modes must be rejected before upload")
 native = (repo / "upstream/horizon-078/crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 for marker in (
-    "vertex.normal[0] as f32 / 127.0",
-    "vertex.normal[1] as f32 / 127.0",
-    "vertex.normal[2] as f32 / 127.0",
-    "vertex.normal[3] as f32 / 127.0",
+    "fn decode_entity_snorm8(value: i8) -> f32",
+    "f32::from(value.max(-127)) / 127.0",
+    "decode_entity_snorm8(vertex.normal[0])",
+    "decode_entity_snorm8(vertex.normal[1])",
+    "decode_entity_snorm8(vertex.normal[2])",
+    "decode_entity_snorm8(vertex.normal[3])",
     "fn entity_culls_back(normal_w: i8) -> bool",
     "entity_culls_back(vertex.normal[3]) == cull_back",
     "entity_quad_requires_uniform_flat_cull_mode",
     "entity_quad_allows_per_vertex_lighting_modes_when_cull_mode_matches",
+    "entity_snorm8_clamps_negative_minimum_like_wgsl",
 ):
     if marker not in native:
         raise SystemExit("GLES2 entity adapter is missing packed normal/cull validation: " + marker)
 for marker in (
+    "fn decode_entity_snorm8(value: i8) -> f32",
+    "f32::from(value.max(-127)) / 127.0",
+    "decode_entity_snorm8(vertex.normal[0])",
+    "decode_entity_snorm8(vertex.normal[1])",
+    "decode_entity_snorm8(vertex.normal[2])",
+    "decode_entity_snorm8(vertex.normal[3])",
+    "entity_snorm8_clamps_negative_minimum_like_wgsl",
     "fn entity_culls_back(normal_w: i8) -> bool",
     "entity_culls_back(vertex.normal[3]) == cull_back",
 ):

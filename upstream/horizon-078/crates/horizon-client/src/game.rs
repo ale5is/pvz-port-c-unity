@@ -21211,15 +21211,15 @@ impl Loading {
         Ok(())
     }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.surface_lost = false;
         #[cfg(target_os = "android")]
         if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
             let generation = renderer.window_generation();
-            let result = renderer.resume(generation, window);
-            if let Err(error) = result {
+            if let Err(error) = renderer.resume(generation, window) {
                 self.error = Some(std::io::Error::other(error).into());
                 crate::game::exit_app(event_loop);
+                return;
             }
+            self.surface_lost = false;
             return;
         }
         if self.renderer_job_gl && self.renderer_job.is_some() {
@@ -21345,6 +21345,7 @@ impl Loading {
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
+        self.surface_lost = false;
         self.window = Some(window);
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, mut event: WindowEvent) {
@@ -21363,6 +21364,10 @@ impl Loading {
             return;
         }
         if self.window.as_ref().is_none_or(|w| w.id() != id) {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if self.surface_lost && matches!(&event, WindowEvent::RedrawRequested) {
             return;
         }
         follow_keymap(&mut event);
@@ -21707,6 +21712,9 @@ impl ApplicationHandler for App {
                     let generation = renderer.window_generation();
                     if let Err(error) = renderer.suspend(generation) {
                         log::error!("Native GLES2 loading suspend failed: {error}");
+                        loading.error = Some(std::io::Error::other(error).into());
+                        crate::game::exit_app(event_loop);
+                        return;
                     }
                 }
                 if !loading.renderer_job_gl

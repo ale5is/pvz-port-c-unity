@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Route Android Loading HUD frames through the event-thread GLES2 runtime."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -27,6 +28,70 @@ def once(text, old, new, label):
     if count == 1:
         return text.replace(old, new, 1)
     raise SystemExit(f"{label}: expected one pristine or installed anchor, found {count}")
+
+def once_in_loading_resumed(text, old, new, label):
+    impl_start = text.find("impl Loading")
+    signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+    start = text.find(signature, impl_start)
+    if impl_start < 0 or start < 0:
+        raise SystemExit(f"{label}: could not isolate Loading::resumed")
+    next_method = re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(", text[start + len(signature):])
+    end = start + len(signature) + next_method.start() + 1 if next_method else len(text)
+    method = once(text[start:end], old, new, label)
+    return text[:start] + method + text[end:]
+
+def patch_loading_resume_latch(text):
+    impl_start = text.find("impl Loading")
+    signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+    start = text.find(signature, impl_start)
+    if impl_start < 0 or start < 0:
+        raise SystemExit("Loading::resumed callback missing")
+    next_method = re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(", text[start + len(signature):])
+    end = start + len(signature) + next_method.start() + 1 if next_method else len(text)
+    method = text[start:end]
+    open_marker = signature + " {\n"
+    if not method.startswith(open_marker):
+        raise SystemExit("Loading::resumed opening anchor changed")
+    method = method.replace(open_marker + "        self.surface_lost = false;\n", open_marker, 1)
+
+    branch_marker = "        #[cfg(target_os = \"android\")]\n        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {"
+    while branch_marker in method:
+        branch_start = method.find(branch_marker)
+        body_start = method.find("{", branch_start + len(branch_marker) - 1)
+        if body_start < 0:
+            raise SystemExit("Loading GLES2 resume branch has no body")
+        depth = 0
+        branch_end = -1
+        for index in range(body_start, len(method)):
+            if method[index] == "{":
+                depth += 1
+            elif method[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    branch_end = index + 1
+                    break
+        if branch_end < 0:
+            raise SystemExit("Loading GLES2 resume branch has unbalanced braces")
+        if branch_end < len(method) and method[branch_end] == "\n":
+            branch_end += 1
+        method = method[:branch_start] + method[branch_end:]
+
+    branch_new = """        #[cfg(target_os = "android")]
+        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
+            let generation = renderer.window_generation();
+            if let Err(error) = renderer.resume(generation, window) {
+                self.error = Some(std::io::Error::other(error).into());
+                crate::game::exit_app(event_loop);
+                return;
+            }
+            self.surface_lost = false;
+            return;
+        }
+"""
+    method = method.replace(open_marker, open_marker + branch_new, 1)
+    if method.count(branch_new) != 1:
+        raise SystemExit("Loading::resumed must have exactly one fail-closed GLES2 Runtime resume branch")
+    return text[:start] + method + text[end:]
 
 anchors = (
     "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
@@ -83,21 +148,7 @@ source = once(source,
         }""",
     "Loading GLES2 prevents WGPU replacement preparation")
 
-source = once(source,
-    "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
-    """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.surface_lost = false;
-        #[cfg(target_os = "android")]
-        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
-            let generation = renderer.window_generation();
-            let result = renderer.resume(generation, window);
-            if let Err(error) = result {
-                self.error = Some(std::io::Error::other(error).into());
-                crate::game::exit_app(event_loop);
-            }
-            return;
-        }""",
-    "Loading resume")
+source = patch_loading_resume_latch(source)
 
 old = """        match loading_renderer(
             window.clone(),
@@ -163,6 +214,13 @@ new = """        #[cfg(target_os = "android")]
             }
         }"""
 source = once(source, old, new, "Loading initial EGL")
+
+source = once_in_loading_resumed(
+    source,
+    "        self.window = Some(window);",
+    "        self.surface_lost = false;\n        self.window = Some(window);",
+    "Loading clears lost-surface latch only after new GLES2/WGPU renderer creation succeeds",
+)
 
 source = once(source,
     "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",
@@ -303,11 +361,30 @@ late_guard = """        #[cfg(target_os = "android")]
 if late_guard in source:
     source = source.replace(late_guard, "", 1)
 
-source = once(source,
-    """            App::Loading(loading) => {
+loading_suspend_old = """            App::Loading(loading) => {
                 loading.surface_lost = true;
-                if !loading.renderer_job_gl""",
-    """            App::Loading(loading) => {
+                if !loading.renderer_job_gl"""
+loading_suspend_legacy = """            App::Loading(loading) => {
+                loading.surface_lost = true;
+                if let Some(renderer) = &mut loading.gles2 {
+                    let generation = renderer.window_generation();
+                    if let Err(error) = renderer.suspend(generation) {
+                        log::error!("Native GLES2 loading suspend failed: {error}");
+                        loading.error = Some(std::io::Error::other(error).into());
+                        crate::game::exit_app(event_loop);
+                    }
+                }
+                if !loading.renderer_job_gl"""
+loading_suspend_legacy_log_only = """            App::Loading(loading) => {
+                loading.surface_lost = true;
+                if let Some(renderer) = &mut loading.gles2 {
+                    let generation = renderer.window_generation();
+                    if let Err(error) = renderer.suspend(generation) {
+                        log::error!("Native GLES2 loading suspend failed: {error}");
+                    }
+                }
+                if !loading.renderer_job_gl"""
+loading_suspend_new = """            App::Loading(loading) => {
                 loading.surface_lost = true;
                 if let Some(renderer) = &mut loading.gles2 {
                     let generation = renderer.window_generation();
@@ -318,8 +395,21 @@ source = once(source,
                         return;
                     }
                 }
-                if !loading.renderer_job_gl""",
-    "Loading EGL suspend")
+                if !loading.renderer_job_gl"""
+if source.count(loading_suspend_new) == 1:
+    pass
+elif source.count(loading_suspend_legacy) == 1:
+    source = source.replace(loading_suspend_legacy, loading_suspend_new, 1)
+elif source.count(loading_suspend_legacy_log_only) == 1:
+    source = source.replace(loading_suspend_legacy_log_only, loading_suspend_new, 1)
+elif source.count(loading_suspend_old) == 1:
+    source = source.replace(loading_suspend_old, loading_suspend_new, 1)
+else:
+    raise SystemExit(
+        "Loading EGL suspend must have one pristine, legacy or installed callback; "
+        f"pristine={source.count(loading_suspend_old)}, legacy={source.count(loading_suspend_legacy)}, "
+        f"log-only={source.count(loading_suspend_legacy_log_only)}, installed={source.count(loading_suspend_new)}"
+    )
 
 source = once(source,
     """        if self.window.as_ref().is_none_or(|w| w.id() != id) {

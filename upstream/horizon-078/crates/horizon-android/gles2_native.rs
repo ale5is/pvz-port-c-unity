@@ -69,8 +69,13 @@ const _: () = assert!(std::mem::offset_of!(Gles2CloudVertex, face_index) == 12);
 
 /// Horizon's WGSL Out.cull is flat per quad; the GLES2 varying used for the
 /// equivalent discard must therefore be constant across all four vertices.
+fn decode_entity_snorm8(value: i8) -> f32 {
+    // WGSL snorm8x4 maps the asymmetric -128 endpoint to exactly -1.0.
+    f32::from(value.max(-127)) / 127.0
+}
+
 fn entity_culls_back(normal_w: i8) -> bool {
-    let normal_w = f32::from(normal_w) / 127.0;
+    let normal_w = decode_entity_snorm8(normal_w);
     normal_w > 0.0 && normal_w < 0.5
 }
 
@@ -1249,12 +1254,12 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // Reuse those four floats to preserve Horizon's packed face normal
                 // without requiring attributes beyond GLES2's guaranteed 8 slots.
                 atlas_origin: if crumbling { [0.0; 2] } else { [
-                    vertex.normal[0] as f32 / 127.0,
-                    vertex.normal[1] as f32 / 127.0,
+                    decode_entity_snorm8(vertex.normal[0]),
+                    decode_entity_snorm8(vertex.normal[1]),
                 ] },
                 atlas_scale: if crumbling { [0.0; 2] } else { [
-                    vertex.normal[2] as f32 / 127.0,
-                    vertex.normal[3] as f32 / 127.0,
+                    decode_entity_snorm8(vertex.normal[2]),
+                    decode_entity_snorm8(vertex.normal[3]),
                 ] },
                 color: vertex.color.to_le_bytes(),
                 // This entity material pass does not consume the terrain emission
@@ -2034,6 +2039,14 @@ mod entity_quad_metadata_tests {
     fn entity_quad_allows_per_vertex_lighting_modes_when_cull_mode_matches() {
         let quad = [vertex(0), vertex(-127), vertex(127), vertex(-63)];
         assert!(entity_quad_metadata_is_valid(&quad));
+    }
+
+    #[test]
+    fn entity_snorm8_clamps_negative_minimum_like_wgsl() {
+        assert_eq!(decode_entity_snorm8(-128), -1.0);
+        assert_eq!(decode_entity_snorm8(-127), -1.0);
+        assert_eq!(decode_entity_snorm8(0), 0.0);
+        assert_eq!(decode_entity_snorm8(127), 1.0);
     }
 }
 
