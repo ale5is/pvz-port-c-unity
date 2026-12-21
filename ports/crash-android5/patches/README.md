@@ -12,13 +12,13 @@ These are proposed first-stage patches for the pinned dguillot PSXRecomp Android
 From a checkout of `dguillot-gh/psxrecomp-android` at the audited Android branch commit `2299384c6df4e2b3c6f42304452908248af43a07`:
 
 ```sh
-git apply psxrecomp-android-armv7.patch
+git apply /path/to/ports/crash-android5/patches/psxrecomp-android-armv7.patch
 ```
 
 From a game-project checkout created from the matching Android template (the example hunk uses the Tomba template paths):
 
 ```sh
-git apply psxrecomp-game-template-armv7.patch
+git apply /path/to/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch
 ```
 
 ## Build assumptions
