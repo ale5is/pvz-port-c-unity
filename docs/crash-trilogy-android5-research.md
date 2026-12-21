@@ -88,6 +88,28 @@ A current source audit of `PS1Recomp/ps1-recomp` confirms:
 
 The newer `RetroPortingToolKit/psxrecomp` framework used by Crash 2/3 has separate GL and Vulkan implementations. The inspected source contains GLSL 450 Vulkan shaders and a modern OpenGL renderer, not an ES2 renderer. SDL3 support alone does not make the graphics path compatible with GLES2.
 
+## 0.5 Better Android path for Crash 2/3: PSXRecomp software renderer
+
+The current `RetroPortingToolKit/psxrecomp` runtime has an important path that is more suitable for Mali-450 than its desktop GL/Vulkan backends:
+
+- `gpu_sw_renderer.c` is a full CPU PS1 rasterizer operating on the native 1024x512, 16-bit VRAM array. `gpu_render.c` defaults to this software backend and keeps it as the fallback.
+- The normal software present path in `main.cpp` renders the selected display area into a host ARGB pixel buffer, uploads it to a streaming SDL texture with `SDL_UpdateTexture`, and calls `SDL_RenderPresent`.
+- `psx_sdl.h` is an explicit SDL2/SDL3 compatibility seam. `PSX_SDL_BACKEND=SDL2` is supported; SDL2 Android is a plausible API22 host candidate.
+- This can use SDL's Android renderer driver (typically GLES2) for final presentation without using the runtime's desktop OpenGL 3.3 or Vulkan GPU rasterizers. This is an architectural path, **not yet a validated Android build**.
+
+Important build blockers still exist:
+- `runtime/runtime.cmake` currently adds `gpu_gl_renderer.c` unconditionally and attempts desktop OpenGL resolution/linking. `gpu_gl_renderer.c` includes SDL's desktop `SDL_opengl.h` and contains GL3-class paths. Even when the player selects software, the project must still compile/link this source.
+- Vulkan is optional and can be disabled with `-DPSX_ENABLE_VULKAN=OFF`; do so for Android API22.
+- The likely Android-specific build change is to add a clean no-GL backend configuration (compile a small GL stub or exclude GL-only translation units and provide the required facade symbols), while retaining `gpu_sw_renderer.c`, `gpu_render.c`, and SDL software presentation. Do not try to run the GL renderer on GLES2: it relies on GL3 features including VAOs, integer render targets, FBO/stencil behavior and desktop shader paths.
+- Set the game config to `[video] renderer = "software"` and verify the runtime takes the SDL streaming-texture present path. Also disable unsupported optional features (OpenXR, Vulkan, HD GL texture replacement, GL post-processing) for the first ARMv7 build.
+- Audit the generated C code for ARMv7 ABI/unaligned access/64-bit atomics and ensure overlay compilation is either done ahead of time on the host or has a supported ARMv7 toolchain. Do not assume the x86_64 Windows CLI bundle can execute on the Android device.
+
+### Updated split recommendation
+
+- **Crash 1:** continue with PS1Recomp's simpler CPU VRAM rasterizer and GLES2 presenter. It is a small runtime and avoids the large modern PSXRecomp platform surface.
+- **Crash 2/3:** prototype the newer PSXRecomp software renderer + SDL2 Android streaming texture path. This reuses a mature software renderer and avoids the unsupported GL/Vulkan backends. Keep both titles on the same framework family, but verify each generated title separately.
+- A shared Android Activity, JNI bridge, SDL/EGL host, input layer and audio/lifecycle integration may be shared later. The renderer adapters and generated-game runtime must remain framework-specific until the same ABI and frame contract are demonstrated.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
