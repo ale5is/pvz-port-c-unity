@@ -52,7 +52,8 @@ if resume.find(unsupported_guard) > resume.find("if use_gles2"):
 desktop_fallback = '#[cfg(not(target_os = "android"))]\n        if !use_gles2 {\n            match loading_renderer('
 if resume.count(desktop_fallback) != 1:
     raise SystemExit("WGPU Loading construction must be compiled only for desktop")
-if "        if !use_gles2 {\n            match loading_renderer(" in resume:
+unguarded_resume = resume.replace(desktop_fallback, "", 1)
+if "        if !use_gles2 {\n            match loading_renderer(" in unguarded_resume:
     raise SystemExit("An unguarded WGPU Loading fallback remains in Android code")
 if resume.count("loading_renderer(") != 1:
     raise SystemExit("Desktop WGPU Loading construction must remain present exactly once")
