@@ -32,3 +32,8 @@ No NDK build has been claimed yet; CI/device validation is pending. This is only
 - `crash5_gles2_shutdown()`: delete the GL program while the context is current.
 
 Next: verify the packed pixel conversion against known PS1 color vectors, add aspect-fit/letterbox handling, and integrate EGL lifecycle. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
+
+## Research records
+
+- [Trilogy Android 5.1 technical research](../../docs/crash-trilogy-android5-research.md)
+- [Audited upstream revisions and license status](../../docs/crash-trilogy-android5-upstream-pins.md)
