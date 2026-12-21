@@ -2,7 +2,7 @@
 
 Target: Android 5.1/API 22, `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM class.
 
-This directory begins with an independently authored GLES2 native-library probe and a PS1 1024x512 VRAM presenter. It is not yet a game port or APK. The native library expects the host app to make an EGL/GLES2 context current before calling its exported functions.
+This directory contains an independently authored GLES2 native-library probe, a PS1 1024x512 VRAM presenter, a JNI bridge, and a minimal Android `GLSurfaceView` probe app. It is not yet a game port. The Java app is intended to run on API 22+ with `armeabi-v7a`; its APK build is gated by GitHub Actions. The native library expects the host app to make an EGL/GLES2 context current before calling its exported functions.
 
 ## Build with Android NDK
 
@@ -20,18 +20,19 @@ cmake --build build-android --parallel
 
 Output: `build-android/libcrash_android5_gles2.so`.
 
-No NDK build has been claimed yet; CI/device validation is pending. This is only the GLES2 backend starting point, not an installable APK.
+The GitHub Actions workflow builds the shared library and the Gradle probe APK, then checks that the APK contains `lib/armeabi-v7a/libcrash_android5_gles2.so`. The current workflow status is tracked in `PORT_STATUS.md`; an APK is not considered available until that workflow and its artifact-upload step pass.
 
 ## Current probe API
 
 - `crash5_gles2_init()`: compile/link the GLES2 color shader. Call with a current context.
-- `crash5_gles2_resize(width, height)`: set the viewport.
+- `crash5_gles2_resize(width, height)`: fit a centered 4:3 viewport into the surface.
 - `crash5_gles2_clear(r, g, b, a)`: clear the color buffer.
 - `crash5_gles2_draw_triangles(vertices, count)`: draw interleaved position/RGBA vertices.
-- `crash5_gles2_present_vram(vram, x, y, width, height)`: convert a PS1 5:5:5:1 VRAM snapshot to GLES2-supported RGBA 5:5:5:1 and present the selected display rectangle.
-- `crash5_gles2_shutdown()`: delete the GL program while the context is current.
+- `crash5_gles2_present_vram(vram, x, y, width, height)`: convert only the selected PS1 display rectangle to GLES2 RGB565 and present it. PS1 STP is discarded from display output.
+- `crash5_gles2_shutdown()`: delete GL objects while the context is current.
+- `crash5_gles2_context_lost()`: reset handles and release CPU staging memory after EGL destroys the context; makes no GL calls.
 
-Next: verify the packed pixel conversion against known PS1 color vectors, add aspect-fit/letterbox handling, and integrate EGL lifecycle. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
+The host tests cover RGB565 conversion, strided VRAM rectangles, and 4:3 portrait/landscape viewport fitting. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
 
 ## Status
 
