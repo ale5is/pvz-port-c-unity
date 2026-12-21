@@ -227,11 +227,11 @@ The Crash2Recomp Android project is not using the standalone `GLSurfaceView` bri
 
 The ARMv7/API22 Gradle and build-script patch is not enough to lower the app's minimum SDK. A pinned-source audit of `chromirked/Crash2Recomp-Android` at `c50682718390e0f348ea366a9f14f8cb51ec7e47` found:
 
-- `LauncherActivity`, `BuildService`, `BuildState`, `DiscImporter` and `RuntimeStaging` use `java.nio.file` (`Path`, `Files`, `StandardCopyOption`), an Android API26 library surface unavailable on API22.
-- `BuildService` uses `Files.walk` / `java.util.stream.Stream` for recursive deletion.
+- `LauncherActivity`, `BuildService`, `BuildState`, `DiscImporter` and `RuntimeStaging` use `java.nio.file` (`Path`, `Files`, `StandardCopyOption`), which API22 does not provide natively. Android's NIO core-library desugaring flavor can supply these APIs and `java.util.stream` to older devices, but the pinned app does not currently enable it.
 - `BuildService` and `Crash2SDLActivity` use `getSystemService(Class)`, an API23 overload, without an API22 alternative.
-- The Java build step still hard-codes `lib/aarch64-linux-android/28`, `__ANDROID_API__=28`, `include/aarch64-linux-android`, and `/system/lib64`, so the proposed NDK/Gradle patch would still leave on-device TinyCC linking against the wrong sysroot and system libraries.
-- The app has no declared core-library desugaring dependency. Java language desugaring does not supply missing `java.nio.file` classes on API22.
+- `BuildService` also calls `String.join` (API26).
+- The Java build step still hard-codes `lib/aarch64-linux-android/28`, `__ANDROID_API__=28`, `include/aarch64-linux-android`, and `/system/lib64`, so the original NDK/Gradle-only patch would still leave on-device TinyCC linking against the wrong sysroot and system libraries.
+- The revised patch now proposes `coreLibraryDesugaringEnabled true` plus `desugar_jdk_libs_nio:2.0.2`, uses API22 ARMv7 sysroot paths, replaces `String.join` with `TextUtils.join`, and changes class-based service lookup to API1 string lookup. These patch hunks are not yet validated by a successful `git apply --check` or build.
 
 These are concrete runtime blockers, not warnings. The exact files and required compatibility work are documented in [Crash 2 API22 Java compatibility blockers](crash2-api22-java-compatibility.md).
 
