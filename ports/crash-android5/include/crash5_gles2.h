@@ -43,6 +43,9 @@ CRASH5_API int crash5_gles2_present_vram(const uint16_t *vram,
  * before calling this function. */
 CRASH5_API int crash5_gles2_present_rect(const uint16_t *pixels,
   int width, int height);
+/* Present tightly packed little-endian 0xAARRGGBB pixels (BGRA bytes). */
+CRASH5_API int crash5_gles2_present_argb8888(const uint32_t *pixels,
+  int width, int height);
 
 CRASH5_API void crash5_gles2_shutdown(void);
 /* Reset CPU-side handles after EGL destroys the owning context; makes no GL calls. */
