@@ -139,9 +139,8 @@ elif method in (dispatched_method, dispatched_method_trait_metrics):
     os.replace(temporary_path, game_path)
 else:
     raise SystemExit(
-        "Game::tick_world_icon is neither the backend-dispatched Horizon method (concrete or "
-        "RenderBackend metrics form) nor the exact "
-        "installed active-backend method; refusing to overwrite a conflicting edit"
+        "Game::tick_world_icon has an unrecognized post-dispatch form; refusing to overwrite. "
+        "Exact method follows:\\n" + method
     )
 
 print("Game world-icon snapshots owned state, reads active-backend metrics immutably and requests screenshots with a separate mutable borrow.")
