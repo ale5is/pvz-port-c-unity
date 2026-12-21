@@ -20,7 +20,7 @@ cmake --build build-android --parallel
 
 Output: `build-android/libcrash_android5_gles2.so`.
 
-The GitHub Actions workflow builds the shared library and the Gradle probe APK, then checks that the APK contains `lib/armeabi-v7a/libcrash_android5_gles2.so`. [Latest successful APK artifact (workflow run 44)](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50918107917). The current validation state is tracked in `PORT_STATUS.md`; this APK is only a GLES2 renderer probe, not a game port.
+The GitHub Actions workflow builds the shared library and the Gradle probe APK, then checks that the APK contains `lib/armeabi-v7a/libcrash_android5_gles2.so`. [Latest successful APK artifact (workflow run 77)](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50920173153). The current validation state is tracked in `PORT_STATUS.md`; this APK is only a GLES2 renderer probe, not a game port.
 
 ## Install the probe APK
 
