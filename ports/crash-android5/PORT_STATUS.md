@@ -40,7 +40,8 @@ Last updated: 2026-12-21
 - Prototype the Crash 1 runtime path against **PS1Recomp/ps1-recomp** (GPLv3) after confirming ARMv7 compilation of generated Crash 1 C++ and runtime.
 - Its CPU software rasterizer writes a PS1 VRAM image; the new GLES2 presenter is intended to display that image.
 - Keep C1 as read-only research until license permission is explicit.
-- Treat Crash 2 Recomp as read-only until licensing is clarified. Audit the MIT-licensed c3-recomp and its PSXRecomp runtime separately.
+- Crash 2 Recomp remains read-only until its own licensing is clarified. Crash 3's game project has an MIT `LICENCE`, but the shared PSXRecomp framework is PolyForm Noncommercial 1.0.0; the combined project is not MIT-only.
+- The newer PSXRecomp software renderer + SDL2 streaming-texture present path is a promising separate Crash 2/3 Android route, but its desktop GL source is still compiled and must be stubbed/guarded for an API22 GLES2-only build.
 - The MIT CrashBandicoot-Launcher Android host is a useful lifecycle/audio/input reference but targets API 26, ES3+, and .NET 10/CoreCLR, so it is not directly suitable for this target.
 
 ## Immediate next engineering gates
