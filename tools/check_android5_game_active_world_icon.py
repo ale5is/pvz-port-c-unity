@@ -35,6 +35,7 @@ if method.index(snapshot) > method.index(shared_owner):
     raise SystemExit("World-icon path snapshot must precede the shared metrics borrow")
 if method.index("RenderBackend::metrics(renderer).screenshot_pending") > method.index("self.world_icon.as_mut()"):
     raise SystemExit("World-icon retry timestamp must not advance when another screenshot owns the frame")
+# Compare the timestamp write itself, not the earlier as_mut() expression token.
 if method.index("icon.last_attempt = Some(Instant::now());") > method.index(mutable_owner):
     raise SystemExit("World-icon retry timestamp must be updated before the mutable backend borrow")
 if method.index(mutable_owner) > method.index("RenderBackend::request_screenshot("):
