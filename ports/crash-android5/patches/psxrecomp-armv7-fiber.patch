@@ -20,7 +20,7 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
  #else /* x86_64 */
      uint64_t sp;   /* everything else lives on the fiber's own stack */
  #endif
-@@ -127,2 +132,39 @@
+@@ -127,2 +132,40 @@
  );
 +#elif defined(__arm__)
 +__asm__(
@@ -59,9 +59,9 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 +    "    bl psx_fiber_asm_trampoline_c\n"
 +    "    udf #0\n"
 +    ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
-NaN
++);
  #else /* x86_64 SysV: push callee-saved on the current stack, swap rsp, pop */
-@@ -191,6 +233,10 @@
+@@ -191,6 +234,10 @@
  #if defined(__aarch64__)
      f->ctx.x19 = (uint64_t)(uintptr_t)f;
      f->ctx.lr  = (uint64_t)(uintptr_t)&psx_fiber_asm_start;
