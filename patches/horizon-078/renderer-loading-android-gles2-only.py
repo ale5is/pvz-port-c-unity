@@ -15,7 +15,7 @@ if not game_path.is_file():
     raise SystemExit("Missing Game source: " + str(game_path))
 source = game_path.read_text(encoding="utf-8")
 
-loading_impl = source.find("impl ApplicationHandler for Loading")
+loading_impl = source.find("impl Loading {")
 resume_start = source.find("    fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_impl)
 resume_end = source.find("    fn window_event(", resume_start)
 if loading_impl < 0 or resume_start < 0 or resume_end < 0:
@@ -70,8 +70,8 @@ if desktop_fallback not in resume:
         raise SystemExit("Could not isolate the unique WGPU Loading fallback")
 if resume.count(desktop_fallback) != 1:
     raise SystemExit("WGPU Loading fallback must be desktop-only")
-if resume.find(early_guard) > resume.find("if let Some(renderer) = &mut self.renderer"):
-    raise SystemExit("Android WGPU-owner guard must precede every WGPU surface resume")
+if resume.find(early_guard) > resume.find(job_anchor):
+    raise SystemExit("Android WGPU-owner guard must precede renderer jobs")
 if resume.find(unsupported_guard) > resume.find("if use_gles2"):
     raise SystemExit("Android unsupported-mode guard must precede native renderer selection")
 if resume.count("loading_renderer(") != 1:

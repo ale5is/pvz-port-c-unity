@@ -9,7 +9,7 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_loading_android_gles2_only.py <horizon-source-root>")
 
 source = (Path(sys.argv[1]).resolve() / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
-loading_impl = source.find("impl ApplicationHandler for Loading")
+loading_impl = source.find("impl Loading {")
 start = source.find("    fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_impl)
 end = source.find("    fn window_event(", start)
 if loading_impl < 0 or start < 0 or end < 0:
