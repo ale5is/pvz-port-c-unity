@@ -48,6 +48,17 @@ jobs:
           git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
           git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
 
+      - name: Generate pinned OpenBIOS backend with host emitter
+        run: |
+          cd build/framework-upstream/psxrecomp-v4
+          cmake -S recompiler -B recompiler/build-armv7-host -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DPSXRECOMP_ENABLE_CHD=OFF
+          cmake --build recompiler/build-armv7-host --parallel 2 --target psxrecomp-bios
+          PSXRECOMP_BIOS_BUILD=recompiler/build-armv7-host \
+            tools/regen_bios.sh --config bios/OpenBIOS.toml
+
       - name: Configure complete PSXRecomp runtime for ARMv7/API22
         run: |
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
