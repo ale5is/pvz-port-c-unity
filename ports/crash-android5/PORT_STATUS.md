@@ -21,17 +21,18 @@ Last updated: 2026-12-21
 - Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 16-bit texture capacity remain reserved for maximum-size display regions.
 - 4:3 viewport fitting preserves PS1 aspect on portrait and landscape surfaces, with host tests for 800x600, 1080x2400, and 2400x1080.
 - PS1 GPUSTAT display-mode helper mirrors the upstream width/height mapping, including 256/320/368/512/640 and 240/480-line modes.
+- A pinned PS1Recomp ABI compile test asserts `sizeof(Color16)==2`, `offsetof(raw)==0`, and compiles a call to the new packed-rectangle GLES2 presenter.
 - GLES2 API exposes full-VRAM and tightly packed display-rectangle presentation; the latter is intended for a mutex-protected PS1Recomp snapshot copy.
 - Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
 - Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
-- GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, compiles a C++20 smoke object for ARMv7/API22, builds a debug APK, checks the packaged ARMv7 `.so`, and publishes the APK artifact.
+- GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, compiles C++20 smoke and a real adapter against pinned PS1Recomp `Color16` headers for ARMv7/API22, checks all C API exports, builds a debug APK, checks the packaged ARMv7 `.so`, and publishes the APK artifact.
 - Research records and upstream commit/license pins are committed under `docs/`.
 
 ## Validation evidence
 
 - **PASS:** host C11 conversion/viewport test compiled with `cc -std=c11 -Wall -Wextra -Werror`; six pixel-color assertions, a strided 2x2 rectangle, and portrait/landscape 4:3 viewport cases are covered.
-- **PASS:** Workflow run 44 passed the host conversion/viewport test, NDK API22 configure, ARMv7 native build, C++20 ARMv7 compile, symbol check, Gradle APK build, APK ABI verification and artifact upload. A follow-up run is checking the stricter ELF header assertions, GPUSTAT dimension cases, and the new packed-rectangle export.
+- **PASS:** Workflow run 44 passed the host conversion/viewport test, NDK API22 configure, ARMv7 native build, C++20 ARMv7 compile, symbol check, Gradle APK build, APK ABI verification and artifact upload. Follow-up CI now checks the stricter ELF header assertions, GPUSTAT dimension cases, packed-rectangle export, and the actual pinned PS1Recomp `Color16` ABI adapter.
 - **FAIL / FIXED IN FOLLOW-UP:** first APK attempt found one remaining `JavaVersion.VERSION_8` enum in `targetCompatibility`; both source/target are now `VERSION_1_8`, and a fresh APK workflow run is pending.
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
