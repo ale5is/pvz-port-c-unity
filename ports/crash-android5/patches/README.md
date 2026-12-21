@@ -23,9 +23,9 @@ git apply /path/to/ports/crash-android5/patches/psxrecomp-game-template-armv7.pa
 
 ## Build assumptions
 
-- Android NDK clang wrapper: `armv7a-linux-androideabi21-clang`.
+- Android NDK clang wrapper: `armv7a-linux-androideabi22-clang` (pass its full path with the script's `--gcc` option).
 - Android NDK sysroot from the same NDK release used by Gradle.
-- Pass `--target-os android --target-arch armv7 --android-sysroot <NDK sysroot>` to `compile_overlays.py`.
+- Pass `--target-os android --target-arch armv7 --android-sysroot <NDK sysroot> --gcc <NDK>/toolchains/llvm/prebuilt/<host>/bin/armv7a-linux-androideabi22-clang` to `compile_overlays.py`.
 - The script already skips host `ctypes` loading for Android shards; the device/runtime performs the actual ABI/load checks.
 - Set `renderer = "software"` for Mali-450. The hardware GL path requests GLES3 and is not supported by Mali-450.
 - The game app manifest already declares GLES2; keep it that way.
