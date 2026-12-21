@@ -17,9 +17,9 @@ The project imports and calls API26-era `java.nio.file` classes from:
 - `DiscImporter.java`: `Path`, `Files.createDirectories`, `Files.newOutputStream`, `Files.readAllBytes`, `Files.isRegularFile`, `Files.size`, `Files.move`, `Files.walk`, `Files.newInputStream`.
 - `RuntimeStaging.java`: `Files.readAllBytes`.
 
-Android API22 does not provide the `java.nio.file` API. These are runtime library references, not Java language syntax, so lowering Gradle `minSdk` does not desugar them into API22 calls.
+Android API22 does not provide `java.nio.file` natively. However, Android's NIO core-library desugaring flavor supplies the `java.nio.file` APIs, `java.util.stream`, and related APIs to older Android versions. The pinned project currently has no core-library desugaring configured, so these references are a real blocker in the current app, but they do not require rewriting the importer if the desugaring configuration is added and validated.
 
-**Required change:** replace these paths with API22-safe `java.io.File`, `FileInputStream`, `FileOutputStream`, and explicit recursive copy/delete/rename helpers. Preserve the import transaction semantics: stage the complete disc, validate it, back up the prior import, promote the staged directory, and restore the backup if promotion fails. Preserve build-state writes with a temp file and a same-directory rename/backup strategy. Do not weaken disc validation or permit partial imports.
+**Preferred fix:** enable `coreLibraryDesugaringEnabled true` in the app module and add `com.android.tools:desugar_jdk_libs_nio:2.0.2`. The project pins Android Gradle Plugin 8.13.2, above the documented AGP 7.4 minimum for API desugaring. Keep the existing staged-import/backup/rollback behavior. Add an API22 runtime test that exercises `Path`, `Files.move`, `Files.walk`, `Files.readAllBytes`, and `File.toPath`; do not assume a successful compile proves the desugared runtime works.
 
 ### 2. Java framework methods introduced after API22
 
@@ -29,10 +29,10 @@ Android API22 does not provide the `java.nio.file` API. These are runtime librar
 
 ### 3. Java library APIs need a separate audit
 
-- `BuildService` calls `String.join` to print the TinyCC command; this must be replaced with an API22-safe join helper if the platform runtime lacks the API.
-- `BuildService` and `DiscImporter` use `java.util.stream.Stream` / `Files.walk` for recursive deletion; replace with a recursive `File.listFiles()` walk.
-- `Comparator.comparing` and `Comparator.reverseOrder` are Java 8 library methods whose Android API availability must be checked against API22; avoid them in the compatibility implementation.
-- The project does not currently declare core-library desugaring. Java 8 source/lambda desugaring alone does not supply missing Android library classes.
+- `BuildService` calls `String.join`, which is Android API26. Replace it with `android.text.TextUtils.join` (API1) or a small local helper; the NIO desugaring artifact is not a substitute for this `java.lang.String` API.
+- The NIO desugaring flavor also includes the stream/function APIs used by `Files.walk`; test recursive deletion on API22 rather than replacing it prematurely.
+- `Comparator.comparing` and `Comparator.reverseOrder` should be exercised by the API22 instrumentation/smoke test with the selected desugaring artifact.
+- Java language/lambda desugaring alone does not supply missing Android library classes; the separate NIO core-library desugaring dependency is required.
 
 ### 4. ARM64 assumptions remain in the Java build pipeline
 
@@ -59,8 +59,8 @@ The published app requires at least 3 GiB of free storage before starting its on
 
 ## Required gates before claiming API22 support
 
-1. Replace `java.nio.file` / streams and API23 class-based service lookups in all app-owned Java sources.
-2. Replace the hard-coded ARM64/API28 sysroot, include, linker and diagnostic strings in `BuildService`.
+1. Enable and package NIO core-library desugaring for `java.nio.file` and streams; replace the API23 class-based service lookups in all app-owned Java sources.
+2. Replace the hard-coded ARM64/API28 sysroot, include, linker and diagnostic strings in `BuildService`; replace `String.join` with `TextUtils.join`.
 3. Compile the patched APK against compileSdk and run an API22 emulator test (class loading, launcher, disc import, build service, log, save import/export).
 4. Test on the actual Android 5.1 device, including storage pressure and process/lifecycle behavior.
 5. Measure peak RSS and temporary disk use. API22 installability alone is not proof that the on-device generator is viable on 1 GiB RAM.
