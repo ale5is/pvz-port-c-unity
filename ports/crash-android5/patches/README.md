@@ -36,3 +36,5 @@ git apply /path/to/ports/crash-android5/patches/psxrecomp-game-template-armv7.pa
 The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These patches are based on public source metadata and are a porting proposal, not an upstream-approved change.
 
 - `psxrecomp-armv7-force-software-renderer.patch`: pins the Android ARMv7 runtime to the SDL software presentation path even if saved settings or CLI request OpenGL/Vulkan. See its companion explanation; it is a proposal and has not been applied or built.
+
+- `ps1recomp-armv7-write-guard.patch`: separate PS1Recomp patch that compiles out its x86-64 Linux single-step write-guard on non-x86 targets while preserving no-op hooks and the VBlank state variables. It does not change gameplay code. Patch applicability is checked separately against pinned PS1Recomp source.
