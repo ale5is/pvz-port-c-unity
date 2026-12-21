@@ -83,6 +83,28 @@ for path, original in before_replay.items():
             f"{path.relative_to(root)}:\n{diff[:12000]}"
         )
 
+game_text = game.read_text(encoding="utf-8")
+loading_start = game_text.find("impl Loading {")
+loading_resume_start = game_text.find(
+    "fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_start,
+)
+loading_resume_end = game_text.find("\n    fn ", loading_resume_start + 1)
+if min(loading_start, loading_resume_start, loading_resume_end) < 0:
+    raise SystemExit("Could not isolate Loading::resumed for surface-loss postconditions")
+loading_resume = game_text[loading_resume_start:loading_resume_end]
+gles2_resume = loading_resume.find("renderer.resume(generation, window)")
+gles2_clear = loading_resume.find("self.surface_lost = false;", gles2_resume)
+if gles2_resume < 0 or gles2_clear < gles2_resume or "crate::game::exit_app(event_loop);\n                return;" not in loading_resume[:gles2_clear]:
+    raise SystemExit("Loading must retain surface_lost when native GLES2 Runtime resume fails")
+wgpu_recreate = loading_resume.find("RenderBackend::recreate_surface(renderer)")
+wgpu_resize = loading_resume.find("RenderBackend::resize(renderer, size.width, size.height);")
+wgpu_clear = loading_resume.find("self.surface_lost = false;", wgpu_resize)
+if wgpu_recreate < 0 or wgpu_resize < wgpu_recreate or wgpu_clear < wgpu_resize:
+    raise SystemExit("Loading must clear surface_lost only after WGPU surface recreation and resize succeed")
+wgpu_error = loading_resume[wgpu_recreate:wgpu_resize]
+if "crate::game::exit_app(event_loop);\n                return;" not in wgpu_error:
+    raise SystemExit("Loading WGPU recreation failure must return before clearing surface_lost")
+
 options_text = options.read_text(encoding="utf-8")
 for marker in (
     "super::GameRendererBackend::apply_ui_settings(renderer, s, &hdr_marker);",
