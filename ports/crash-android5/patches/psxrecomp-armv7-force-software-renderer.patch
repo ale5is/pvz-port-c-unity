@@ -16,7 +16,7 @@ diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
 --- a/runtime/src/main.cpp
 +++ b/runtime/src/main.cpp
-@@ -13906,5 +13906,12 @@
+@@ -13906,5 +13906,14 @@
          g_video_renderer = 1;
      }
  #endif
