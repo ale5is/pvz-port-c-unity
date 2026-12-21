@@ -4,11 +4,14 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <stddef.h>
 
 int main(void)
 {
   crash5_viewport viewport;
   int display_width, display_height;
+  const uint32_t argb_sample = 0xFF123456u;
+  const uint8_t *argb_bytes = (const uint8_t *)&argb_sample;
   uint16_t source[12] = {
     0x0000u, 0x001Fu, 0x03E0u, 0x7C00u,
     0x7FFFu, 0x8000u, 0x001Fu, 0x03E0u,
@@ -29,6 +32,9 @@ int main(void)
   assert(converted[1] == 0xF800u); /* red */
   assert(converted[2] == 0x0000u); /* black */
   assert(converted[3] == 0xFFFFu); /* white */
+
+  assert(argb_bytes[0] == 0x56u && argb_bytes[1] == 0x34u
+      && argb_bytes[2] == 0x12u && argb_bytes[3] == 0xFFu);
 
   crash5_ps1_display_dimensions(0xFFFFFFFFu, 0, &display_width, &display_height);
   assert(display_width == 320 && display_height == 240);
