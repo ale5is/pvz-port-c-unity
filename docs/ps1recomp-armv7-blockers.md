@@ -32,6 +32,16 @@ Mali-450 only provides GLES2 for this target. Selecting a different runtime conf
 
 **First-port policy:** introduce an Android renderer source selected by CMake; do not compile or link `renderer_opengl.cpp` on Android. Use the existing independent `crash5_gles2` presenter as the first display adapter. Keep the CPU PS1 rasterizer and PS1 display-mode logic unchanged. The Android host still needs an SDL2 Android Activity/lifecycle path (or a Java/EGL host with JNI); the desktop `main_host.cpp` window/event loop is not that path.
 
+### 1.2.1 The current PS1Recomp host has no software-presenter fallback
+
+The pinned `ps1Runtime/src/main_host.cpp` constructs `RendererOpenGL renderer(gpu)` unconditionally, requires `renderer.init()` to succeed, and calls `renderer.processEvents()`, `renderFrame()` and `destroy()` on that same object. There is no renderer selection/fallback in the host. The pinned `ps1Runtime/CMakeLists.txt` always requires OpenGL, compiles `src/gpu/renderer_opengl.cpp`, and links `OpenGL::GL`. The header includes `GLES3/gl3.h`; the renderer's GL path uses ES3/desktop-GL facilities. Thus the ARM write-guard patch alone cannot produce a GLES2-capable Crash 1 app.
+
+**Required host/presenter change:** replace the Android presentation implementation behind the existing renderer interface with an SDL2 Android path that requests GLES2 (or uses SDL2's GLES2-backed `SDL_Renderer`) and presents the CPU GPU's current display rectangle. Keep the PS1 CPU rasterizer, GPU command semantics, and game execution unchanged. Do not compile/link the desktop OpenGL renderer on Android.
+
+The standalone `crash5_gles2` library in this branch already proves the NDK can compile GLES2 texture upload and the PS1 1:5:5:5-to-RGB565 conversion, but it is not wired to `main_host.cpp` or the PS1 GPU. The `Color16` adapter CI test proves only the pinned struct layout; it does not prove correct game display, orientation or frame pacing.
+
+The renderer currently reads `GPU::getDisplayVRAM()` as an unlocked pointer while the VBlank thread can update `displayVram_` in `snapshotDisplayBuffer()`. Add a locked copy API for the selected display rectangle (or a full private snapshot), release the mutex before SDL texture upload, and test the producer/consumer overlap. Never hold the GPU display mutex across SDL/GL calls.
+
 ### 1.3 Existing display snapshot pointer is not a reader lock
 
 `GPU::snapshotDisplayBuffer()` takes `displayMutex_` while copying live VRAM into `displayVram_`. But inline `GPU::getDisplayVRAM()` returns `displayVram_.data()` without acquiring or holding that mutex. The header describes a game thread and a separate render thread. A caller that uploads directly from this pointer can overlap a later VBlank snapshot write.
