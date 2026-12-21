@@ -22,7 +22,7 @@ end = source.find("    fn render(&mut self) -> Result<bool> {", start)
 if start < 0 or end < 0:
     raise SystemExit("Could not isolate Game::tick_world_icon")
 
-pristine_method = """    fn tick_world_icon(&mut self) {
+dispatched_method = """    fn tick_world_icon(&mut self) {
         let Some(icon) = self.world_icon.as_ref() else {
             return;
         };
@@ -124,7 +124,7 @@ installed_method = """    fn tick_world_icon(&mut self) {
 method = source[start:end]
 if method == installed_method:
     pass
-elif method == pristine_method:
+elif method == dispatched_method:
     updated = source[:start] + installed_method + source[end:]
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,
@@ -135,7 +135,7 @@ elif method == pristine_method:
     os.replace(temporary_path, game_path)
 else:
     raise SystemExit(
-        "Game::tick_world_icon is neither pristine pinned Horizon nor the exact "
+        "Game::tick_world_icon is neither the backend-dispatched Horizon method nor the exact "
         "installed active-backend method; refusing to overwrite a conflicting edit"
     )
 
