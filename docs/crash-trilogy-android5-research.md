@@ -237,6 +237,21 @@ These are concrete runtime blockers, not warnings. The exact files and required 
 
 The app also requires 3 GiB free disk and runs both recompiler and TinyCC on-device. On a 1 GiB RAM target, the preferred architecture to investigate is host-generated ARMv7 game/overlay artifacts, with only the game runtime and SDL GLES2 presentation running on the phone. That approach still requires the user's own disc and private generated outputs; do not commit them to this public repository.
 
+## 0.10 First full ARMv7 runtime compile: fiber backend blocker (2026-12-21)
+
+The Crash 2 runtime CI now successfully:
+- checks out the pinned Crash2Recomp Android app and PSXRecomp framework;
+- applies the ARMv7/API22 Gradle/build-tools patch;
+- applies the ARMv7 software-renderer guard;
+- builds the host `psxrecomp-bios` emitter and regenerates OpenBIOS;
+- configures the complete Android runtime with NDK 28.2, `armeabi-v7a`, API22, SDL3 fetched, and Vulkan disabled.
+
+The first full runtime build reached object **297/388** and then stopped at `runtime/src/psx_fiber.c:52` with `psx_fiber asm backend: unsupported architecture`. This is the next concrete ARMv7 blocker; it is not an SDL, OpenGL, CMake or BIOS-generation failure.
+
+The pinned `psx_fiber.c` Android assembly backend implements only AArch64 and x86-64 SysV. It explicitly rejects 32-bit `__arm__`. The runtime uses this cooperative fiber backend for PS1 thread switching, so replacing it with a no-op or simply selecting the POSIX branch is not acceptable: Bionic does not provide the required `makecontext/swapcontext` functions in this framework path.
+
+A proposed `psxrecomp-armv7-fiber.patch` now adds an ARMv7 Thumb/VFP backend that saves/restores AAPCS callee-saved `r4-r11`, SP, LR, VFP `d8-d15`, and FPSCR, and starts a new fiber through an ARM Thumb trampoline. The Crash 2 runtime workflow now applies this patch before compiling. It remains **unvalidated** until the next NDK build passes; even a successful compile will not prove context-switch correctness. Device tests must cover repeated fiber yields/resumes, thread entry/return behavior, VFP state preservation, stack alignment and long-running gameplay.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
