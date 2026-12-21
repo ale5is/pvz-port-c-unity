@@ -5,7 +5,10 @@ on:
     branches:
       - port/crash-trilogy-android5-armv7
     paths:
-      - "ports/crash-android5/**"
+      - "ports/crash-android5/src/**"
+      - "ports/crash-android5/include/**"
+      - "ports/crash-android5/tests/**"
+      - "ports/crash-android5/CMakeLists.txt"
       - "app/**"
       - "build.gradle"
       - "settings.gradle"
@@ -15,7 +18,10 @@ on:
     branches:
       - main
     paths:
-      - "ports/crash-android5/**"
+      - "ports/crash-android5/src/**"
+      - "ports/crash-android5/include/**"
+      - "ports/crash-android5/tests/**"
+      - "ports/crash-android5/CMakeLists.txt"
       - "app/**"
       - "build.gradle"
       - "settings.gradle"
