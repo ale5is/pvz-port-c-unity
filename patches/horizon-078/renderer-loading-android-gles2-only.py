@@ -35,6 +35,8 @@ job_anchor = "        if self.renderer_job_gl && self.renderer_job.is_some() {"
 if early_guard in resume:
     if resume.count(early_guard) != 1:
         raise SystemExit("Android Loading WGPU-owner guard is duplicated")
+elif "if self.renderer.is_some()" in resume:
+    raise SystemExit("Android Loading contains a conflicting partial WGPU-owner guard")
 elif resume.count(job_anchor) == 1:
     resume = resume.replace(job_anchor, early_guard + job_anchor, 1)
 else:
