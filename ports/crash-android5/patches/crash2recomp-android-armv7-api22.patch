@@ -1,7 +1,7 @@
 diff --git a/android/app/build.gradle b/android/app/build.gradle
 --- a/android/app/build.gradle
 +++ b/android/app/build.gradle
-@@ -5,7 +5,7 @@
+@@ -6,6 +6,6 @@
  
  def ndkVersionValue = providers.gradleProperty('crash2.ndkVersion').get()
 -def generatedJniDir = file('src/main/jniLibs/arm64-v8a')
@@ -9,7 +9,7 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
  def probeExecutable = new File(generatedJniDir, 'libcrash2-probe.so')
  
  android {
-@@ -11,7 +11,7 @@
+@@ -14,7 +14,7 @@
  
      defaultConfig {
          applicationId 'io.github.crash2recomp'
@@ -19,13 +19,11 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
          versionCode 1
          versionName '0.1.0'
 @@ -21,3 +21,3 @@
-         }
- 
          ndk {
 -            abiFilters 'arm64-v8a'
 +            abiFilters 'armeabi-v7a'
          }
-@@ -48,6 +48,6 @@
+@@ -48,4 +48,4 @@
      if (!sdk) {
          sdk = new File(System.getProperty('user.home'), 'android-sdk').path
      }
@@ -50,7 +48,7 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
 diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 --- a/android/scripts/build-tools.sh
 +++ b/android/scripts/build-tools.sh
-@@ -9,9 +9,9 @@
+@@ -8,10 +8,10 @@
  NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
  FRAMEWORK="$ROOT/_build/tomba2-android-framework/psxrecomp-v4"
 -RECOMP_BUILD="$ROOT/_build/psxrecomp-builder-android-tomba"
@@ -65,7 +63,7 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 +JNI="$ROOT/android/app/src/main/jniLibs/armeabi-v7a"
  ASSETS="$ROOT/android/app/src/main/assets/runtime-toolchain"
  STAMP="$ASSETS/built.txt"
-@@ -21,1 +21,1 @@
+@@ -18,4 +18,4 @@
  RUNTIME_REV="$(find "$ROOT/android/native-runtime" -type f -print0 | sort -z | xargs -0 cksum | cksum | awk '{print $1}')"
  PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" | cksum | awk '{print $1}')"
  SCRIPT_REV="$(cksum "$0" | awk '{print $1}')"
@@ -84,7 +82,7 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 +    -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-22 \
      -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
      -DPSXRECOMP_ROOT="$FRAMEWORK" -DPSX_SDL3_FETCH=ON
-@@ -61,5 +61,5 @@
+@@ -59,11 +59,11 @@
  mkdir -p "$TCC_BUILD"
  if [ ! -f "$TCC_BUILD/config.mak" ]; then
      (cd "$TCC_BUILD" && "$TINYCC/configure" \
