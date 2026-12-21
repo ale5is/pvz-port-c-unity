@@ -414,15 +414,24 @@ pub(crate) type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;
 const _: () = assert!(std::mem::size_of::<Gles2CloudVertex>() == 16);
 const _: () = assert!(std::mem::offset_of!(Gles2CloudVertex, face_index) == 12);
 
-/// Verify quad-local material identity before any frame can clear the EGL back buffer.
-/// Bits 0..15 are the overlay, 16..23 the HDR tier and bit 24 the OIT tag;
-/// bits 25..31 are reserved by the pinned Horizon vertex contract.
+/// Horizon's WGSL Out.cull is flat per quad; the GLES2 varying used for the
+/// equivalent discard must therefore be constant across all four vertices.
+fn entity_culls_back(normal_w: i8) -> bool {
+    let normal_w = f32::from(normal_w) / 127.0;
+    normal_w > 0.0 && normal_w < 0.5
+}
+
+/// Verify quad-local material identity and flat cull mode before any frame can
+/// clear the EGL back buffer. Bits 25..31 are reserved by the pinned contract.
 pub(crate) fn entity_quad_metadata_is_valid(
     source: &[horizon_client_render::mesher::Vertex],
 ) -> bool {
     source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
         let layer = quad[0].layer;
-        layer & 0xfe00_0000 == 0 && quad.iter().all(|vertex| vertex.layer == layer)
+        let cull_back = entity_culls_back(quad[0].normal[3]);
+        layer & 0xfe00_0000 == 0 && quad.iter().all(|vertex| {
+            vertex.layer == layer && entity_culls_back(vertex.normal[3]) == cull_back
+        })
     })
 }
 
@@ -2353,6 +2362,39 @@ mod cloud_frame_v1_tests {
         assert!(decode_frame_v1_clouds(&field(&overflow), &mut texture).is_err());
         let unsupported = payload(42, 129);
         assert!(decode_frame_v1_clouds(&field(&unsupported), &mut texture).is_err());
+    }
+}
+
+#[cfg(test)]
+mod entity_quad_metadata_tests {
+    use super::*;
+
+    fn vertex(normal_w: i8) -> horizon_client_render::mesher::Vertex {
+        horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3],
+            uv: [0.0; 2],
+            layer: 0,
+            color: 0xffff_ffff,
+            light: 0,
+            normal: [0, 0, 127, normal_w],
+            glint_uv: [0.0; 2],
+        }
+    }
+
+    #[test]
+    fn entity_quad_requires_uniform_flat_cull_mode() {
+        let mut quad = [vertex(1); 4];
+        assert!(entity_quad_metadata_is_valid(&quad));
+        quad[3].normal[3] = 0;
+        assert!(!entity_quad_metadata_is_valid(&quad));
+        quad[3].normal[3] = 127;
+        assert!(!entity_quad_metadata_is_valid(&quad));
+    }
+
+    #[test]
+    fn entity_quad_allows_per_vertex_lighting_modes_when_cull_mode_matches() {
+        let quad = [vertex(0), vertex(-127), vertex(127), vertex(-63)];
+        assert!(entity_quad_metadata_is_valid(&quad));
     }
 }
 

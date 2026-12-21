@@ -292,6 +292,7 @@ attribute vec2 a_material;
 attribute vec2 a_opaque;
 uniform mat4 u_mvp;
 uniform float u_direct_uv;
+uniform float u_nether_lighting;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
 uniform vec2 u_atlas_size;
@@ -334,6 +335,15 @@ varying highp vec2 v_emissive_origin;
 #else
 varying mediump vec2 v_emissive_origin;
 #endif
+float entity_directional_light(vec3 normal) {
+    // Match Horizon's shipped entity.wgsl / light.glsl exactly: Nether
+    // reverses only the vertical component of the second cardinal light.
+    vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
+    vec3 l1 = normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7));
+    return min(1.0, (max(0.0, dot(l0, normal)) +
+                     max(0.0, dot(l1, normal))) * 0.6 + 0.4);
+}
+
 vec3 native_colored_light(vec3 camera_relative_position) {
     vec3 accumulated = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
@@ -372,9 +382,31 @@ void main() {
     v_local = u_direct_uv > 0.5
         ? vec3(clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w)
         : a_position;
-    v_atlas_origin = a_atlas_origin;
-    v_atlas_scale = a_atlas_scale;
-    v_color = a_color;
+    if (u_direct_uv > 0.5) {
+        float normal_w = a_atlas_scale.y;
+        float cull_back = (normal_w > 0.0 && normal_w < 0.5) ? 1.0 : 0.0;
+        vec3 front_color = a_color.rgb;
+        vec3 back_color = a_color.rgb;
+        if (abs(normal_w) >= 0.5) {
+            vec3 normal = vec3(a_atlas_origin, a_atlas_scale.x);
+            front_color *= entity_directional_light(normal);
+            if (normal_w < 0.0) {
+                back_color *= entity_directional_light(-normal);
+            } else {
+                back_color = front_color;
+            }
+        }
+        // Direct-UV entity draws reuse the atlas varyings for the separately
+        // shaded back-face colour and the flat-per-quad cull marker. The Rust
+        // preflight validates that cull mode is uniform across each quad.
+        v_atlas_origin = back_color.rg;
+        v_atlas_scale = vec2(back_color.b, cull_back);
+        v_color = vec4(front_color, a_color.a);
+    } else {
+        v_atlas_origin = a_atlas_origin;
+        v_atlas_scale = a_atlas_scale;
+        v_color = a_color;
+    }
     v_material = a_material;
     // Attribute 7 is a normalized byte pair for terrain, but direct-UV entity
     // draws bind the same slot as two floats containing Vertex::glint_uv.
@@ -393,7 +425,7 @@ void main() {
         max(length(camera_relative_position.xz), abs(camera_relative_position.y)));
     v_colored_light = native_colored_light(camera_relative_position);
     v_emissive_origin = vec2(-1.0);
-    if (u_emissive_layer_count > 0 && u_sprite_size > 0.0 &&
+    if (u_direct_uv < 0.5 && u_emissive_layer_count > 0 && u_sprite_size > 0.0 &&
         u_atlas_size.x > 0.0 && u_atlas_size.y > 0.0) {
         float cell_size = u_sprite_size + 2.0;
         float columns = floor(u_atlas_size.x / cell_size + 0.5);
@@ -710,17 +742,7 @@ varying mediump vec2 v_fog_distance;
 varying mediump vec3 v_local;
 #endif
 varying mediump vec3 v_colored_light;
-uniform float u_nether_lighting;
 uniform float u_section_visibility;
-
-float entity_directional_light(vec3 normal) {
-    // Match Horizon's shipped entity.wgsl / light.glsl exactly: Nether
-    // reverses only the vertical component of the second cardinal light.
-    vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
-    vec3 l1 = normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7));
-    return min(1.0, (max(0.0, dot(l0, normal)) +
-                     max(0.0, dot(l1, normal))) * 0.6 + 0.4);
-}
 
 vec3 portal_color(int index) {
     if (index == 0) return vec3(0.022087, 0.098399, 0.110818);
@@ -909,24 +931,17 @@ void main() {
     // entity.wgsl multiplies that alpha through the sampled beam texel.
     float tint_alpha = v_color.a;
     if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;
-    // Horizon Vertex::normal.w encodes three entity material policies:
-    // +1/127 culls back faces without directional lighting; +/-1 shades with
-    // minecraft_mix_light; -1 also flips the normal for the back face.
-    // Direct-UV entity attributes 2/3 preserve normal.xy and normal.zw.
     vec3 entity_vertex_color = v_color.rgb;
-    if (u_direct_uv > 0.5) {
-        float normal_w = v_atlas_scale.y;
-        if (normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing) discard;
-        if (abs(normal_w) >= 0.5) {
-            vec3 entity_normal = vec3(v_atlas_origin, v_atlas_scale.x);
-            if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;
-            entity_vertex_color *= entity_directional_light(entity_normal);
-        }
+    if (u_direct_uv > 0.5 && !gl_FrontFacing) {
+        entity_vertex_color = vec3(v_atlas_origin, v_atlas_scale.x);
     }
     vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);
     // Horizon entity.wgsl discards entity texels below alpha 0.1; terrain keeps its 0.01 threshold.
     float alpha_cutoff = mix(0.01, 0.1, step(0.5, u_direct_uv));
     if (color.a < alpha_cutoff) discard;
+    // This varying is a constant 0/1 for every vertex of the quad (checked
+    // before begin_frame), reproducing WGSL's flat Out.cull interpolation.
+    if (u_direct_uv > 0.5 && v_atlas_scale.y > 0.5 && !gl_FrontFacing) discard;
     // Hurt (1/8), primed TNT (5), and creeper swelling (16..31) overlays
     // are mixed before the lightmap, exactly as entity.wgsl::entity_color.
     vec4 overlay_color = u_direct_uv > 0.5 ? entity_overlay_texel(overlay) : vec4(1.0);
