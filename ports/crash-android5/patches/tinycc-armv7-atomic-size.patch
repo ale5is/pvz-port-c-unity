@@ -1,0 +1,19 @@
+diff --git a/lib/stdatomic.c b/lib/stdatomic.c
+--- a/lib/stdatomic.c
++++ b/lib/stdatomic.c
+@@ -81,7 +81,7 @@
+ #define ATOMIC(x)      __tcc_atomic_##x
+ #endif
+ 
+-bool ATOMIC(is_lock_free) (unsigned long size, const volatile void *ptr)
++bool ATOMIC(is_lock_free) (__SIZE_TYPE__ size, const volatile void *ptr)
+ {
+     bool ret;
+ 
+@@ -100,5 +100,5 @@
+ }
+ 
+ #ifndef __TINYC__
+-bool __atomic_is_lock_free(unsigned long size, const volatile void *ptr) __attribute__((alias("__tcc_atomic_is_lock_free")));
++bool __atomic_is_lock_free(__SIZE_TYPE__ size, const volatile void *ptr) __attribute__((alias("__tcc_atomic_is_lock_free")));
+ #endif
