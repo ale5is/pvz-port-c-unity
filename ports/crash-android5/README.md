@@ -38,11 +38,12 @@ The app displays synthetic PS1-style color bars. It tests APK loading, JNI, EGL/
 - `crash5_gles2_resize(width, height)`: fit a centered 4:3 viewport into the surface.
 - `crash5_gles2_clear(r, g, b, a)`: clear the color buffer.
 - `crash5_gles2_draw_triangles(vertices, count)`: draw interleaved position/RGBA vertices.
-- `crash5_gles2_present_vram(vram, x, y, width, height)`: convert only the selected PS1 display rectangle to GLES2 RGB565 and present it. PS1 STP is discarded from display output.
+- `crash5_gles2_present_vram(vram, x, y, width, height)`: convert a selected rectangle from a stable full 1024x512 PS1 VRAM snapshot to GLES2 RGB565.
+- `crash5_gles2_present_rect(pixels, width, height)`: present a tightly packed display rectangle copied under the upstream GPU snapshot mutex; this is the intended race-safe PS1Recomp integration path. PS1 STP is discarded from display output.
 - `crash5_gles2_shutdown()`: delete GL objects while the context is current.
 - `crash5_gles2_context_lost()`: reset handles and release CPU staging memory after EGL destroys the context; makes no GL calls.
 
-The host tests cover RGB565 conversion, strided VRAM rectangles, and 4:3 portrait/landscape viewport fitting. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
+The host tests cover RGB565 conversion, strided VRAM rectangles, PS1 GPUSTAT display dimensions, and 4:3 portrait/landscape viewport fitting. Do not pass PS1Recomp's raw `getDisplayVRAM()` pointer across threads: its current getter is unlocked while the VBlank snapshot writer uses a mutex. Add/use a locked `copyDisplayRect()` upstream and then call `crash5_gles2_present_rect()`. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
 
 ## Status
 
