@@ -68,3 +68,50 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 +mkdir -p "$ASSETS/sysroot/lib/arm-linux-androideabi"
 +cp -RL "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/22" \
 +    "$ASSETS/sysroot/lib/arm-linux-androideabi/"
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -38,0 +39,5 @@
++    compileOptions {
++        sourceCompatibility JavaVersion.VERSION_1_8
++        targetCompatibility JavaVersion.VERSION_1_8
++        coreLibraryDesugaringEnabled true
++    }
+@@ -84,0 +90,1 @@
++    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.0.2'
+diff --git a/android/app/src/main/java/io/github/crash2recomp/BuildService.java b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
+--- a/android/app/src/main/java/io/github/crash2recomp/BuildService.java
++++ b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
+@@ -48 +48 @@
+-        NotificationManager manager = getSystemService(NotificationManager.class);
++        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+@@ -192 +192 @@
+-        // headers, and the device's own /system/lib64 for libc/libm.
++        // headers, and the device's own /system/lib for libc/libm.
+@@ -196 +196 @@
+-        File syslib = new File(sysroot, "lib/aarch64-linux-android/28");
++        File syslib = new File(sysroot, "lib/arm-linux-androideabi/22");
+@@ -213 +213 @@
+-        args.add("-D__ANDROID_API__=28");
++        args.add("-D__ANDROID_API__=22");
+@@ -225 +225 @@
+-        args.add("-I" + new File(sysroot, "include/aarch64-linux-android").getPath());
++        args.add("-I" + new File(sysroot, "include/arm-linux-androideabi").getPath());
+@@ -233 +233 @@
+-        args.add("-L/system/lib64");
++        args.add("-L/system/lib");
+@@ -243 +243 @@
+-        appendLog(log, "compile command: " + String.join(" ", args));
++        appendLog(log, "compile command: " + android.text.TextUtils.join(" ", args));
+@@ -248 +248 @@
+-                "ARM64 compilation failed (exit " + result + "). Open Log for details, then retry.");
++                "ARMv7 compilation failed (exit " + result + "). Open Log for details, then retry.");
+@@ -294 +294 @@
+-        NotificationManager manager = getSystemService(NotificationManager.class);
++        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+diff --git a/android/app/src/main/java/io/github/crash2recomp/Crash2SDLActivity.java b/android/app/src/main/java/io/github/crash2recomp/Crash2SDLActivity.java
+--- a/android/app/src/main/java/io/github/crash2recomp/Crash2SDLActivity.java
++++ b/android/app/src/main/java/io/github/crash2recomp/Crash2SDLActivity.java
+@@ -137 +137 @@
+-            Vibrator vibrator = getSystemService(Vibrator.class);
++            Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
