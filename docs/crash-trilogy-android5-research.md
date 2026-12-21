@@ -110,6 +110,46 @@ Important build blockers still exist:
 - **Crash 2/3:** prototype the newer PSXRecomp software renderer + SDL2 Android streaming texture path. This reuses a mature software renderer and avoids the unsupported GL/Vulkan backends. Keep both titles on the same framework family, but verify each generated title separately.
 - A shared Android Activity, JNI bridge, SDL/EGL host, input layer and audio/lifecycle integration may be shared later. The renderer adapters and generated-game runtime must remain framework-specific until the same ABI and frame contract are demonstrated.
 
+## 0.6 New Android-specific project discoveries (2026-12-21)
+
+### Crash 2: chromirked/Crash2Recomp-Android
+
+Repository: https://github.com/chromirked/Crash2Recomp-Android
+
+The public README describes a real native Android launcher for Crash 2, but its current device requirements are:
+- Android 9 or newer (API 28+).
+- ARM64 only (`arm64-v8a`).
+- North American Crash 2 disc serial `SCUS-94154`.
+- About 3 GB temporary disk space during the on-device build and roughly 100 MB after.
+- No retail BIOS requirement; it includes MIT-licensed OpenBIOS.
+
+The inspected `android/app/build.gradle` confirms `minSdk 28`, `abiFilters 'arm64-v8a'`, and invokes `aarch64-linux-android28-clang` for its native probe executable. It builds the game tools/runtime on the device and packages ARM64 native libraries. This is a much more advanced Android-specific starting point for Crash 2 than the desktop-only projects, but it is **not compatible with the target Android 5.1/API22 ARMv7 phone as published**. Lowering minSdk alone is insufficient: the native toolchain, ABI filters, runtime libraries, NDK build and generated game module all need an ARMv7/API22 port. The project's own README labels Android as work in progress and requests broader device testing.
+
+The README identifies the PSXRecomp framework/runtime as PolyForm Noncommercial 1.0.0, SDL3 as zlib, and Qt/PySide6 as LGPLv3. Preserve all upstream notices and review the combined licensing before distributing a derivative.
+
+### Crash 3: alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp
+
+Repository: https://github.com/alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp
+
+This is a separate PSXRecomp + recomp-ui project, not an Android port. Its README reports v0.1.4 release candidates and CI packages for Windows x64, Linux x64, macOS Apple Silicon and Intel. The project uses the user's own `SCUS-94244` disc and retail SCPH-1001 BIOS. Its CMake configuration enables Vulkan, and its `game.toml` selects `renderer = "opengl"`. No Android, ARMv7, API22 or GLES2 build is declared.
+
+Its own project license is PolyForm Noncommercial 1.0.0; its README explicitly says the scaffold/generated framework files remain under the upstream PSXRecomp license and notices. This makes it a useful Crash 3 game-project reference, but not a reusable Android runtime without the same framework port described above.
+
+### Other Crash 3 project: Westseax/Crash3-Warped-Recompiled
+
+Repository: https://github.com/Westseax/Crash3-Warped-Recompiled
+
+This is a different Crash 3 PC project built on RecompOne, not the PSXRecomp runtime. Its own code declares MIT, while RecompOne and third-party dependencies retain their licenses. README targets Windows 10/11 x64 and Vulkan/OpenGL; no Android API22/ARMv7 support is declared. Treat it as a separate implementation and do not mix its generated runtime or host code with PSXRecomp.
+
+### Updated platform decision
+
+The strongest title-specific starting points are now:
+- **Crash 1:** PS1Recomp/ps1-recomp (GPLv3), CPU PS1 rasterizer; needs Android host/GLES2 and ARMv7 runtime port.
+- **Crash 2:** Crash2Recomp-Android (PSXRecomp family), but currently API28+/ARM64; port its ABI/toolchain/runtime down to API22/ARMv7.
+- **Crash 3:** alexbeavs-ps1-ports/c3 project (PSXRecomp family), currently desktop-only; needs the same framework ARMv7/GLES2 work as Crash 2.
+
+A common Android platform layer may eventually be shared by Crash 2 and Crash 3 because they use the same broad PSXRecomp framework family, but do not assume the exact pinned framework revisions, runtime patches, BIOS configuration or generated game modules are interchangeable. Crash 1 remains a separate PS1Recomp runtime. The standalone GLES2 probe is only a graphics integration component, not proof that any game runtime has been ported.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
