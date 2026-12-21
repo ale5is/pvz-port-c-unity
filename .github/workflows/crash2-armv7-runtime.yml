@@ -36,9 +36,9 @@ jobs:
 
       - name: Verify and apply Crash 2 ARMv7/API22 build-script patch
         run: |
-          git -C build/crash2-upstream apply --check \
+          git -C build/crash2-upstream apply --unidiff-zero --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
-          git -C build/crash2-upstream apply \
+          git -C build/crash2-upstream apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
 
       - name: Verify and apply ARMv7 software-renderer runtime guard
