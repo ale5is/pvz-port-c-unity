@@ -2,7 +2,7 @@
 
 Target: Android 5.1/API 22, `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM class.
 
-This directory begins with an independently authored GLES2 native-library probe. It is not yet a game port or APK. The native library expects the host app to make an EGL/GLES2 context current before calling its exported functions.
+This directory begins with an independently authored GLES2 native-library probe and a PS1 1024x512 VRAM presenter. It is not yet a game port or APK. The native library expects the host app to make an EGL/GLES2 context current before calling its exported functions.
 
 ## Build with Android NDK
 
@@ -28,6 +28,7 @@ No NDK build has been claimed yet; CI/device validation is pending. This is only
 - `crash5_gles2_resize(width, height)`: set the viewport.
 - `crash5_gles2_clear(r, g, b, a)`: clear the color buffer.
 - `crash5_gles2_draw_triangles(vertices, count)`: draw interleaved position/RGBA vertices.
+- `crash5_gles2_present_vram(vram, x, y, width, height)`: convert a PS1 5:5:5:1 VRAM snapshot to GLES2-supported RGBA 5:5:5:1 and present the selected display rectangle.
 - `crash5_gles2_shutdown()`: delete the GL program while the context is current.
 
-Next: textured primitives, PS1 blend modes, texture-page/CLUT handling, and EGL lifecycle integration.
+Next: verify the packed pixel conversion against known PS1 color vectors, add aspect-fit/letterbox handling, and integrate EGL lifecycle. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
