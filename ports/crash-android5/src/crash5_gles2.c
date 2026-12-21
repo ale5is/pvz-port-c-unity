@@ -319,21 +319,21 @@ int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count)
   return glGetError() == GL_NO_ERROR;
 }
 
-int crash5_gles2_present_vram(const uint16_t *vram,
-  int display_x, int display_y, int display_width, int display_height)
+static int present_rect_internal(const uint16_t *source,
+  size_t source_stride, size_t source_x, size_t source_y,
+  int texture_x, int texture_y, int width, int height)
 {
   if (vram_program == 0 || vram_texture == 0 || vram_vbo == 0
-      || vram_upload == NULL || vram == NULL
-      || display_x < 0 || display_y < 0
-      || display_width <= 0 || display_height <= 0
-      || display_x > CRASH5_VRAM_WIDTH - display_width
-      || display_y > CRASH5_VRAM_HEIGHT - display_height) {
+      || vram_upload == NULL || source == NULL
+      || width <= 0 || height <= 0
+      || texture_x < 0 || texture_y < 0
+      || texture_x > CRASH5_VRAM_WIDTH - width
+      || texture_y > CRASH5_VRAM_HEIGHT - height) {
     return 0;
   }
 
-  crash5_convert_ps1_vram_rect(vram, vram_upload,
-    CRASH5_VRAM_WIDTH, (size_t)display_x, (size_t)display_y,
-    (size_t)display_width, (size_t)display_height);
+  crash5_convert_ps1_vram_rect(source, vram_upload, source_stride,
+    source_x, source_y, (size_t)width, (size_t)height);
 
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);
@@ -344,17 +344,16 @@ int crash5_gles2_present_vram(const uint16_t *vram,
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, vram_texture);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, display_x, display_y,
-    display_width, display_height,
-    GL_RGB, GL_UNSIGNED_SHORT_5_6_5, vram_upload);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, texture_x, texture_y,
+    width, height, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, vram_upload);
 
   glUseProgram(vram_program);
   glUniform1i(vram_sampler_location, 0);
   glUniform4f(vram_region_location,
-    (GLfloat)display_x / (GLfloat)CRASH5_VRAM_WIDTH,
-    (GLfloat)display_y / (GLfloat)CRASH5_VRAM_HEIGHT,
-    (GLfloat)display_width / (GLfloat)CRASH5_VRAM_WIDTH,
-    (GLfloat)display_height / (GLfloat)CRASH5_VRAM_HEIGHT);
+    (GLfloat)texture_x / (GLfloat)CRASH5_VRAM_WIDTH,
+    (GLfloat)texture_y / (GLfloat)CRASH5_VRAM_HEIGHT,
+    (GLfloat)width / (GLfloat)CRASH5_VRAM_WIDTH,
+    (GLfloat)height / (GLfloat)CRASH5_VRAM_HEIGHT);
 
   glBindBuffer(GL_ARRAY_BUFFER, vram_vbo);
   glEnableVertexAttribArray((GLuint)vram_position_location);
@@ -370,6 +369,32 @@ int crash5_gles2_present_vram(const uint16_t *vram,
   glBindTexture(GL_TEXTURE_2D, 0);
 
   return glGetError() == GL_NO_ERROR;
+}
+
+int crash5_gles2_present_vram(const uint16_t *vram,
+  int display_x, int display_y, int display_width, int display_height)
+{
+  if (vram == NULL || display_x < 0 || display_y < 0
+      || display_width <= 0 || display_height <= 0
+      || display_x > CRASH5_VRAM_WIDTH - display_width
+      || display_y > CRASH5_VRAM_HEIGHT - display_height) {
+    return 0;
+  }
+
+  return present_rect_internal(vram, CRASH5_VRAM_WIDTH,
+    (size_t)display_x, (size_t)display_y,
+    display_x, display_y, display_width, display_height);
+}
+
+int crash5_gles2_present_rect(const uint16_t *pixels, int width, int height)
+{
+  if (pixels == NULL || width <= 0 || height <= 0
+      || width > CRASH5_VRAM_WIDTH || height > CRASH5_VRAM_HEIGHT) {
+    return 0;
+  }
+
+  return present_rect_internal(pixels, (size_t)width, 0, 0,
+    0, 0, width, height);
 }
 
 
