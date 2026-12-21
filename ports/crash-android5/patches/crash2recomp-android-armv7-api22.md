@@ -12,7 +12,7 @@ The patch is a proposed first build-script conversion. It is **not yet applied t
 ## What it changes
 
 - Gradle ABI/output directory from `arm64-v8a` to `armeabi-v7a`, and minSdk 28 to 22.
-- NIO core-library desugaring (`desugar_jdk_libs_nio:2.0.2`) for the app's existing `Path`/`Files`/stream code on API22.
+- NIO core-library desugaring (`desugar_jdk_libs_nio:2.0.1`) for the app's existing `Path`/`Files`/stream code on API22.
 - API22-compatible string-service lookups for NotificationManager and Vibrator; `String.join` is replaced with `TextUtils.join`.
 - NDK CMake builds for the recompiler tools and runtime from API28/ARM64 to API22/ARMv7.
 - Native probe compiler from `aarch64-linux-android28-clang` to `armv7a-linux-androideabi22-clang`.
