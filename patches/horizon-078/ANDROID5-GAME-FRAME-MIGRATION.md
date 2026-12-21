@@ -666,6 +666,12 @@ result; those still require a physical Android 5.1 run.
 
 - **Beacon beam overlay 6:** the GLES2 entity converter validates the packed `Vertex::light` V origin/range across each four-vertex quad before the frame clear, moves the normalized pair into the existing spare `glint_uv` attribute, and treats the beam as unlit. The native entity fragment shader wraps `v_uv.y` with `v0 + fract(v) * range`, matching the pinned `entity.wgsl` and `BeaconRenderer` encoding. The default entity batch admits overlay 6; malformed or mixed wrap metadata remains fail-closed.
 
+
+
+## EGL suspend failure: replacement-window guard (2026-12-21)
+
+The native EGL owner intentionally retains its old surface and ANativeWindow when unbind or surface destruction fails. Runtime therefore leaves `surface_attached` true when `EglOwner::suspend` returns an error. Previously, `Runtime::resume` treated that state as a successful no-op (`Ok(false)`), allowing Game/Loading to continue as if the replacement window had been attached. It now returns an error before calling `EglOwner::resume` whenever the previous surface is still attached. This is fail-closed: it never releases retained EGL handles after a failed EGL operation and never reports a different window as ready. The lifecycle checker enforces that guard. Fault injection and physical Android 5.1 validation remain outstanding.
+
 ## Deferred Loading → Game handoff checkpoint (2026-12-20)
 
 The experimental Runtime-transfer patcher is now `deferred-required` and excluded from the active diagnostic workflow. The Android `Loading::finish` fail-closed guard remains in place; Loading continues to own the EGL Runtime until the complete native Frame pass graph, Game consumer inventory and Android target compile are validated. The active clean 68a2c4d source chain applies 67 patchers and checks that the guard remains. Unsupported Frame fields still reject before framebuffer clear; this does not claim complete Frame parity or playable hardware runtime. Android target compilation, APK packaging and Philips/Mali-450 validation remain outstanding.

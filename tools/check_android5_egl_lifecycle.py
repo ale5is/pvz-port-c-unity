@@ -574,12 +574,17 @@ require_order(
         "self.hud_ready = false;",
     ),
 )
+if "return Ok(false);" in resume_source:
+    raise SystemExit("FAIL: Runtime::resume must not silently accept an EGL surface retained after suspend failure")
 require_order(
     resume_source,
-    "Resume rejects stale generations and advances only after EGL reattachment",
+    "Resume refuses a still-attached old EGL surface before attaching a replacement window",
     (
         "pub(crate) fn resume(&mut self, generation: WindowGeneration, window: &Window)",
         "self.ensure_window_generation(generation)?;",
+        "if self.surface_attached {",
+        "GLES2 Runtime cannot resume onto a replacement window while the previous EGL surface remains attached",
+        "return Err(",
         "let generation = self.egl.resume(window)?;",
         "self.advance_window_generation()?;",
         "self.surface_attached = true;",

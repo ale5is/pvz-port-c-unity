@@ -4721,7 +4721,9 @@ impl Runtime {
     pub(crate) fn resume(&mut self, generation: WindowGeneration, window: &Window) -> Result<bool, String> {
         self.ensure_window_generation(generation)?;
         if self.surface_attached {
-            return Ok(false);
+            return Err(
+                "GLES2 Runtime cannot resume onto a replacement window while the previous EGL surface remains attached; a successful suspend is required first".to_owned(),
+            );
         }
         let generation = self.egl.resume(window)?;
         self.advance_window_generation()?;
