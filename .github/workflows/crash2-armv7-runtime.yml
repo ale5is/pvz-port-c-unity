@@ -5,7 +5,8 @@ on:
     branches:
       - port/crash-trilogy-android5-armv7
     paths:
-      - "ports/crash-android5/**"
+      - "ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
+      - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
       - ".github/workflows/crash2-armv7-runtime.yml"
   workflow_dispatch:
 
