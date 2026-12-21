@@ -1,0 +1,2580 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "starling-client/starling",
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "modules": [
+    {
+      "path": "crates/horizon-client-render/src/border.wgsl",
+      "line_count": 36,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_border"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_border"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "forcefield",
+          "type": "texture_2d<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "forcefield_sampler",
+          "type": "sampler",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "border",
+          "type": "Border",
+          "line": 15
+        }
+      ],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_border",
+          "line": 20,
+          "signature": "@vertex fn vs_border(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_border",
+          "line": 26,
+          "signature": "@fragment fn fs_border(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/entity.wgsl",
+      "line_count": 514,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_entity"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_entity_sky"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_lightning"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_cloud"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity_shadow"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_outline"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr_mark"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_celestial"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky_celestial"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_energy_swirl"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_water_mask"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_weather"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_weather"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 32
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 33
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "atlas_sampler",
+          "type": "sampler",
+          "line": 34
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "lightmap",
+          "type": "texture_2d<f32>",
+          "line": 35
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "lightmap_sampler",
+          "type": "sampler",
+          "line": 36
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "glint_tex",
+          "type": "texture_2d<f32>",
+          "line": 38
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "glint_sampler",
+          "type": "sampler",
+          "line": 39
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "glint_armor_tex",
+          "type": "texture_2d<f32>",
+          "line": 42
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "cloud",
+          "type": "CloudInfo",
+          "line": 177
+        },
+        {
+          "group": 1,
+          "binding": 1,
+          "name": "weather_time",
+          "type": "WeatherTime",
+          "line": 490
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_entity",
+          "line": 146,
+          "signature": "@vertex fn vs_entity(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(6) glint_uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_entity_sky",
+          "line": 154,
+          "signature": "@vertex fn vs_entity_sky(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(6) glint_uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_lightning",
+          "line": 166,
+          "signature": "@vertex fn vs_lightning(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>, @location(7) offset: vec3<f32>) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_cloud",
+          "line": 178,
+          "signature": "@vertex fn vs_cloud(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) overlay: u32, @location(3) color: vec4<f32>, @location(4) light: vec4<u32>, @location(5) normal: vec4<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity",
+          "line": 254,
+          "signature": "@fragment fn fs_entity(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_entity_shadow",
+          "line": 304,
+          "signature": "@fragment fn fs_entity_shadow(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_outline",
+          "line": 315,
+          "signature": "@fragment fn fs_outline(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr_mark",
+          "line": 323,
+          "signature": "@fragment fn fs_hdr_mark(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_celestial",
+          "line": 334,
+          "signature": "@fragment fn fs_celestial(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky_celestial",
+          "line": 343,
+          "signature": "@fragment fn fs_sky_celestial(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_energy_swirl",
+          "line": 370,
+          "signature": "@fragment fn fs_energy_swirl(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_water_mask",
+          "line": 376,
+          "signature": "@fragment fn fs_water_mask() -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_weather",
+          "line": 491,
+          "signature": "@vertex fn vs_weather(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) rect: vec4<f32>, @location(3) animation: vec4<f32>, @location(4) bases: vec4<u32>, @location(5) color: vec4<f32>, @location(6) light: vec4<u32>, @location(7) snow: u32) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_weather",
+          "line": 500,
+          "signature": "@fragment fn fs_weather(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/animate.wgsl",
+      "line_count": 49,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "animate"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "frames",
+          "type": "array<u32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "jobs",
+          "type": "array<Job>",
+          "line": 16
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "level",
+          "type": "texture_storage_2d_array<rgba8unorm, write>",
+          "line": 17
+        }
+      ],
+      "features": [
+        "textureStore",
+        "@workgroup_size",
+        "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "animate",
+          "line": 23,
+          "signature": "@compute @workgroup_size(8, 8) fn animate(@builtin(global_invocation_id) id: vec3<u32>)"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/cull.wgsl",
+      "line_count": 115,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_box"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "tests",
+          "type": "array<vec4<u32>>",
+          "line": 17
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "results",
+          "type": "array<atomic<u32>>",
+          "line": 19
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "phase2",
+          "type": "array<u32>",
+          "line": 21
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "origins",
+          "type": "array<vec4<f32>>",
+          "line": 23
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "globals",
+          "type": "Globals",
+          "line": 24
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "params",
+          "type": "Params",
+          "line": 25
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "depth",
+          "type": "texture_depth_2d",
+          "line": 103
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "atomic",
+        "texture_depth"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_box",
+          "line": 53,
+          "signature": "@vertex fn vs_box(@builtin(vertex_index) v: u32, @builtin(instance_index) t: u32) -> Box"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box",
+          "line": 109,
+          "signature": "@fragment fn fs_box(in: Box)"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/entity_outline.wgsl",
+      "line_count": 61,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sobel"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_x"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_y"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "source",
+          "type": "texture_2d<f32>",
+          "line": 3
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "source_sampler",
+          "type": "sampler",
+          "line": 4
+        }
+      ],
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad",
+          "line": 12,
+          "signature": "@vertex fn vs_quad(@builtin(vertex_index) i: u32) -> PostOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sobel",
+          "line": 26,
+          "signature": "@fragment fn fs_sobel(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_x",
+          "line": 48,
+          "signature": "@fragment fn fs_blur_x(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blur_y",
+          "line": 53,
+          "signature": "@fragment fn fs_blur_y(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit",
+          "line": 58,
+          "signature": "@fragment fn fs_blit(in: PostOut) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/flatten.wgsl",
+      "line_count": 77,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "flatten"
+        },
+        {
+          "stage": "compute",
+          "name": "flatten_seen"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "ranges",
+          "type": "array<Range>",
+          "line": 16
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sorted",
+          "type": "array<u32>",
+          "line": 17
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "out",
+          "type": "array<u32>",
+          "line": 18
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "draws",
+          "type": "array<u32>",
+          "line": 49
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "calls",
+          "type": "array<atomic<u32>>",
+          "line": 50
+        }
+      ],
+      "features": [
+        "atomic",
+        "var<workgroup>",
+        "@workgroup_size"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "flatten",
+          "line": 26,
+          "signature": "@compute @workgroup_size(64) fn flatten(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32)"
+        },
+        {
+          "stage": "compute",
+          "name": "flatten_seen",
+          "line": 54,
+          "signature": "@compute @workgroup_size(64) fn flatten_seen(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32)"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/frame_gen/interpolation.wgsl",
+      "line_count": 804,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "prepare_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "setup_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "reconstruct_previous_depth_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_motion_vector_field_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_first_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "optical_flow_vector_field_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "disocclusion_mask_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "interpolate_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_first_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pass"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "params",
+          "type": "Params",
+          "line": 52
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "linear_clamp",
+          "type": "sampler",
+          "line": 53
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "input_depth",
+          "type": "texture_depth_2d",
+          "line": 54
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "current_color",
+          "type": "texture_2d<f32>",
+          "line": 55
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "previous_color",
+          "type": "texture_2d<f32>",
+          "line": 56
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "dilated_depth_out",
+          "type": "texture_storage_2d<r32float, write>",
+          "line": 57
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "dilated_mv_out",
+          "type": "texture_storage_2d<rg32float, write>",
+          "line": 58
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "dilated_depth",
+          "type": "texture_2d<f32>",
+          "line": 59
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "dilated_mv",
+          "type": "texture_2d<f32>",
+          "line": 60
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "rec_prev_depth",
+          "type": "array<atomic<u32>>",
+          "line": 61
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "rec_interp_depth",
+          "type": "array<atomic<u32>>",
+          "line": 62
+        },
+        {
+          "group": 0,
+          "binding": 11,
+          "name": "rec_prev_depth_in",
+          "type": "array<u32>",
+          "line": 63
+        },
+        {
+          "group": 0,
+          "binding": 12,
+          "name": "rec_interp_depth_in",
+          "type": "array<u32>",
+          "line": 64
+        },
+        {
+          "group": 0,
+          "binding": 13,
+          "name": "game_field_x",
+          "type": "array<atomic<u32>>",
+          "line": 65
+        },
+        {
+          "group": 0,
+          "binding": 14,
+          "name": "game_field_y",
+          "type": "array<atomic<u32>>",
+          "line": 66
+        },
+        {
+          "group": 0,
+          "binding": 15,
+          "name": "game_field_x_in",
+          "type": "array<u32>",
+          "line": 67
+        },
+        {
+          "group": 0,
+          "binding": 16,
+          "name": "game_field_y_in",
+          "type": "array<u32>",
+          "line": 68
+        },
+        {
+          "group": 0,
+          "binding": 17,
+          "name": "of_field_x",
+          "type": "array<atomic<u32>>",
+          "line": 69
+        },
+        {
+          "group": 0,
+          "binding": 18,
+          "name": "of_field_y",
+          "type": "array<atomic<u32>>",
+          "line": 70
+        },
+        {
+          "group": 0,
+          "binding": 19,
+          "name": "of_field_x_in",
+          "type": "array<u32>",
+          "line": 71
+        },
+        {
+          "group": 0,
+          "binding": 20,
+          "name": "of_field_y_in",
+          "type": "array<u32>",
+          "line": 72
+        },
+        {
+          "group": 0,
+          "binding": 21,
+          "name": "optical_flow",
+          "type": "texture_2d<i32>",
+          "line": 73
+        },
+        {
+          "group": 0,
+          "binding": 22,
+          "name": "scene_change",
+          "type": "array<u32, 3>",
+          "line": 74
+        },
+        {
+          "group": 0,
+          "binding": 23,
+          "name": "counters",
+          "type": "array<u32, 2>",
+          "line": 75
+        },
+        {
+          "group": 0,
+          "binding": 24,
+          "name": "counters_in",
+          "type": "array<u32, 2>",
+          "line": 76
+        },
+        {
+          "group": 0,
+          "binding": 25,
+          "name": "pyramid_in",
+          "type": "texture_2d<f32>",
+          "line": 78
+        },
+        {
+          "group": 0,
+          "binding": 26,
+          "name": "pyramid_out",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 79
+        },
+        {
+          "group": 0,
+          "binding": 27,
+          "name": "game_pyramid",
+          "type": "texture_2d<f32>",
+          "line": 81
+        },
+        {
+          "group": 0,
+          "binding": 28,
+          "name": "inpainting_pyramid",
+          "type": "texture_2d<f32>",
+          "line": 82
+        },
+        {
+          "group": 0,
+          "binding": 29,
+          "name": "disocclusion_out",
+          "type": "texture_storage_2d<rgba8unorm, write>",
+          "line": 83
+        },
+        {
+          "group": 0,
+          "binding": 30,
+          "name": "disocclusion",
+          "type": "texture_2d<f32>",
+          "line": 84
+        },
+        {
+          "group": 0,
+          "binding": 31,
+          "name": "interpolated_out",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 85
+        },
+        {
+          "group": 0,
+          "binding": 32,
+          "name": "interpolated",
+          "type": "texture_2d<f32>",
+          "line": 86
+        },
+        {
+          "group": 0,
+          "binding": 33,
+          "name": "output",
+          "type": "texture_storage_2d<rgba16float, write>",
+          "line": 87
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "textureStore",
+        "atomic",
+        "@workgroup_size",
+        "texture_depth",
+        "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "prepare_pass",
+          "line": 336,
+          "signature": "@compute @workgroup_size(8, 8) fn prepare_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "setup_pass",
+          "line": 377,
+          "signature": "@compute @workgroup_size(1) fn setup_pass()"
+        },
+        {
+          "stage": "compute",
+          "name": "reconstruct_previous_depth_pass",
+          "line": 387,
+          "signature": "@compute @workgroup_size(8, 8) fn reconstruct_previous_depth_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_motion_vector_field_pass",
+          "line": 419,
+          "signature": "@compute @workgroup_size(8, 8) fn game_motion_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_first_pass",
+          "line": 484,
+          "signature": "@compute @workgroup_size(8, 8) fn game_field_pyramid_first_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "game_field_pyramid_pass",
+          "line": 498,
+          "signature": "@compute @workgroup_size(8, 8) fn game_field_pyramid_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "optical_flow_vector_field_pass",
+          "line": 520,
+          "signature": "@compute @workgroup_size(8, 8) fn optical_flow_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "disocclusion_mask_pass",
+          "line": 616,
+          "signature": "@compute @workgroup_size(8, 8) fn disocclusion_mask_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "interpolate_pass",
+          "line": 665,
+          "signature": "@compute @workgroup_size(8, 8) fn interpolate_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_first_pass",
+          "line": 728,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pyramid_first_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pyramid_pass",
+          "line": 747,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pyramid_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "inpainting_pass",
+          "line": 792,
+          "signature": "@compute @workgroup_size(8, 8) fn inpainting_pass(@builtin(global_invocation_id) gid: vec3<u32>)"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/frame_gen/optical_flow.wgsl",
+      "line_count": 538,
+      "entry_points": [
+        {
+          "stage": "compute",
+          "name": "prepare_luma"
+        },
+        {
+          "stage": "compute",
+          "name": "luma_pyramid"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_histogram_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_divergence_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "search_pass"
+        },
+        {
+          "stage": "compute",
+          "name": "filter_flow"
+        },
+        {
+          "stage": "compute",
+          "name": "scale_pass"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "params",
+          "type": "Params",
+          "line": 43
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "input_color",
+          "type": "texture_2d<f32>",
+          "line": 44
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "luma_out",
+          "type": "texture_storage_2d<r32float, write>",
+          "line": 45
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "luma_in",
+          "type": "texture_2d<f32>",
+          "line": 47
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "luma_previous",
+          "type": "texture_2d<f32>",
+          "line": 48
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "flow_in",
+          "type": "texture_2d<i32>",
+          "line": 50
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "flow_out",
+          "type": "texture_storage_2d<rg32sint, write>",
+          "line": 51
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "scd_histogram",
+          "type": "array<atomic<u32>>",
+          "line": 52
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "scd_previous_histogram",
+          "type": "array<f32>",
+          "line": 53
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "scd_temp",
+          "type": "array<atomic<u32>, 3>",
+          "line": 54
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "scd_output",
+          "type": "array<atomic<u32>, 3>",
+          "line": 55
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "textureStore",
+        "atomic",
+        "workgroupBarrier",
+        "var<workgroup>",
+        "@workgroup_size",
+        "texture_storage"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "compute",
+          "name": "prepare_luma",
+          "line": 173,
+          "signature": "@compute @workgroup_size(16, 16) fn prepare_luma(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "luma_pyramid",
+          "line": 200,
+          "signature": "@compute @workgroup_size(8, 8) fn luma_pyramid(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_histogram_pass",
+          "line": 216,
+          "signature": "@compute @workgroup_size(32, 8) fn scd_histogram_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "scd_divergence_pass",
+          "line": 263,
+          "signature": "@compute @workgroup_size(256) fn scd_divergence_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "search_pass",
+          "line": 391,
+          "signature": "@compute @workgroup_size(64) fn search_pass( @builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        },
+        {
+          "stage": "compute",
+          "name": "filter_flow",
+          "line": 466,
+          "signature": "@compute @workgroup_size(16, 4) fn filter_flow(@builtin(global_invocation_id) gid: vec3<u32>)"
+        },
+        {
+          "stage": "compute",
+          "name": "scale_pass",
+          "line": 495,
+          "signature": "@compute @workgroup_size(4, 4, 4) fn scale_pass( @builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>, @builtin(local_invocation_index) local_index: u32, )"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/pack_post.wgsl",
+      "line_count": 64,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_full"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit_color"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_uv"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_down"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "source",
+          "type": "texture_2d<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world_depth",
+          "type": "texture_depth_2d",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "linear",
+          "type": "sampler",
+          "line": 38
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "texture_depth"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_full",
+          "line": 5,
+          "signature": "@vertex fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit",
+          "line": 21,
+          "signature": "@fragment fn fs_blit(@builtin(position) p: vec4<f32>) -> World"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit_color",
+          "line": 32,
+          "signature": "@fragment fn fs_blit_color(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_uv",
+          "line": 45,
+          "signature": "@vertex fn vs_uv(@builtin(vertex_index) i: u32) -> Full"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy",
+          "line": 52,
+          "signature": "@fragment fn fs_copy(v: Full) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_down",
+          "line": 59,
+          "signature": "@fragment fn fs_down(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/panorama.wgsl",
+      "line_count": 19,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_panorama"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_panorama"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "projection",
+          "type": "Projection",
+          "line": 3
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "panorama",
+          "type": "texture_cube<f32>",
+          "line": 4
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "panorama_sampler",
+          "type": "sampler",
+          "line": 5
+        }
+      ],
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_panorama",
+          "line": 10,
+          "signature": "@vertex fn vs_panorama(@location(0) position: vec3<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_panorama",
+          "line": 16,
+          "signature": "@fragment fn fs_panorama(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/gfx/stars.wgsl",
+      "line_count": 20,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_stars"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stars"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "stars",
+          "type": "Stars",
+          "line": 8
+        }
+      ],
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_stars",
+          "line": 11,
+          "signature": "@vertex fn vs_stars(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stars",
+          "line": 17,
+          "signature": "@fragment fn fs_stars() -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hdr.wgsl",
+      "line_count": 206,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_hdr"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_clear_alpha"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "frame",
+          "type": "texture_2d<f32>",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world",
+          "type": "texture_2d<f32>",
+          "line": 6
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "params",
+          "type": "Params",
+          "line": 34
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "logo",
+          "type": "texture_2d<f32>",
+          "line": 36
+        }
+      ],
+      "features": [
+        "textureLoad"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_hdr",
+          "line": 132,
+          "signature": "@vertex fn vs_hdr(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_clear_alpha",
+          "line": 138,
+          "signature": "@fragment fn fs_clear_alpha() -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_hdr",
+          "line": 142,
+          "signature": "@fragment fn fs_hdr(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hdr_stats.wgsl",
+      "line_count": 74,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_stats"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stats"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "sprites",
+          "type": "texture_2d_array<f32>",
+          "line": 8
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sprites_1",
+          "type": "texture_2d_array<f32>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "sprites_2",
+          "type": "texture_2d_array<f32>",
+          "line": 10
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "sprites_3",
+          "type": "texture_2d_array<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "sprites_4",
+          "type": "texture_2d_array<f32>",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "sprites_5",
+          "type": "texture_2d_array<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "sprites_6",
+          "type": "texture_2d_array<f32>",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "sprites_7",
+          "type": "texture_2d_array<f32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "params",
+          "type": "Params",
+          "line": 23
+        }
+      ],
+      "features": [
+        "textureLoad"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_stats",
+          "line": 45,
+          "signature": "@vertex fn vs_stats(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_stats",
+          "line": 50,
+          "signature": "@fragment fn fs_stats(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/hud.wgsl",
+      "line_count": 90,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_crosshair"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_end_portal"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "hud",
+          "type": "Hud",
+          "line": 7
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 8
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "atlas_sampler",
+          "type": "sampler",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "glint_tex",
+          "type": "texture_2d<f32>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "glint_sampler",
+          "type": "sampler",
+          "line": 12
+        }
+      ],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_main",
+          "line": 21,
+          "signature": "@vertex fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>, @location(3) depth: f32, @location(4) glint_uv: vec2<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main",
+          "line": 31,
+          "signature": "@fragment fn fs_main(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_crosshair",
+          "line": 44,
+          "signature": "@fragment fn fs_crosshair(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_end_portal",
+          "line": 83,
+          "signature": "@fragment fn fs_end_portal(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/menu_blur.wgsl",
+      "line_count": 33,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_main"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "src",
+          "type": "texture_2d<f32>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "samp",
+          "type": "sampler",
+          "line": 10
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "blur",
+          "type": "Blur",
+          "line": 11
+        }
+      ],
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_main",
+          "line": 16,
+          "signature": "@vertex fn vs_main(@builtin(vertex_index) i: u32) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_main",
+          "line": 23,
+          "signature": "@fragment fn fs_main(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit.wgsl",
+      "line_count": 167,
+      "entry_points": [],
+      "bindings": [
+        {
+          "group": 2,
+          "binding": 0,
+          "name": "oit",
+          "type": "OitParams",
+          "line": 17
+        },
+        {
+          "group": 2,
+          "binding": 1,
+          "name": "oit_bounds",
+          "type": "texture_2d<f32>",
+          "line": 18
+        },
+        {
+          "group": 2,
+          "binding": 2,
+          "name": "oit_coeff0",
+          "type": "texture_2d<f32>",
+          "line": 19
+        },
+        {
+          "group": 2,
+          "binding": 3,
+          "name": "oit_coeff1",
+          "type": "texture_2d<f32>",
+          "line": 20
+        },
+        {
+          "group": 2,
+          "binding": 4,
+          "name": "oit_accumulated",
+          "type": "texture_2d<f32>",
+          "line": 21
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "discard"
+      ],
+      "entrypoint_signatures": []
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_border.wgsl",
+      "line_count": 14,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_bounds",
+          "line": 4,
+          "signature": "@fragment fn fs_oit_border_bounds(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_transmittance",
+          "line": 7,
+          "signature": "@fragment fn fs_oit_border_transmittance(in: Out) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_border_accumulate",
+          "line": 11,
+          "signature": "@fragment fn fs_oit_border_accumulate(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_clouds.wgsl",
+      "line_count": 29,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_bounds",
+          "line": 12,
+          "signature": "@fragment fn fs_oit_cloud_bounds(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_transmittance",
+          "line": 19,
+          "signature": "@fragment fn fs_oit_cloud_transmittance(in: Out, @builtin(front_facing) front: bool) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cloud_accumulate",
+          "line": 23,
+          "signature": "@fragment fn fs_oit_cloud_accumulate(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_features.wgsl",
+      "line_count": 62,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_accumulate"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_bounds",
+          "line": 8,
+          "signature": "@fragment fn fs_oit_entity_bounds(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_transmittance",
+          "line": 11,
+          "signature": "@fragment fn fs_oit_entity_transmittance(in: Out, @builtin(front_facing) front: bool) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_entity_accumulate",
+          "line": 14,
+          "signature": "@fragment fn fs_oit_entity_accumulate(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_bounds",
+          "line": 18,
+          "signature": "@fragment fn fs_oit_shadow_bounds(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_transmittance",
+          "line": 21,
+          "signature": "@fragment fn fs_oit_shadow_transmittance(in: Out) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_shadow_accumulate",
+          "line": 24,
+          "signature": "@fragment fn fs_oit_shadow_accumulate(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_bounds",
+          "line": 28,
+          "signature": "@fragment fn fs_oit_weather_bounds(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_transmittance",
+          "line": 31,
+          "signature": "@fragment fn fs_oit_weather_transmittance(in: Out) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_weather_accumulate",
+          "line": 34,
+          "signature": "@fragment fn fs_oit_weather_accumulate(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_bounds",
+          "line": 38,
+          "signature": "@fragment fn fs_oit_swirl_bounds(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_transmittance",
+          "line": 41,
+          "signature": "@fragment fn fs_oit_swirl_transmittance(in: Out) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_swirl_accumulate",
+          "line": 45,
+          "signature": "@fragment fn fs_oit_swirl_accumulate(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_bounds",
+          "line": 51,
+          "signature": "@fragment fn fs_oit_lightning_bounds(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_transmittance",
+          "line": 54,
+          "signature": "@fragment fn fs_oit_lightning_transmittance(in: Out) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_lightning_accumulate",
+          "line": 58,
+          "signature": "@fragment fn fs_oit_lightning_accumulate(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/oit_world.wgsl",
+      "line_count": 58,
+      "entry_points": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_bounds"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_transmittance"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_accumulate"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cull"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_composite"
+        }
+      ],
+      "bindings": [],
+      "features": [
+        "textureLoad",
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "fragment",
+          "name": "fs_oit_bounds",
+          "line": 12,
+          "signature": "@fragment fn fs_oit_bounds(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_transmittance",
+          "line": 19,
+          "signature": "@fragment fn fs_oit_transmittance(in: TerrainOut) -> OitCoefficients"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_accumulate",
+          "line": 24,
+          "signature": "@fragment fn fs_oit_accumulate(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_cull",
+          "line": 42,
+          "signature": "@fragment fn fs_oit_cull(@builtin(position) pos: vec4<f32>) -> OitFragment"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_oit_composite",
+          "line": 48,
+          "signature": "@fragment fn fs_oit_composite(@builtin(position) pos: vec4<f32>) -> OitFragment"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/post_chain.wgsl",
+      "line_count": 135,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_quad_gl"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_rotscale"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_invert"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_bits"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_color_convolve"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box_blur"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_spiderclip"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "info",
+          "type": "array<vec4<f32>, 2>",
+          "line": 9
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "vs_cfg",
+          "type": "array<vec4<f32>, 8>",
+          "line": 11
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "fs_cfg",
+          "type": "array<vec4<f32>, 8>",
+          "line": 12
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "in_tex",
+          "type": "texture_2d<f32>",
+          "line": 13
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "in_smp",
+          "type": "sampler",
+          "line": 14
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "blur_tex",
+          "type": "texture_2d<f32>",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "blur_smp",
+          "type": "sampler",
+          "line": 16
+        }
+      ],
+      "features": [],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_quad",
+          "line": 41,
+          "signature": "@vertex fn vs_quad(@builtin(vertex_index) i: u32) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_quad_gl",
+          "line": 50,
+          "signature": "@vertex fn vs_quad_gl(@builtin(vertex_index) i: u32) -> Out"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_rotscale",
+          "line": 59,
+          "signature": "@vertex fn vs_rotscale(@builtin(vertex_index) i: u32) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_invert",
+          "line": 72,
+          "signature": "@fragment fn fs_invert(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_blit",
+          "line": 78,
+          "signature": "@fragment fn fs_blit(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_bits",
+          "line": 82,
+          "signature": "@fragment fn fs_bits(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_color_convolve",
+          "line": 93,
+          "signature": "@fragment fn fs_color_convolve(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_box_blur",
+          "line": 103,
+          "signature": "@fragment fn fs_box_blur(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_spiderclip",
+          "line": 118,
+          "signature": "@fragment fn fs_spiderclip(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/screen.wgsl",
+      "line_count": 70,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_screen"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen_blur"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette_blur"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "atlas",
+          "type": "texture_2d<f32>",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "nearest_sampler",
+          "type": "sampler",
+          "line": 15
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "linear_sampler",
+          "type": "sampler",
+          "line": 16
+        }
+      ],
+      "features": [
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_screen",
+          "line": 26,
+          "signature": "@vertex fn vs_screen(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) rect: vec4<f32>, @location(3) color: vec4<f32>) -> Out"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen",
+          "line": 54,
+          "signature": "@fragment fn fs_screen(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_screen_blur",
+          "line": 57,
+          "signature": "@fragment fn fs_screen_blur(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette",
+          "line": 62,
+          "signature": "@fragment fn fs_vignette(in: Out) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_vignette_blur",
+          "line": 66,
+          "signature": "@fragment fn fs_vignette_blur(in: Out) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/terrain.wgsl",
+      "line_count": 677,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_terrain"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_opaque"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_cutout"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_opaque"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_cutout"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid_mirror"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_cutout_static"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_opaque"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_translucent"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_sky"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_dark_disc"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_line"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_line"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_debug_line"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_debug_line"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "globals",
+          "type": "Globals",
+          "line": 38
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "sprites",
+          "type": "texture_2d_array<f32>",
+          "line": 39
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "sprite_sampler",
+          "type": "sampler",
+          "line": 40
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "lightmap",
+          "type": "texture_2d<f32>",
+          "line": 41
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "lightmap_sampler",
+          "type": "sampler",
+          "line": 42
+        },
+        {
+          "group": 0,
+          "binding": 5,
+          "name": "sprites_1",
+          "type": "texture_2d_array<f32>",
+          "line": 44
+        },
+        {
+          "group": 0,
+          "binding": 6,
+          "name": "sprites_2",
+          "type": "texture_2d_array<f32>",
+          "line": 45
+        },
+        {
+          "group": 0,
+          "binding": 7,
+          "name": "sprites_3",
+          "type": "texture_2d_array<f32>",
+          "line": 46
+        },
+        {
+          "group": 0,
+          "binding": 8,
+          "name": "sprites_4",
+          "type": "texture_2d_array<f32>",
+          "line": 47
+        },
+        {
+          "group": 0,
+          "binding": 9,
+          "name": "sprites_5",
+          "type": "texture_2d_array<f32>",
+          "line": 48
+        },
+        {
+          "group": 0,
+          "binding": 10,
+          "name": "sprites_6",
+          "type": "texture_2d_array<f32>",
+          "line": 49
+        },
+        {
+          "group": 0,
+          "binding": 11,
+          "name": "sprites_7",
+          "type": "texture_2d_array<f32>",
+          "line": 50
+        },
+        {
+          "group": 0,
+          "binding": 12,
+          "name": "emission_thresholds",
+          "type": "texture_2d<f32>",
+          "line": 54
+        },
+        {
+          "group": 1,
+          "binding": 0,
+          "name": "block_slots",
+          "type": "array<u32>",
+          "line": 297
+        },
+        {
+          "group": 1,
+          "binding": 1,
+          "name": "slot_origins",
+          "type": "array<vec4<f32>>",
+          "line": 298
+        }
+      ],
+      "features": [
+        "textureSampleGrad",
+        "textureLoad",
+        "discard"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_terrain",
+          "line": 287,
+          "signature": "@vertex fn vs_terrain( @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32>, @location(5) origin: vec4<f32>) -> TerrainOut"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat",
+          "line": 299,
+          "signature": "@vertex fn vs_terrain_flat( @builtin(vertex_index) vertex: u32, @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32> ) -> TerrainOut"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_opaque",
+          "line": 316,
+          "signature": "@vertex fn vs_terrain_opaque( @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32>, @location(5) origin: vec4<f32>) -> TerrainOut"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_cutout",
+          "line": 324,
+          "signature": "@vertex fn vs_terrain_cutout( @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32>, @location(5) origin: vec4<f32>) -> TerrainOut"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_opaque",
+          "line": 332,
+          "signature": "@vertex fn vs_terrain_flat_opaque( @builtin(vertex_index) vertex: u32, @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32> ) -> TerrainOut"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_terrain_flat_cutout",
+          "line": 342,
+          "signature": "@vertex fn vs_terrain_flat_cutout( @builtin(vertex_index) vertex: u32, @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>, @location(2) layer: u32, @location(3) color: vec4<f32>, @location(4) light: vec2<u32> ) -> TerrainOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid",
+          "line": 401,
+          "signature": "@fragment fn fs_solid(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_solid_mirror",
+          "line": 406,
+          "signature": "@fragment fn fs_solid_mirror(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_cutout_static",
+          "line": 412,
+          "signature": "@fragment fn fs_cutout_static(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_opaque",
+          "line": 434,
+          "signature": "@fragment fn fs_opaque(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_translucent",
+          "line": 466,
+          "signature": "@fragment fn fs_translucent(in: TerrainOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_sky",
+          "line": 483,
+          "signature": "@vertex fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_sky",
+          "line": 597,
+          "signature": "@fragment fn fs_sky(in: SkyOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_dark_disc",
+          "line": 600,
+          "signature": "@fragment fn fs_dark_disc(in: SkyOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_line",
+          "line": 629,
+          "signature": "@vertex fn vs_line(@builtin(vertex_index) vertex: u32, @location(0) start: vec3<f32>, @location(1) end: vec3<f32>, @location(2) argb: vec4<f32>, @location(3) width: f32) -> LineOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_line",
+          "line": 641,
+          "signature": "@fragment fn fs_line(in: LineOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "vertex",
+          "name": "vs_debug_line",
+          "line": 652,
+          "signature": "@vertex fn vs_debug_line(@builtin(vertex_index) vertex: u32, @location(0) start: vec3<f32>, @location(1) end: vec3<f32>, @location(2) argb: vec4<f32>, @location(3) width: f32) -> DebugLineOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_debug_line",
+          "line": 674,
+          "signature": "@fragment fn fs_debug_line(in: DebugLineOut) -> @location(0) vec4<f32>"
+        }
+      ]
+    },
+    {
+      "path": "crates/horizon-client-render/src/world_post.wgsl",
+      "line_count": 134,
+      "entry_points": [
+        {
+          "stage": "vertex",
+          "name": "vs_post"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_fxaa"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_taa"
+        }
+      ],
+      "bindings": [
+        {
+          "group": 0,
+          "binding": 0,
+          "name": "world",
+          "type": "texture_2d<f32>",
+          "line": 4
+        },
+        {
+          "group": 0,
+          "binding": 1,
+          "name": "world_sampler",
+          "type": "sampler",
+          "line": 5
+        },
+        {
+          "group": 0,
+          "binding": 2,
+          "name": "history",
+          "type": "texture_2d<f32>",
+          "line": 67
+        },
+        {
+          "group": 0,
+          "binding": 3,
+          "name": "depth",
+          "type": "texture_depth_2d",
+          "line": 68
+        },
+        {
+          "group": 0,
+          "binding": 4,
+          "name": "taa",
+          "type": "Taa",
+          "line": 69
+        }
+      ],
+      "features": [
+        "textureLoad",
+        "texture_depth"
+      ],
+      "entrypoint_signatures": [
+        {
+          "stage": "vertex",
+          "name": "vs_post",
+          "line": 12,
+          "signature": "@vertex fn vs_post(@builtin(vertex_index) i: u32) -> PostOut"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_copy",
+          "line": 20,
+          "signature": "@fragment fn fs_copy(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_fxaa",
+          "line": 30,
+          "signature": "@fragment fn fs_fxaa(in: PostOut) -> @location(0) vec4<f32>"
+        },
+        {
+          "stage": "fragment",
+          "name": "fs_taa",
+          "line": 97,
+          "signature": "@fragment fn fs_taa(in: PostOut) -> @location(0) vec4<f32>"
+        }
+      ]
+    }
+  ]
+}

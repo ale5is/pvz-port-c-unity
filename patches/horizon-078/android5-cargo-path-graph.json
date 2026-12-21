@@ -1,0 +1,1053 @@
+{
+  "schema_version": 1,
+  "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
+  "root_crate": "horizon-android",
+  "edge_scope": "Reachable normal, build and target-specific path dependencies; dev-dependencies excluded; optional edges included and annotated.",
+  "counts": {
+    "crates": 28,
+    "path_edges": 87,
+    "dev_path_edges_excluded": 3
+  },
+  "nodes": [
+    {
+      "name": "horizon-android",
+      "manifest": "crates/horizon-android/Cargo.toml"
+    },
+    {
+      "name": "horizon-anticheat",
+      "manifest": "crates/horizon-anticheat/Cargo.toml"
+    },
+    {
+      "name": "horizon-assets",
+      "manifest": "crates/horizon-assets/Cargo.toml"
+    },
+    {
+      "name": "horizon-bench",
+      "manifest": "crates/horizon-bench/Cargo.toml"
+    },
+    {
+      "name": "horizon-chat-filter",
+      "manifest": "crates/horizon-chat-filter/Cargo.toml"
+    },
+    {
+      "name": "horizon-client",
+      "manifest": "crates/horizon-client/Cargo.toml"
+    },
+    {
+      "name": "horizon-client-core",
+      "manifest": "crates/horizon-client-core/Cargo.toml"
+    },
+    {
+      "name": "horizon-client-input",
+      "manifest": "crates/horizon-client-input/Cargo.toml"
+    },
+    {
+      "name": "horizon-client-render",
+      "manifest": "crates/horizon-client-render/Cargo.toml"
+    },
+    {
+      "name": "horizon-command",
+      "manifest": "crates/horizon-command/Cargo.toml"
+    },
+    {
+      "name": "horizon-core",
+      "manifest": "crates/horizon-core/Cargo.toml"
+    },
+    {
+      "name": "horizon-dualsense",
+      "manifest": "crates/horizon-dualsense/Cargo.toml"
+    },
+    {
+      "name": "horizon-friends",
+      "manifest": "crates/horizon-friends/Cargo.toml"
+    },
+    {
+      "name": "horizon-hdr",
+      "manifest": "crates/horizon-hdr/Cargo.toml"
+    },
+    {
+      "name": "horizon-items",
+      "manifest": "crates/horizon-items/Cargo.toml"
+    },
+    {
+      "name": "horizon-mods",
+      "manifest": "crates/horizon-mods/Cargo.toml"
+    },
+    {
+      "name": "horizon-narrator",
+      "manifest": "crates/horizon-narrator/Cargo.toml"
+    },
+    {
+      "name": "horizon-port-pack",
+      "manifest": "crates/horizon-port-pack/Cargo.toml"
+    },
+    {
+      "name": "horizon-protocol",
+      "manifest": "crates/horizon-protocol/Cargo.toml"
+    },
+    {
+      "name": "horizon-render-api",
+      "manifest": "crates/horizon-render-api/Cargo.toml"
+    },
+    {
+      "name": "horizon-render-types",
+      "manifest": "crates/horizon-render-types/Cargo.toml"
+    },
+    {
+      "name": "horizon-server-files",
+      "manifest": "crates/horizon-server-files/Cargo.toml"
+    },
+    {
+      "name": "horizon-shader-api",
+      "manifest": "crates/horizon-shader-api/Cargo.toml"
+    },
+    {
+      "name": "horizon-shaders",
+      "manifest": "crates/horizon-shaders/Cargo.toml"
+    },
+    {
+      "name": "horizon-telemetry",
+      "manifest": "crates/horizon-telemetry/Cargo.toml"
+    },
+    {
+      "name": "horizon-theme",
+      "manifest": "crates/horizon-theme/Cargo.toml"
+    },
+    {
+      "name": "horizon-threads",
+      "manifest": "crates/horizon-threads/Cargo.toml"
+    },
+    {
+      "name": "horizon-world",
+      "manifest": "crates/horizon-world/Cargo.toml"
+    }
+  ],
+  "edges": [
+    {
+      "from": "horizon-android",
+      "to": "horizon-anticheat",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-anticheat",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-assets",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-assets",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-bench",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-bench",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-chat-filter",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-chat-filter",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-client",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-client",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": false
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-client-input",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-client-input",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-client-render",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-client-render",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-friends",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-friends",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-hdr",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-hdr",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-items",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-items",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-mods",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-mods",
+      "section": "dependencies",
+      "optional": false,
+      "features": [
+        "index"
+      ],
+      "default_features": false
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-narrator",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-narrator",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-port-pack",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-port-pack",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-protocol",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-protocol",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-render-api",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-render-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-server-files",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-server-files",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-shader-api",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-shader-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-shaders",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-shaders",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-telemetry",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-telemetry",
+      "section": "dependencies",
+      "optional": false,
+      "features": [
+        "live"
+      ],
+      "default_features": false
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-theme",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-theme",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-threads",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-threads",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-android",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-android/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-assets",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-assets/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-bench",
+      "to": "horizon-telemetry",
+      "manifest": "crates/horizon-bench/Cargo.toml",
+      "alias": "horizon-telemetry",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": false
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-anticheat",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-anticheat",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-assets",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-assets",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-bench",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-bench",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-chat-filter",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-chat-filter",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-client-core",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-client-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-client-input",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-client-input",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-client-render",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-client-render",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-command",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-command",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-dualsense",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-dualsense",
+      "section": "dependencies",
+      "optional": true,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-friends",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-friends",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-hdr",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-hdr",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-items",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-items",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-mods",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-mods",
+      "section": "dependencies",
+      "optional": false,
+      "features": [
+        "index"
+      ],
+      "default_features": false
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-narrator",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-narrator",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-protocol",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-protocol",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-render-api",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-render-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-server-files",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-server-files",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-shader-api",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-shader-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-shaders",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-shaders",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-telemetry",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-telemetry",
+      "section": "dependencies",
+      "optional": false,
+      "features": [
+        "live"
+      ],
+      "default_features": false
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-theme",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-theme",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-threads",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-threads",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-client/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-core",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-client-core/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-input",
+      "to": "horizon-client-core",
+      "manifest": "crates/horizon-client-input/Cargo.toml",
+      "alias": "horizon-client-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-input",
+      "to": "horizon-dualsense",
+      "manifest": "crates/horizon-client-input/Cargo.toml",
+      "alias": "horizon-dualsense",
+      "section": "dependencies",
+      "optional": true,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-input",
+      "to": "horizon-theme",
+      "manifest": "crates/horizon-client-input/Cargo.toml",
+      "alias": "horizon-theme",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-assets",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-assets",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-bench",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-bench",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-client-core",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-client-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-client-input",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-client-input",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-command",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-command",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-hdr",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-hdr",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-items",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-items",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-narrator",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-narrator",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-protocol",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-protocol",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-render-api",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-render-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-render-types",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-render-types",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-shader-api",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-shader-api",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-shaders",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-shaders",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-telemetry",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-telemetry",
+      "section": "dependencies",
+      "optional": false,
+      "features": [
+        "live"
+      ],
+      "default_features": false
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-theme",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-theme",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-threads",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-threads",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-client-render",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-client-render/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-command",
+      "to": "horizon-client-core",
+      "manifest": "crates/horizon-command/Cargo.toml",
+      "alias": "horizon-client-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-command",
+      "to": "horizon-protocol",
+      "manifest": "crates/horizon-command/Cargo.toml",
+      "alias": "horizon-protocol",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-command",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-command/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-items",
+      "to": "horizon-client-core",
+      "manifest": "crates/horizon-items/Cargo.toml",
+      "alias": "horizon-client-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-items",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-items/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-items",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-items/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-mods",
+      "to": "horizon-shader-api",
+      "manifest": "crates/horizon-mods/Cargo.toml",
+      "alias": "horizon-shader-api",
+      "section": "dependencies",
+      "optional": true,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-port-pack",
+      "to": "horizon-mods",
+      "manifest": "crates/horizon-port-pack/Cargo.toml",
+      "alias": "horizon-mods",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": false
+    },
+    {
+      "from": "horizon-protocol",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-protocol/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-protocol",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-protocol/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-render-api",
+      "to": "horizon-render-types",
+      "manifest": "crates/horizon-render-api/Cargo.toml",
+      "alias": "horizon-render-types",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-server-files",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-server-files/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-server-files",
+      "to": "horizon-protocol",
+      "manifest": "crates/horizon-server-files/Cargo.toml",
+      "alias": "horizon-protocol",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-server-files",
+      "to": "horizon-world",
+      "manifest": "crates/horizon-server-files/Cargo.toml",
+      "alias": "horizon-world",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-shaders",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-shaders/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    },
+    {
+      "from": "horizon-world",
+      "to": "horizon-core",
+      "manifest": "crates/horizon-world/Cargo.toml",
+      "alias": "horizon-core",
+      "section": "dependencies",
+      "optional": false,
+      "features": [],
+      "default_features": null
+    }
+  ],
+  "feature_resolution": [
+    {
+      "crate": "horizon-android",
+      "default_features": [
+        "mods",
+        "audio"
+      ],
+      "evidence": "crates/horizon-android/Cargo.toml [features]"
+    },
+    {
+      "crate": "horizon-client",
+      "enabled_from_android": [
+        "audio",
+        "mods"
+      ],
+      "disabled_from_android": [
+        "controllers"
+      ],
+      "evidence": "horizon-android defaults map audio/mods to horizon-client; controllers is not enabled."
+    },
+    {
+      "crate": "horizon-dualsense",
+      "status": "optional-only; inactive under Android default features",
+      "evidence": "Only optional path edges from horizon-client and horizon-client-input; controllers feature is not enabled by horizon-android."
+    },
+    {
+      "crate": "horizon-shader-api",
+      "status": "active path dependency",
+      "evidence": "Direct non-optional dependencies from horizon-android, horizon-client and horizon-client-render; horizon-mods optional edge is activated by index."
+    },
+    {
+      "crate": "horizon-client-render",
+      "status": "Android audio feature uses generated OpenSL ES; CPAL is target-gated to non-Android; ARMv7 build unverified",
+      "evidence": "android5_patch.py enables audio for armeabi-v7a; android-opensl-audio.py moves optional CPAL under cfg(not(target_os = \"android\")) and generates the OpenSL ES mixer backend."
+    },
+    {
+      "crate": "horizon-narrator",
+      "status": "unconditional path dependency; Android narrator explicitly unavailable by API-22 policy",
+      "evidence": "Direct non-optional dependencies from horizon-android, horizon-client and horizon-client-render; android5_patch.py makes speech::open return the API-22 narrator-unavailable error before the generic unsupported-platform branch."
+    },
+    {
+      "crate": "simple-voice-chat",
+      "status": "outside vanilla Cargo graph; separate optional workflow",
+      "evidence": "No path dependency from horizon-android; local SVC sources are handled by separate workflow."
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Apply the first, deliberately limited Android 5 diagnostic patch to Horizon 0.7.8."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+
+def replace_once(path: Path, old: str, new: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected exactly one match, found {count}")
+    path.write_text(source.replace(old, new), encoding="utf-8")
+
+
+def replace_once_or_already(path: Path, old: str, new: str, label: str) -> None:
+    """Accept the exact Android 5 build setting when a later policy added it first."""
+    source = path.read_text(encoding="utf-8")
+    target_count = source.count(new)
+    if target_count == 1:
+        return
+    if target_count > 1:
+        raise SystemExit(f"{label}: target setting appears more than once")
+    replace_once(path, old, new, label)
+
+provider = root / "packaging/android/java/dev/horizon/android/HorizonDocumentsProvider.java"
+old_provider = """    @Override public DocumentsContract.Path findDocumentPath(String parent, String child)
+            throws FileNotFoundException {
+        try {
+            JSONArray ids = new JSONArray(call("path", child, parent == null ? "" : parent));
+            java.util.ArrayList<String> path = new java.util.ArrayList<>();
+            for (int i = 0; i < ids.length(); i++) path.add(ids.getString(i));
+            return new DocumentsContract.Path(parent == null ? "horizon" : null, path);
+        } catch (JSONException error) { throw new FileNotFoundException("Invalid document path"); }
+    }
+"""
+replace_once(provider, old_provider, "", "Remove API-26 DocumentsProvider.findDocumentPath")
+
+build = root / "tools/android_build.py"
+replace_once(
+    build,
+    "    min_sdk = 27 if legacy else 28\n",
+    "    min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)\n",
+    "Set ARMv7 native API floor to 22",
+)
+replace_once_or_already(
+    build,
+    "    features = ['--no-default-features', '--features', 'audio'] if legacy else []\n",
+    "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n",
+    "Enable API-22 OpenSL ES audio while keeping other default features disabled",
+)
+
+replace_once(
+    build,
+    "    assets = ROOT / '.local/android/gradle-assets'\n",
+    """    if args.abi == 'armeabi-v7a':
+        cxx_runtime = ndk / 'sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so'
+        if not cxx_runtime.is_file():
+            raise FileNotFoundError(f'Android NDK ARMv7 C++ runtime not found: {cxx_runtime}')
+        shutil.copyfile(cxx_runtime, staging / 'libc++_shared.so')
+
+    assets = ROOT / '.local/android/gradle-assets'
+""",
+    "Package the Android NDK ARMv7 shared C++ runtime",
+)
+
+android_main = root / "crates/horizon-client/src/android_main.rs"
+replace_once(
+    android_main,
+    "    init_logging();\n    let Some(home) = app.internal_data_path() else {",
+    "    init_logging();\n    horizon_client::android_runtime::configure_atlas_limit(2048);\n    let Some(home) = app.internal_data_path() else {",
+    "Set a 2048px atlas ceiling before Android launcher resources load",
+)
+
+manifest = root / "packaging/android/AndroidManifest.xml"
+replace_once(
+    manifest,
+    '<uses-feature android:glEsVersion="0x00030000" android:required="true" />',
+    '<uses-feature android:glEsVersion="0x00020000" android:required="false" />',
+    "Allow installation on GLES2 for diagnostic only",
+)
+
+friends_manifest = root / "crates/horizon-friends/Cargo.toml"
+replace_once(
+    friends_manifest,
+    'if-addrs = "0.13"\n',
+    "",
+    "Remove the Android-24-only interface enumeration dependency from Android",
+)
+replace_once(
+    friends_manifest,
+    "[lints]\n",
+    "[target.'cfg(not(target_os = \"android\"))'.dependencies]\nif-addrs = \"0.13\"\n\n[lints]\n",
+    "Keep if-addrs only on platforms whose libc exports getifaddrs",
+)
+
+friends_reach = root / "crates/horizon-friends/src/reach.rs"
+replace_once(
+    friends_reach,
+    "    for i in if_addrs::get_if_addrs().unwrap_or_default() {",
+    '    #[cfg(not(target_os = "android"))]\n    for i in if_addrs::get_if_addrs().unwrap_or_default() {',
+    "Compile interface enumeration only outside Android",
+)
+replace_once(
+    friends_reach,
+    "    found.sort_by_key(|(r, _)| *r);",
+    """    // Android API 22 has no bionic getifaddrs(). Keep loopback for local
+    // diagnostics; public STUN and relay candidates remain available.
+    #[cfg(target_os = "android")]
+    if loopback {
+        found.push((6, IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    }
+
+    found.sort_by_key(|(r, _)| *r);""",
+    "Avoid Android API-24 getifaddrs during native library loading",
+)
+
+speech = root / "crates/horizon-narrator/src/speech.rs"
+replace_once(
+    speech,
+    '    #[allow(unreachable_code)]\n    Err(format!("Unsupported platform {}", std::env::consts::OS))',
+    '    #[cfg(target_os = "android")]\n    return Err("Narrator unavailable on Android: no API-22 TextToSpeech backend is integrated".to_owned().into());\n    #[allow(unreachable_code)]\n    Err(format!("Unsupported platform {}", std::env::consts::OS))',
+    "Declare narrator unavailable on Android API 22 without adding an incompatible TTS dependency",
+)
+
+
+
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; narrator explicitly unavailable; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")

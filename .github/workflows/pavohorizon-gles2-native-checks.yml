@@ -1,0 +1,149 @@
+name: PavoHorizon GLES2 native renderer checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_validation:
+        description: Explicitly compile the Android API-22 ARMv7 native renderer
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavo-horizon-gles2-native-checks
+  cancel-in-progress: false
+
+jobs:
+  armv7-native:
+    name: Compile and verify GLES2 native renderer
+    if: ${{ inputs.run_validation }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install shader compiler and Android NDK
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+          fi
+          test -x "$sdkmanager"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ANDROID_NDK_VERSION"
+
+      - name: Verify Frame v1 ABI metadata against wire schema
+        run: python3 tools/check_android5_frame_v1_abi.py
+
+      - name: Install and host-test the seeded lightning geometry module
+        working-directory: upstream/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-contract.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/renderer-frame-v1-abi.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          python3 "$GITHUB_WORKSPACE/patches/horizon-078/gles2-lightning-module.py" "$GITHUB_WORKSPACE/upstream/horizon-078"
+          cargo test -p horizon-client-render --lib gles2_lightning::tests
+
+      - name: Check the vanilla Frame v1 lightning GLES2 pass
+        run: python3 patches/horizon-078/gles2-lightning-pass-check.py --upstream-root upstream/horizon-078
+
+      - name: Test the native lightning batch classifier and vertex contract
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_lightning_batch_test.cpp \
+            -o "$RUNNER_TEMP/gles2_lightning_batch_test"
+          "$RUNNER_TEMP/gles2_lightning_batch_test"
+
+      - name: Test the native End portal projection, atlas and time contract
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_end_portal_contract_test.cpp \
+            -o "$RUNNER_TEMP/gles2_end_portal_contract_test"
+          "$RUNNER_TEMP/gles2_end_portal_contract_test"
+
+      - name: Check and test Frame v1 outline/debug, first-person hand and End sky/flash passes
+        run: |
+          python3 patches/horizon-078/gles2-outline-debug-check.py
+          python3 patches/horizon-078/test_gles2_outline_debug.py
+
+      - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
+        run: |
+          python3 tools/check_android5_crumbling_pass.py
+          python3 tools/test_android5_crumbling_pass.py
+
+      - name: Configure native GLES2 library for Android 5 ARMv7
+        run: |
+          set -euo pipefail
+          cmake -S tools/gles2-hud-prototype/app/src/main/cpp \
+            -B "$RUNNER_TEMP/pavo-gles2-native-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile native EGL/GLES2 renderer
+        run: cmake --build "$RUNNER_TEMP/pavo-gles2-native-build" --parallel 2
+
+      - name: Compile exact embedded GLSL ES 1.00 shaders
+        run: |
+          python3 tools/check_gles2_embedded_shaders.py \
+            tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
+            "$(command -v glslangValidator)"
+          python3 tools/test_android5_colored_light_shader_contract.py
+
+      - name: Compile and compare exact GLES2 HUD shaders and blend modes
+        run: |
+          python3 tools/check_gles2_hud_shader_parity.py \
+            tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp \
+            upstream/horizon-078/crates/horizon-client-render/src/hud.wgsl \
+            upstream/horizon-078/crates/horizon-client-render/src/hud.rs \
+            "$(command -v glslangValidator)"
+
+      - name: Check native renderer ABI, overlay routing and texture lifecycle
+        run: python3 tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp
+
+      - name: Check GLES2 HUD 32-bit allocation limits
+        run: python3 tools/check_gles2_hud_buffer_limits.py tools/gles2-hud-prototype/app/src/main/cpp
+
+      - name: Check standalone terrain shader contract
+        run: python3 tools/check_gles2_terrain_shaders.py
+
+      - name: Test Frame v1 ABI descriptor and fail-closed validation
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp \
+            -o "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+          "$RUNNER_TEMP/horizon_gles2_frame_v1_test"
+
+      - name: Test native armor-glint scroll phases
+        run: |
+          set -euo pipefail
+          g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_glint_phase_test.cpp \
+            -o "$RUNNER_TEMP/gles2_glint_phase_test"
+          "$RUNNER_TEMP/gles2_glint_phase_test"
+
+      - name: Test native LOD fade timing
+        run: |
+          set -euo pipefail
+          g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_lod_fade_test.cpp \
+            -o "$RUNNER_TEMP/gles2_lod_fade_test"
+          "$RUNNER_TEMP/gles2_lod_fade_test"
