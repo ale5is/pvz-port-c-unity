@@ -1,0 +1,33 @@
+diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
+--- a/runtime/runtime.cmake
++++ b/runtime/runtime.cmake
+@@ -1338,6 +1338,10 @@
+         # SDLActivity resolves SDL_main via dlsym; SDL3's main shim lives in a
+         # static archive, so force the reference or the linker drops it.
+         target_link_options(${target} PRIVATE "-Wl,-u,SDL_main")
+         target_link_libraries(${target} PRIVATE GLESv3 EGL android log)
++        if(ANDROID_ABI STREQUAL "armeabi-v7a")
++            target_compile_definitions(${target} PRIVATE
++                PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1)
++        endif()
+     else()
+         add_executable(${target}
+             ${PSXRECOMP_RUNTIME_SOURCES}
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -13905,6 +13905,13 @@
+         g_video_renderer = 1;
+     }
+ #endif
++#if defined(PSX_ANDROID_FORCE_SOFTWARE_RENDERER)
++    /* Mali-450 exposes GLES2, while the optional PSX GL renderer uses ES3
++     * features. Ignore config/launcher/CLI renderer overrides on this ABI. */
++    if (g_video_renderer != 0) {
++        std::fprintf(stdout, "psxrecomp: ARMv7 GLES2 build forces software renderer (requested %d)\n",
++                     g_video_renderer);
++        g_video_renderer = 0;
++    }
++#endif
+     /* Netplay: CPU VRAM is digest/snap authority. Prefer dual-raster OpenGL
+      * (SW@1× + GL@settings SSAA FBO present, never glReadPixels). Vulkan
