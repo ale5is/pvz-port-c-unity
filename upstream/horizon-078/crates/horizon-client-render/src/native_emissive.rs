@@ -1,6 +1,6 @@
 //! Optional, texture-matched native overlays. No extra draw calls or world light changes.
 use crate::sprites::Sprites;
-use std::{collections::{BTreeMap, HashMap}, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 pub const MAX: usize = 32;
 
@@ -25,7 +25,7 @@ pub fn load(root: &Path, sprites: &mut Sprites) {
 
 /// Only loaded base/overlay pairs are sent to the GPU; sorted for vertex lookup.
 pub fn mappings<'a>(
-    layers: &HashMap<String, u32>,
+    layers: &BTreeMap<String, u32>,
     requests: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Vec<[u32; 4]> {
     let mut pairs = BTreeMap::new();

@@ -914,10 +914,8 @@ impl Game<'_> {
         self.dim = Dim::Overworld;
         self.clear_lod();
         self.pending_uploads.clear();
-        self.deferred_upload_retries.clear();
         if let Some(r) = self.renderer.as_mut() {
-            super::GameRendererBackend::clear_sections(r, self.world.layout())?;
-            self.pending_column_evictions.clear();
+            r.clear_sections(self.world.layout());
         }
         self.apply_settings();
         self.clear_waypoints();
@@ -1140,10 +1138,8 @@ impl Game<'_> {
         self.container = None;
         self.clear_lod();
         self.pending_uploads.clear();
-        self.deferred_upload_retries.clear();
         if let Some(r) = self.renderer.as_mut() {
-            super::GameRendererBackend::clear_sections(r, self.world.layout())?;
-            self.pending_column_evictions.clear();
+            r.clear_sections(self.world.layout());
         }
         let saves = std::env::current_dir()?.join("saves");
         let mut title = horizon_client::title::Title::new(saves.clone(), &self.options.resources)
@@ -1997,13 +1993,13 @@ impl Game<'_> {
         spawn: &play::SpawnInfo,
         keep_world: bool,
         reason: horizon_client::level_loading::Reason,
-    ) -> Result<()> {
+    ) {
         // The replacement player starts with its inventory menu, even if the
         // server switched levels without closing the previous container.
         self.remote_close_local();
         self.screen = Screen::Playing;
         let Some(r) = self.remote.as_mut() else {
-            return Ok(());
+            return;
         };
         let dimension = r.registries.dimension(spawn.dimension_type);
         // The server's dimension type gives the level's shape, and its
@@ -2104,10 +2100,8 @@ impl Game<'_> {
             }
             self.clear_lod();
             self.pending_uploads.clear();
-            self.deferred_upload_retries.clear();
             if let Some(renderer) = self.renderer.as_mut() {
-                super::GameRendererBackend::clear_sections(renderer, self.world.layout())?;
-                self.pending_column_evictions.clear();
+                renderer.clear_sections(self.world.layout());
             }
         }
         let has_sky = self
@@ -2123,7 +2117,6 @@ impl Game<'_> {
         // player who arrives standing in a portal gets no overlay from it.
         self.portals.player.cooldown = spawn.portal_cooldown;
         self.apply_settings();
-        Ok(())
     }
 
     /// `ClientChunkCache.Storage.inRange`: within the storage around the
@@ -2151,8 +2144,9 @@ impl Game<'_> {
         for &(x, z) in &gone {
             freed.extend(self.streaming.forget(&mut self.world, x, z));
         }
-        self.pending_column_evictions.extend(gone.iter().copied());
-        let _ = self.flush_pending_column_evictions();
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.remove_columns(gone.iter().copied());
+        }
         horizon_client::chunk::free_columns(freed, gone.len());
         // One pass for all of them.
         self.world
@@ -2953,7 +2947,7 @@ impl Game<'_> {
                     &p.spawn,
                     false,
                     horizon_client::level_loading::Reason::Other,
-                )?;
+                );
                 let info = self
                     .settings
                     .client_information(client_view_distance(self.settings.render_distance));
@@ -2990,7 +2984,7 @@ impl Game<'_> {
                     &p.spawn.dimension,
                     self.dim.id(),
                 );
-                self.enter_remote_dimension(&p.spawn, true, reason)?;
+                self.enter_remote_dimension(&p.spawn, true, reason);
                 if dimension_changed {
                     // LevelExtractor.setLevel: a new level drops the highlights.
                     self.test_highlights.clear();
@@ -3034,8 +3028,9 @@ impl Game<'_> {
                 self.world
                     .block_entities
                     .retain(|k, _| (k.0 >> 4, k.2 >> 4) != (x, z));
-                self.pending_column_evictions.insert((x, z));
-                let _ = self.flush_pending_column_evictions();
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.remove_columns([(x, z)]);
+                }
             }
             C::ChunkBatchFinished(_) => {
                 // ChunkBatchSizeCalculator's ceiling; meshing runs on workers.
@@ -8389,7 +8384,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| super::GameRendererBackend::screen_size(r))
+            .map(|r| [r.config.width, r.config.height])
         else {
             return;
         };

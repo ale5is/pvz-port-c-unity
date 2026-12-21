@@ -430,9 +430,8 @@ impl Game<'_> {
             self.finish_pack_reload(false);
             return;
         };
-        let previous = std::mem::replace(&mut self.server_packs.active, server);
+        self.server_packs.active = server;
         if let Err(e) = self.spawn_pack_reload(ReloadKind::Server) {
-            self.server_packs.active = previous;
             log::error!("Horizon: could not start the pack reload worker: {e}");
             self.finish_pack_reload(false);
         }

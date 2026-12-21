@@ -11,8 +11,6 @@ members = [
     "crates/horizon-client",
     "crates/horizon-client-core",
     "crates/horizon-client-input",
-    "crates/horizon-render-api",
-    "crates/horizon-render-types",
     "crates/horizon-client-render",
     "crates/horizon-command",
     "crates/horizon-items",

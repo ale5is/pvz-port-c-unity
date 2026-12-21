@@ -7,8 +7,37 @@ use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 use horizon_shaders::Shadow;
 
 use super::Frame;
-pub use crate::frame::PackInputs;
 
+/// What the game passes for the pack's uniforms, beyond what `Frame` carries.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PackInputs {
+    /// `Level.getDayTime`.
+    pub day_time: i64,
+    /// The interpolated rain and thunder levels, 0..1.
+    pub rain: f32,
+    pub thunder: f32,
+    /// The fluid at the camera: 0 none, 1 water, 2 lava, 3 powder snow.
+    pub eye_in: i32,
+    pub blindness: f32,
+    /// Block and sky light at the camera, 0..15.
+    pub eye_light: [i32; 2],
+    pub hide_gui: bool,
+    /// The brightness option, 0..1.
+    pub brightness: f32,
+    /// The biome at the camera (3.4): registry id, `CAT_*`, `PPT_*`, temperature, downfall.
+    pub biome: i32,
+    pub biome_category: i32,
+    pub biome_precipitation: i32,
+    pub temperature: f32,
+    pub rainfall: f32,
+    /// Whether the biome at the camera is known (its chunk is loaded).
+    pub biome_known: bool,
+    /// `heldItemId`, `heldItemId2` (item.properties, 5.3) and `heldBlockLightValue(2)`.
+    pub held_items: [i32; 2],
+    pub held_light: [i32; 2],
+    /// The values native mods hand their packs (`frame.mods`, `native_shader_params`).
+    pub mod_params: [[f32; 4]; 8],
+}
 
 /// One uniform's value: up to 16 floats or 3 integers.
 #[derive(Clone, Copy, Debug)]

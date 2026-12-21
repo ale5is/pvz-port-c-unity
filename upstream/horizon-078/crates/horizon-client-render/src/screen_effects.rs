@@ -10,10 +10,25 @@ use crate::{
     hud_layout::GuiDraw,
 };
 use std::collections::HashMap;
-pub use horizon_render_types::{ScreenBlend as Blend, ScreenQuad, ScreenVertex};
 
-
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    /// `GUI_TEXTURED` / screen effects: alpha blending.
+    Alpha,
+    /// `RenderPipelines.VIGNETTE`: `dst * (1 - src)`.
+    Vignette,
+}
+/// One clip-space vertex of a screen quad.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ScreenVertex {
+    pub pos: [f32; 2],
+    /// Texture coordinates in sprite units (repeat outside 0..1).
+    pub uv: [f32; 2],
+    /// Atlas rectangle (u0, v0, u1, v1) of the sprite.
+    pub rect: [f32; 4],
+    pub color: [f32; 4],
+}
 /// Linear filtering (`TextureMetadataSection.blur`), else nearest.
 pub const SAMPLE_BLUR: u32 = 1;
 /// Clamp-to-edge addressing (`TextureMetadataSection.clamp`), else repeat.
@@ -22,6 +37,13 @@ pub const SAMPLE_CLAMP: u32 = 2;
 pub fn sampling(flags: TextureFlags) -> u32 {
     let bit = |on: bool, bit: u32| if on { bit } else { 0 };
     bit(flags.blur, SAMPLE_BLUR) | bit(flags.clamp, SAMPLE_CLAMP)
+}
+#[derive(Clone, Debug)]
+pub struct ScreenQuad {
+    pub vertices: [ScreenVertex; 4],
+    pub blend: Blend,
+    /// How the sprite is sampled: [`SAMPLE_BLUR`] and [`SAMPLE_CLAMP`].
+    pub sampling: u32,
 }
 
 /// What the camera sees this frame.

@@ -46,7 +46,6 @@ impl LaunchRequest {
 #[cfg(target_os = "android")]
 pub(crate) fn start(
     request: LaunchRequest,
-    gles2: &mut Option<super::gles2_egl::Runtime>,
 ) -> horizon_client::Result<Box<dyn winit::application::ApplicationHandler>> {
     if !request.game_home.is_absolute() || !request.resources.is_absolute() {
         return Err("Game and resource directories must be absolute".into());
@@ -56,7 +55,7 @@ pub(crate) fn start(
     horizon_client::android_runtime::configure_graphics(request.open_gl);
     horizon_client::android_runtime::configure_gpu(request.gpu_batching);
     crate::game::android_reset_bundled_mods();
-    let result = crate::game::android_game_with_gles2(request.arguments(), gles2);
+    let result = crate::game::android_game(request.arguments());
     if result.is_err() {
         let _ = std::env::set_current_dir(previous);
     }

@@ -255,7 +255,7 @@ impl Game<'_> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        let mut hud = HudBatch::new(super::GameRendererBackend::screen_size(renderer));
+        let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
         let progress = match self.pending_save.as_ref().map(|save| &save.stage) {
             Some(Stage::Chunks(_)) => 0.25,
             Some(Stage::Entities(_)) => 0.5,

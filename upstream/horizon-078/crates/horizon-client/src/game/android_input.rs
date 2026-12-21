@@ -9,14 +9,11 @@ use winit::event::{Touch, TouchPhase};
 
 impl Game<'_> {
     pub(crate) fn android_apply_display_scale(&mut self) {
-        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
-            // Keep this call behind an object-safe boundary: Game may own a
-            // concrete WGPU renderer today or a boxed GameRendererBackend later.
-            let renderer: &mut dyn super::GameRendererBackend = renderer;
-            if let Err(error) = crate::display::apply(window, renderer) {
-                crate::display::set_scale(crate::display::RenderScale::default());
-                log::warn!("Android display scale: {error}");
-            }
+        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer)
+            && let Err(error) = crate::display::apply(window, renderer)
+        {
+            crate::display::set_scale(crate::display::RenderScale::default());
+            log::warn!("Android display scale: {error}");
         }
     }
 
@@ -685,7 +682,7 @@ impl Game<'_> {
             return Ok(true);
         }
         let size = if let Some(r) = self.renderer.as_ref() {
-            { let [width, height] = super::GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }
+            winit::dpi::PhysicalSize::new(r.config.width, r.config.height)
         } else if let Some(window) = self.window.as_ref() {
             window.inner_size()
         } else {

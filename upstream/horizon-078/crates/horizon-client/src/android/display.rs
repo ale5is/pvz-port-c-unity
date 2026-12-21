@@ -104,14 +104,11 @@ pub fn prepare(window: &winit::window::Window) -> Result<Option<[u32; 2]>, Strin
 
 /// Update the logical frame target; native presentation keeps its real dimensions.
 #[cfg(target_os = "android")]
-pub fn apply<R>(
+pub fn apply(
     window: &winit::window::Window,
-    renderer: &mut R,
-) -> Result<(), String>
-where
-    R: crate::game::GameRendererBackend + ?Sized,
-{
-    if horizon_render_api::RenderBackend::<horizon_client_render::frame::Frame<'_>>::is_suspended(renderer) {
+    renderer: &mut horizon_client::gfx::Renderer,
+) -> Result<(), String> {
+    if renderer.suspended {
         return Ok(());
     }
     let size = if let Some(size) = desired(window) {
@@ -122,11 +119,8 @@ where
     };
     // Some Android firmware updates the native window without delivering a
     // matching Resized event. Reconcile even at 100%, where no scale changes.
-    let current_size = crate::game::GameRendererBackend::screen_size(renderer);
-    if size[0] > 0 && size[1] > 0 && size != current_size {
-        horizon_render_api::RenderBackend::<horizon_client_render::frame::Frame<'_>>::resize(
-            renderer, size[0], size[1],
-        );
+    if size[0] > 0 && size[1] > 0 && size != [renderer.config.width, renderer.config.height] {
+        renderer.resize(size[0], size[1]);
     }
     Ok(())
 }

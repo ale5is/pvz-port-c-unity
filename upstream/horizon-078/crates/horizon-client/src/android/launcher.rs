@@ -40,7 +40,6 @@ pub(super) struct Launcher {
     controller_repeat: Option<(horizon_client::gamepad::Button, Instant, bool)>,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
-    gles2: Option<super::gles2_egl::Runtime>,
     gui: Option<game::UiResources>,
     pub(super) audio: Option<horizon_client::audio::Audio>,
     game: Option<Box<dyn ApplicationHandler>>,
@@ -220,7 +219,6 @@ impl Launcher {
             controller_repeat: None,
             window: None,
             renderer: None,
-            gles2: None,
             gui: None,
             audio: None,
             game: None,
@@ -326,18 +324,13 @@ impl Launcher {
         horizon_client::ui_theme::set_ui_scale_percent(self.catalog.config.ui_scale_percent);
         crate::display::set_scale(self.catalog.config.render_scale);
         horizon_client::android_runtime::configure_gpu(false);
-        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
-            let generation = renderer.window_generation();
-            renderer.resume(generation, window).map_err(std::io::Error::other)?;
-            return Ok(());
-        }
         if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {
             if let Some(size) = crate::display::prepare(window)? {
-                horizon_render_api::RenderBackend::resize(renderer, size[0], size[1]);
+                renderer.resize(size[0], size[1]);
             }
-            horizon_render_api::RenderBackend::recreate_surface(renderer)?;
+            renderer.recreate_surface()?;
             let size = window.inner_size();
-            horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
+            renderer.resize(size.width, size.height);
             return Ok(());
         }
         let window = Arc::new(
@@ -353,27 +346,31 @@ impl Launcher {
         } else {
             self.home.join("installer")
         };
+        // Discover the adapter limit before packing any shared sprites.
+        let mut renderer = game::loading_renderer(
+            window.clone(),
+            false,
+            None,
+            None,
+            None,
+            if self.catalog.config.renderer == crate::catalog::RendererMode::OpenGl {
+                horizon_client::graphics::GraphicsApi::OpenGl
+            } else {
+                horizon_client::graphics::GraphicsApi::Auto
+            },
+        )?;
         let gui = game::UiResources {
             atlas: HudAtlas::build(&atlas_root)?,
             panorama: Arc::new(horizon_client::gfx::panorama::Faces {
                 size: 1,
                 pixels: [0u8; 4].repeat(6),
             }),
-            sounds: Some(horizon_client::sound_events::SoundRegistry::load(&atlas_root)),
+            sounds: Some(horizon_client::sound_events::SoundRegistry::load(
+                &atlas_root,
+            )),
         };
-        if self.catalog.config.renderer == crate::catalog::RendererMode::OpenGl {
-            let renderer = super::gles2_egl::Runtime::new(&window).map_err(std::io::Error::other)?;
-            self.gles2 = Some(renderer);
-            self.renderer = None;
-            self.window = Some(window);
-            self.gui = Some(gui);
-            return Ok(());
-        }
-        let mut renderer = game::loading_renderer(window.clone(), false, None, None, None,
-            horizon_client::graphics::GraphicsApi::Auto)?;
         renderer.set_loading_ui(&gui.atlas, gui.panorama.as_ref())?;
         self.renderer = Some(renderer);
-        self.gles2 = None;
         self.window = Some(window);
         self.gui = Some(gui);
         Ok(())
@@ -618,34 +615,15 @@ impl Launcher {
                 gpu_batching: self.catalog.config.renderer == crate::catalog::RendererMode::Vulkan,
             };
             crate::document_store::set_game_active(true);
-            // Keep the exact EGL owner alive across Launcher -> Loading.
-            // Detach only its window surface; Loading reattaches this same
-            // Runtime to the resumed winit window on the same event thread.
-            if let Some(renderer) = &mut self.gles2 {
-                let generation = renderer.window_generation();
-                renderer.suspend(generation).map_err(std::io::Error::other)?;
-            }
-            let mut gles2 = self.gles2.take();
-            let game = match crate::game_launch::start(request, &mut gles2) {
+            let game = match crate::game_launch::start(request) {
                 Ok(game) => game,
                 Err(error) => {
-                    // android_game_with_gles2 takes Runtime only after Loading
-                    // construction succeeds. If launch failed earlier, restore
-                    // the exact owner to the launcher surface before returning.
-                    if let (Some(renderer), Some(window)) = (&mut gles2, &self.window) {
-                        let generation = renderer.window_generation();
-                        if let Err(resume_error) = renderer.resume(generation, window) {
-                            log::error!("Could not restore launcher EGL after game-start failure: {resume_error}");
-                            self.error = Some(resume_error);
-                        }
-                    }
-                    self.gles2 = gles2;
                     crate::document_store::set_game_active(false);
                     crate::performance::stop();
                     return Err(error);
                 }
             };
-            // The same Runtime now belongs to Loading; release only the launcher's Arc.
+            // Android has one native window; release its surface before handing it over.
             self.renderer = None;
             self.window = None;
             self.gui = None;
@@ -717,14 +695,8 @@ impl ApplicationHandler for Launcher {
             return game.suspended(events);
         }
         self.drag = None;
-        if let Some(renderer) = &mut self.gles2 {
-            let generation = renderer.window_generation();
-            if let Err(error) = renderer.suspend(generation) {
-                log::error!("Native GLES2 launcher suspend failed: {error}");
-            }
-        }
         if let Some(renderer) = &mut self.renderer {
-            horizon_render_api::RenderBackend::suspend_surface(renderer);
+            renderer.suspend_surface();
         }
     }
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -749,7 +721,7 @@ impl ApplicationHandler for Launcher {
             }
             WindowEvent::Resized(size) => {
                 if let Some(r) = &mut self.renderer {
-                    horizon_render_api::RenderBackend::resize(r, size.width, size.height);
+                    r.resize(size.width, size.height);
                 }
                 Ok(())
             }

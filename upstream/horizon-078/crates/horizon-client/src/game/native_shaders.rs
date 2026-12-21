@@ -23,8 +23,6 @@ const RED: u32 = 0xFF5555;
 pub(super) struct NativeShaders {
     /// The pack's name in `shaderpacks/`, of either kind (`game/shader_packs.rs`); empty: none.
     pub picked: String,
-    /// Runtime-discovered material stages require LabPBR on the next explicit resource load.
-    pub(super) needs_labpbr: bool,
     /// The pack's files when it was last read (`fingerprint`).
     stamp: Option<u64>,
     looked: Option<Instant>,
@@ -42,12 +40,6 @@ impl NativeShaders {
 impl Game<'_> {
     /// Builds the pack at `path` when its files changed since it was last read.
     pub(super) fn tick_native_shader_pack(&mut self, path: &Path) {
-        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
-            return;
-        }
-        if cfg!(feature = "android5-low-memory") {
-            return;
-        }
         let now = Instant::now();
         let state = &mut self.native_shaders;
         if state.looked.is_some_and(|t| now - t < LOOK_EVERY) {
@@ -66,10 +58,6 @@ impl Game<'_> {
         let result = Pack::read(path).map_err(|e| vec![e]).and_then(|pack| {
             let report = check(&pack)
                 .map_err(|p| p.iter().map(ToString::to_string).collect::<Vec<String>>())?;
-            #[cfg(feature = "android5-low-memory")]
-            if pack.manifest.material.is_some() {
-                return Err(vec!["material shader stages require LabPBR maps, disabled by the Android5 low-memory profile".to_owned()]);
-            }
             // The player's values (the pack's Shader Options page), else the defaults.
             let options = &pack.manifest.options;
             let values = horizon_client::shader_pack_list::load_values(path, options);
@@ -97,14 +85,12 @@ impl Game<'_> {
                 .map_err(|e| vec![e])?;
             Ok((pack.manifest, labels))
         });
-        // Modern profiles may discover a material stage after startup. Record the requirement
-        // on Game and let the next explicit resource-load policy include LabPBR; no global flag.
-        #[cfg(not(feature = "android5-low-memory"))]
+        // The resources were loaded without a native pack, so without the resource packs'
+        // LabPBR maps its material stage reads: load them once, now that one runs.
         if result.as_ref().is_ok_and(|(m, _)| m.material.is_some())
-            && !super::sprite_load_policy(&self.settings, false).labpbr_enabled()
-            && !self.native_shaders.needs_labpbr
+            && !horizon_client::sprites::labpbr_maps()
         {
-            self.native_shaders.needs_labpbr = true;
+            horizon_client::sprites::set_labpbr_maps(true);
             log::info!("Horizon: reloading resources for the LabPBR maps a native pack reads");
             self.reload_packs();
         }

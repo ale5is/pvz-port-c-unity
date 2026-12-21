@@ -29,9 +29,6 @@ pub(super) fn read_shader_options(
     language: &str,
     macros: &Macros,
 ) -> Option<ShaderOptions> {
-    if cfg!(feature = "android5-low-memory") {
-        return None;
-    }
     let pack = match Pack::open(&Game::shader_packs_dir().join(name)) {
         Ok(pack) => pack,
         Err(e) => {
@@ -57,9 +54,6 @@ pub(super) fn read_shader_options(
 
 /// Saves the values chosen on the Shader Options page; none chosen removes the file.
 pub(super) fn write_shader_options(options: &ShaderOptions) {
-    if cfg!(feature = "android5-low-memory") {
-        return;
-    }
     let file = Game::shader_packs_dir().join(horizon_shaders::chosen_file(&options.pack));
     let saved = if options.chosen.is_empty() {
         std::fs::remove_file(&file).or_else(|e| match e.kind() {
@@ -87,12 +81,9 @@ fn active_pack<'a>(picked: &'a str, mods: &horizon_client::mod_list::ModList) ->
     }
 }
 
-/// Whether the pack `settings` pick (or `HORIZON_SHADER_PACK`) is one of Horizon's own;
-/// resource loads copy this decision into their immutable SpriteLoadPolicy.
+/// Whether the pack `settings` pick (or `HORIZON_SHADER_PACK`) is one of Horizon's own: only
+/// then do resource loads read the resource packs' LabPBR maps (`sprites::set_labpbr_maps`).
 pub(super) fn picks_native_pack(settings: &horizon_client::settings::Settings) -> bool {
-    if cfg!(feature = "android5-low-memory") {
-        return false;
-    }
     let dev = std::env::var("HORIZON_SHADER_PACK").ok();
     let picked = active_pack(
         dev.as_deref().unwrap_or(&settings.horizon.shader_pack),
@@ -256,10 +247,6 @@ impl Game<'_> {
         started: std::time::Instant,
         loaded: ShaderWorkerResult,
     ) {
-        if !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer)) {
-            self.pack_ids = None;
-            return;
-        }
         match loaded {
             Ok(Ok(prepared)) => {
                 let started_ids = std::time::Instant::now();
@@ -308,9 +295,7 @@ impl Game<'_> {
                 self.pack_ids = None;
                 log::warn!("shader pack {name}: {e}");
                 if let Some(renderer) = &mut self.renderer {
-                    if super::GameRendererBackend::shader_packs_supported(renderer) {
-                        renderer.set_shader_pack(dimension, None, &[]);
-                    }
+                    renderer.set_shader_pack(dimension, None, &[]);
                 }
             }
             Err(panic) => {
@@ -322,27 +307,6 @@ impl Game<'_> {
     /// Loads the pack for the current dimension when it changed, and returns this frame's
     /// inputs to the pack's uniforms.
     pub(super) fn shader_pack_inputs(&mut self, camera: glam::DVec3, partial: f32) -> PackInputs {
-        if cfg!(feature = "android5-low-memory") {
-            return PackInputs::default();
-        }
-        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-        let dev = DEV_PACK.get_or_init(|| std::env::var("HORIZON_SHADER_PACK").ok());
-        let picked = active_pack(
-            dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
-            &self.settings.mods,
-        );
-        if !picked.is_empty()
-            && !self.renderer.as_ref().is_some_and(|renderer| super::GameRendererBackend::shader_packs_supported(renderer))
-        {
-            self.pack_ids = None;
-            clear_pending_shader_job();
-            if self.streaming.shader_pack_lighting {
-                self.streaming.shader_pack_lighting = false;
-                self.all_sections_changed();
-            }
-            return PackInputs::default();
-        }
-
         // A `shaders/` pack lights the faces itself unless `oldLighting=true`: sections mesh
         // without the game's face shading (the pack loaded or dropped below shows next frame).
         let pack_lighting = self.pack_ids.as_ref().is_some_and(|ids| !ids.old_lighting);
@@ -350,15 +314,19 @@ impl Game<'_> {
             self.streaming.shader_pack_lighting = pack_lighting;
             self.all_sections_changed();
         }
+        static DEV_PACK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let dev = DEV_PACK.get_or_init(|| std::env::var("HORIZON_SHADER_PACK").ok());
+        let picked = active_pack(
+            dev.as_deref().unwrap_or(&self.settings.horizon.shader_pack),
+            &self.settings.mods,
+        );
         if self.native_shaders.picked != picked {
             // Another pack, or none: drop what ran.
             self.native_shaders = super::native_shaders::NativeShaders::picking(picked);
             self.pack_ids = None;
             clear_pending_shader_job();
             if let Some(renderer) = &mut self.renderer {
-                if super::GameRendererBackend::shader_packs_supported(renderer) {
-                    renderer.drop_shader_packs();
-                }
+                renderer.drop_shader_packs();
             }
         }
         if picked.is_empty() {
@@ -596,15 +564,9 @@ impl Game<'_> {
 
     /// The Shader Options page opened: the picked pack's options, screens and names.
     pub(super) fn open_shader_options(&mut self) {
-        if cfg!(feature = "android5-low-memory") {
-            self.settings.shader_options = None;
-            return;
-        }
         let mut macros = Macros::standard();
         if let Some(renderer) = &self.renderer {
-            if super::GameRendererBackend::shader_packs_supported(renderer) {
-                renderer.define_pack_macros(&mut macros);
-            }
+            renderer.define_pack_macros(&mut macros);
         }
         let name = &self.settings.horizon.shader_pack;
         self.settings.shader_options = read_shader_options(name, &self.settings.language, &macros);
@@ -612,10 +574,6 @@ impl Game<'_> {
 
     /// The Shader Options page closed with changes: they are saved, and the pack loads again.
     pub(super) fn save_shader_options(&mut self) {
-        if cfg!(feature = "android5-low-memory") {
-            self.settings.shader_options = None;
-            return;
-        }
         let Some(options) = self.settings.shader_options.take() else {
             return;
         };
@@ -623,9 +581,7 @@ impl Game<'_> {
         self.pack_ids = None;
         clear_pending_shader_job();
         if let Some(renderer) = &mut self.renderer {
-            if super::GameRendererBackend::shader_packs_supported(renderer) {
-                renderer.drop_shader_packs();
-            }
+            renderer.drop_shader_packs();
         }
     }
 
@@ -635,10 +591,8 @@ impl Game<'_> {
         log::error!("shader pack {name}: turned off: {error}");
         self.pack_ids = None;
         if let Some(renderer) = &mut self.renderer {
-            if super::GameRendererBackend::shader_packs_supported(renderer) {
-                // Marks this dimension as loaded, without a pack, so it is not tried again.
-                renderer.set_shader_pack(dimension, None, &[]);
-            }
+            // Marks this dimension as loaded, without a pack, so it is not tried again.
+            renderer.set_shader_pack(dimension, None, &[]);
         }
         if self.settings.horizon.shader_pack == name {
             self.settings.horizon.shader_pack.clear();

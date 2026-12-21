@@ -4,7 +4,6 @@
 use crate::Result;
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path};
-pub use horizon_render_types::Sky;
 
 #[derive(Clone, Copy, Debug)]
 enum Easing {
@@ -121,7 +120,28 @@ pub struct Environment {
     tracks: HashMap<String, Track>,
     base: HashMap<String, [f32; 4]>,
 }
-
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sky {
+    pub sky_color: [f32; 3],
+    pub fog_color: [f32; 3],
+    pub sky_light_factor: f32,
+    pub sky_light_color: [f32; 3],
+    pub block_light_tint: [f32; 3],
+    pub ambient_light_color: [f32; 3],
+    pub sun_angle: f32,
+    pub moon_angle: f32,
+    pub star_angle: f32,
+    pub star_brightness: f32,
+    pub sunrise_color: [f32; 4],
+    pub cloud_color: [f32; 4],
+    /// `gameplay/sky_light_level`, the server-side sky darkening.
+    pub sky_light_level: f32,
+    /// Environmental fog (`visual/fog_start_distance` / `fog_end_distance`).
+    pub fog_start: f32,
+    pub fog_end: f32,
+    /// `visual/cloud_fog_end_distance`.
+    pub cloud_fog_end: f32,
+}
 impl Environment {
     pub fn load(root: &Path) -> Result<Self> {
         Self::load_dimension(root, "overworld", true)

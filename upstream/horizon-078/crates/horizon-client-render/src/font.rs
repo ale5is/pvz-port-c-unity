@@ -6,7 +6,6 @@
 //! ab_glyph). Glyphs drawn at run time go into a reserved atlas region.
 //! Vanilla glyph metrics (ascent, oversampling, advances, bold/shadow
 //! offsets), styled drawing and StringSplitter-style line wrapping.
-pub use horizon_render_types::HudPatch as Patch;
 use crate::{
     hud::Rect,
     text::{Span, Style, Text, legacy_format},
@@ -36,7 +35,15 @@ pub struct Glyph {
     /// Shadow and bold offset (1 for bitmap and TrueType glyphs, 0.5 for unihex).
     pub offset: f32,
 }
-
+/// Pixels to copy into the shared atlas before the next HUD draw.
+#[derive(Clone, Debug)]
+pub struct Patch {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
 #[derive(Clone, Copy)]
 struct HexGlyph {
     /// Rows left-aligned in 32 bits.

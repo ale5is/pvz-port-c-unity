@@ -501,61 +501,59 @@ impl Ui {
                     || !self.immersive.load(Ordering::Acquire)
                 {
                     let result = (|| -> jni::errors::Result<()> {
-                        let sdk = env
-                            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
-                            .i()?;
-                        if sdk >= 23 {
-                            let insets = env
-                                .call_method(
-                                    &self.native,
-                                    "getRootWindowInsets",
-                                    "()Landroid/view/WindowInsets;",
-                                    &[],
-                                )?
-                                .l()?;
-                            if !insets.is_null() {
-                                if !self.immersive.load(Ordering::Acquire) && sdk >= 30 {
-                                    let navigation = env
-                                        .call_method(
-                                            &insets,
-                                            "getInsets",
-                                            "(I)Landroid/graphics/Insets;",
-                                            &[JValue::Int(2)],
-                                        )?
-                                        .l()?;
-                                    for (i, field) in
-                                        ["left", "top", "right", "bottom"].into_iter().enumerate()
-                                    {
-                                        safe[i] =
-                                            env.get_field(&navigation, field, "I")?.i()?.max(0) as u32;
-                                    }
+                        let insets = env
+                            .call_method(
+                                &self.native,
+                                "getRootWindowInsets",
+                                "()Landroid/view/WindowInsets;",
+                                &[],
+                            )?
+                            .l()?;
+                        if !insets.is_null() {
+                            let sdk = env
+                                .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+                                .i()?;
+                            if !self.immersive.load(Ordering::Acquire) && sdk >= 30 {
+                                let navigation = env
+                                    .call_method(
+                                        &insets,
+                                        "getInsets",
+                                        "(I)Landroid/graphics/Insets;",
+                                        &[JValue::Int(2)],
+                                    )?
+                                    .l()?;
+                                for (i, field) in
+                                    ["left", "top", "right", "bottom"].into_iter().enumerate()
+                                {
+                                    safe[i] =
+                                        env.get_field(&navigation, field, "I")?.i()?.max(0) as u32;
                                 }
-                                if self.avoid_cutout.load(Ordering::Acquire) && sdk >= 28 {
-                                    let cutout = env
-                                        .call_method(
-                                            &insets,
-                                            "getDisplayCutout",
-                                            "()Landroid/view/DisplayCutout;",
-                                            &[],
-                                        )?
-                                        .l()?;
-                                    if !cutout.is_null() {
-                                        for (i, method) in [
-                                            "getSafeInsetLeft",
-                                            "getSafeInsetTop",
-                                            "getSafeInsetRight",
-                                            "getSafeInsetBottom",
-                                        ]
-                                        .into_iter()
-                                        .enumerate()
-                                        {
-                                            safe[i] = safe[i].max(
-                                                env.call_method(&cutout, method, "()I", &[])?
-                                                    .i()?
-                                                    .max(0)
-                                                    as u32,
-                                            );
-                                        }
+                            }
+                            if self.avoid_cutout.load(Ordering::Acquire) && sdk >= 28 {
+                                let cutout = env
+                                    .call_method(
+                                        &insets,
+                                        "getDisplayCutout",
+                                        "()Landroid/view/DisplayCutout;",
+                                        &[],
+                                    )?
+                                    .l()?;
+                                if !cutout.is_null() {
+                                    for (i, method) in [
+                                        "getSafeInsetLeft",
+                                        "getSafeInsetTop",
+                                        "getSafeInsetRight",
+                                        "getSafeInsetBottom",
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    {
+                                        safe[i] = safe[i].max(
+                                            env.call_method(&cutout, method, "()I", &[])?
+                                                .i()?
+                                                .max(0)
+                                                as u32,
+                                        );
                                     }
                                 }
                             }

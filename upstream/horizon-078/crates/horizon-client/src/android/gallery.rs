@@ -42,7 +42,7 @@ fn save_file(file: &Path, report: bool) -> std::result::Result<(), String> {
         let sdk = env
             .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
             .i()?;
-        if (23..=28).contains(&sdk)
+        if sdk <= 28
             && !permission(env, activity)?
             && !PERMISSION_PENDING.swap(true, Ordering::Relaxed)
         {
@@ -162,7 +162,7 @@ fn pending(env: &mut JNIEnv<'_>, values: &JObject<'_>, value: i32) -> jni::error
 fn write(request: Request) -> Result<String> {
     use std::os::fd::FromRawFd;
     let mut env = request.vm.attach_current_thread()?;
-    if (23..=28).contains(&request.sdk) {
+    if request.sdk <= 28 {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !permission(&mut env, request.activity.as_obj())? {
             if std::time::Instant::now() >= deadline {

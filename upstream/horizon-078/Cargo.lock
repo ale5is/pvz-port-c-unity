@@ -1605,7 +1605,6 @@ dependencies = [
  "ab_glyph",
  "android_logger",
  "bytemuck",
- "cc",
  "chrono",
  "flate2",
  "getrandom 0.3.4",
@@ -1625,7 +1624,6 @@ dependencies = [
  "horizon-narrator",
  "horizon-port-pack",
  "horizon-protocol",
- "horizon-render-api",
  "horizon-server-files",
  "horizon-shader-api",
  "horizon-shaders",
@@ -1640,7 +1638,6 @@ dependencies = [
  "naga",
  "png",
  "pollster",
- "raw-window-handle",
  "regex",
  "rustix 1.1.5",
  "self_cell",
@@ -1728,7 +1725,6 @@ dependencies = [
  "horizon-mods",
  "horizon-narrator",
  "horizon-protocol",
- "horizon-render-api",
  "horizon-server-files",
  "horizon-shader-api",
  "horizon-shaders",
@@ -1787,7 +1783,6 @@ dependencies = [
  "ab_glyph",
  "base64",
  "bytemuck",
- "cc",
  "chrono",
  "cpal",
  "flate2",
@@ -1803,8 +1798,6 @@ dependencies = [
  "horizon-items",
  "horizon-narrator",
  "horizon-protocol",
- "horizon-render-api",
- "horizon-render-types",
  "horizon-shader-api",
  "horizon-shaders",
  "horizon-telemetry",
@@ -2004,20 +1997,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "ring",
-]
-
-[[package]]
-name = "horizon-render-api"
-version = "0.1.0"
-dependencies = [
- "horizon-render-types",
-]
-
-[[package]]
-name = "horizon-render-types"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
 ]
 
 [[package]]

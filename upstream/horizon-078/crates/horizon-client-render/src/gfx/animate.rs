@@ -108,16 +108,7 @@ impl SpriteAnimator {
             let pixels: Vec<_> = (0..animation.frame_count())
                 .map(|frame| animation.pixels(frame))
                 .collect();
-            let (chains, edge) = match source_chains(&pixels, size, settings, animation.layer) {
-                Ok(chains) => chains,
-                Err(error) => {
-                    log::warn!(
-                        "Horizon: layer {}'s animation could not be resampled ({error}); it stays still",
-                        animation.layer
-                    );
-                    continue;
-                }
-            };
+            let (chains, edge) = source_chains(&pixels, size, settings, animation.layer);
             let bytes: u64 = chains.iter().map(|chain| chain.len() as u64).sum();
             if bytes > limit {
                 log::warn!(
@@ -158,10 +149,10 @@ impl SpriteAnimator {
                 group,
             });
         }
-        let max_layer = sprites.iter().map(|sprite| sprite.animation.layer).max().unwrap_or(0);
+        let max_layer = animations.iter().map(|a| a.layer).max().unwrap_or(0);
         let mut is_animated = vec![false; (max_layer + 1) as usize];
-        for sprite in &sprites {
-            is_animated[sprite.animation.layer as usize] = true;
+        for a in animations {
+            is_animated[a.layer as usize] = true;
         }
         let Some((pipeline, layout)) = pipeline else {
             let groups = keys
@@ -472,8 +463,7 @@ fn mix_level(frames: &[u8], [_, current, next, millis, edge]: [u32; 5], width: u
 /// chain at the array's size.
 #[cfg(test)]
 fn source_chain(pixels: &[u8], size: u32, settings: &[Settings], layer: u32) -> (Vec<u8>, u32) {
-    let (mut chains, edge) = source_chains(&[pixels], size, settings, layer)
-        .expect("test sprite frame resampling should fit the fixture");
+    let (mut chains, edge) = source_chains(&[pixels], size, settings, layer);
     (chains.swap_remove(0), edge)
 }
 
@@ -488,7 +478,7 @@ fn source_chains(
     size: u32,
     settings: &[Settings],
     layer: u32,
-) -> crate::Result<(Vec<Vec<u8>>, u32)> {
+) -> (Vec<Vec<u8>>, u32) {
     let s = settings.get(layer as usize).copied().unwrap_or_default();
     let edge = if s.native_size.is_power_of_two() && s.native_size < size {
         s.native_size
@@ -501,7 +491,7 @@ fn source_chains(
         pixels: Vec::with_capacity((edge * edge) as usize * frames.len()),
     };
     for frame in frames {
-        let frame = crate::sprites::resample(frame, size, edge)?;
+        let frame = crate::sprites::resample(frame, size, edge);
         sheet.pixels.extend_from_slice(frame.as_chunks::<4>().0);
     }
     let has_transparent = s.has_transparent || sheet.pixels.iter().any(|p| p[3] == 0);
@@ -527,20 +517,13 @@ fn source_chains(
             chain
         })
         .collect();
-    Ok((chains, edge))
+    (chains, edge)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mipmap::Strategy;
-
-    #[test]
-    fn animation_source_chains_reject_invalid_frame_lengths() {
-        let invalid = [0u8; 3];
-        assert!(source_chains(&[&invalid], 16, &[], 0).is_err());
-        assert!(crate::sprites::resample(&invalid, 32, 16).is_err());
-    }
 
     /// `animate.wgsl` on the CPU: `chain` (first level `edge` wide) as the
     /// full chain of a `size` layer, mixed `millis` thousandths of the way
@@ -616,8 +599,7 @@ mod tests {
                             ..settings(native, strategy)
                         },
                     ];
-                    let pixels = crate::sprites::resample(&frame(native, 3), native, size)
-                        .expect("test sprite frame resampling should fit the fixture");
+                    let pixels = crate::sprites::resample(&frame(native, 3), native, size);
                     let (expected, _) = super::super::mip_chain(&pixels, size, &settings, 1, 1);
                     let (chain, edge) = source_chain(&pixels, size, &settings, 1);
                     let fits = native.is_power_of_two() && native < size;
@@ -713,8 +695,7 @@ mod tests {
             let pixels: Vec<_> = (0..animation.frame_count())
                 .map(|f| animation.pixels(f))
                 .collect();
-            let (chains, edge) = source_chains(&pixels, size, &sprites.mips, animation.layer)
-                .expect("test animation mip-chain construction should fit the fixture");
+            let (chains, edge) = source_chains(&pixels, size, &sprites.mips, animation.layer);
             for (frame, chain) in chains.iter().enumerate() {
                 // The 1x1 level has no texel square to measure coverage on
                 // (vanilla leaves it unscaled); every larger level shows.
@@ -845,8 +826,7 @@ mod tests {
             .map(|&(layer, native, metadata)| {
                 mips[layer as usize] = settings(native, Strategy::Cutout);
                 let frames = (0..3)
-                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size)
-                        .expect("test animation frame resampling should fit the fixture"))
+                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size))
                     .collect();
                 crate::sprites::test_frames(layer, frames, metadata)
             })
@@ -895,8 +875,7 @@ mod tests {
                 let pixels: Vec<_> = (0..animation.frame_count())
                     .map(|f| animation.pixels(f))
                     .collect();
-                let (chains, edge) = source_chains(&pixels, size, &mips, animation.layer)
-                    .expect("test animation mip-chain construction should fit the fixture");
+                let (chains, edge) = source_chains(&pixels, size, &mips, animation.layer);
                 let (current, next) = (&chains[blend.frame], &chains[blend.next]);
                 let layers = read_back(
                     &device,
@@ -935,8 +914,7 @@ mod tests {
             .map(|&(layer, native, metadata)| {
                 mips[layer as usize] = settings(native, Strategy::Cutout);
                 let frames = (0..3)
-                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size)
-                        .expect("test animation frame resampling should fit the fixture"))
+                    .map(|f| crate::sprites::resample(&frame(native, layer * 7 + f), native, size))
                     .collect();
                 crate::sprites::test_frames(layer, frames, metadata)
             })
