@@ -109,9 +109,11 @@ source = once(source,
             if let Err(error) = renderer.recreate_surface() {
                 self.error = Some(error);
                 crate::game::exit_app(event_loop);
+                return;
             } else if let Some(window) = &self.window {
                 let size = window.inner_size();
                 renderer.resize(size.width, size.height);
+                self.surface_lost = false;
             }
             return;
         }""",
