@@ -52,6 +52,8 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
           grep -q 'PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1' \
             build/framework-upstream/psxrecomp-v4/runtime/runtime.cmake
+          grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
+            build/framework-upstream/psxrecomp-v4/runtime/src/main.cpp
 
       - name: Verify and apply ARMv7 fiber context-switch backend
         run: |
