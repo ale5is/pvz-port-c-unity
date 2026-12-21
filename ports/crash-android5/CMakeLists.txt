@@ -9,9 +9,24 @@ if(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
   message(FATAL_ERROR "The first target is armeabi-v7a; received: ${ANDROID_ABI}")
 endif()
 
-if(CMAKE_SYSTEM_VERSION VERSION_LESS "22")
-  message(FATAL_ERROR "Android API 22 or newer is required (CMAKE_SYSTEM_VERSION=${CMAKE_SYSTEM_VERSION}).")
+set(CRASH5_ANDROID_API "")
+if(DEFINED ANDROID_PLATFORM AND ANDROID_PLATFORM MATCHES "^android-([0-9]+)$")
+  set(CRASH5_ANDROID_API "${CMAKE_MATCH_1}")
+elseif(DEFINED ANDROID_PLATFORM AND ANDROID_PLATFORM MATCHES "^[0-9]+$")
+  set(CRASH5_ANDROID_API "${ANDROID_PLATFORM}")
+elseif(DEFINED CMAKE_ANDROID_API AND NOT CMAKE_ANDROID_API STREQUAL "")
+  set(CRASH5_ANDROID_API "${CMAKE_ANDROID_API}")
+elseif(DEFINED ANDROID_PLATFORM_LEVEL AND NOT ANDROID_PLATFORM_LEVEL STREQUAL "")
+  set(CRASH5_ANDROID_API "${ANDROID_PLATFORM_LEVEL}")
 endif()
+
+if(CRASH5_ANDROID_API STREQUAL "")
+  message(FATAL_ERROR "Could not determine Android API level; set ANDROID_PLATFORM=android-22 or newer.")
+endif()
+if(CRASH5_ANDROID_API LESS 22)
+  message(FATAL_ERROR "Android API 22 or newer is required (detected API ${CRASH5_ANDROID_API}).")
+endif()
+message(STATUS "Crash Android target API: ${CRASH5_ANDROID_API}")
 
 add_library(crash_android5_gles2 SHARED
   src/crash5_gles2.c
