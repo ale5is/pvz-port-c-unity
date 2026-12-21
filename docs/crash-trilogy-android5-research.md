@@ -163,15 +163,16 @@ PCSX-ReARMed is a PCSX Reloaded fork with special optimizations for ARM-based CP
 - Add a small instrumentation interface for GL vendor/renderer/version, max texture size, extensions, and frame timing.
 - No game assets or copyrighted executable data in the repository.
 
-### Phase B — Crash 1 native engine
+### Phase B — Crash 1 recompilation runtime
 
-- Resolve C1 license before copying or modifying its source.
-- Create an Android platform layer (SDL2 Android or a minimal Java/EGL + JNI host) without changing common game logic.
-- Implement GLES2 rendering for triangles, quads, image overlays, texture pages, CLUT conversion, fog, dithering, and PS1 blend modes.
-- Port input to gamepad + touch while retaining the original pad bitfield contract.
-- Port timing and audio; build FluidSynth for ARMv7 or implement a measured replacement that preserves VAB/SEQ playback.
-- Disable desktop-only GUI extensions initially.
-- Measure memory, CPU, GPU, frame pacing, load times, and level transitions on the actual Mali-450 device.
+- Use PS1Recomp/ps1-recomp as the first runtime feasibility candidate; keep its GPLv3 notices and review distribution obligations before linking it into a distributable product.
+- Build the host-side Analyzer/Recompiler tools, then generate Crash 1 C++ locally from the user's own `SCUS-94900` disc. Do not commit generated game code or disc data.
+- Cross-compile the generated C++ and runtime for `armeabi-v7a`; first isolate the x86-only write-guard code in `main_host.cpp`.
+- Replace the desktop OpenGL 3.3 renderer with GLES2 or adapt the renderer boundary to the already-tested VRAM presenter. Keep the CPU PS1 rasterizer as the source of truth.
+- Replace desktop SDL host/window creation with SDL2 Android or a minimal Java/EGL + JNI host. Port pause/resume and surface/context recreation.
+- Preserve SDL audio and controller semantics where possible; add Android touch input without changing PS1 pad bit layout.
+- Measure memory, CPU, GPU upload bandwidth, frame pacing, load times, audio and level transitions on the actual Mali-450 device.
+- Keep C1 as a read-only behavioral/memory-layout reference until the upstream owner supplies an explicit source license.
 
 ### Phase C — Crash 2 and Crash 3
 
@@ -195,9 +196,9 @@ A device-level pass requires:
 
 ## 7. Immediate next steps
 
-1. Ask C1 maintainer for an explicit license/permission; until then, keep the C1 audit separate and do not vendor it.
-2. Build the new Android-22/ARMv7 GLES2 probe in `ports/crash-android5/`.
-3. Add a real EGL host/activity and run on Mali-450.
-4. Complete source-level inventory of C1 GL calls and texture/blend behavior.
-5. Audit PSXRecomp's ARMv7 code-generation/runtime path for Crash 2 and Crash 3.
-6. Establish repeatable baseline measurements using PCSX-ReARMed on the target device.
+1. Finish the API22/ARMv7 GLES2 probe APK build and publish it as a CI artifact.
+2. Install the probe on Android 5.1/Mali-450; confirm EGL ES2 shader compile/link, texture upload, color order, orientation, pause/resume and surface recreation.
+3. Cross-compile PS1Recomp's runtime and a locally generated Crash 1 translation for `armeabi-v7a`; record unsupported compiler/platform assumptions.
+4. Port the PS1Recomp host and desktop OpenGL output to Android SDL2/EGL/GLES2 while retaining CPU VRAM rasterization.
+5. Audit the newer PSXRecomp runtime separately for Crash 2 and Crash 3; do not assume its SDL3 host or desktop GL/Vulkan renderer works on API22/GLES2.
+6. Establish repeatable frame-time and memory baselines using PCSX-ReARMed on the target device.
