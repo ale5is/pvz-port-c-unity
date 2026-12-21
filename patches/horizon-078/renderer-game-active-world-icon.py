@@ -21,53 +21,42 @@ start = source.find("    fn tick_world_icon(&mut self) {")
 end = source.find("    fn render(&mut self) -> Result<bool> {", start)
 if start < 0 or end < 0:
     raise SystemExit("Could not isolate Game::tick_world_icon")
-method = source[start:end]
-
-snapshot_old = """        let Some(icon) = self.world_icon.as_ref() else {
+method = """    fn tick_world_icon(&mut self) {
+        let Some((path, last_attempt)) = self.world_icon.as_ref().map(|icon| (icon.path.clone(), icon.last_attempt)) else {
             return;
         };
-        if icon
-            .last_attempt
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
-"""
-snapshot_new = """        let Some((path, last_attempt)) = self.world_icon.as_ref().map(|icon| (icon.path.clone(), icon.last_attempt)) else {
+        if last_attempt.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
             return;
-        };
-        if last_attempt.is_some_and(|at| at.elapsed() < Duration::from_secs(1))
-"""
-if method.count(snapshot_new) == 1:
-    pass
-elif method.count(snapshot_old) == 1:
-    method = method.replace(snapshot_old, snapshot_new, 1)
-else:
-    raise SystemExit("Game world-icon must snapshot its path and retry timestamp before borrowing a backend")
-
-if method.count("if path.is_file()") == 0 and method.count("if icon.path.is_file()") == 1:
-    method = method.replace("if icon.path.is_file()", "if path.is_file()", 1)
-elif method.count("if path.is_file()") != 1:
-    raise SystemExit("Game world-icon must test the owned screenshot path exactly once")
-
-concrete_owner = "let Some(renderer) = self.renderer.as_mut() else {"
-old_active_mut_owner = "let Some(renderer) = self.game_backend_mut() else {"
-shared_owner = "let Some(renderer) = self.game_backend() else {"
-if method.count(shared_owner) == 1:
-    pass
-elif method.count(old_active_mut_owner) == 1:
-    method = method.replace(old_active_mut_owner, shared_owner, 1)
-elif method.count(concrete_owner) == 1:
-    method = method.replace(concrete_owner, shared_owner, 1)
-else:
-    raise SystemExit("Game world-icon must have exactly one concrete or shared active metrics backend")
-
-tail_old = """        let path = icon.path.clone();
-        if let Some(icon) = self.world_icon.as_mut() {
-            icon.last_attempt = Some(Instant::now());
         }
-        horizon_render_api::RenderBackend::request_screenshot(
-            renderer,
-            path,
-"""
-tail_new = """        if let Some(icon) = self.world_icon.as_mut() {
+        if path.is_file() {
+            // tryTakeScreenshotIfNeeded's hasWorldScreenshot: it has one, stop asking.
+            self.world_icon = None;
+            return;
+        }
+        // takeAutoScreenshot only saves with every loaded section rendered, or
+        // the icon would picture the holes the streamer has not filled yet.
+        if self.streaming.pending() != 0
+            || !self.pending_uploads.is_empty()
+            || self.remote_backlog() != 0
+        {
+            return;
+        }
+        // End the shared backend borrow before mutating world_icon or taking
+        // the mutable screenshot-request borrow.
+        let (drawn_sections, screenshot_pending) = {
+            let Some(renderer) = self.game_backend() else {
+                return;
+            };
+            let metrics = horizon_render_api::RenderBackend::metrics(renderer);
+            (metrics.drawn_sections, metrics.screenshot_pending)
+        };
+        // countRenderedSections() > 10: a client that joined its server
+        // thread has nothing pending before the first chunks arrive, and the
+        // icon would be only sky.
+        if !drawn_sections.is_some_and(|drawn| drawn > 10) || screenshot_pending {
+            return;
+        }
+        if let Some(icon) = self.world_icon.as_mut() {
             icon.last_attempt = Some(Instant::now());
         }
         let Some(renderer) = self.game_backend_mut() else {
@@ -76,35 +65,11 @@ tail_new = """        if let Some(icon) = self.world_icon.as_mut() {
         horizon_render_api::RenderBackend::request_screenshot(
             renderer,
             path,
+            Some([64, 64]),
+            false,
+        );
+    }
 """
-if method.count(tail_new) == 1:
-    pass
-elif method.count(tail_old) == 1:
-    method = method.replace(tail_old, tail_new, 1)
-else:
-    raise SystemExit("Game world-icon must update retry state before its mutable screenshot backend borrow")
-
-mutable_owner = "let Some(renderer) = self.game_backend_mut() else {"
-if method.count(shared_owner) != 1 or method.count(mutable_owner) != 1:
-    raise SystemExit("Game world-icon must use one shared metrics borrow and one mutable screenshot borrow")
-if method.count("self.game_backend()") != 1 or method.count("self.game_backend_mut()") != 1:
-    raise SystemExit("Game world-icon must not duplicate active backend borrows")
-if "self.renderer.as_mut()" in method or "icon.path" in method.replace("icon.path.clone()", ""):
-    raise SystemExit("Game world-icon retains a concrete renderer or an overlapping icon borrow")
-if method.count("RenderBackend::metrics(renderer).drawn_sections") != 1:
-    raise SystemExit("World-icon must preserve the drawn-section threshold before requesting a screenshot")
-if method.count("RenderBackend::metrics(renderer).screenshot_pending") != 1:
-    raise SystemExit("World-icon must preserve screenshot arbitration")
-if method.count("RenderBackend::request_screenshot(") != 1:
-    raise SystemExit("World-icon must retain exactly one backend-neutral screenshot request")
-if method.index(snapshot_new) > method.index(shared_owner):
-    raise SystemExit("World-icon path/retry snapshot must precede the shared backend borrow")
-if method.index("RenderBackend::metrics(renderer).screenshot_pending") > method.index("self.world_icon.as_mut()"):
-    raise SystemExit("World-icon must not update retry state while a screenshot already owns the frame")
-if method.index("icon.last_attempt = Some(Instant::now());") > method.index(mutable_owner):
-    raise SystemExit("World-icon retry timestamp must be updated before the mutable backend borrow")
-if method.index(mutable_owner) > method.index("RenderBackend::request_screenshot("):
-    raise SystemExit("World-icon screenshot request must use the final mutable active backend borrow")
 
 updated = source[:start] + method + source[end:]
 if updated != source:
