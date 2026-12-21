@@ -10,6 +10,7 @@ on:
       - "ports/crash-android5/patches/tcc-armv7-atomic-size.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+      - "ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
   workflow_dispatch:
 
@@ -62,6 +63,15 @@ jobs:
         run: |
           cd build/crash2-upstream
           bash android/scripts/fetch-framework.sh
+
+      - name: Patch TinyCC atomic builtin ABI for 32-bit ARM
+        run: |
+          git -C build/crash2-upstream/_build/tinycc-android apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
+          git -C build/crash2-upstream/_build/tinycc-android apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
+          grep -q '__SIZE_TYPE__ size' \
+            build/crash2-upstream/_build/tinycc-android/lib/stdatomic.c
 
       - name: Apply ARMv7 software renderer and fiber backend
         run: |
