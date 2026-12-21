@@ -252,6 +252,19 @@ The pinned `psx_fiber.c` Android assembly backend implements only AArch64 and x8
 
 A proposed `psxrecomp-armv7-fiber.patch` now adds an ARMv7 Thumb/VFP backend that saves/restores AAPCS callee-saved `r4-r11`, SP, LR, VFP `d8-d15`, and FPSCR, and starts a new fiber through an ARM Thumb trampoline. A QEMU smoke test checks fiber yields/resumes, VFP register contents, FPSCR rounding mode and stack alignment; the QEMU test exercises the assumed register/stack layout through actual switches. The first attempt exposed a CI path-resolution mistake: `git apply` reported success from the nested framework directory, but the compiled source still had the old ARM rejection guard. A follow-up debug step confirmed the cross-compiler defines `__arm__`; the workflow now applies the patches from the framework repository root with `--directory=psxrecomp-v4` and asserts that the modified runtime source contains the ARMv7 guard. The ARMv7 fiber patch now applies to the correct nested framework path, and the QEMU test **passed** in workflow run `50927085701`: it executed repeated fiber yields/resumes, checked VFP d8-d15 values and FPSCR rounding-mode preservation across both contexts, checked the fiber stack's AAPCS alignment, and confirmed the current-fiber handle. The same run is now generating OpenBIOS and will proceed to the full NDK runtime build. This is Linux ARMv7/QEMU evidence, not a test on Android Bionic or the target phone. Even a successful QEMU test will not prove device correctness; actual-device tests must cover repeated yields/resumes, thread entry/return, VFP state, stack alignment and long-running gameplay.
 
+## 0.11 Full Android toolchain build: TinyCC ARM32 atomic builtin mismatch (2026-12-21)
+
+The full APK workflow now passes:
+- API22/armeabi-v7a Gradle and BuildService patch application;
+- framework Android patches 0200/0202 and TinyCC patch 0201;
+- ARMv7 renderer/fiber patch application;
+- the QEMU ARMv7 fiber context-switch smoke;
+- OpenBIOS host generation.
+
+It then fails while building TinyCC's `libtcc1` support objects. Clang's ARM32 builtin `__atomic_is_lock_free` has signature `bool(unsigned int, const volatile void *)`, but TinyCC's pinned `lib/stdatomic.c` declares the alias with `unsigned long`. On ARM32 these are distinct C types even though both are 32 bits, so Clang rejects the conflicting declaration. This does not affect the successful full PSXRecomp runtime build; it is a separate TinyCC toolchain issue.
+
+A proposed `tcc-armv7-atomic-size.patch` changes both the implementation and alias declarations to use the file's existing `size_t` typedef (`__SIZE_TYPE__`). That resolves to `unsigned int` on ARMv7 and `unsigned long` on AArch64, matching each target's builtin ABI. The Crash2 fetch/build scripts now stage and apply this patch and include it in their build stamp. The next full APK run will validate the fix; no APK was produced by the failed run.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
