@@ -153,6 +153,12 @@ translucent_shader = shader[translucent_start:translucent_end]
 shadow_shader = shader[shadow_start:shadow_end]
 if "gl_FrontFacing" in shadow_shader:
     raise SystemExit("Entity face-normal material policy must not leak into the separate shadow-only shader")
+if "float tint_alpha = v_color.a;" not in shadow_shader or "mix(v_color.a, 1.0" in shadow_shader:
+    raise SystemExit("Overlay-14 entity shadow shader must preserve interpolated vertex alpha")
+if "vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);" not in shadow_shader:
+    raise SystemExit("Overlay-14 entity shadow shader must multiply texture alpha by vertex alpha")
+if "textureSample(atlas, atlas_sampler, in.uv) * in.color" not in entity_wgsl or "color *= in.light_color;" not in entity_wgsl:
+    raise SystemExit("Pinned WGPU entity shadow must preserve in.color alpha and light colour")
 for marker in (
     "uniform float u_nether_lighting;",
     "float entity_directional_light(vec3 normal)",

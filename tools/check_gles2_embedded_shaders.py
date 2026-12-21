@@ -169,9 +169,17 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
             if name == "kEntityShadowFragmentShader":
                 if "discard;" in shader_source:
                     raise SystemExit("Entity-shadow fragment shader must not alpha-discard its shadow silhouette")
-                for marker in ("texture2D(u_terrain_atlas", "texture2D(u_lightmap", "u_fog_range", "float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));"):
+                for marker in (
+                    "texture2D(u_terrain_atlas",
+                    "texture2D(u_lightmap",
+                    "u_fog_range",
+                    "float tint_alpha = v_color.a;",
+                    "vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);",
+                ):
                     if marker not in shader_source:
-                        raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog input: " + marker)
+                        raise SystemExit("Entity-shadow fragment shader lost required atlas/light/fog/vertex-alpha input: " + marker)
+                if "mix(v_color.a, 1.0" in shader_source:
+                    raise SystemExit("Entity-shadow fragment shader must not force direct-UV vertex alpha to 1.0")
             if name == "kEnergySwirlFragmentShader":
                 for marker in (
                     "vec2 sprite_size = (low + high * 256.0) / 257.0;",

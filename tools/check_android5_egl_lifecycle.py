@@ -36,6 +36,7 @@ def require_order(source: str, label: str, markers: tuple[str, ...]) -> None:
 
 game = read("crates/horizon-client/src/game.rs")
 launcher = read("crates/horizon-client/src/android/launcher.rs")
+launcher_pages = read("crates/horizon-client/src/android/launcher_pages.rs")
 entry = read("crates/horizon-client/src/android_main.rs")
 workflow = (workspace / ".github/workflows/pavohorizon-078-android22-diagnostic.yml").read_text(encoding="utf-8")
 
@@ -74,13 +75,44 @@ require(
         "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
     ),
 )
+require_order(
+    launcher,
+    "Launcher suspension latches the lost surface and propagates GLES2 suspend failure before WGPU suspension",
+    (
+        "self.surface_lost = true;",
+        "renderer.suspend(generation).err()",
+        "self.fail(error);",
+        "events.exit();",
+        "horizon_render_api::RenderBackend::suspend_surface(renderer);",
+    ),
+)
 require(
     launcher,
-    "Launcher suspension detaches the GLES2 Runtime and suspends the WGPU fallback",
+    "Launcher resume clears the lost-surface latch only after Runtime reattachment succeeds",
     (
-        "if let Some(renderer) = &mut self.gles2",
-        "renderer.suspend(generation)",
-        "horizon_render_api::RenderBackend::suspend_surface(renderer);",
+        "if let Err(error) = self.open(events)",
+        "self.surface_lost = true;",
+        "self.fail(error);",
+        "events.exit();",
+        "self.surface_lost = false;",
+    ),
+)
+require(
+    launcher,
+    "Launcher about_to_wait and queued RedrawRequested events are blocked while surface is lost",
+    (
+        "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)",
+        "if self.surface_lost {",
+        "events.set_control_flow(ControlFlow::Wait)",
+    ),
+)
+require(
+    launcher_pages,
+    "Launcher page drawing is blocked while the surface is lost",
+    (
+        "if self.surface_lost { return Ok(()); }",
+        "r.draw_pages(generation",
+        "r.present(generation)",
     ),
 )
 require(
