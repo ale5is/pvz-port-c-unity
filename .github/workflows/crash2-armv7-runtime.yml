@@ -8,6 +8,7 @@ on:
       - "ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+      - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
       - ".github/workflows/crash2-armv7-runtime.yml"
   workflow_dispatch:
 
@@ -54,6 +55,21 @@ jobs:
           cd build/framework-upstream/psxrecomp-v4
           git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
           git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+
+      - name: Execute ARMv7 fiber context-switch smoke under QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf qemu-user
+          arm-linux-gnueabihf-gcc \
+            -DPSX_FIBER_ASM=1 \
+            -std=c11 -O2 -Wall -Wextra -Werror \
+            -march=armv7-a -mthumb -mfpu=vfpv3-d16 -mfloat-abi=hard \
+            -Ibuild/framework-upstream/psxrecomp-v4/runtime/include \
+            build/framework-upstream/psxrecomp-v4/runtime/src/psx_fiber.c \
+            ports/crash-android5/tests/test_psx_fiber_armv7.c \
+            -o build/test-psx-fiber-armv7
+          qemu-arm -cpu cortex-a9 -L /usr/arm-linux-gnueabihf \
+            build/test-psx-fiber-armv7
 
       - name: Generate pinned OpenBIOS backend with host emitter
         run: |
