@@ -59,9 +59,9 @@ jobs:
 
       - name: Apply-check and apply PS1Recomp x86 write-guard isolation
         run: |
-          git -C build/ps1-recomp apply --check \
+          git -C build/ps1-recomp apply --unidiff-zero --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
-          git -C build/ps1-recomp apply \
+          git -C build/ps1-recomp apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
           grep -q 'void installWriteGuard(uint8_t \*) {}' build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q '#if defined(__x86_64__) && defined(__linux__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp
