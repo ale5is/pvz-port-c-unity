@@ -15,6 +15,14 @@ main_source = main.read_text(encoding="utf-8")
 def once(text, old, new, label):
     if text.count(new) == 1:
         return text
+    # The Android-only Loading policy patcher intentionally wraps this
+    # desktop fallback in cfg(not(android)) after this patcher has installed
+    # the initial EGL dispatch. Treat that downstream form as an installed
+    # state when the combined migration test replays this patcher.
+    if (label == "Loading initial EGL"
+            and "let use_gles2 = !offscreen" in text
+            and '#[cfg(not(target_os = "android"))]\n        if !use_gles2 {\n            match loading_renderer(' in text):
+        return text
     count = text.count(old)
     if count == 1:
         return text.replace(old, new, 1)
