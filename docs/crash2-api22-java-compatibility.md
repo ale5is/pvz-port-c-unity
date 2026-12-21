@@ -64,3 +64,8 @@ The published app requires at least 3 GiB of free storage before starting its on
 3. Compile the patched APK against compileSdk and run an API22 emulator test (class loading, launcher, disc import, build service, log, save import/export).
 4. Test on the actual Android 5.1 device, including storage pressure and process/lifecycle behavior.
 5. Measure peak RSS and temporary disk use. API22 installability alone is not proof that the on-device generator is viable on 1 GiB RAM.
+
+## Android platform references
+
+- [Android Developers: Java 11+ APIs available through desugaring with the NIO specification](https://developer.android.com/studio/write/java11-nio-support-table): documents `desugar_jdk_libs_nio:2.0.1` and the `java.nio` package supplied by the NIO flavor.
+- [Android Developers: Context.getSystemService](https://developer.android.com/reference/android/content/Context): the class-based overload was added in API23; the string-name overload dates to API1.
