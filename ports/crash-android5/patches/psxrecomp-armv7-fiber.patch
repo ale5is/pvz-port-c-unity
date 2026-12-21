@@ -3,10 +3,10 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 +++ b/runtime/src/psx_fiber.c
 @@ -50,3 +50,3 @@
  
- #if !defined(__aarch64__) && !defined(__x86_64__)
+-#if !defined(__aarch64__) && !defined(__x86_64__)
 +#if !defined(__aarch64__) && !defined(__x86_64__) && !defined(__arm__)
  #  error "psx_fiber asm backend: unsupported architecture"
-@@ -55,8 +55,14 @@
+@@ -55,8 +55,13 @@
  typedef struct psx_fiber_ctx {
  #if defined(__aarch64__)
      uint64_t x19, x20, x21, x22, x23, x24, x25, x26, x27, x28;
@@ -20,7 +20,7 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
  #else /* x86_64 */
      uint64_t sp;   /* everything else lives on the fiber's own stack */
  #endif
-@@ -127,2 +133,40 @@
+@@ -127,2 +132,39 @@
  );
 +#elif defined(__arm__)
 +__asm__(
@@ -61,7 +61,7 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 +    ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
 NaN
  #else /* x86_64 SysV: push callee-saved on the current stack, swap rsp, pop */
-@@ -191,6 +235,10 @@
+@@ -191,6 +233,10 @@
  #if defined(__aarch64__)
      f->ctx.x19 = (uint64_t)(uintptr_t)f;
      f->ctx.lr  = (uint64_t)(uintptr_t)&psx_fiber_asm_start;
