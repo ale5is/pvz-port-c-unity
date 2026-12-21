@@ -1,0 +1,75 @@
+name: Crash 2 PSXRecomp ARMv7 runtime smoke
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - "ports/crash-android5/**"
+      - ".github/workflows/crash2-armv7-runtime.yml"
+  workflow_dispatch:
+
+jobs:
+  build-crash2-runtime-armv7:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: android-actions/setup-android@v4
+      - name: Install pinned Android NDK and CMake
+        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Checkout pinned Crash 2 Android project
+        uses: actions/checkout@v4
+        with:
+          repository: chromirked/Crash2Recomp-Android
+          ref: c50682718390e0f348ea366a9f14f8cb51ec7e47
+          path: build/crash2-upstream
+
+      - name: Checkout pinned PSXRecomp Android framework
+        uses: actions/checkout@v4
+        with:
+          repository: igawa6/Tomba2RecompDS
+          ref: bc5b8561e655bd32a6c2c3f6753cc2d47df83014
+          path: build/framework-upstream
+
+      - name: Verify and apply Crash 2 ARMv7/API22 build-script patch
+        run: |
+          git -C build/crash2-upstream apply --check \
+            ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
+          git -C build/crash2-upstream apply \
+            ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch
+
+      - name: Verify and apply ARMv7 software-renderer runtime guard
+        run: |
+          cd build/framework-upstream/psxrecomp-v4
+          git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+          git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+
+      - name: Configure complete PSXRecomp runtime for ARMv7/API22
+        run: |
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
+            -S build/crash2-upstream/android/native-runtime \
+            -B build/crash2-runtime-armv7 \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPSXRECOMP_ROOT="$GITHUB_WORKSPACE/build/framework-upstream/psxrecomp-v4" \
+            -DPSX_SDL3_FETCH=ON \
+            -DPSX_ENABLE_VULKAN=OFF
+
+      - name: Build full stub-backed PSXRecomp runtime for ARMv7
+        run: |
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build \
+            build/crash2-runtime-armv7 --parallel 2 --target psx-runtime
+
+      - name: Verify runtime ELF ABI
+        run: |
+          llvm-readelf -h build/crash2-runtime-armv7/libmain.so \
+            | tee build/crash2-runtime-armv7/elf-header.txt
+          grep -q 'Class:.*ELF32' build/crash2-runtime-armv7/elf-header.txt
+          grep -q 'Machine:.*ARM' build/crash2-runtime-armv7/elf-header.txt
