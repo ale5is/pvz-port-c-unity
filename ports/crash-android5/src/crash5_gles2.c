@@ -40,9 +40,12 @@ static const char vram_fragment_shader[] =
   "varying vec2 v_uv;\n"
   "uniform sampler2D u_vram;\n"
   "uniform vec4 u_region;\n"
+  "uniform float u_bgra;\n"
   "void main() {\n"
   "  vec2 uv = u_region.xy + v_uv * u_region.zw;\n"
-  "  gl_FragColor = texture2D(u_vram, uv);\n"
+  "  vec4 color = texture2D(u_vram, uv);\n"
+  "  if (u_bgra > 0.5) color = color.bgra;\n"
+  "  gl_FragColor = color;\n"
   "}\n";
 
 static const GLfloat vram_quad[] = {
@@ -61,7 +64,11 @@ static GLint vram_position_location = -1;
 static GLint vram_uv_location = -1;
 static GLint vram_sampler_location = -1;
 static GLint vram_region_location = -1;
+static GLint vram_bgra_location = -1;
 static GLuint vram_texture;
+static GLuint frame_texture;
+static int frame_texture_width;
+static int frame_texture_height;
 static GLuint vram_vbo;
 static uint16_t *vram_upload;
 
@@ -176,6 +183,12 @@ static void release_vram_resources(void)
     glDeleteTextures(1, &vram_texture);
     vram_texture = 0;
   }
+  if (frame_texture != 0) {
+    glDeleteTextures(1, &frame_texture);
+    frame_texture = 0;
+  }
+  frame_texture_width = 0;
+  frame_texture_height = 0;
   free(vram_upload);
   vram_upload = NULL;
   if (vram_program != 0) {
@@ -186,6 +199,7 @@ static void release_vram_resources(void)
   vram_uv_location = -1;
   vram_sampler_location = -1;
   vram_region_location = -1;
+  vram_bgra_location = -1;
 }
 
 int crash5_gles2_init(void)
@@ -228,8 +242,10 @@ int crash5_gles2_init(void)
   vram_uv_location = glGetAttribLocation(vram_program, "a_uv");
   vram_sampler_location = glGetUniformLocation(vram_program, "u_vram");
   vram_region_location = glGetUniformLocation(vram_program, "u_region");
+  vram_bgra_location = glGetUniformLocation(vram_program, "u_bgra");
   if (vram_position_location < 0 || vram_uv_location < 0
-      || vram_sampler_location < 0 || vram_region_location < 0) {
+      || vram_sampler_location < 0 || vram_region_location < 0
+      || vram_bgra_location < 0) {
     LOGE("required VRAM shader inputs were not linked");
     release_vram_resources();
     glDeleteProgram(color_program);
@@ -351,6 +367,7 @@ static int present_rect_internal(const uint16_t *source,
 
   glUseProgram(vram_program);
   glUniform1i(vram_sampler_location, 0);
+  glUniform1f(vram_bgra_location, 0.0f);
   glUniform4f(vram_region_location,
     (GLfloat)texture_x / (GLfloat)CRASH5_VRAM_WIDTH,
     (GLfloat)texture_y / (GLfloat)CRASH5_VRAM_HEIGHT,
@@ -400,6 +417,78 @@ int crash5_gles2_present_rect(const uint16_t *pixels, int width, int height)
 }
 
 
+
+int crash5_gles2_present_argb8888(const uint32_t *pixels, int width, int height)
+{
+  if (vram_program == 0 || vram_vbo == 0 || pixels == NULL
+      || width <= 0 || height <= 0
+      || width > CRASH5_VRAM_WIDTH || height > CRASH5_VRAM_HEIGHT) {
+    return 0;
+  }
+
+  glDisable(GL_BLEND);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_DITHER);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glActiveTexture(GL_TEXTURE0);
+
+  if (frame_texture == 0) {
+    glGenTextures(1, &frame_texture);
+    if (frame_texture == 0) {
+      LOGE("could not allocate ARGB8888 frame texture");
+      return 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, frame_texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  } else {
+    glBindTexture(GL_TEXTURE_2D, frame_texture);
+  }
+
+  if (frame_texture_width != width || frame_texture_height != height) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
+      GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    if (glGetError() != GL_NO_ERROR) {
+      LOGE("ARGB8888 frame texture allocation failed");
+      glBindTexture(GL_TEXTURE_2D, 0);
+      return 0;
+    }
+    frame_texture_width = width;
+    frame_texture_height = height;
+  }
+
+  /* On little-endian Android, 0xAARRGGBB uint32 pixels are BGRA bytes.
+   * The fragment shader swaps B/R after sampling the GLES2 RGBA upload.
+   */
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height,
+    GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+
+  glUseProgram(vram_program);
+  glUniform1i(vram_sampler_location, 0);
+  glUniform1f(vram_bgra_location, 1.0f);
+  glUniform4f(vram_region_location, 0.0f, 0.0f, 1.0f, 1.0f);
+
+  glBindBuffer(GL_ARRAY_BUFFER, vram_vbo);
+  glEnableVertexAttribArray((GLuint)vram_position_location);
+  glEnableVertexAttribArray((GLuint)vram_uv_location);
+  glVertexAttribPointer((GLuint)vram_position_location, 2, GL_FLOAT, GL_FALSE,
+    4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer((GLuint)vram_uv_location, 2, GL_FLOAT, GL_FALSE,
+    4 * (GLsizei)sizeof(GLfloat), (const void *)(uintptr_t)(2u * sizeof(GLfloat)));
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glDisableVertexAttribArray((GLuint)vram_uv_location);
+  glDisableVertexAttribArray((GLuint)vram_position_location);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  return glGetError() == GL_NO_ERROR;
+}
+
 void crash5_gles2_context_lost(void)
 {
   /*
@@ -416,7 +505,11 @@ void crash5_gles2_context_lost(void)
   vram_uv_location = -1;
   vram_sampler_location = -1;
   vram_region_location = -1;
+  vram_bgra_location = -1;
   vram_texture = 0;
+  frame_texture = 0;
+  frame_texture_width = 0;
+  frame_texture_height = 0;
   vram_vbo = 0;
 }
 
