@@ -1,0 +1,70 @@
+name: Crash 1 / shared PSXRecomp ARMv7 patch audit
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - "ports/crash-android5/patches/**"
+      - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
+  workflow_dispatch:
+
+jobs:
+  apply-pinned-upstream-patches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout PSXRecomp Android framework
+        uses: actions/checkout@v4
+        with:
+          repository: dguillot-gh/psxrecomp-android
+          ref: 2299384c6df4e2b3c6f42304452908248af43a07
+          path: build/psxrecomp-android
+
+      - name: Checkout Tomba Android game template
+        uses: actions/checkout@v4
+        with:
+          repository: dguillot-gh/tomba-android
+          ref: 3c396fe899ab0fd8ddff7f7be1856c4d61c8138a
+          path: build/tomba-android
+
+      - name: Checkout PS1Recomp Crash 1 runtime
+        uses: actions/checkout@v4
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1-recomp
+
+      - name: Apply-check and apply ARMv7 overlay compiler/runtime patch
+        run: |
+          git -C build/psxrecomp-android apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android-armv7.patch"
+          git -C build/psxrecomp-android apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android-armv7.patch"
+          python3 -m py_compile build/psxrecomp-android/tools/compile_overlays.py
+          grep -q 'PSX_OVERLAY_ARCH_CPU_ "armv7"' \
+            build/psxrecomp-android/runtime/include/overlay_loader.h
+
+      - name: Apply-check and apply ARMv7 game template patch
+        run: |
+          git -C build/tomba-android apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
+          git -C build/tomba-android apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
+          grep -q "abiFilters 'armeabi-v7a'" build/tomba-android/template/android/app/build.gradle
+          grep -q 'renderer = "software"' build/tomba-android/game/game.toml
+
+      - name: Apply-check and apply PS1Recomp x86 write-guard isolation
+        run: |
+          git -C build/ps1-recomp apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
+          git -C build/ps1-recomp apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
+          grep -q 'void installWriteGuard(uint8_t \*) {}' build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q '#if defined(__x86_64__) && defined(__linux__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp
+
+      - name: Report remaining PS1Recomp desktop renderer dependency
+        run: |
+          grep -n 'find_package(OpenGL REQUIRED)' build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          grep -n 'renderer_opengl.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
