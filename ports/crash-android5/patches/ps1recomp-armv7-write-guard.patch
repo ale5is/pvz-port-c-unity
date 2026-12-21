@@ -23,7 +23,7 @@ diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
 +#if defined(__x86_64__) && defined(__linux__)
  void dumpWriteGuard() {
 @@ -365,5 +370,12 @@
-               static_cast<uint32_t>(g_guardWatchHi - ramPtr));
+              static_cast<uint32_t>(g_guardWatchHi - ramPtr));
    if (g_guardArmAt == 0)
      armWriteGuard();
  }
