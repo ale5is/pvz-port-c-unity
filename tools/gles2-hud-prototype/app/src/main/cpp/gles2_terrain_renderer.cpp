@@ -315,11 +315,7 @@ varying highp vec4 v_color;
 #else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
-#if PAVO_FRAGMENT_HIGHP
-varying highp vec4 v_color;
-#else
 varying mediump vec4 v_color;
-#endif
 #endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
@@ -674,7 +670,11 @@ uniform vec2 u_atlas_size;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec4 v_color;
+#else
 varying mediump vec4 v_color;
+#endif
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_glint_uv;
 varying highp vec2 v_fog_distance;
