@@ -117,7 +117,7 @@ if len({culls_back(value) for value in (0, -127, 127, -63)}) != 1:
     raise SystemExit("Uniform non-culling entity quad fixture is invalid")
 if len({culls_back(value) for value in (1, 1, 0, 1)}) == 1:
     raise SystemExit("Mixed flat cull modes must be rejected before upload")
-native = (root / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
+native = (repo / "upstream/horizon-078/crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 for marker in (
     "vertex.normal[0] as f32 / 127.0",
     "vertex.normal[1] as f32 / 127.0",
