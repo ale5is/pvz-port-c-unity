@@ -1,0 +1,39 @@
+name: Crash Android 5.1 GLES2 probe
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - "ports/crash-android5/**"
+      - ".github/workflows/crash-android5-gles2.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "ports/crash-android5/**"
+      - ".github/workflows/crash-android5-gles2.yml"
+  workflow_dispatch:
+
+jobs:
+  build-armv7-api22:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+      - name: Configure ARMv7 / API 22
+        run: |
+          cmake -S ports/crash-android5 -B build/crash-android5-armv7 \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build GLES2 native library
+        run: cmake --build build/crash-android5-armv7 --parallel 2
+      - name: Verify exported probe symbols
+        run: |
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
+            -D --defined-only build/crash-android5-armv7/libcrash_android5_gles2.so \
+            | grep -E 'crash5_gles2_(init|resize|clear|draw_triangles|shutdown)'
