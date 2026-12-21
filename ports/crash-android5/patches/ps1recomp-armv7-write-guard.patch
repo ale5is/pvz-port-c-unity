@@ -8,21 +8,21 @@ diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
  #include <ucontext.h>
 +#endif
  #include <unistd.h>
-@@ -83,1 +83,2 @@
+@@ -83,1 +85,2 @@
  namespace {
 +#if defined(__x86_64__) && defined(__linux__)
-@@ -234,5 +235,6 @@
+@@ -234,5 +237,6 @@
    uc->uc_mcontext.gregs[REG_EFL] |= static_cast<greg_t>(0x100);
    g_guardStepping = 1;
  }
 +#endif
  
  // Presented frames, guest VBlanks and wall time, side by side.
-@@ -267,2 +269,3 @@
+@@ -267,2 +271,3 @@
  // full census, not only the ones whose stack fit in the shot budget.
 +#if defined(__x86_64__) && defined(__linux__)
  void dumpWriteGuard() {
-@@ -365,5 +368,12 @@
+@@ -365,5 +370,12 @@
                static_cast<uint32_t>(g_guardWatchHi - ramPtr));
    if (g_guardArmAt == 0)
      armWriteGuard();
