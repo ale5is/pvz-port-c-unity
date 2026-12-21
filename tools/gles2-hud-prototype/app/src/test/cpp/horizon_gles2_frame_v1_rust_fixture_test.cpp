@@ -166,6 +166,48 @@ int main(int argc, char** argv) {
         return require(record.count == count && record.stride == stride &&
                        record.payload_bytes == bytes, name);
     };
+    const auto& hud = records[34];
+    std::array<std::uint8_t, 188> expected_hud{};
+    const std::uint32_t hud_vertex_offset = 88u, hud_vertex_count = 1u;
+    const float hud_scale = 1.0f, hud_width = 320.0f, hud_height = 240.0f;
+    const std::uint32_t hud_patch_offset = 136u, hud_patch_count = 1u;
+    const std::uint32_t hud_blend_offset = 160u, hud_blend_count = 1u;
+    std::memcpy(expected_hud.data(), &hud_vertex_offset, sizeof(hud_vertex_offset));
+    std::memcpy(expected_hud.data() + 4, &hud_vertex_count, sizeof(hud_vertex_count));
+    std::memcpy(expected_hud.data() + 8, &hud_scale, sizeof(hud_scale));
+    std::memcpy(expected_hud.data() + 12, &hud_width, sizeof(hud_width));
+    std::memcpy(expected_hud.data() + 16, &hud_height, sizeof(hud_height));
+    std::memcpy(expected_hud.data() + 20, &hud_patch_offset, sizeof(hud_patch_offset));
+    std::memcpy(expected_hud.data() + 24, &hud_patch_count, sizeof(hud_patch_count));
+    std::memcpy(expected_hud.data() + 28, &hud_blend_offset, sizeof(hud_blend_offset));
+    std::memcpy(expected_hud.data() + 32, &hud_blend_count, sizeof(hud_blend_count));
+    const std::array<float, 8> hud_sprites{{0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f}};
+    std::memcpy(expected_hud.data() + 36, hud_sprites.data(), sizeof(hud_sprites));
+    const float hud_portal_time = 0.75f, hud_glint_alpha = 0.5f, hud_game_time = 1.25f;
+    const std::uint32_t hud_blur_at = 1u;
+    std::memcpy(expected_hud.data() + 68, &hud_portal_time, sizeof(hud_portal_time));
+    std::memcpy(expected_hud.data() + 72, &hud_glint_alpha, sizeof(hud_glint_alpha));
+    std::memcpy(expected_hud.data() + 76, &hud_game_time, sizeof(hud_game_time));
+    std::memcpy(expected_hud.data() + 80, &hud_blur_at, sizeof(hud_blur_at));
+    const std::array<float, 2> hud_pos{{1.0f, 2.0f}}, hud_uv{{0.25f, 0.75f}}, hud_glint_uv{{2.25f, 3.5f}};
+    const std::uint32_t hud_vertex_color = 0x11223344u, hud_text = 1u;
+    const float hud_depth = 0.5f;
+    std::memcpy(expected_hud.data() + 88, hud_pos.data(), sizeof(hud_pos));
+    std::memcpy(expected_hud.data() + 96, hud_uv.data(), sizeof(hud_uv));
+    std::memcpy(expected_hud.data() + 104, &hud_vertex_color, sizeof(hud_vertex_color));
+    std::memcpy(expected_hud.data() + 108, &hud_depth, sizeof(hud_depth));
+    std::memcpy(expected_hud.data() + 112, hud_glint_uv.data(), sizeof(hud_glint_uv));
+    std::memcpy(expected_hud.data() + 120, &hud_text, sizeof(hud_text));
+    expected_hud[128] = 0x11u; expected_hud[129] = 0x22u;
+    expected_hud[130] = 0x33u; expected_hud[131] = 0x44u;
+    const std::array<std::uint32_t, 6> hud_patch{{3u, 5u, 1u, 1u, 128u, 4u}};
+    std::memcpy(expected_hud.data() + 136, hud_patch.data(), sizeof(hud_patch));
+    const std::array<std::uint32_t, 7> hud_blend{{0u, 1u, 3u, 10u, 20u, 30u, 40u}};
+    std::memcpy(expected_hud.data() + 160, hud_blend.data(), sizeof(hud_blend));
+    if (!require_record(35u, 1u, 84u, 188u, "field 35 direct HUD composite shape") ||
+        !require(std::memcmp(storage + hud.offset, expected_hud.data(), expected_hud.size()) == 0,
+                 "field 35 direct HUD header, vertex, patch RGBA/reference and blend-run bytes differ")) return 1;
+
     const auto& outline = records[28];
     const std::array<double, 6> expected_outline{{1.0, 2.0, 3.0, 4.0, 5.0, 6.0}};
     if (!require_record(29u, 1u, 48u, 48u, "field 29 direct outline record shape") ||
@@ -199,10 +241,12 @@ int main(int argc, char** argv) {
     std::memcpy(expected_vertex.data() + 36, vertex_glint.data(), sizeof(vertex_glint));
     for (const auto id : {39u, 40u, 49u, 50u, 51u, 52u, 54u}) {
         const auto& record = records[id - 1u];
-        if (!require_record(id, 1u, 44u, 44u, "direct entity-group vertex record shape") ||
-            !require(std::memcmp(storage + record.offset, expected_vertex.data(),
-                                 expected_vertex.size()) == 0,
-                     "direct entity-group vertex bytes differ from the expected 44-byte vertex")) return 1;
+        if (!require_record(id, 4u, 44u, 176u, "direct entity-group quad record shape")) return 1;
+        for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+            if (!require(std::memcmp(storage + record.offset + vertex * 44u, expected_vertex.data(),
+                                     expected_vertex.size()) == 0,
+                         "direct entity-group quad bytes differ from the expected 44-byte vertex")) return 1;
+        }
     }
 
     const auto& spans = records[40];
@@ -296,6 +340,30 @@ int main(int argc, char** argv) {
         !require(std::memcmp(storage + border.offset, expected_border.data(), expected_border.size()) == 0,
                  "field 58 direct border header, transform, side-reference and side bytes differ")) return 1;
 
+    const auto& post = records[70];
+    std::array<std::uint8_t, 104> expected_post{};
+    const std::uint32_t post_effect_offset = 88u, post_effect_count = 2u, post_root_token = 1u;
+    const float post_blur = 1.5f, post_glint = 0.25f, post_game_time = 1.25f;
+    const std::array<std::int32_t, 3> post_camera_block{{1, 2, 3}};
+    const std::array<float, 3> post_camera_offset{{0.5f, 0.75f, 1.0f}};
+    const std::uint32_t post_rgss = 1u;
+    std::memcpy(expected_post.data(), &post_effect_offset, sizeof(post_effect_offset));
+    std::memcpy(expected_post.data() + 4, &post_effect_count, sizeof(post_effect_count));
+    std::memcpy(expected_post.data() + 8, &post_root_token, sizeof(post_root_token));
+    std::memcpy(expected_post.data() + 12, &post_blur, sizeof(post_blur));
+    std::memcpy(expected_post.data() + 16, post_camera_block.data(), sizeof(post_camera_block));
+    std::memcpy(expected_post.data() + 28, &post_glint, sizeof(post_glint));
+    std::memcpy(expected_post.data() + 32, post_camera_offset.data(), sizeof(post_camera_offset));
+    std::memcpy(expected_post.data() + 44, &post_game_time, sizeof(post_game_time));
+    std::memcpy(expected_post.data() + 48, &post_rgss, sizeof(post_rgss));
+    std::memcpy(expected_post.data() + 56, "minecraft:foo", 13);
+    std::memcpy(expected_post.data() + 72, "minecraft:bar", 13);
+    const std::array<std::uint32_t, 4> post_refs{{56u, 13u, 72u, 13u}};
+    std::memcpy(expected_post.data() + 88, post_refs.data(), sizeof(post_refs));
+    if (!require_record(71u, 1u, 52u, 104u, "field 71 direct post-effects composite shape") ||
+        !require(std::memcmp(storage + post.offset, expected_post.data(), expected_post.size()) == 0,
+                 "field 71 direct post-effects header, UTF-8 strings and references differ")) return 1;
+
     const auto& screen = records[55];
     std::array<std::uint8_t, 200> expected_screen{};
     for (std::size_t vertex = 0; vertex < 4; ++vertex) {
@@ -360,6 +428,6 @@ int main(int argc, char** argv) {
     if (!require(!overflow && overflow.error == FrameError::FieldTooLarge && overflow.field_id == 1u,
                  "overflowing camera payload length was accepted or misclassified")) return 1;
 
-    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-48, 49-52, 54, 56 and 58 survived FrameViewV1 validation bit-exactly.\n";
+    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-35, 39-42, 45-48, 49-52, 54, 56, 58 and 71 survived FrameViewV1 validation bit-exactly.\n";
     return 0;
 }

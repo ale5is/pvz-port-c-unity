@@ -1094,12 +1094,12 @@ fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Resul
     Ok(count_u32)
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
     encode_hud_batch(frame.hud)
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {{
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
@@ -1171,6 +1171,110 @@ fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {
     let mut out = arena.finish();
     out[..84].copy_from_slice(&header);
     Ok(out)
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_hud_batch_into(
+    out: &mut FramePayloadWriter<'_>, hud: &crate::hud::HudBatch,
+) -> Result<(), FrameError> {{
+    let mut header = [0u8; 84];
+    out.write(&header)?;
+
+    let vertex_ref = if hud.vertices.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for vertex in &hud.vertices {{
+            let mut record = [0u8; 36];
+            let mut cursor = 0usize;
+            for value in vertex.pos {{ append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }}
+            for value in vertex.uv {{ append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }}
+            append_stack_bytes(&mut record, &mut cursor, &vertex.color.to_le_bytes())?;
+            append_stack_bytes(&mut record, &mut cursor, &vertex.depth.to_le_bytes())?;
+            for value in vertex.glint_uv {{ append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }}
+            append_stack_bytes(&mut record, &mut cursor, &vertex.text.to_le_bytes())?;
+            if cursor != record.len() {{ return Err(FrameError::InvalidStride); }}
+            out.write(&record)?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: checked_wire_count(hud.vertices.len())? }}
+    }};
+
+    let patch_rgba_start = out.position();
+    for patch in &hud.patches {{
+        out.align_eight()?;
+        out.write(&patch.rgba)?;
+    }}
+    let patch_ref = if hud.patches.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        let mut rgba_cursor = patch_rgba_start;
+        for patch in &hud.patches {{
+            let rgba_offset = if patch.rgba.is_empty() {{
+                0u32
+            }} else {{
+                rgba_cursor = align_wire_offset(rgba_cursor)?;
+                let value = u32::try_from(rgba_cursor).map_err(|_| FrameError::FieldTooLarge)?;
+                rgba_cursor = rgba_cursor.checked_add(patch.rgba.len()).ok_or(FrameError::FieldTooLarge)?;
+                value
+            }};
+            let rgba_bytes = u32::try_from(patch.rgba.len()).map_err(|_| FrameError::FieldTooLarge)?;
+            let mut record = [0u8; 24];
+            record[0..4].copy_from_slice(&patch.x.to_le_bytes());
+            record[4..8].copy_from_slice(&patch.y.to_le_bytes());
+            record[8..12].copy_from_slice(&patch.width.to_le_bytes());
+            record[12..16].copy_from_slice(&patch.height.to_le_bytes());
+            record[16..20].copy_from_slice(&rgba_offset.to_le_bytes());
+            record[20..24].copy_from_slice(&rgba_bytes.to_le_bytes());
+            out.write(&record)?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: checked_wire_count(hud.patches.len())? }}
+    }};
+
+    let blend_ref = if hud.blends.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for (range, blend) in &hud.blends {{
+            let (tag, scissor) = match blend {{
+                crate::hud::Blend::Alpha => (0u32, [0u32; 4]),
+                crate::hud::Blend::Invert => (1u32, [0u32; 4]),
+                crate::hud::Blend::Additive => (2u32, [0u32; 4]),
+                crate::hud::Blend::Depth(rect) => (3u32, *rect),
+                crate::hud::Blend::Vignette => (4u32, [0u32; 4]),
+                crate::hud::Blend::EndPortal => (5u32, [0u32; 4]),
+            }};
+            let mut record = [0u8; 28];
+            record[0..4].copy_from_slice(&range.start.to_le_bytes());
+            record[4..8].copy_from_slice(&range.end.to_le_bytes());
+            record[8..12].copy_from_slice(&tag.to_le_bytes());
+            for (index, value) in scissor.iter().enumerate() {{
+                let at = 12 + index * 4;
+                record[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }}
+            out.write(&record)?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: checked_wire_count(hud.blends.len())? }}
+    }};
+
+    write_nested_ref_raw(&mut header, 0, vertex_ref);
+    header[8..12].copy_from_slice(&hud.scale.to_le_bytes());
+    header[12..16].copy_from_slice(&hud.width.to_le_bytes());
+    header[16..20].copy_from_slice(&hud.height.to_le_bytes());
+    write_nested_ref_raw(&mut header, 20, patch_ref);
+    write_nested_ref_raw(&mut header, 28, blend_ref);
+    for (index, value) in hud.end_portal.sprites.iter().flatten().enumerate() {{
+        let at = 36 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    header[68..72].copy_from_slice(&hud.end_portal.game_time.to_le_bytes());
+    header[72..76].copy_from_slice(&hud.glint_alpha.to_le_bytes());
+    header[76..80].copy_from_slice(&hud.game_time.to_le_bytes());
+    header[80..84].copy_from_slice(&hud.blur_at.to_le_bytes());
+    out.write_at(0, &header)
 }}
 
 #[cfg(test)]
@@ -1355,7 +1459,7 @@ fn encode_border_into(
     out.write_at(0, &header)
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_post_effects(
     request: &crate::post_chain::Request<'_>, root_token: u32,
 ) -> Result<Vec<u8>, FrameError> {{
@@ -1386,6 +1490,52 @@ fn encode_post_effects(
     let mut out = arena.finish();
     out[..52].copy_from_slice(&header);
     Ok(out)
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_post_effects_into(
+    out: &mut FramePayloadWriter<'_>, request: &crate::post_chain::Request<'_>, root_token: u32,
+) -> Result<(), FrameError> {{
+    let mut header = [0u8; 52];
+    out.write(&header)?;
+    let strings_start = out.position();
+    for effect in request.effects {{
+        out.align_eight()?;
+        out.write(effect.as_bytes())?;
+    }}
+    let effect_ref = if request.effects.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        let mut string_cursor = strings_start;
+        for effect in request.effects {{
+            string_cursor = align_wire_offset(string_cursor)?;
+            let string_offset = u32::try_from(string_cursor).map_err(|_| FrameError::FieldTooLarge)?;
+            let string_length = u32::try_from(effect.len()).map_err(|_| FrameError::FieldTooLarge)?;
+            string_cursor = string_cursor.checked_add(effect.len()).ok_or(FrameError::FieldTooLarge)?;
+            let mut record = [0u8; 8];
+            record[0..4].copy_from_slice(&string_offset.to_le_bytes());
+            record[4..8].copy_from_slice(&string_length.to_le_bytes());
+            out.write(&record)?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: checked_wire_count(request.effects.len())? }}
+    }};
+    write_nested_ref_raw(&mut header, 0, effect_ref);
+    header[8..12].copy_from_slice(&root_token.to_le_bytes());
+    header[12..16].copy_from_slice(&request.menu_blur_radius.to_le_bytes());
+    for (index, value) in request.globals.camera_block_pos.iter().enumerate() {{
+        let at = 16 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    header[28..32].copy_from_slice(&request.globals.glint_alpha.to_le_bytes());
+    for (index, value) in request.globals.camera_offset.iter().enumerate() {{
+        let at = 32 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    header[44..48].copy_from_slice(&request.globals.game_time.to_le_bytes());
+    header[48..52].copy_from_slice(&u32::from(request.globals.use_rgss).to_le_bytes());
+    out.write_at(0, &header)
 }}
 
 pub fn decode_entity_vertices(bytes: &[u8], element_count: u32) -> Result<Vec<crate::mesher::Vertex>, FrameError> {{
@@ -2286,11 +2436,27 @@ fn nested_payload_end(total: usize, bytes: usize) -> Result<usize, FrameError> {
 }}
 
 #[cfg(any(target_os = "android", test))]
+fn align_wire_offset(total: usize) -> Result<usize, FrameError> {{
+    total.checked_add(7).map(|value| value & !7).ok_or(FrameError::FieldTooLarge)
+}}
+
+#[cfg(any(target_os = "android", test))]
 fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {{
     if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
+    if !hud.scale.is_finite() || !hud.width.is_finite() || !hud.height.is_finite() ||
+        !hud.glint_alpha.is_finite() || !hud.game_time.is_finite() ||
+        !hud.end_portal.game_time.is_finite() || hud.end_portal.sprites.iter().flatten().any(|value| !value.is_finite()) {{
+        return Err(FrameError::NonFinite);
+    }}
     checked_wire_count(hud.vertices.len())?;
     checked_wire_count(hud.patches.len())?;
     checked_wire_count(hud.blends.len())?;
+    for vertex in &hud.vertices {{
+        if vertex.pos.iter().chain(vertex.uv.iter()).chain(std::iter::once(&vertex.depth))
+            .chain(vertex.glint_uv.iter()).any(|value| !value.is_finite()) {{
+            return Err(FrameError::NonFinite);
+        }}
+    }}
     let mut total = 84usize;
     total = nested_payload_end(total, checked_wire_bytes(hud.vertices.len(), 36)?)?;
     for patch in &hud.patches {{
@@ -2301,6 +2467,13 @@ fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {{
         total = nested_payload_end(total, patch.rgba.len())?;
     }}
     total = nested_payload_end(total, checked_wire_bytes(hud.patches.len(), 24)?)?;
+    let mut previous_end = 0u32;
+    for (range, _) in &hud.blends {{
+        if range.start >= range.end || range.end as usize > hud.vertices.len() || range.start < previous_end {{
+            return Err(FrameError::InvalidCount);
+        }}
+        previous_end = range.end;
+    }}
     total = nested_payload_end(total, checked_wire_bytes(hud.blends.len(), 28)?)?;
     Ok(total)
 }}
@@ -2356,6 +2529,9 @@ fn border_payload_layout(border: Option<&crate::gfx::BorderDraw>) -> Result<(usi
 #[cfg(any(target_os = "android", test))]
 fn post_payload_len(request: &crate::post_chain::Request<'_>) -> Result<usize, FrameError> {{
     if request.effects.len() > 32 {{ return Err(FrameError::InvalidCount); }}
+    if !request.menu_blur_radius.is_finite() || !request.globals.glint_alpha.is_finite() ||
+        request.globals.camera_offset.iter().any(|value| !value.is_finite()) ||
+        !request.globals.game_time.is_finite() {{ return Err(FrameError::NonFinite); }}
     let mut total = 52usize;
     for effect in request.effects {{
         if effect.is_empty() || effect.len() > 128 {{ return Err(FrameError::InvalidCount); }}
@@ -2648,7 +2824,10 @@ fn encode_frame_fields<S: FrameFieldSink>(
         }})?;
     }}
     // 35 HUD
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(35, 1, encode_hud(frame)?)?)?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 35, 1, hud_payload_len(frame.hud)?,
+        |out| encode_hud_batch_into(out, frame.hud),
+    )?;
     // 36..38 glint and lighting mode
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 36, 1, &frame.glint_alpha.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 37, 1, &frame.glint_ticks.to_le_bytes())?;
@@ -2838,7 +3017,10 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 68, menu_blur_count, &menu_blur_bytes[..menu_blur_count as usize * 4])?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 69, 1, &u32::from(frame.menu_blur_cache).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 70, 1, &frame.chunk_fade.to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 71, 1, post_payload_len(&frame.post_effects)?,
+        |out| encode_post_effects_into(out, &frame.post_effects, post_root_token),
+    )?;
 
     Ok(())
 }}
@@ -2958,7 +3140,14 @@ mod tests {{
             effects: &effects, root, menu_blur_radius: 1.0,
             globals: crate::post_chain::Globals::default(),
         }};
-        assert_eq!(post_payload_len(&post).unwrap(), encode_post_effects(&post, 7).unwrap().len());
+        let post_legacy = encode_post_effects(&post, 7).unwrap();
+        let post_len = post_payload_len(&post).unwrap();
+        assert_eq!(post_len, post_legacy.len());
+        let mut post_direct = vec![0u8; post_len];
+        let mut post_writer = FramePayloadWriter::owned(&mut post_direct);
+        encode_post_effects_into(&mut post_writer, &post, 7).unwrap();
+        post_writer.finish().unwrap();
+        assert_eq!(post_direct, post_legacy, "direct post-effects nested writer changed the legacy wire bytes");
     }}
 
     #[test]
@@ -2977,11 +3166,22 @@ mod tests {{
             cloud_color: [25.0, 26.0, 27.0, 28.0], sky_light_level: 29.0,
             fog_start: 30.0, fog_end: 31.0, cloud_fog_end: 32.0,
         }};
-        let hud = HudBatch {{
+        let mut hud = HudBatch {{
             vertices: Vec::new(), scale: 1.0, width: 320.0, height: 240.0,
             patches: Vec::new(), blends: Vec::new(), end_portal: EndPortalFill::default(),
             glint_alpha: 0.0, game_time: 0.0, blur_at: 0, inline_profiles: Vec::new(),
         }};
+        hud.vertices.push(crate::hud::HudVertex {{
+            pos: [1.0, 2.0], uv: [0.25, 0.75], color: 0x1122_3344, depth: 0.5,
+            glint_uv: [2.25, 3.5], text: 1,
+        }});
+        hud.patches.push(crate::font::Patch {{ x: 3, y: 5, width: 1, height: 1, rgba: vec![0x11, 0x22, 0x33, 0x44] }});
+        hud.blends.push((0..1, crate::hud::Blend::Depth([10, 20, 30, 40])));
+        hud.end_portal.sprites = [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.7, 0.8]];
+        hud.end_portal.game_time = 0.75;
+        hud.glint_alpha = 0.5;
+        hud.game_time = 1.25;
+        hud.blur_at = 1;
         let bob = [
             1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
             9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
@@ -2990,7 +3190,7 @@ mod tests {{
             -16.0, 15.0, -14.0, 13.0, -12.0, 11.0, -10.0, 9.0,
             -8.0, 7.0, -6.0, 5.0, -4.0, 3.0, -2.0, 1.0,
         ];
-        let effects: [String; 0] = [];
+        let effects = vec![String::from("minecraft:foo"), String::from("minecraft:bar")];
         let root = Path::new(".");
         let colored_lights = [[
             [1.25f32, -2.5, 3.75, 4.0],
@@ -2998,11 +3198,11 @@ mod tests {{
         ]];
         let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
-        let record_vertices = [crate::mesher::Vertex {{
+        let record_vertices: [crate::mesher::Vertex; 4] = std::array::from_fn(|_| crate::mesher::Vertex {{
             pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,
             color: 0x1234_5678, light: 0x000f_00e0, normal: [-127, -1, 0, 127],
             glint_uv: [0.25, 0.5],
-        }}];
+        }});
         let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
         let entity_spans = [crate::gfx::pack_draw::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
@@ -3073,8 +3273,11 @@ mod tests {{
             block_flicker: 0.0, boss_darken: 0.0, menu_blur: Some(2.25), menu_blur_cache: false,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request {{
-                effects: &effects, root, menu_blur_radius: 0.0,
-                globals: crate::post_chain::Globals::default(),
+                effects: &effects, root, menu_blur_radius: 1.5,
+                globals: crate::post_chain::Globals {{
+                    camera_block_pos: [1, 2, 3], glint_alpha: 0.25,
+                    camera_offset: [0.5, 0.75, 1.0], game_time: 1.25, use_rgss: true,
+                }},
             }},
         }};
         let legacy = encode_frame_legacy(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
@@ -3201,6 +3404,11 @@ mod tests {{
 
         let encoded = encode_hud_batch(&batch).unwrap();
         assert_eq!(hud_payload_len(&batch).unwrap(), encoded.len());
+        let mut direct = vec![0u8; encoded.len()];
+        let mut writer = FramePayloadWriter::owned(&mut direct);
+        encode_hud_batch_into(&mut writer, &batch).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(direct, encoded, "direct HUD nested writer changed the legacy wire bytes");
         let decoded = decode_hud_batch_payload(&encoded).unwrap();
 
         assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));
