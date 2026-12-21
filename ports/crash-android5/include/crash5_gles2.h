@@ -3,6 +3,12 @@
 
 #include <stdint.h>
 
+#if defined(__GNUC__)
+#define CRASH5_API __attribute__((visibility("default")))
+#else
+#define CRASH5_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,11 +20,11 @@ typedef struct crash5_vertex {
 } crash5_vertex;
 
 /* All functions except shutdown are safe only with the owning EGL context current. */
-int crash5_gles2_init(void);
-void crash5_gles2_resize(int width, int height);
-void crash5_gles2_clear(float red, float green, float blue, float alpha);
-int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count);
-void crash5_gles2_shutdown(void);
+CRASH5_API int crash5_gles2_init(void);
+CRASH5_API void crash5_gles2_resize(int width, int height);
+CRASH5_API void crash5_gles2_clear(float red, float green, float blue, float alpha);
+CRASH5_API int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count);
+CRASH5_API void crash5_gles2_shutdown(void);
 
 #ifdef __cplusplus
 }
