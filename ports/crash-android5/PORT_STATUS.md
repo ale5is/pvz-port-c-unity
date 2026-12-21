@@ -53,6 +53,12 @@ The current branch workflow now checks all nine C API exports and all seven JNI 
 
 **Scope:** this is a stub-backed PSXRecomp runtime, not Crash 2 generated game code. It does not yet prove the Gradle APK, on-device TinyCC, disc import, gameplay, audio, frame pacing or Mali-450 behavior. The next gate is the complete patched Android build-tools + TinyCC + Gradle APK pipeline.
 
+### TinyCC ARMv7 atomic ABI correction (2026-12-21)
+
+The first full APK workflow reached the native toolchain build after the API22/ARMv7 app patch, framework runtime build and OpenBIOS generation had passed. TinyCC failed in `lib/stdatomic.c:103`: Clang's 32-bit ARM builtin signature for `__atomic_is_lock_free` takes `unsigned int`, while the pinned TinyCC source declared `unsigned long`.
+
+The patch `ports/crash-android5/patches/tinycc-armv7-atomic-size.patch` changes the function and alias declarations to `__SIZE_TYPE__`. The Android project patch stages it as `tuning/patches/0203-armv7-atomic-size.patch`, and pinned `fetch-framework.sh` applies it idempotently before building TinyCC. Corrected full workflow `50929798881` has passed patch staging, upstream fetch/patch application, ARMv7 renderer/fiber patch application, QEMU fiber smoke and OpenBIOS generation. The complete Android toolchain build is running; APK assembly and verification have not yet run.
+
 ## Full APK pipeline status
 
 The first complete `build-tools.sh` attempt passed framework patches, QEMU fiber validation and OpenBIOS generation, then exposed a TinyCC ARM32 builtin-signature conflict in `lib/stdatomic.c`. A proposed patch changes the `__atomic_is_lock_free` parameter type from `unsigned long` to `size_t`, matching Clang's ARMv7 builtin signature; it is now staged by `fetch-framework.sh` as patch 0203 and included in the build stamp.
