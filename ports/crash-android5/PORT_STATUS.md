@@ -29,14 +29,14 @@ Last updated: 2026-12-21
 ## Validation evidence
 
 - **PASS:** host C11 conversion/viewport test compiled with `cc -std=c11 -Wall -Wextra -Werror`; six pixel-color assertions, a strided 2x2 rectangle, and portrait/landscape 4:3 viewport cases are covered.
-- **PASS:** GitHub Actions host pixel conversion test passed on the first probe workflow; the latest workflow also passes its host test, NDK configure, ARMv7 native build and symbol check.
+- **PASS:** Latest workflow run 44 passed the host conversion/viewport test, NDK API22 configure, ARMv7 native build, C++20 ARMv7 compile, symbol check, Gradle APK build, APK ABI verification and artifact upload.
 - **FAIL / FIXED IN FOLLOW-UP:** first APK attempt found one remaining `JavaVersion.VERSION_8` enum in `targetCompatibility`; both source/target are now `VERSION_1_8`, and a fresh APK workflow run is pending.
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
 - **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow runs 28, 30, 32 and 44.
 - **PASS:** C++20 smoke source compiled for `armv7a-linux-androideabi22` in run 44; this validates the NDK's C++20 headers/compiler, not the full PS1Recomp runtime.
-- **PASS:** Gradle assembled a debug APK and the workflow verified `lib/armeabi-v7a/libcrash_android5_gles2.so` inside it (run 32, commit `53472f4`). The artifact is an earlier probe build, before the later RGB565 and 4:3 viewport refinements; the current branch's updated APK is being rebuilt.
-- **PASS:** workflow artifact `crash-android5-api22-armv7-probe` (artifact ID `17486549320`, expires 2027-01-04) contains `app-debug.apk`; inspected ZIP contents show `classes.dex`, `AndroidManifest.xml`, and `lib/armeabi-v7a/libcrash_android5_gles2.so` (11,964 bytes). This is a probe app, not a game.
+- **PASS:** Latest APK artifact `crash-android5-api22-armv7-probe` (workflow run 44, artifact ID `17488316719`, expires 2027-01-04) contains `app-debug.apk` built from commit `e19b6ab`. Inspected package contents include `classes.dex`, `AndroidManifest.xml`, and `lib/armeabi-v7a/libcrash_android5_gles2.so` (13,580 bytes).
+- **PASS:** Extracted native library reports `ELF32`, `Machine: ARM`, EABI5, and Android API 22. APK SHA-256: `56cec09cbc6a46a04431fc2ba0dc72dfb69657da2e37f23df62ffdd50345bc64`. This is a renderer probe app, not a game.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, and real context-loss behavior.
 - **NOT IMPLEMENTED:** complete game runtime, full game launcher, disc reader integration, audio backend, touch UI, and gamepad mapping. The Java Activity is only the GLES2 probe.
@@ -52,9 +52,9 @@ Last updated: 2026-12-21
 
 ## Immediate next engineering gates
 
-1. Get the latest RGB565/4:3 build workflow green and publish its updated API22 ARMv7 probe APK.
-2. Install the probe APK on Android 5.1/Mali-450 and validate EGL ES2 shader compile/link and display orientation.
-3. Replace the synthetic color bars with an actual PS1Recomp VRAM snapshot only after cross-compiling the runtime.
+1. Install the current probe APK on Android 5.1/Mali-450 and validate EGL ES2 shader compile/link, color bars, orientation and context recreation.
+2. Replace the synthetic color bars with an actual PS1Recomp VRAM snapshot only after cross-compiling the runtime.
+3. Cross-compile PS1Recomp's generated Crash 1 C++ and runtime for ARMv7; isolate x86-only `REG_RIP`/`REG_EFL` write-guard code.
 4. Cross-compile PS1Recomp's generated Crash 1 C++ and runtime for ARMv7; isolate x86-only `REG_RIP`/`REG_EFL` write-guard code.
 5. Port PS1Recomp's SDL2/OpenGL 3.3 window/output path to Android SDL2 + GLES2.
 6. Only after these gates pass, generate and run Crash 1 using the user's own disc; then evaluate Crash 2 and Crash 3 against the same runtime.
