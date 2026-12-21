@@ -82,8 +82,7 @@ ls=once(ls,"            renderer: None,\n            gui: None,","            re
 old=("        if let Some(renderer) = &mut self.renderer {\n"
 "            horizon_render_api::RenderBackend::suspend_surface(renderer);\n"
 "        }")
-new=("        self.surface_lost = true;\n"
-"        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
+new=("        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
 "            let generation = renderer.window_generation();\n"
 "            renderer.suspend(generation).err()\n"
 "        } else {\n"
@@ -95,6 +94,26 @@ new=("        self.surface_lost = true;\n"
 "            return;\n"
 "        }\n"+old)
 ls=once(ls,old,new,"suspend")
+
+ls=once(ls,
+    """    fn suspended(&mut self, events: &ActiveEventLoop) {
+        if let Some(game) = &mut self.game {""",
+    """    fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.surface_lost = true;
+        if let Some(game) = &mut self.game {""",
+    "Launcher surface-loss latch before game dispatch")
+
+ls=once(ls,
+    """        if let Some(game) = &mut self.game {
+            game.resumed(events);
+            return;
+        }""",
+    """        if let Some(game) = &mut self.game {
+            game.resumed(events);
+            self.surface_lost = false;
+            return;
+        }""",
+    "Launcher resume clears surface-loss latch after Game resume")
 
 ls=once(ls,
     """        if let Err(error) = self.open(events) {
@@ -265,6 +284,7 @@ for marker, source, label in (
     ("surface_lost: false", ls, "Launcher lost-surface initialization"),
     ("self.surface_lost = true;", ls, "Launcher suspend latch"),
     ("self.surface_lost = false;", ls, "Launcher resume clears latch"),
+    ("game.resumed(events);\n            self.surface_lost = false;", ls, "Launcher game resume clears latch"),
     ("self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)", ls, "Launcher queued redraw guard"),
     ("events.set_control_flow(ControlFlow::Wait)", ls, "Launcher about_to_wait gate"),
     ("if self.surface_lost { return Ok(()); }", ps, "Launcher draw_pages gate"),

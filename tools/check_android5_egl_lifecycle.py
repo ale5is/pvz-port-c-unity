@@ -99,6 +99,15 @@ require(
 )
 require(
     launcher,
+    "Launcher resume clears lost-surface latch after Game resume",
+    (
+        "if let Some(game) = &mut self.game",
+        "game.resumed(events);",
+        "self.surface_lost = false;",
+    ),
+)
+require(
+    launcher,
     "Launcher about_to_wait and queued RedrawRequested events are blocked while surface is lost",
     (
         "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)",
