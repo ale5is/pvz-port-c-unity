@@ -42,3 +42,5 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 - `psxrecomp-armv7-fiber.patch`: proposed ARMv7 Thumb/VFP context-switch backend for the PSXRecomp runtime's cooperative BIOS fibers. The Crash 2 CI applies it, executes a register/FPSCR/stack-alignment smoke test under QEMU, then cross-builds the full ARMv7 runtime.
 
 - `tcc-armv7-atomic-size.patch`: changes TinyCC's `__atomic_is_lock_free` implementation and alias parameters to `size_t`, matching Clang's 32-bit ARM builtin signature. The Crash 2 fetch/build patch stages it as `0203-armv7-atomic-size.patch` and includes it in the toolchain build stamp.
+
+- `tinycc-armv7-atomic-size.patch`: changes TinyCC's `__atomic_is_lock_free` size parameter to `__SIZE_TYPE__`, matching Clang's 32-bit ARM builtin signature while retaining the native 64-bit type on arm64. This was identified from the first full Android toolchain build failure at `lib/stdatomic.c:103`.
