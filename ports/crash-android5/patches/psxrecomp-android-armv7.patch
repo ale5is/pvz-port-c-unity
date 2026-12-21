@@ -60,3 +60,41 @@ diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
 -        target_arch = 'arm64'
 +        target_arch = target_arch or 'arm64'
      set_target_os(target_os, target_arch, args.android_sysroot)
+
+diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
+--- a/ps1Runtime/src/main_host.cpp
++++ b/ps1Runtime/src/main_host.cpp
+@@ -12,2 +12,4 @@
+-#include <sys/mman.h>
+-#include <ucontext.h>
++#if defined(__x86_64__) && defined(__linux__)
++#include <sys/mman.h>
++#include <ucontext.h>
++#endif
+@@ -83,1 +83,2 @@
+ namespace {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -234,4 +235,5 @@
+   uc->uc_mcontext.gregs[REG_EFL] |= static_cast<greg_t>(0x100);
+   g_guardStepping = 1;
+ }
++#endif
+ 
+ // Presented frames, guest VBlanks and wall time, side by side.
+@@ -267,1 +269,2 @@
+ // full census, not only the ones whose stack fit in the shot budget.
++#if defined(__x86_64__) && defined(__linux__)
+ void dumpWriteGuard() {
+@@ -365,5 +368,12 @@
+               static_cast<uint32_t>(g_guardWatchHi - ramPtr));
+   if (g_guardArmAt == 0)
+     armWriteGuard();
+ }
++#else
++uint32_t g_guardArmAt = 0;
++bool g_guardArmed = false;
++void dumpWriteGuard() {}
++void armWriteGuard() {}
++void installWriteGuard(uint8_t *) {}
++#endif
+ } // namespace
