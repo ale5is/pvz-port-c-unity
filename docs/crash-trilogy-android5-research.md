@@ -223,6 +223,20 @@ For the first target build:
 
 The Crash2Recomp Android project is not using the standalone `GLSurfaceView` bridge from this repository. Its framework expects SDL's Java `SDLActivity` to load `libmain.so` and call `SDL_main`. The standalone `crash5_gles2` JNI probe is useful for validating GLES2 texture upload/shader behavior, but it is not a drop-in replacement for SDL's window, input, audio, lifecycle, or CPU-frame presentation. The eventual game integration should use the SDL Android host and the software renderer first; only replace the SDL presentation path if device testing shows the SDL3 backend cannot run on Mali-450.
 
+## 0.9 Crash 2 Android Java/API22 blockers (2026-12-21)
+
+The ARMv7/API22 Gradle and build-script patch is not enough to lower the app's minimum SDK. A pinned-source audit of `chromirked/Crash2Recomp-Android` at `c50682718390e0f348ea366a9f14f8cb51ec7e47` found:
+
+- `LauncherActivity`, `BuildService`, `BuildState`, `DiscImporter` and `RuntimeStaging` use `java.nio.file` (`Path`, `Files`, `StandardCopyOption`), an Android API26 library surface unavailable on API22.
+- `BuildService` uses `Files.walk` / `java.util.stream.Stream` for recursive deletion.
+- `BuildService` and `Crash2SDLActivity` use `getSystemService(Class)`, an API23 overload, without an API22 alternative.
+- The Java build step still hard-codes `lib/aarch64-linux-android/28`, `__ANDROID_API__=28`, `include/aarch64-linux-android`, and `/system/lib64`, so the proposed NDK/Gradle patch would still leave on-device TinyCC linking against the wrong sysroot and system libraries.
+- The app has no declared core-library desugaring dependency. Java language desugaring does not supply missing `java.nio.file` classes on API22.
+
+These are concrete runtime blockers, not warnings. The exact files and required compatibility work are documented in [Crash 2 API22 Java compatibility blockers](ps1recomp-armv7-blockers.md#crash2recomp-android-api22-java-compatibility-blockers) and `docs/crash2-api22-java-compatibility.md`.
+
+The app also requires 3 GiB free disk and runs both recompiler and TinyCC on-device. On a 1 GiB RAM target, the preferred architecture to investigate is host-generated ARMv7 game/overlay artifacts, with only the game runtime and SDL GLES2 presentation running on the phone. That approach still requires the user's own disc and private generated outputs; do not commit them to this public repository.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
