@@ -1061,6 +1061,20 @@ where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
     Ok(())
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn push_frame_generated_payload<S: FrameFieldSink, F>(
+    fields: &mut S, total_payload_bytes: &mut usize,
+    field_id: u32, element_count: usize, payload_bytes: usize, fill: F,
+) -> Result<(), FrameError>
+where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+    let element_count_u32 = checked_wire_count(element_count)?;
+    if payload_bytes as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    let next_total = preflight_frame_payload(*total_payload_bytes, payload_bytes)?;
+    fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}}
+
 fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameError> {{
     if additional as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
@@ -1186,7 +1200,7 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     Ok((1, out))
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {{
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
     let bolt_count = checked_wire_count(input.bolts.len())?;
@@ -1205,6 +1219,34 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
     let mut out = arena.finish();
     out[..16].copy_from_slice(&header);
     Ok(out)
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_lightning_into(
+    out: &mut FramePayloadWriter<'_>, input: &crate::gfx::lightning::Input<'_>,
+) -> Result<(), FrameError> {{
+    let bolt_count = checked_wire_count(input.bolts.len())?;
+    let mut header = [0u8; 16];
+    out.write(&header)?;
+    let bolt_ref = if input.bolts.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for bolt in input.bolts {{
+            let mut record = [0u8; 32];
+            let mut cursor = 0usize;
+            for value in bolt.at {{ append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }}
+            append_stack_bytes(&mut record, &mut cursor, &bolt.seed.to_le_bytes())?;
+            if cursor != record.len() {{ return Err(FrameError::InvalidStride); }}
+            out.write(&record)?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: bolt_count }}
+    }};
+    write_nested_ref(&mut header, 0, bolt_ref);
+    header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
+    header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
+    out.write_at(0, &header)
 }}
 
 #[cfg(any(target_os = "android", test))]
@@ -1822,15 +1864,23 @@ impl<'a> FramePayloadWriter<'a> {{
     fn write(&mut self, bytes: &[u8]) -> Result<(), FrameError> {{
         let end = self.written.checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
         if end > self.length {{ return Err(FrameError::InvalidStride); }}
+        self.write_at(self.written, bytes)?;
+        self.written = end;
+        Ok(())
+    }}
+
+    fn write_at(&mut self, offset: usize, bytes: &[u8]) -> Result<(), FrameError> {{
+        let end = offset.checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+        if end > self.length {{ return Err(FrameError::InvalidStride); }}
         match &mut self.storage {{
             #[cfg(test)]
             FramePayloadStorage::Owned(destination) => {{
-                destination[self.written..end].copy_from_slice(bytes);
+                destination[offset..end].copy_from_slice(bytes);
             }}
             FramePayloadStorage::Arena(storage, base_offset) => {{
                 let mut copied = 0usize;
                 while copied < bytes.len() {{
-                    let absolute = base_offset.checked_add(self.written)
+                    let absolute = base_offset.checked_add(offset)
                         .and_then(|value| value.checked_add(copied)).ok_or(FrameError::FrameTooLarge)?;
                     let chunk_index = absolute / size_of::<AlignedBytes>();
                     let chunk_offset = absolute % size_of::<AlignedBytes>();
@@ -1842,8 +1892,15 @@ impl<'a> FramePayloadWriter<'a> {{
                 }}
             }}
         }}
-        self.written = end;
         Ok(())
+    }}
+
+    fn position(&self) -> usize {{ self.written }}
+
+    fn align_eight(&mut self) -> Result<(), FrameError> {{
+        let aligned = self.written.checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
+        const ZEROES: [u8; 8] = [0; 8];
+        self.write(&ZEROES[..aligned - self.written])
     }}
 
     fn finish(self) -> Result<(), FrameError> {{
@@ -1905,6 +1962,11 @@ fn validate_frame_field_storage(
     field_id: u32, value_type: u32, element_count: u32,
     storage: &[AlignedBytes], expected: FrameFieldLayout,
 ) -> Result<(), FrameError> {{
+    if COMPOSITE_FIELD_IDS.contains(&field_id) {{
+        // Composite sources are validated by their bounded layout preflight;
+        // the native FrameViewV1 reader independently validates every nested span.
+        return Ok(());
+    }}
     let stride = FIELD_STRIDES[field_id as usize - 1] as usize;
     if stride == 0 || stride > 200 {{ return Err(FrameError::InvalidStride); }}
     let mut record = [0u8; 200];
@@ -2183,7 +2245,14 @@ fn clouds_payload_layout(input: Option<&crate::clouds::Input<'_>>) -> Result<(us
 
 #[cfg(any(target_os = "android", test))]
 fn lightning_payload_len(input: &crate::gfx::lightning::Input<'_>) -> Result<usize, FrameError> {{
+    if input.bolts.len() > 32 {{ return Err(FrameError::FieldTooLarge); }}
     checked_wire_count(input.bolts.len())?;
+    if input.uv.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {{
+        return Err(FrameError::NonFinite);
+    }}
+    if input.bolts.iter().flat_map(|bolt| bolt.at).any(|value| !value.is_finite()) {{
+        return Err(FrameError::NonFinite);
+    }}
     nested_payload_end(16, checked_wire_bytes(input.bolts.len(), 32)?)
 }}
 
@@ -2576,7 +2645,11 @@ fn encode_frame_fields<S: FrameFieldSink>(
     // 47 clouds, 48 lightning
     let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(47, cloud_count, cloud_bytes)?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?)?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 48, 1,
+        lightning_payload_len(&frame.lightning)?,
+        |out| encode_lightning_into(out, &frame.lightning),
+    )?;
     // 49..55 entity render groups and hand FOV
     for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {{
         push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {{
@@ -2754,7 +2827,14 @@ mod tests {{
 
         let bolts = [crate::gfx::lightning::Bolt {{ at: [1.0, 2.0, 3.0], seed: 7 }}];
         let lightning = crate::gfx::lightning::Input {{ bolts: &bolts, uv: [0.25, 0.75] }};
-        assert_eq!(lightning_payload_len(&lightning).unwrap(), encode_lightning(&lightning).unwrap().len());
+        let lightning_legacy = encode_lightning(&lightning).unwrap();
+        let lightning_len = lightning_payload_len(&lightning).unwrap();
+        assert_eq!(lightning_len, lightning_legacy.len());
+        let mut lightning_direct = vec![0u8; lightning_len];
+        let mut lightning_writer = FramePayloadWriter::owned(&mut lightning_direct);
+        encode_lightning_into(&mut lightning_writer, &lightning).unwrap();
+        lightning_writer.finish().unwrap();
+        assert_eq!(lightning_direct, lightning_legacy, "direct lightning nested writer changed the legacy wire bytes");
 
         let border = crate::gfx::BorderDraw {{
             vertices: [[0.0; 5]; 16], rebuilt: false,
@@ -2826,6 +2906,8 @@ mod tests {{
             animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
             color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
         }}];
+        let lightning_bolts = [crate::gfx::lightning::Bolt {{ at: [1_600_000_000.125, 72.5, -1_600_000_000.875], seed: -918273645 }}];
+        let lightning = crate::gfx::lightning::Input {{ bolts: &lightning_bolts, uv: [0.375, 0.625] }};
         let screen_records = [crate::screen_effects::ScreenQuad {{
             vertices: std::array::from_fn(|index| {{
                 let value = index as f32;
@@ -2860,7 +2942,7 @@ mod tests {{
             entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
             weather_time: crate::weather::Time {{ values: [11.0, 12.0, 13.0, 14.0] }},
             dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
-            lightning: crate::gfx::lightning::Input::default(), additive: &record_vertices, see_through: &record_vertices,
+            lightning, additive: &record_vertices, see_through: &record_vertices,
             shadow_only: &record_vertices, celestial: &record_vertices,
             stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
             screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
@@ -3402,11 +3484,11 @@ mod tests {{
             }}
         }});
         let quad = ScreenQuad {{ vertices: make_vertices(), blend: Blend::Vignette, sampling: 3 }};
+        let mut direct = [0u8; 200];
+        encode_screen_quad_into(&mut direct, &quad).unwrap();
         let mut bytes = Vec::new();
         let count = reserve_wire_records(&mut bytes, 1, 200).unwrap();
         encode_screen_quads(&mut bytes, &[quad]);
-        let mut direct = [0u8; 200];
-        encode_screen_quad_into(&mut direct, &quad).unwrap();
         assert_eq!(direct.as_slice(), bytes.as_slice(), "direct screen writer changed the legacy wire bytes");
         assert_eq!(count, 1);
         assert_eq!(bytes.len(), 200);

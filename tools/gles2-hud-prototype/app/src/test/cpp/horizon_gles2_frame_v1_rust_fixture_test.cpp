@@ -159,6 +159,111 @@ int main(int argc, char** argv) {
         !read_and_compare(view, FrameFieldId::Sky, 15u, sky, "sky F32[32]"))
         return 1;
 
+    const auto require_record = [&](std::uint32_t id, std::uint32_t count,
+                                    std::uint32_t stride, std::uint32_t bytes,
+                                    const char* name) {
+        const auto& record = records[id - 1u];
+        return require(record.count == count && record.stride == stride &&
+                       record.payload_bytes == bytes, name);
+    };
+    const auto& outline = records[28];
+    const std::array<double, 6> expected_outline{{1.0, 2.0, 3.0, 4.0, 5.0, 6.0}};
+    if (!require_record(29u, 1u, 48u, 48u, "field 29 direct outline record shape") ||
+        !require(std::memcmp(storage + outline.offset, expected_outline.data(),
+                             sizeof(expected_outline)) == 0,
+                 "field 29 direct outline bytes differ from the expected six F64 values")) return 1;
+
+    const std::array<float, 8> expected_debug{{1, 2, 3, 4, 5, 6, 7, 8}};
+    for (const auto id : {32u, 33u, 34u}) {
+        const auto& record = records[id - 1u];
+        if (!require_record(id, 1u, 32u, 32u, "debug field direct record shape") ||
+            !require(std::memcmp(storage + record.offset, expected_debug.data(),
+                                 sizeof(expected_debug)) == 0,
+                     "direct debug-line bytes differ from the expected eight F32 values")) return 1;
+    }
+
+    std::array<std::uint8_t, 44> expected_vertex{};
+    const std::array<float, 3> vertex_pos{{1.25f, -2.5f, 3.75f}};
+    const std::array<float, 2> vertex_uv{{0.125f, 0.875f}};
+    const std::array<float, 2> vertex_glint{{0.25f, 0.5f}};
+    const std::uint32_t vertex_layer = 7u, vertex_color = 0x12345678u, vertex_light = 0x000f00e0u;
+    std::memcpy(expected_vertex.data(), vertex_pos.data(), sizeof(vertex_pos));
+    std::memcpy(expected_vertex.data() + 12, vertex_uv.data(), sizeof(vertex_uv));
+    std::memcpy(expected_vertex.data() + 20, &vertex_layer, sizeof(vertex_layer));
+    std::memcpy(expected_vertex.data() + 24, &vertex_color, sizeof(vertex_color));
+    std::memcpy(expected_vertex.data() + 28, &vertex_light, sizeof(vertex_light));
+    expected_vertex[32] = 0x81u;
+    expected_vertex[33] = 0xffu;
+    expected_vertex[34] = 0u;
+    expected_vertex[35] = 0x7fu;
+    std::memcpy(expected_vertex.data() + 36, vertex_glint.data(), sizeof(vertex_glint));
+    for (const auto id : {39u, 40u, 49u, 50u, 51u, 52u, 54u}) {
+        const auto& record = records[id - 1u];
+        if (!require_record(id, 1u, 44u, 44u, "direct entity-group vertex record shape") ||
+            !require(std::memcmp(storage + record.offset, expected_vertex.data(),
+                                 expected_vertex.size()) == 0,
+                     "direct entity-group vertex bytes differ from the expected 44-byte vertex")) return 1;
+    }
+
+    const auto& spans = records[40];
+    const std::array<std::uint32_t, 7> expected_span{{0u, 5u, 42u, 1u, 0u, 1u, 1u}};
+    if (!require_record(41u, 1u, 28u, 28u, "field 41 direct entity-span record shape") ||
+        !require(std::memcmp(storage + spans.offset, expected_span.data(), sizeof(expected_span)) == 0,
+                 "field 41 direct entity-span bytes differ from the expected start/stage/id/flags")) return 1;
+
+    const auto& weather = records[41];
+    std::array<std::uint8_t, 80> expected_weather{};
+    const std::array<float, 3> weather_pos{{1, 2, 3}};
+    const std::array<float, 2> weather_uv{{0.25f, 0.75f}};
+    const std::array<float, 4> weather_rect{{0.1f, 0.2f, 0.3f, 0.4f}};
+    const std::array<float, 4> weather_animation{{1, 2, 3, 4}};
+    const std::array<std::uint32_t, 4> weather_bases{{5u, 6u, 7u, 8u}};
+    const std::uint32_t weather_color = 0xaabbccddu, weather_light = 0x000f00e0u, weather_snow = 1u;
+    std::memcpy(expected_weather.data(), weather_pos.data(), sizeof(weather_pos));
+    std::memcpy(expected_weather.data() + 12, weather_uv.data(), sizeof(weather_uv));
+    std::memcpy(expected_weather.data() + 20, weather_rect.data(), sizeof(weather_rect));
+    std::memcpy(expected_weather.data() + 36, weather_animation.data(), sizeof(weather_animation));
+    std::memcpy(expected_weather.data() + 52, weather_bases.data(), sizeof(weather_bases));
+    std::memcpy(expected_weather.data() + 68, &weather_color, sizeof(weather_color));
+    std::memcpy(expected_weather.data() + 72, &weather_light, sizeof(weather_light));
+    std::memcpy(expected_weather.data() + 76, &weather_snow, sizeof(weather_snow));
+    if (!require_record(42u, 1u, 80u, 80u, "field 42 direct weather record shape") ||
+        !require(std::memcmp(storage + weather.offset, expected_weather.data(), expected_weather.size()) == 0,
+                 "field 42 direct weather bytes differ from the expected 80-byte vertex")) return 1;
+
+    const auto& lightning = records[47];
+    std::array<std::uint8_t, 48> expected_lightning{};
+    const std::uint32_t lightning_offset = 16u, lightning_count = 1u;
+    const std::array<float, 2> lightning_uv{{0.375f, 0.625f}};
+    const std::array<double, 3> lightning_at{{1'600'000'000.125, 72.5, -1'600'000'000.875}};
+    const std::int64_t lightning_seed = -918273645;
+    std::memcpy(expected_lightning.data(), &lightning_offset, sizeof(lightning_offset));
+    std::memcpy(expected_lightning.data() + 4, &lightning_count, sizeof(lightning_count));
+    std::memcpy(expected_lightning.data() + 8, lightning_uv.data(), sizeof(lightning_uv));
+    std::memcpy(expected_lightning.data() + 16, lightning_at.data(), sizeof(lightning_at));
+    std::memcpy(expected_lightning.data() + 40, &lightning_seed, sizeof(lightning_seed));
+    if (!require_record(48u, 1u, 16u, 48u, "field 48 direct lightning composite shape") ||
+        !require(std::memcmp(storage + lightning.offset, expected_lightning.data(), expected_lightning.size()) == 0,
+                 "field 48 direct lightning header/bolt bytes differ from the expected nested payload")) return 1;
+
+    const auto& screen = records[55];
+    std::array<std::uint8_t, 200> expected_screen{};
+    for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+        const float n = static_cast<float>(vertex);
+        const std::array<float, 12> components{{
+            n + 0.1f, n + 0.2f, n + 0.3f, n + 0.4f,
+            n + 0.5f, n + 0.6f, n + 0.7f, n + 0.8f,
+            n + 0.9f, n + 1.0f, n + 1.1f, n + 1.2f,
+        }};
+        std::memcpy(expected_screen.data() + vertex * 48, components.data(), sizeof(components));
+    }
+    const std::uint32_t screen_blend = 1u, screen_sampling = 3u;
+    std::memcpy(expected_screen.data() + 192, &screen_blend, sizeof(screen_blend));
+    std::memcpy(expected_screen.data() + 196, &screen_sampling, sizeof(screen_sampling));
+    if (!require_record(56u, 1u, 200u, 200u, "field 56 direct screen-quad record shape") ||
+        !require(std::memcmp(storage + screen.offset, expected_screen.data(), expected_screen.size()) == 0,
+                 "field 56 direct screen-quad bytes differ from the expected 200-byte record")) return 1;
+
     const auto& colored_lights = records[44];
     if (!require(colored_lights.count == 1u && colored_lights.stride == 32u &&
                  colored_lights.payload_bytes == 32u,
@@ -205,6 +310,6 @@ int main(int argc, char** argv) {
     if (!require(!overflow && overflow.error == FrameError::FieldTooLarge && overflow.field_id == 1u,
                  "overflowing camera payload length was accepted or misclassified")) return 1;
 
-    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 45 and 46 survived FrameViewV1 validation bit-exactly.\n";
+    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-46, 48-52, 54 and 56 survived FrameViewV1 validation bit-exactly.\n";
     return 0;
 }

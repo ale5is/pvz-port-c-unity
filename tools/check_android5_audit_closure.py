@@ -870,10 +870,10 @@ def main() -> None:
     if validation_job_gate not in workflow:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
     if ("build_armv7_library:" not in workflow
-            or workflow.count("inputs.run_validation && inputs.build_armv7_library") != 3
-            or workflow.count(armv7_push_build_gate) != 3
+            or workflow.count("inputs.run_validation && inputs.build_armv7_library") != 5
+            or workflow.count(armv7_push_build_gate) != 5
             or workflow.count(armv7_build_command) != 1):
-        fail("ARMv7/API-22 library compilation must require the manual input or one-shot [armv7-validation] commit marker")
+        fail("ARMv7/API-22 build and artifact steps must all require the manual input or one-shot [armv7-validation] commit marker")
     source_job_header = "  armv7-api22:\n"
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
@@ -903,12 +903,20 @@ def main() -> None:
         fail("pushes must remain static-only while an explicitly requested library build reports its own mode")
     apk_build_markers = (
         "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
-        "actions/upload-artifact", "name: Build diagnostic APK",
+        "name: Build diagnostic APK",
         "name: Upload diagnostic APK",
     )
     if any(marker.lower() in workflow.lower() for marker in apk_build_markers):
         if workflow.count(apk_gate) < 3:
             fail("any diagnostic APK preparation, build and artifact upload steps must each remain explicitly manual")
+    native_artifact_start = source_job.find("- name: Upload the ARMv7 API-22 native library artifact")
+    native_artifact_end = source_job.find("\n      - name:", native_artifact_start + 1) if native_artifact_start >= 0 else -1
+    native_artifact_step = source_job[native_artifact_start:native_artifact_end] if native_artifact_start >= 0 and native_artifact_end > native_artifact_start else ""
+    if (armv7_push_build_gate not in native_artifact_step
+            or "libhorizon_android.so" not in source_job
+            or "SHA256SUMS.txt" not in source_job
+            or "if-no-files-found: error" not in native_artifact_step):
+        fail("the ARMv7 native library artifact must be checksummed, named and uploaded only under the same explicit validation gate")
     if not AUDIT.is_file():
         fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
     document = AUDIT.read_text(encoding="utf-8")

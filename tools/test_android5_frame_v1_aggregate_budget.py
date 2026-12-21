@@ -61,6 +61,8 @@ require("fn push_frame_field<" in generated and "*total_payload_bytes = next_tot
 require("fn push_frame_generated<S: FrameFieldSink, F>" in generated
         and "fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;" in generated,
         "large record collections must use the bounded direct-generated sink instead of a reusable scratch Vec")
+require("fn push_frame_generated_payload<S: FrameFieldSink, F>" in generated,
+        "nested composites must have an explicit-size direct-generated field writer")
 encode_start = generated.index("pub fn encode_frame(")
 encode_end = generated.index("fn encode_frame_fields<", encode_start)
 encode_body = generated[encode_start:encode_end]
@@ -91,6 +93,7 @@ budgeted_pushes = (
     encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_generated(&mut fields, &mut accumulated_payload_bytes,")
+    + encode_fields_body.count("push_frame_generated_payload(\n        &mut fields, &mut accumulated_payload_bytes,")
 )
 require(budgeted_pushes == 65,
         "all 71 fields (including grouped fields) must use budgeted owned, borrowed-byte or direct-generated pushes")
@@ -102,6 +105,9 @@ require(len(generated_pushes) == 5
         "all 14 unbounded record fields must stream through five direct writers and three complete field-family loops")
 require("fn push_generated<F>" in generated and "fn write_field_generated<F>" in generated,
         "the production FrameArenaWriter must expose a checked direct-slice fill path while the legacy oracle keeps its owned adapter")
+require("encode_lightning_into(out, &frame.lightning)" in encode_fields_body
+        and "fn lightning_payload_len(" in generated,
+        "field 48 lightning must stream its bounded nested records into the final arena")
 require("let mut bytes = Vec::new();" not in encode_fields_body,
         "production and legacy field encoders must not allocate a shared scratch Vec")
 
