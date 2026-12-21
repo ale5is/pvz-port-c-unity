@@ -112,3 +112,15 @@ diff --git a/android/app/src/main/java/io/github/crash2recomp/Crash2SDLActivity.
 @@ -137 +137 @@
 -            Vibrator vibrator = getSystemService(Vibrator.class);
 +            Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+diff --git a/android/scripts/fetch-framework.sh b/android/scripts/fetch-framework.sh
+--- a/android/scripts/fetch-framework.sh
++++ b/android/scripts/fetch-framework.sh
+@@ -36,1 +36,2 @@
+ apply_once "$TINYCC" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch"
++apply_once "$TINYCC" "$ROOT/tuning/patches/0203-armv7-atomic-size.patch"
+diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
+--- a/android/scripts/build-tools.sh
++++ b/android/scripts/build-tools.sh
+@@ -19,1 +19,1 @@
+-PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" | cksum | awk '{print $1}')"
++PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" "$ROOT/tuning/patches/0203-armv7-atomic-size.patch" | cksum | awk '{print $1}')"
