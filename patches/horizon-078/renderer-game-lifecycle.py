@@ -48,30 +48,6 @@ for label, path in files.items():
     for stale in ("renderer.suspend_surface();", "renderer.recreate_surface()", "renderer.resize(", "renderer.release_surface();", "r.resize(", "r.suspend_surface();"):
         if stale in source:
             raise SystemExit(f"{label} retains concrete lifecycle call: {stale}")
-    if label == "Android Launcher":
-        old_suspend = """        if let Some(renderer) = &mut self.gles2 {
-            let generation = renderer.window_generation();
-            if let Err(error) = renderer.suspend(generation) {
-                log::error!("Native GLES2 launcher suspend failed: {error}");
-            }
-        }
-"""
-        new_suspend = """        let suspend_error = if let Some(renderer) = &mut self.gles2 {
-            let generation = renderer.window_generation();
-            renderer.suspend(generation).err()
-        } else {
-            None
-        };
-        if let Some(error) = suspend_error {
-            self.fail(error);
-            events.exit();
-            return;
-        }
-"""
-        if source.count(old_suspend) == 1:
-            source = source.replace(old_suspend, new_suspend, 1)
-        elif new_suspend not in source:
-            raise SystemExit("Launcher native GLES2 suspend must either be pristine or fail closed")
     if label == "Game":
         lifecycle_error = "self.error = Some(error);"
         contexts = source.count("if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {")

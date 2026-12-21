@@ -128,10 +128,10 @@ require(
 )
 require(
     launcher,
-    "Launcher native EGL suspend failures stop the launcher instead of continuing with the old surface",
+    "Launcher EGL Runtime transfer suspends fallibly and propagates failure through resumed()",
     (
-        "let suspend_error = if let Some(renderer) = &mut self.gles2",
-        "renderer.suspend(generation).err()",
+        "renderer.suspend(generation).map_err(std::io::Error::other)?;",
+        "let mut gles2 = self.gles2.take();",
         "self.fail(error)",
         "events.exit();",
     ),
