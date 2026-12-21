@@ -115,13 +115,16 @@ def main() -> None:
         or "preflight_dynamic_light_count(frame.dynamic_lights.len())?;" not in rust_abi_patcher
     ):
         raise SystemExit("Rust Frame v1 field-44 encoder cap is not generated from schema max_count")
-    screen_preflight = "preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;"
-    screen_reserve = "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;"
-    screen_encode = "encode_screen_quads(&mut bytes, frame.screen);"
-    if not (screen_preflight in rust_abi_patcher and screen_reserve in rust_abi_patcher and screen_encode in rust_abi_patcher):
-        raise SystemExit("Rust Frame v1 field-56 encoder preflight/reservation/serialization path is incomplete")
-    if not (rust_abi_patcher.index(screen_preflight) < rust_abi_patcher.index(screen_reserve) < rust_abi_patcher.index(screen_encode)):
-        raise SystemExit("Rust Frame v1 field-56 encoder must reject oversized quads before reserving or serializing payload bytes")
+    screen_preflight = "if frame.screen.len() > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}"
+    screen_write = "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56, frame.screen.len(), 200, |out| {{"
+    screen_encode = "encode_screen_quad_into(&mut destination, quad)?;"
+    if not (screen_preflight in rust_abi_patcher and screen_write in rust_abi_patcher and screen_encode in rust_abi_patcher):
+        raise SystemExit("Rust Frame v1 field-56 direct-slice preflight/serialization path is incomplete")
+    frame_fields_start = rust_abi_patcher.index("fn encode_frame_fields<")
+    frame_fields_end = rust_abi_patcher.index("fn encode_frame_legacy(", frame_fields_start)
+    frame_fields_source = rust_abi_patcher[frame_fields_start:frame_fields_end]
+    if not (frame_fields_source.index(screen_preflight) < frame_fields_source.index(screen_write) < frame_fields_source.index(screen_encode)):
+        raise SystemExit("Rust Frame v1 field-56 encoder must reject oversized quads before writing into the final arena")
     if (
         'screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)' not in screen_pass_patcher
         or
@@ -855,9 +858,11 @@ def main() -> None:
         "storage.try_reserve_exact(storage_len)",
         "let mut offsets = [0usize; FIELD_COUNT];",
         "fields.try_reserve_exact(FIELD_COUNT)",
-        "let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;",
-        "let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;",
-        "let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 29, frame.outline.len(), 48, |out| {{",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 41, frame.entity_spans.len(), 28, |out| {{",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 42, frame.weather.len(), 80, |out| {{",
+        "encode_frame_vertex_into(&mut destination, vertex)?;",
+        "encode_weather_vertex_into(&mut destination, vertex)?;",
         "preflight_dynamic_light_count(frame.dynamic_lights.len())?;",
         "let dynamic_light_count = frame.dynamic_lights.len();",
         "preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?;",
@@ -871,11 +876,26 @@ def main() -> None:
         "preflight_wire_records(accumulated_payload_bytes, emissive_layer_count, 16)?;",
         "let mut emissive_layer_bytes = [0u8; 512];",
         "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;",
-        "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
-        "preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;",
-        "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;",
-        "encode_screen_quads(&mut bytes, frame.screen);",
-        "let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {{",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56, frame.screen.len(), 200, |out| {{",
+        "encode_screen_quad_into(&mut destination, quad)?;",
+        "fn push_frame_generated<S: FrameFieldSink, F>(",
+        "fn write_field_generated<F>(",
+        "FramePayloadWriter::arena(&mut self.storage, expected.offset, payload_bytes)",
+        "fn validate_frame_field_storage(",
+        "fn frame_payload_writer_copies_across_aligned_arena_chunks_without_touching_neighbors()",
+        "weather_vertex_direct_slice_matches_the_legacy_wire_encoder",
+        "encode_frame_vertex_into(&mut direct, &vertex).unwrap();",
+        "encode_weather_vertex_into(&mut direct, &vertex).unwrap();",
+        "encode_screen_quad_into(&mut direct, &quad).unwrap();",
+        "let record_vertices = [crate::mesher::Vertex",
+        "let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];",
+        "let entity_spans = [crate::frame::EntitySpan",
+        "let weather_records = [crate::weather::Vertex",
+        "let screen_records = [crate::screen_effects::ScreenQuad",
+        "fn write_field_generated<F>(",
+        "FramePayloadWriter::arena(&mut self.storage, expected.offset, payload_bytes)",
+        "fn validate_frame_field_storage(",
         "checked_wire_counts_and_byte_lengths_reject_overflow_and_caps",
         "screen_quad_count_is_capped_before_wire_reservation",
         "frame_arena_rejects_257_screen_quads_before_payload_storage",

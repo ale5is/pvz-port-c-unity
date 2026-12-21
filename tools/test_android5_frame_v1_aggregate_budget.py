@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -57,9 +58,9 @@ require("fn preflight_screen_quads(total_payload_bytes: usize, count: usize)" in
         "field 56 must apply its schema-derived quad cap and then the aggregate byte preflight")
 require("fn push_frame_field<" in generated and "*total_payload_bytes = next_total;" in generated,
         "a field must be budget-checked before it is retained")
-require("fn push_frame_reusable_bytes<" in generated and "bytes.clear();" in generated
-        and "fields.push_bytes(field_id, element_count, bytes)?;" in generated,
-        "large record collections must reuse one scratch Vec while the production writer copies borrowed bytes directly")
+require("fn push_frame_generated<S: FrameFieldSink, F>" in generated
+        and "fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;" in generated,
+        "large record collections must use the bounded direct-generated sink instead of a reusable scratch Vec")
 encode_start = generated.index("pub fn encode_frame(")
 encode_end = generated.index("fn encode_frame_fields<", encode_start)
 encode_body = generated[encode_start:encode_end]
@@ -89,17 +90,24 @@ require("let mut accumulated_payload_bytes = 0usize;" in encode_fields_body,
 budgeted_pushes = (
     encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes,")
-    + encode_fields_body.count("push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes,")
+    + encode_fields_body.count("push_frame_generated(&mut fields, &mut accumulated_payload_bytes,")
 )
 require(budgeted_pushes == 65,
-        "all 71 fields (including grouped fields) must use budgeted owned, borrowed-byte or reusable-scratch pushes")
-require("std::mem::take(&mut bytes)" not in encode_fields_body,
-        "large record collections must not move out and reallocate the reusable scratch buffer per field")
+        "all 71 fields (including grouped fields) must use budgeted owned, borrowed-byte or direct-generated pushes")
+generated_pushes = list(re.finditer(r"push_frame_generated\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encode_fields_body))
+require(len(generated_pushes) == 5
+        and "[(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)]" in encode_fields_body
+        and "[(39u32, frame.entities), (40, frame.glowing)]" in encode_fields_body
+        and "[(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)]" in encode_fields_body,
+        "all 14 unbounded record fields must stream through five direct writers and three complete field-family loops")
+require("fn push_generated<F>" in generated and "fn write_field_generated<F>" in generated,
+        "the production FrameArenaWriter must expose a checked direct-slice fill path while the legacy oracle keeps its owned adapter")
+require("let mut bytes = Vec::new();" not in encode_fields_body,
+        "production and legacy field encoders must not allocate a shared scratch Vec")
 
-import re
 dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+|MAX_DYNAMIC_LIGHTS)\)\?;", encode_fields_body))
-require(len(dynamic_reservations) == 8,
-        "all remaining Vec-backed dynamic record reservations must be visible to the incremental checker")
+require(not dynamic_reservations,
+        "the production field encoder must not reserve or materialize per-field Vec payloads")
 for field_id, marker in (
     (44, "preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?;"),
     (45, "preflight_wire_records(accumulated_payload_bytes, colored_light_count, 32)?;"),
@@ -107,21 +115,10 @@ for field_id, marker in (
 ):
     require(marker in encode_fields_body,
             f"bounded field {field_id} must preflight its complete stack-backed payload before writing")
-for match in dynamic_reservations:
-    prefix = encode_fields_body[max(0, match.start() - 180):match.start()]
-    count, stride = match.groups()
-    if count == "frame.screen.len()" and stride == "200":
-        require("preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;" in prefix,
-                "field 56 must apply the schema-derived quad cap and aggregate byte preflight before reserve_wire_records")
-    else:
-        require(f"preflight_wire_records(accumulated_payload_bytes, {count}, {stride})?;" in prefix,
-                f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
-field_41_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
-field_41_reserve = encode_fields_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
-field_41_push = encode_fields_body.index("push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 41, entity_span_count", field_41_reserve)
-field_42_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;", field_41_push)
-require(field_41_preflight < field_41_reserve < field_41_push < field_42_preflight,
-        "field 41 budget failure must return before field 42 encoding begins")
+field_41_push = encode_fields_body.index("push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 41,")
+field_42_push = encode_fields_body.index("push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 42,", field_41_push)
+require(field_41_push < field_42_push,
+        "field 41's checked direct-slice writer must finish before field 42 encoding begins")
 require("struct FrameArenaWriter" in generated
         and "fn write_field(&mut self, field: OwnedFrameField)" in generated
         and "fields.try_reserve_exact(FIELD_COUNT)" in generated

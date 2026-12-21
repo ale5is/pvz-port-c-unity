@@ -870,7 +870,7 @@ fn bool32(value: bool) -> u32 {{
     if value {{ 1 }} else {{ 0 }}
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
     for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
     for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -881,7 +881,7 @@ fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {{
     for x in v.glint_uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {{
     for x in v.pos {{ out.extend_from_slice(&x.to_le_bytes()); }}
     for x in v.uv {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -929,6 +929,7 @@ fn preflight_wire_records(total_payload_bytes: usize, count: usize, stride: usiz
     Ok(bytes)
 }}
 
+#[cfg(test)]
 fn preflight_screen_quads(total_payload_bytes: usize, count: usize) -> Result<usize, FrameError> {{
     if count > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}
     preflight_wire_records(total_payload_bytes, count, 200)
@@ -939,7 +940,7 @@ fn preflight_emissive_layer_count(count: usize) -> Result<(), FrameError> {{
     Ok(())
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_screen_quads(
     bytes: &mut Vec<u8>,
     screen: &[crate::screen_effects::ScreenQuad],
@@ -996,17 +997,67 @@ fn append_stack_bytes(destination: &mut [u8], offset: &mut usize, bytes: &[u8]) 
 }}
 
 #[cfg(any(target_os = "android", test))]
-fn push_frame_reusable_bytes<S: FrameFieldSink>(
-    fields: &mut S,
-    total_payload_bytes: &mut usize,
-    field_id: u32,
-    element_count: u32,
-    bytes: &mut Vec<u8>,
-) -> Result<(), FrameError> {{
-    let next_total = preflight_frame_payload(*total_payload_bytes, bytes.len())?;
-    fields.push_bytes(field_id, element_count, bytes)?;
+fn encode_frame_vertex_into(out: &mut [u8], vertex: &crate::mesher::Vertex) -> Result<(), FrameError> {{
+    if out.len() != 44 {{ return Err(FrameError::InvalidStride); }}
+    let mut offset = 0usize;
+    for value in vertex.pos {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    for value in vertex.uv {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    append_stack_bytes(out, &mut offset, &vertex.layer.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.color.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.light.to_le_bytes())?;
+    for value in vertex.normal {{ append_stack_bytes(out, &mut offset, &[value as u8])?; }}
+    for value in vertex.glint_uv {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    if offset != out.len() {{ return Err(FrameError::InvalidStride); }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_weather_vertex_into(out: &mut [u8], vertex: &crate::weather::Vertex) -> Result<(), FrameError> {{
+    if out.len() != 80 {{ return Err(FrameError::InvalidStride); }}
+    let mut offset = 0usize;
+    for value in vertex.pos {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    for value in vertex.uv {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    for value in vertex.rect {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    for value in vertex.animation {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    for value in vertex.bases {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    append_stack_bytes(out, &mut offset, &vertex.color.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.light.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.snow.to_le_bytes())?;
+    if offset != out.len() {{ return Err(FrameError::InvalidStride); }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_screen_quad_into(out: &mut [u8], quad: &crate::screen_effects::ScreenQuad) -> Result<(), FrameError> {{
+    if out.len() != 200 {{ return Err(FrameError::InvalidStride); }}
+    let mut offset = 0usize;
+    for vertex in &quad.vertices {{
+        for value in vertex.pos {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+        for value in vertex.uv {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+        for value in vertex.rect {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+        for value in vertex.color {{ append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }}
+    }}
+    let blend = match quad.blend {{
+        crate::screen_effects::Blend::Alpha => 0u32,
+        crate::screen_effects::Blend::Vignette => 1u32,
+    }};
+    append_stack_bytes(out, &mut offset, &blend.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &quad.sampling.to_le_bytes())?;
+    if offset != out.len() {{ return Err(FrameError::InvalidStride); }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn push_frame_generated<S: FrameFieldSink, F>(
+    fields: &mut S, total_payload_bytes: &mut usize,
+    field_id: u32, element_count: usize, stride: usize, fill: F,
+) -> Result<(), FrameError>
+where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+    let element_count_u32 = checked_wire_count(element_count)?;
+    let payload_bytes = checked_wire_bytes(element_count, stride)?;
+    let next_total = preflight_frame_payload(*total_payload_bytes, payload_bytes)?;
+    fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;
     *total_payload_bytes = next_total;
-    bytes.clear();
     Ok(())
 }}
 
@@ -1015,6 +1066,7 @@ fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameE
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
 }}
 
+#[cfg(test)]
 fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Result<u32, FrameError> {{
     let count_u32 = checked_wire_count(count)?;
     let bytes = checked_wire_bytes(count, stride)?;
@@ -1743,11 +1795,143 @@ struct FrameArenaWriter {{
 }}
 
 #[cfg(any(target_os = "android", test))]
+enum FramePayloadStorage<'a> {{
+    #[cfg(test)]
+    Owned(&'a mut [u8]),
+    Arena(&'a mut [AlignedBytes], usize),
+}}
+
+#[cfg(any(target_os = "android", test))]
+struct FramePayloadWriter<'a> {{
+    storage: FramePayloadStorage<'a>,
+    length: usize,
+    written: usize,
+}}
+
+#[cfg(any(target_os = "android", test))]
+impl<'a> FramePayloadWriter<'a> {{
+    #[cfg(test)]
+    fn owned(bytes: &'a mut [u8]) -> Self {{
+        Self {{ length: bytes.len(), written: 0, storage: FramePayloadStorage::Owned(bytes) }}
+    }}
+
+    fn arena(storage: &'a mut [AlignedBytes], offset: usize, length: usize) -> Self {{
+        Self {{ length, written: 0, storage: FramePayloadStorage::Arena(storage, offset) }}
+    }}
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), FrameError> {{
+        let end = self.written.checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+        if end > self.length {{ return Err(FrameError::InvalidStride); }}
+        match &mut self.storage {{
+            #[cfg(test)]
+            FramePayloadStorage::Owned(destination) => {{
+                destination[self.written..end].copy_from_slice(bytes);
+            }}
+            FramePayloadStorage::Arena(storage, base_offset) => {{
+                let mut copied = 0usize;
+                while copied < bytes.len() {{
+                    let absolute = base_offset.checked_add(self.written)
+                        .and_then(|value| value.checked_add(copied)).ok_or(FrameError::FrameTooLarge)?;
+                    let chunk_index = absolute / size_of::<AlignedBytes>();
+                    let chunk_offset = absolute % size_of::<AlignedBytes>();
+                    let amount = (size_of::<AlignedBytes>() - chunk_offset).min(bytes.len() - copied);
+                    let chunk = storage.get_mut(chunk_index).ok_or(FrameError::FrameTooLarge)?;
+                    chunk.0[chunk_offset..chunk_offset + amount]
+                        .copy_from_slice(&bytes[copied..copied + amount]);
+                    copied += amount;
+                }}
+            }}
+        }}
+        self.written = end;
+        Ok(())
+    }}
+
+    fn finish(self) -> Result<(), FrameError> {{
+        if self.written != self.length {{ return Err(FrameError::InvalidStride); }}
+        Ok(())
+    }}
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_metadata(
+    field_id: u32, value_type: u32, element_count: u32, payload_bytes: usize,
+    index: usize, expected: FrameFieldLayout,
+) -> Result<(), FrameError> {{
+    if field_id != index as u32 + 1 {{ return Err(FrameError::FieldOrder); }}
+    if value_type != FIELD_VALUE_TYPES[index] {{ return Err(FrameError::WrongValueType); }}
+    if element_count != expected.element_count {{ return Err(FrameError::InvalidCount); }}
+    if payload_bytes != expected.payload_bytes {{ return Err(FrameError::InvalidStride); }}
+    if payload_bytes as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+    if expected.offset % 8 != 0 {{ return Err(FrameError::MisalignedPayload); }}
+    if field_id == 56 && element_count as usize > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}
+    let is_collection = EMPTY_COLLECTION_IDS.contains(&field_id);
+    if FIELD_OPTIONAL[index] && element_count > 1 {{ return Err(FrameError::InvalidCount); }}
+    if !FIELD_OPTIONAL[index] && !is_collection && element_count != 1 {{
+        return Err(if element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
+    }}
+    let expected_bytes = (element_count as usize)
+        .checked_mul(FIELD_STRIDES[index] as usize).ok_or(FrameError::FieldTooLarge)?;
+    let composite = COMPOSITE_FIELD_IDS.contains(&field_id);
+    if (composite && expected_bytes > payload_bytes) || (!composite && expected_bytes != payload_bytes) {{
+        return Err(FrameError::InvalidStride);
+    }}
+    if element_count == 0 && !FIELD_OPTIONAL[index] && !is_collection {{
+        return Err(FrameError::NullPayload);
+    }}
+    if element_count == 0 && payload_bytes != 0 {{ return Err(FrameError::InvalidCount); }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_content(
+    field_id: u32, value_type: u32, element_count: u32, bytes: &[u8],
+) -> Result<(), FrameError> {{
+    if element_count != 0 && value_type == 6 &&
+        read_u32_le(bytes, 0).map_or(true, |value| value > 1) {{
+        return Err(FrameError::InvalidCount);
+    }}
+    if COMPOSITE_FIELD_IDS.contains(&field_id) && element_count != 0 {{
+        validate_composite_payload(field_id, bytes)?;
+    }} else if field_id == 56 {{
+        validate_screen_quads(bytes)?;
+    }} else {{
+        validate_finite_spans(field_id, bytes, element_count, FIELD_STRIDES[field_id as usize - 1])?;
+    }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_storage(
+    field_id: u32, value_type: u32, element_count: u32,
+    storage: &[AlignedBytes], expected: FrameFieldLayout,
+) -> Result<(), FrameError> {{
+    let stride = FIELD_STRIDES[field_id as usize - 1] as usize;
+    if stride == 0 || stride > 200 {{ return Err(FrameError::InvalidStride); }}
+    let mut record = [0u8; 200];
+    for record_index in 0..element_count as usize {{
+        let record_offset = expected.offset.checked_add(
+            record_index.checked_mul(stride).ok_or(FrameError::FieldTooLarge)?,
+        ).ok_or(FrameError::FieldTooLarge)?;
+        for byte_index in 0..stride {{
+            let absolute = record_offset.checked_add(byte_index).ok_or(FrameError::FieldTooLarge)?;
+            record[byte_index] = storage.get(absolute / size_of::<AlignedBytes>())
+                .ok_or(FrameError::FrameTooLarge)?.0[absolute % size_of::<AlignedBytes>()];
+        }}
+        validate_frame_field_content(field_id, value_type, 1, &record[..stride])?;
+    }}
+    Ok(())
+}}
+
+#[cfg(any(target_os = "android", test))]
 trait FrameFieldSink {{
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError>;
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
         self.push_field(OwnedFrameField::new(field_id, element_count, bytes.to_vec())?)
     }}
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError>;
 }}
 
 #[cfg(any(target_os = "android", test))]
@@ -1758,6 +1942,12 @@ impl<T: FrameFieldSink + ?Sized> FrameFieldSink for &mut T {{
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
         (**self).push_bytes(field_id, element_count, bytes)
     }}
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+        (**self).push_generated(field_id, element_count, payload_bytes, fill)
+    }}
 }}
 
 #[cfg(test)]
@@ -1765,6 +1955,18 @@ impl FrameFieldSink for Vec<OwnedFrameField> {{
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
         self.push(field);
         Ok(())
+    }}
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(payload_bytes).map_err(|_| FrameError::FieldTooLarge)?;
+        bytes.resize(payload_bytes, 0);
+        let mut writer = FramePayloadWriter::owned(&mut bytes);
+        fill(&mut writer)?;
+        writer.finish()?;
+        self.push_field(OwnedFrameField::new(field_id, element_count, bytes)?)
     }}
 }}
 
@@ -1818,56 +2020,38 @@ impl FrameArenaWriter {{
         self.write_field_parts(field_id, FIELD_VALUE_TYPES[index], element_count, bytes)
     }}
 
+    fn write_field_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+        let index = self.next_field;
+        if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
+        let expected = self.layout.fields[index];
+        validate_frame_field_metadata(
+            field_id, FIELD_VALUE_TYPES[index], element_count, payload_bytes, index, expected,
+        )?;
+        let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?;
+        let end = expected.offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
+        if end > storage_bytes {{ return Err(FrameError::FrameTooLarge); }}
+
+        {{
+            let mut destination = FramePayloadWriter::arena(&mut self.storage, expected.offset, payload_bytes);
+            fill(&mut destination)?;
+            destination.finish()?;
+        }}
+        validate_frame_field_storage(field_id, FIELD_VALUE_TYPES[index], element_count, &self.storage, expected)?;
+        self.push_field_descriptor(field_id, FIELD_VALUE_TYPES[index], element_count, payload_bytes, expected)
+    }}
+
     fn write_field_parts(
         &mut self, field_id: u32, value_type: u32, element_count: u32, bytes: &[u8],
     ) -> Result<(), FrameError> {{
         let index = self.next_field;
         if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
-        let id = index as u32 + 1;
-        if field_id != id {{ return Err(FrameError::FieldOrder); }}
-        if value_type != FIELD_VALUE_TYPES[index] {{ return Err(FrameError::WrongValueType); }}
-
         let expected = self.layout.fields[index];
-        if element_count != expected.element_count {{ return Err(FrameError::InvalidCount); }}
-        if bytes.len() != expected.payload_bytes {{ return Err(FrameError::InvalidStride); }}
-        if bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
-        if expected.offset % 8 != 0 {{ return Err(FrameError::MisalignedPayload); }}
-
-        let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
-        if FIELD_OPTIONAL[index] && element_count > 1 {{
-            return Err(FrameError::InvalidCount);
-        }}
-        if !FIELD_OPTIONAL[index] && !is_collection && element_count != 1 {{
-            return Err(if element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
-        }}
-        let expected_bytes = (element_count as usize)
-            .checked_mul(FIELD_STRIDES[index] as usize)
-            .ok_or(FrameError::FieldTooLarge)?;
-        let composite = COMPOSITE_FIELD_IDS.contains(&id);
-        if (composite && expected_bytes > bytes.len()) ||
-            (!composite && expected_bytes != bytes.len()) {{
-            return Err(FrameError::InvalidStride);
-        }}
-        if element_count == 0 &&
-            !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
-            return Err(FrameError::NullPayload);
-        }}
-        if element_count == 0 && !bytes.is_empty() {{
-            return Err(FrameError::InvalidCount);
-        }}
-
-        // Match the legacy arena's content validation before copying this field.
-        if element_count != 0 && value_type == 6 &&
-            read_u32_le(bytes, 0).map_or(true, |value| value > 1) {{
-            return Err(FrameError::InvalidCount);
-        }}
-        if composite && element_count != 0 {{
-            validate_composite_payload(id, bytes)?;
-        }} else if id == 56 {{
-            validate_screen_quads(bytes)?;
-        }} else {{
-            validate_finite_spans(id, bytes, element_count, FIELD_STRIDES[index])?;
-        }}
+        validate_frame_field_metadata(field_id, value_type, element_count, bytes.len(), index, expected)?;
+        validate_frame_field_content(field_id, value_type, element_count, bytes)?;
 
         let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
             .ok_or(FrameError::FrameTooLarge)?;
@@ -1883,6 +2067,15 @@ impl FrameArenaWriter {{
             }}
         }}
 
+        self.push_field_descriptor(field_id, value_type, element_count, bytes.len(), expected)
+    }}
+
+    fn push_field_descriptor(
+        &mut self, field_id: u32, value_type: u32, element_count: u32,
+        payload_bytes: usize, expected: FrameFieldLayout,
+    ) -> Result<(), FrameError> {{
+        let index = self.next_field;
+        if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
         let base = self.storage.as_ptr().cast::<u8>();
         let data = if element_count == 0 {{
             ptr::null()
@@ -1897,7 +2090,7 @@ impl FrameArenaWriter {{
                 element_count,
                 element_stride: FIELD_STRIDES[index],
                 element_type: value_type,
-                payload_bytes: u32::try_from(bytes.len()).map_err(|_| FrameError::FieldTooLarge)?,
+                payload_bytes: u32::try_from(payload_bytes).map_err(|_| FrameError::FieldTooLarge)?,
             }},
         }});
         self.next_field += 1;
@@ -1937,6 +2130,12 @@ impl FrameFieldSink for FrameArenaWriter {{
     }}
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
         self.write_field_bytes(field_id, element_count, bytes)
+    }}
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {{
+        self.write_field_generated(field_id, element_count, payload_bytes, fill)
     }}
 }}
 
@@ -2156,7 +2355,6 @@ fn encode_frame_fields<S: FrameFieldSink>(
     mut fields: S,
     post_root_token: u32,
 ) -> Result<(), FrameError> {{
-    let mut bytes = Vec::new();
     let mut accumulated_payload_bytes = 0usize;
 
     // 1 camera
@@ -2272,19 +2470,29 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 27, fog_count, &fog_bytes[..fog_count as usize * 40])?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 28, 1, &u32::from(frame.dark_disc).to_le_bytes())?;
     // 29..34 outlines and debug geometry
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.outline.len(), 48)?;
-    let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;
-    for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 29, outline_count, &mut bytes)?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 29, frame.outline.len(), 48, |out| {{
+        for item in &frame.outline {{
+            let mut destination = [0u8; 48];
+            let mut offset = 0usize;
+            for value in item {{ append_stack_bytes(&mut destination, &mut offset, &value.to_le_bytes())?; }}
+            if offset != destination.len() {{ return Err(FrameError::InvalidStride); }}
+            out.write(&destination)?;
+        }}
+        Ok(())
+    }})?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 30, 1, &u32::from(frame.outline_after_terrain).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 31, 1, &u32::from(frame.outline_high_contrast).to_le_bytes())?;
     for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {{
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, lines.len(), 32)?;
-        let count = reserve_wire_records(&mut bytes, lines.len(), 32)?;
-        for line in lines {{ for x in line {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, lines.len(), 32, |out| {{
+            for line in lines {{
+                let mut destination = [0u8; 32];
+                let mut offset = 0usize;
+                for value in line {{ append_stack_bytes(&mut destination, &mut offset, &value.to_le_bytes())?; }}
+                if offset != destination.len() {{ return Err(FrameError::InvalidStride); }}
+                out.write(&destination)?;
+            }}
+            Ok(())
+        }})?;
     }}
     // 35 HUD
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(35, 1, encode_hud(frame)?)?)?;
@@ -2294,26 +2502,38 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 38, 1, &u32::from(frame.nether_lighting).to_le_bytes())?;
     // 39..46 entities, weather and dynamic lighting
     for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {{
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
-        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
-        for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {{
+            for vertex in vertices {{
+                let mut destination = [0u8; 44];
+                encode_frame_vertex_into(&mut destination, vertex)?;
+                out.write(&destination)?;
+            }}
+            Ok(())
+        }})?;
     }}
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;
-    let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;
-    for span in frame.entity_spans {{
-        bytes.extend_from_slice(&span.start.to_le_bytes()); bytes.extend_from_slice(&span.stage.to_le_bytes());
-        bytes.extend_from_slice(&span.id.to_le_bytes());
-        for flag in [span.translucent, span.hidden, span.player, span.emissive] {{ bytes.extend_from_slice(&u32::from(flag).to_le_bytes()); }}
-    }}
-    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 41, entity_span_count, &mut bytes)?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;
-    let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;
-    for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
-    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 42, weather_count, &mut bytes)?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 41, frame.entity_spans.len(), 28, |out| {{
+        for span in frame.entity_spans {{
+            let mut destination = [0u8; 28];
+            let mut offset = 0usize;
+            append_stack_bytes(&mut destination, &mut offset, &span.start.to_le_bytes())?;
+            append_stack_bytes(&mut destination, &mut offset, &span.stage.to_le_bytes())?;
+            append_stack_bytes(&mut destination, &mut offset, &span.id.to_le_bytes())?;
+            for flag in [span.translucent, span.hidden, span.player, span.emissive] {{
+                append_stack_bytes(&mut destination, &mut offset, &u32::from(flag).to_le_bytes())?;
+            }}
+            if offset != destination.len() {{ return Err(FrameError::InvalidStride); }}
+            out.write(&destination)?;
+        }}
+        Ok(())
+    }})?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 42, frame.weather.len(), 80, |out| {{
+        for vertex in frame.weather {{
+            let mut destination = [0u8; 80];
+            encode_weather_vertex_into(&mut destination, vertex)?;
+            out.write(&destination)?;
+        }}
+        Ok(())
+    }})?;
     let mut weather_time_bytes = [0u8; 16];
     let mut weather_time_offset = 0usize;
     for value in frame.weather_time.values {{
@@ -2359,11 +2579,14 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?)?;
     // 49..55 entity render groups and hand FOV
     for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {{
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
-        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
-        for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {{
+            for vertex in vertices {{
+                let mut destination = [0u8; 44];
+                encode_frame_vertex_into(&mut destination, vertex)?;
+                out.write(&destination)?;
+            }}
+            Ok(())
+        }})?;
     }}
     let mut star_bytes = [0u8; 68];
     let star_count = if let Some((matrix, brightness)) = frame.stars {{
@@ -2374,18 +2597,25 @@ fn encode_frame_fields<S: FrameFieldSink>(
         1u32
     }} else {{ 0u32 }};
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.hand.len(), 44)?;
-    let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
-    for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
-    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 54, hand_count, &mut bytes)?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {{
+        for vertex in frame.hand {{
+            let mut destination = [0u8; 44];
+            encode_frame_vertex_into(&mut destination, vertex)?;
+            out.write(&destination)?;
+        }}
+        Ok(())
+    }})?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 55, 1, &frame.hand_fov_degrees.to_le_bytes())?;
     // 56 screen quads
-    bytes.clear();
-    preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;
-    let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;
-    encode_screen_quads(&mut bytes, frame.screen);
-    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 56, screen_count, &mut bytes)?;
+    if frame.screen.len() > MAX_SCREEN_QUADS {{ return Err(FrameError::InvalidCount); }}
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56, frame.screen.len(), 200, |out| {{
+        for quad in frame.screen {{
+            let mut destination = [0u8; 200];
+            encode_screen_quad_into(&mut destination, quad)?;
+            out.write(&destination)?;
+        }}
+        Ok(())
+    }})?;
     // 57 shader-pack uniforms
     let pack = &frame.pack;
     let mut pack_bytes = [0u8; 208];
@@ -2582,6 +2812,31 @@ mod tests {{
         ]];
         let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
+        let record_vertices = [crate::mesher::Vertex {{
+            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,
+            color: 0x1234_5678, light: 0x000f_00e0, normal: [-127, -1, 0, 127],
+            glint_uv: [0.25, 0.5],
+        }}];
+        let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
+        let entity_spans = [crate::frame::EntitySpan {{
+            start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
+        }}];
+        let weather_records = [crate::weather::Vertex {{
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }}];
+        let screen_records = [crate::screen_effects::ScreenQuad {{
+            vertices: std::array::from_fn(|index| {{
+                let value = index as f32;
+                crate::screen_effects::ScreenVertex {{
+                    pos: [value + 0.1, value + 0.2], uv: [value + 0.3, value + 0.4],
+                    rect: [value + 0.5, value + 0.6, value + 0.7, value + 0.8],
+                    color: [value + 0.9, value + 1.0, value + 1.1, value + 1.2],
+                }}
+            }}),
+            blend: crate::screen_effects::Blend::Vignette, sampling: 3,
+        }}];
         let frame = Frame {{
             camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
             yaw: 123.25, pitch: -47.5, fov_degrees: 73.125,
@@ -2598,17 +2853,17 @@ mod tests {{
                 environmental_end: 6.0, render_distance_start: 7.0,
                 render_distance_end: 8.0, sky_end: 9.0, cloud_end: 10.0,
             }}),
-            dark_disc: false, outline: Vec::new(),
+            dark_disc: false, outline: vec![[1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0]],
             outline_after_terrain: false, outline_high_contrast: false,
-            debug_lines: &[], debug_lines_on_top: &[], debug_crosshair: &[], hud: &hud,
+            debug_lines: &debug_records, debug_lines_on_top: &debug_records, debug_crosshair: &debug_records, hud: &hud,
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
-            entities: &[], glowing: &[], entity_spans: &[], weather: &[],
+            entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
             weather_time: crate::weather::Time {{ values: [11.0, 12.0, 13.0, 14.0] }},
             dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
-            lightning: crate::gfx::lightning::Input::default(), additive: &[], see_through: &[],
-            shadow_only: &[], celestial: &[],
-            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &[], hand_fov_degrees: 0.0,
-            screen: &[], pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
+            lightning: crate::gfx::lightning::Input::default(), additive: &record_vertices, see_through: &record_vertices,
+            shadow_only: &record_vertices, celestial: &record_vertices,
+            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
+            screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
             game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
             crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,
             block_flicker: 0.0, boss_darken: 0.0, menu_blur: Some(2.25), menu_blur_cache: false,
@@ -2840,6 +3095,9 @@ mod tests {{
         }};
         let mut bytes = Vec::new();
         encode_frame_vertex(&mut bytes, &vertex);
+        let mut direct = [0u8; 44];
+        encode_frame_vertex_into(&mut direct, &vertex).unwrap();
+        assert_eq!(direct.as_slice(), bytes.as_slice(), "direct vertex writer changed the legacy wire bytes");
         let decoded = decode_entity_vertices(&bytes, 1).unwrap();
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].pos, vertex.pos);
@@ -2849,6 +3107,20 @@ mod tests {{
         assert_eq!(decoded[0].light, vertex.light);
         assert_eq!(decoded[0].normal, vertex.normal);
         assert_eq!(decoded[0].glint_uv, vertex.glint_uv);
+    }}
+
+    #[test]
+    fn weather_vertex_direct_slice_matches_the_legacy_wire_encoder() {{
+        let vertex = crate::weather::Vertex {{
+            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875],
+            rect: [0.25, 0.5, 0.75, 1.0], animation: [2.0, 3.0, 4.0, 5.0],
+            bases: [6, 7, 8, 9], color: 0x1234_5678, light: 0x000f_00e0, snow: 1,
+        }};
+        let mut legacy = Vec::new();
+        encode_weather_vertex(&mut legacy, &vertex);
+        let mut direct = [0u8; 80];
+        encode_weather_vertex_into(&mut direct, &vertex).unwrap();
+        assert_eq!(direct.as_slice(), legacy.as_slice());
     }}
 
     #[test]
@@ -3084,6 +3356,30 @@ mod tests {{
     }}
 
     #[test]
+    fn frame_payload_writer_copies_across_aligned_arena_chunks_without_touching_neighbors() {{
+        let mut storage = [AlignedBytes([0xAA; 8]); 5];
+        {{
+            let mut writer = FramePayloadWriter::arena(&mut storage, 8, 19);
+            writer.write(&[1, 2, 3, 4, 5, 6, 7]).unwrap();
+            writer.write(&[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]).unwrap();
+            writer.finish().unwrap();
+        }}
+        assert_eq!(storage[0].0, [0xAA; 8]);
+        assert_eq!(storage[1].0, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(storage[2].0, [9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(&storage[3].0[..3], &[17, 18, 19]);
+        assert_eq!(&storage[3].0[3..], &[0xAA; 5]);
+        assert_eq!(storage[4].0, [0xAA; 8]);
+
+        let mut owned = [0u8; 4];
+        let mut writer = FramePayloadWriter::owned(&mut owned);
+        writer.write(&[0x10, 0x20]).unwrap();
+        writer.write(&[0x30, 0x40]).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(owned, [0x10, 0x20, 0x30, 0x40]);
+    }}
+
+    #[test]
     fn screen_quad_count_is_capped_before_wire_reservation() {{
         assert_eq!(preflight_screen_quads(0, MAX_SCREEN_QUADS), Ok(MAX_SCREEN_QUADS * 200));
         assert_eq!(preflight_screen_quads(0, MAX_SCREEN_QUADS + 1), Err(FrameError::InvalidCount));
@@ -3109,6 +3405,9 @@ mod tests {{
         let mut bytes = Vec::new();
         let count = reserve_wire_records(&mut bytes, 1, 200).unwrap();
         encode_screen_quads(&mut bytes, &[quad]);
+        let mut direct = [0u8; 200];
+        encode_screen_quad_into(&mut direct, &quad).unwrap();
+        assert_eq!(direct.as_slice(), bytes.as_slice(), "direct screen writer changed the legacy wire bytes");
         assert_eq!(count, 1);
         assert_eq!(bytes.len(), 200);
         for vertex_index in 0..4 {{

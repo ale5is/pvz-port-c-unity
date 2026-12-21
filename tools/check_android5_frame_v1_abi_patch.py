@@ -158,15 +158,15 @@ encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
     raise SystemExit("Frame v1 source encoder body is missing or unterminated")
 encoder = frame_abi_patcher[encoder_start:encoder_end]
-screen_preflight_at = encoder.find("preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?")
-screen_reserve_at = encoder.find("let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?")
-if screen_preflight_at < 0 or screen_reserve_at < 0 or screen_preflight_at > screen_reserve_at:
-    raise SystemExit("Frame v1 field-56 count cap must run before screen byte reservation")
+screen_preflight_at = encoder.find("if frame.screen.len() > MAX_SCREEN_QUADS")
+screen_write_at = encoder.find("push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56,")
+if screen_preflight_at < 0 or screen_write_at < 0 or screen_preflight_at > screen_write_at:
+    raise SystemExit("Frame v1 field-56 count cap must run before writing into the final arena")
 direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),", encoder)]
 borrowed_ids = [int(value) for value in re.findall(r"push_frame_bytes\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
-reusable_ids = [int(value) for value in re.findall(r"push_frame_reusable_bytes\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
+generated_ids = [int(value) for value in re.findall(r"push_frame_generated\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
 loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
-encoded_ids = direct_ids + borrowed_ids + reusable_ids + loop_ids
+encoded_ids = direct_ids + borrowed_ids + generated_ids + loop_ids
 if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
     missing = sorted(set(range(1, 72)) - set(encoded_ids))
     duplicates = sorted({value for value in encoded_ids if encoded_ids.count(value) > 1})
@@ -294,7 +294,7 @@ for marker in (
     "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 1, 1, &camera_bytes)?;",
     "OwnedFrameField::new(35, 1",
     "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;",
-    "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
+    "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {",
     "OwnedFrameField::new(71, 1",
     "FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)",
     "pub fn decode_entity_vertices(",

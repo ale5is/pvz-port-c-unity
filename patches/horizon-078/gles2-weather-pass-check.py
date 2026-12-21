@@ -95,8 +95,8 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     frame_header = repo["tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h"]
     _tokens(errors, encoder, (
         "fn encode_weather_vertex(", "v.pos", "v.uv", "v.rect", "v.animation", "v.bases",
-        "v.color", "v.light", "v.snow", "reserve_wire_records(&mut bytes, frame.weather.len(), 80)",
-        "push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 42, weather_count",
+        "v.color", "v.light", "v.snow", "fn encode_weather_vertex_into(",
+        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 42, frame.weather.len(), 80, |out|",
         "let mut weather_time_bytes = [0u8; 16]",
         "frame.weather_time.values", "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 43, 1, &weather_time_bytes)",
     ), "Frame v1 weather serializer")
