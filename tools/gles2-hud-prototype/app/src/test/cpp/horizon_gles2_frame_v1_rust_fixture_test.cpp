@@ -231,6 +231,33 @@ int main(int argc, char** argv) {
         !require(std::memcmp(storage + weather.offset, expected_weather.data(), expected_weather.size()) == 0,
                  "field 42 direct weather bytes differ from the expected 80-byte vertex")) return 1;
 
+    const auto& clouds = records[46];
+    std::array<std::uint8_t, 90> expected_clouds{};
+    const std::uint32_t cloud_width = 2u, cloud_height = 1u, cloud_bitmap_offset = 88u, cloud_bitmap_count = 2u;
+    const std::array<float, 2> cloud_uv{{0.25f, 0.75f}};
+    const std::array<double, 3> cloud_camera{{1.0, 2.0, 3.0}};
+    const std::int64_t cloud_time = 17;
+    const double cloud_partial_tick = 0.5;
+    const std::int32_t cloud_range = 4;
+    const std::uint32_t cloud_fast = 0u;
+    const std::array<float, 4> cloud_color{{0.1f, 0.2f, 0.3f, 0.4f}};
+    std::memcpy(expected_clouds.data(), &cloud_width, sizeof(cloud_width));
+    std::memcpy(expected_clouds.data() + 4, &cloud_height, sizeof(cloud_height));
+    std::memcpy(expected_clouds.data() + 8, &cloud_bitmap_offset, sizeof(cloud_bitmap_offset));
+    std::memcpy(expected_clouds.data() + 12, &cloud_bitmap_count, sizeof(cloud_bitmap_count));
+    std::memcpy(expected_clouds.data() + 16, cloud_uv.data(), sizeof(cloud_uv));
+    std::memcpy(expected_clouds.data() + 24, cloud_camera.data(), sizeof(cloud_camera));
+    std::memcpy(expected_clouds.data() + 48, &cloud_time, sizeof(cloud_time));
+    std::memcpy(expected_clouds.data() + 56, &cloud_partial_tick, sizeof(cloud_partial_tick));
+    std::memcpy(expected_clouds.data() + 64, &cloud_range, sizeof(cloud_range));
+    std::memcpy(expected_clouds.data() + 68, &cloud_fast, sizeof(cloud_fast));
+    std::memcpy(expected_clouds.data() + 72, cloud_color.data(), sizeof(cloud_color));
+    expected_clouds[88] = 1u;
+    expected_clouds[89] = 0u;
+    if (!require_record(47u, 1u, 88u, 90u, "field 47 direct clouds composite shape") ||
+        !require(std::memcmp(storage + clouds.offset, expected_clouds.data(), expected_clouds.size()) == 0,
+                 "field 47 direct clouds header, bitmap reference, camera and time bytes differ")) return 1;
+
     const auto& lightning = records[47];
     std::array<std::uint8_t, 48> expected_lightning{};
     const std::uint32_t lightning_offset = 16u, lightning_count = 1u;
@@ -333,6 +360,6 @@ int main(int argc, char** argv) {
     if (!require(!overflow && overflow.error == FrameError::FieldTooLarge && overflow.field_id == 1u,
                  "overflowing camera payload length was accepted or misclassified")) return 1;
 
-    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-46, 48-52, 54, 56 and 58 survived FrameViewV1 validation bit-exactly.\n";
+    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-48, 49-52, 54, 56 and 58 survived FrameViewV1 validation bit-exactly.\n";
     return 0;
 }

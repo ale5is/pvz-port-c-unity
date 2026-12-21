@@ -108,8 +108,10 @@ require("fn push_generated<F>" in generated and "fn write_field_generated<F>" in
 require("encode_lightning_into(out, &frame.lightning)" in encode_fields_body
         and "fn lightning_payload_len(" in generated
         and "encode_border_into(out, border)" in encode_fields_body
-        and "fn border_payload_layout(" in generated,
-        "fields 48 lightning and 58 border must stream their bounded nested records into the final arena")
+        and "fn border_payload_layout(" in generated
+        and "encode_clouds_into(out, input)" in encode_fields_body
+        and "fn clouds_payload_layout(" in generated,
+        "fields 47 clouds, 48 lightning and 58 border must stream their bounded nested records into the final arena")
 require("let mut bytes = Vec::new();" not in encode_fields_body,
         "production and legacy field encoders must not allocate a shared scratch Vec")
 

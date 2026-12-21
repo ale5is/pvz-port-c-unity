@@ -1173,7 +1173,7 @@ fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {
     Ok(out)
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u8>), FrameError> {{
     let Some(input) = input else {{ return Ok((0, Vec::new())); }};
     let (width, height, bitmap) = input.texture;
@@ -1206,6 +1206,39 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
     Ok((1, out))
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn encode_clouds_into(
+    out: &mut FramePayloadWriter<'_>, input: &crate::clouds::Input<'_>,
+) -> Result<(), FrameError> {{
+    let (width, height, bitmap) = input.texture;
+    let mut header = [0u8; 88];
+    out.write(&header)?;
+    out.align_eight()?;
+    let bitmap_offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+    for value in bitmap {{ out.write(&[u8::from(*value)])?; }}
+    header[0..4].copy_from_slice(&width.to_le_bytes());
+    header[4..8].copy_from_slice(&height.to_le_bytes());
+    header[8..12].copy_from_slice(&bitmap_offset.to_le_bytes());
+    header[12..16].copy_from_slice(&checked_wire_count(bitmap.len())?.to_le_bytes());
+    for (index, value) in input.uv.iter().enumerate() {{
+        let at = 16 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    for (index, value) in [input.camera.x, input.camera.y, input.camera.z].iter().enumerate() {{
+        let at = 24 + index * 8;
+        header[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }}
+    header[48..56].copy_from_slice(&input.time.to_le_bytes());
+    header[56..64].copy_from_slice(&input.partial_tick.to_le_bytes());
+    header[64..68].copy_from_slice(&input.range.to_le_bytes());
+    header[68..72].copy_from_slice(&bool32(input.fast).to_le_bytes());
+    for (index, value) in input.color.iter().enumerate() {{
+        let at = 72 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    out.write_at(0, &header)
+}}
+
 #[cfg(test)]
 fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {{
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
@@ -1219,7 +1252,7 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
     }}
     let bolt_ref = arena.append_slice(&bolts, bolt_count, 32, 0)?;
     let mut header = [0u8; 16];
-    write_nested_ref_raw(&mut header, 0, bolt_ref);
+    write_nested_ref(&mut header, 0, bolt_ref);
     header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
     header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
     let mut out = arena.finish();
@@ -1249,7 +1282,7 @@ fn encode_lightning_into(
         }}
         NestedSliceRefV1 {{ offset, element_count: bolt_count }}
     }};
-    write_nested_ref(&mut header, 0, bolt_ref);
+    write_nested_ref_raw(&mut header, 0, bolt_ref);
     header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
     header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
     out.write_at(0, &header)
@@ -1281,7 +1314,7 @@ fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8
         header[340 + i * 4..344 + i * 4].copy_from_slice(&x.to_le_bytes());
     }}
     header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
-    write_nested_ref_raw(&mut header, 356, side_ref);
+    write_nested_ref(&mut header, 356, side_ref);
     let mut out = arena.finish();
     out[..364].copy_from_slice(&header);
     Ok((1, out))
@@ -1318,7 +1351,7 @@ fn encode_border_into(
         header[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }}
     header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
-    write_nested_ref(&mut header, 356, side_ref);
+    write_nested_ref_raw(&mut header, 356, side_ref);
     out.write_at(0, &header)
 }}
 
@@ -2280,6 +2313,11 @@ fn clouds_payload_layout(input: Option<&crate::clouds::Input<'_>>) -> Result<(us
     if *width == 0 || *height == 0 || expected as usize != bitmap.len() || bitmap.len() > 65_536 {{
         return Err(FrameError::InvalidCount);
     }}
+    if input.uv.iter().any(|value| !value.is_finite()) ||
+        [input.camera.x, input.camera.y, input.camera.z].iter().any(|value| !value.is_finite()) ||
+        !input.partial_tick.is_finite() || input.color.iter().any(|value| !value.is_finite()) {{
+        return Err(FrameError::NonFinite);
+    }}
     checked_wire_count(bitmap.len())?;
     Ok((1, nested_payload_end(88, bitmap.len())?))
 }}
@@ -2689,8 +2727,14 @@ fn encode_frame_fields<S: FrameFieldSink>(
     if emissive_layer_offset != emissive_layer_count * 16 {{ return Err(FrameError::InvalidStride); }}
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;
     // 47 clouds, 48 lightning
-    let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(47, cloud_count, cloud_bytes)?)?;
+    let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 47, cloud_count, cloud_bytes,
+        |out| match frame.clouds.as_ref() {{
+            Some(input) => encode_clouds_into(out, input),
+            None => Ok(()),
+        }},
+    )?;
     push_frame_generated_payload(
         &mut fields, &mut accumulated_payload_bytes, 48, 1,
         lightning_payload_len(&frame.lightning)?,
@@ -2876,6 +2920,11 @@ mod tests {{
         }};
         let (cloud_count, cloud_bytes) = encode_clouds(Some(&clouds)).unwrap();
         assert_eq!(clouds_payload_layout(Some(&clouds)).unwrap(), (cloud_count as usize, cloud_bytes.len()));
+        let mut clouds_direct = vec![0u8; cloud_bytes.len()];
+        let mut clouds_writer = FramePayloadWriter::owned(&mut clouds_direct);
+        encode_clouds_into(&mut clouds_writer, &clouds).unwrap();
+        clouds_writer.finish().unwrap();
+        assert_eq!(clouds_direct, cloud_bytes, "direct clouds nested writer changed the legacy wire bytes");
 
         let bolts = [crate::gfx::lightning::Bolt {{ at: [1.0, 2.0, 3.0], seed: 7 }}];
         let lightning = crate::gfx::lightning::Input {{ bolts: &bolts, uv: [0.25, 0.75] }};
@@ -2955,7 +3004,7 @@ mod tests {{
             glint_uv: [0.25, 0.5],
         }}];
         let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
-        let entity_spans = [crate::gfx::EntitySpan {{
+        let entity_spans = [crate::gfx::pack_draw::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
         }}];
         let weather_records = [crate::weather::Vertex {{
@@ -2963,6 +3012,11 @@ mod tests {{
             animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
             color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
         }}];
+        let cloud_texture = (2u32, 1u32, vec![true, false]);
+        let clouds = crate::clouds::Input {{
+            texture: &cloud_texture, uv: [0.25, 0.75], camera: glam::DVec3::new(1.0, 2.0, 3.0),
+            time: 17, partial_tick: 0.5, range: 4, fast: false, color: [0.1, 0.2, 0.3, 0.4],
+        }};
         let lightning_bolts = [crate::gfx::lightning::Bolt {{ at: [1_600_000_000.125, 72.5, -1_600_000_000.875], seed: -918273645 }}];
         let lightning = crate::gfx::lightning::Input {{ bolts: &lightning_bolts, uv: [0.375, 0.625] }};
         let border = crate::gfx::BorderDraw {{
@@ -3009,8 +3063,8 @@ mod tests {{
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
             entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
             weather_time: crate::weather::Time {{ values: [11.0, 12.0, 13.0, 14.0] }},
-            dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
-            lightning, additive: &record_vertices, see_through: &record_vertices,
+            dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers,
+            clouds: Some(clouds), lightning, additive: &record_vertices, see_through: &record_vertices,
             shadow_only: &record_vertices, celestial: &record_vertices,
             stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
             screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: Some(border),

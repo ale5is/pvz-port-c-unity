@@ -139,6 +139,7 @@ pub mod gfx {
         pub start: u32, pub stage: u32, pub id: i32, pub translucent: bool,
         pub hidden: bool, pub player: bool, pub emissive: bool,
     }
+    pub mod pack_draw { pub use super::EntitySpan; }
     pub mod pack_uniforms {
         #[derive(Default)]
         pub struct PackInputs {
