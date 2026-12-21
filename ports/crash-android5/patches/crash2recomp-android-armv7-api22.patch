@@ -10,10 +10,16 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
 @@ -22 +22 @@
 -            abiFilters 'arm64-v8a'
 +            abiFilters 'armeabi-v7a'
-@@ -51 +51 @@
+@@ -38,0 +39,5 @@
++    compileOptions {
++        sourceCompatibility JavaVersion.VERSION_1_8
++        targetCompatibility JavaVersion.VERSION_1_8
++        coreLibraryDesugaringEnabled true
++    }
+@@ -51 +56 @@
 -    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang")
 +    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang")
-@@ -69,6 +69,6 @@
+@@ -69,6 +74,6 @@
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-game.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-bios.so'),
@@ -28,6 +34,8 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
 +            file('src/main/jniLibs/armeabi-v7a/libmain.so'),
              file('src/main/assets/runtime-toolchain/built.txt'))
  }
+@@ -84,0 +90,1 @@
++    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.0.2'
 diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 --- a/android/scripts/build-tools.sh
 +++ b/android/scripts/build-tools.sh
@@ -68,17 +76,6 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 +mkdir -p "$ASSETS/sysroot/lib/arm-linux-androideabi"
 +cp -RL "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/22" \
 +    "$ASSETS/sysroot/lib/arm-linux-androideabi/"
-diff --git a/android/app/build.gradle b/android/app/build.gradle
---- a/android/app/build.gradle
-+++ b/android/app/build.gradle
-@@ -38,0 +39,5 @@
-+    compileOptions {
-+        sourceCompatibility JavaVersion.VERSION_1_8
-+        targetCompatibility JavaVersion.VERSION_1_8
-+        coreLibraryDesugaringEnabled true
-+    }
-@@ -84,0 +90,1 @@
-+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.0.2'
 diff --git a/android/app/src/main/java/io/github/crash2recomp/BuildService.java b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
 --- a/android/app/src/main/java/io/github/crash2recomp/BuildService.java
 +++ b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
