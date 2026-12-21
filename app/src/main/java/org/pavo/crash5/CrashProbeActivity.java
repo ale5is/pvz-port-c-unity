@@ -16,6 +16,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 public final class CrashProbeActivity extends Activity {
     private ProbeSurface surface;
+    private boolean argbMode = true;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -37,6 +38,11 @@ public final class CrashProbeActivity extends Activity {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.addView(label, labelParams);
+        label.setOnClickListener(v -> {
+            surface.toggleMode();
+            argbMode = !argbMode;
+            label.setText(argbMode ? "Tap to switch: ARGB8888 software frame" : "Tap to switch: PS1 RGB565 VRAM");
+        });
         setContentView(root);
     }
 
@@ -60,12 +66,21 @@ public final class CrashProbeActivity extends Activity {
     }
 
     private final class ProbeSurface extends GLSurfaceView {
+        private final ProbeRenderer renderer;
+
         ProbeSurface() {
             super(CrashProbeActivity.this);
             setEGLContextClientVersion(2);
             setEGLConfigChooser(8, 8, 8, 8, 0, 0);
-            setRenderer(new ProbeRenderer());
+            renderer = new ProbeRenderer();
+            setRenderer(renderer);
             setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        }
+
+        void toggleMode() {
+            queueEvent(new Runnable() {
+                @Override public void run() { renderer.toggleMode(); }
+            });
         }
     }
 
@@ -77,10 +92,15 @@ public final class CrashProbeActivity extends Activity {
         private final ByteBuffer vram = ByteBuffer
             .allocateDirect(VRAM_W * VRAM_H * 2)
             .order(ByteOrder.nativeOrder());
+        private final ByteBuffer argb = ByteBuffer
+            .allocateDirect(DISPLAY_W * DISPLAY_H * 4)
+            .order(ByteOrder.nativeOrder());
         private boolean ready;
+        private boolean useArgb = true;
 
         ProbeRenderer() {
             fillTestPattern();
+            fillArgbPattern();
         }
 
         private static short ps1Color(int red, int green, int blue) {
@@ -110,6 +130,32 @@ public final class CrashProbeActivity extends Activity {
             }
         }
 
+        private void fillArgbPattern() {
+            java.nio.IntBuffer pixels = argb.asIntBuffer();
+            for (int y = 0; y < DISPLAY_H; y++) {
+                for (int x = 0; x < DISPLAY_W; x++) {
+                    int bar = x / 40;
+                    int r = 0, g = 0, b = 0;
+                    if (bar == 0) r = 255;
+                    else if (bar == 1) g = 255;
+                    else if (bar == 2) b = 255;
+                    else if (bar == 3) { r = 255; g = 255; }
+                    else if (bar == 4) { g = 255; b = 255; }
+                    else if (bar == 5) { r = 255; b = 255; }
+                    else { r = g = b = 255; }
+                    if (((x / 8) ^ (y / 8)) % 2 != 0) {
+                        r >>= 1; g >>= 1; b >>= 1;
+                    }
+                    pixels.put(y * DISPLAY_W + x,
+                        0xff000000 | (r << 16) | (g << 8) | b);
+                }
+            }
+        }
+
+        void toggleMode() {
+            useArgb = !useArgb;
+        }
+
         @Override
         public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             NativeBridge.nativeContextLost();
@@ -128,7 +174,9 @@ public final class CrashProbeActivity extends Activity {
         public void onDrawFrame(GL10 gl) {
             NativeBridge.nativeClear(0.02f, 0.02f, 0.02f, 1.0f);
             if (ready) {
-                ready = NativeBridge.nativePresent(vram, 0, 0, DISPLAY_W, DISPLAY_H);
+                ready = useArgb
+                    ? NativeBridge.nativePresentArgb8888(argb, DISPLAY_W, DISPLAY_H)
+                    : NativeBridge.nativePresent(vram, 0, 0, DISPLAY_W, DISPLAY_H);
             }
         }
     }
