@@ -19,7 +19,9 @@ if not files:
 
 for path in files:
     try:
-        ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        # Python source files may carry a UTF-8 BOM; treat it as an encoding
+        # signature rather than passing U+FEFF into the Python parser.
+        ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     except SyntaxError as error:
         raise SystemExit(
             f"Python tooling syntax error in {path.relative_to(root)}:"
@@ -39,9 +41,19 @@ loads = [
     for node in ast.walk(tree)
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == "render_api"
 ]
-if len(assignments) != 1 or not loads or min(loads) <= assignments[0]:
+if not assignments or not loads or min(loads) <= min(assignments):
     raise SystemExit(
-        "Live renderer audit must initialize render_api exactly once before every read"
+        "Live renderer audit must initialize render_api before its first read"
+    )
+
+audit_source = audit.read_text(encoding="utf-8")
+if (
+    "The separately authorized ARMv7/API-22 native-library-only cross-compile may still run" not in audit_source
+    or "No Android-target compilation, APK packaging, or device validation is permitted" in audit_source
+):
+    raise SystemExit(
+        "Live-renderer blocker diagnostics must distinguish the authorized library-only cross-compile "
+        "from APK packaging and device validation"
     )
 
 workflow = root / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"

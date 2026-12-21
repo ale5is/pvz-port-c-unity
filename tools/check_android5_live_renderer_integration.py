@@ -3393,7 +3393,7 @@ if blockers:
     print("BLOCKED: Android 5 GLES2 is not yet a playable Horizon renderer.")
     for item in blockers:
         print(" - " + item)
-    print("No Android-target compilation, APK packaging, or device validation is permitted until every blocker is resolved; host-only contract checks may still run.")
+    print("This result does not validate a playable Android renderer. The separately authorized ARMv7/API-22 native-library-only cross-compile may still run; APK packaging and device validation remain out of scope until every blocker is resolved.")
     raise SystemExit(2)
 print("PASS: static live-renderer integration gate.")
 print("NOTE: actual Android 5.1/Mali-450 gameplay validation is still required.")
