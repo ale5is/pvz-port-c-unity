@@ -21230,9 +21230,11 @@ impl Loading {
             if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
                 self.error = Some(Box::new(error));
                 crate::game::exit_app(event_loop);
+                return;
             } else if let Some(window) = &self.window {
                 let size = window.inner_size();
                 horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
+                self.surface_lost = false;
             }
             return;
         }
