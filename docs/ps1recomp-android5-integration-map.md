@@ -1,0 +1,57 @@
+# PS1Recomp → Android 5.1 integration map
+
+Audit revision: PS1Recomp `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1` (2026-12-21).
+
+This is an integration map, not a claim that PS1Recomp has been ported. No PS1Recomp source has been copied into this repository.
+
+## Existing data contract
+
+- `ps1::gpu::GPU::getDisplayVRAM()` returns a pointer to the VBlank display snapshot (`Color16* `).
+- `GPU::snapshotDisplayBuffer()` copies the live 1024x512 VRAM into that snapshot before presentation.
+- `GPU::getDisplayArea(x,y)` supplies the display origin.
+- `GPU::readGPUSTAT()` plus `GPU::isDisplayModeSet()` determines display dimensions:
+  - before GP1(08h): 320x240 default;
+  - after GP1(08h): 256/320/368/512/640 horizontal and 240/480 vertical according to GPUSTAT.
+- `Color16` contains one `uint16_t raw` member. The GLES2 adapter should use `static_assert(sizeof(ps1::gpu::Color16) == sizeof(uint16_t))` and pass the snapshot as a read-only `uint16_t* ` only after VBlank snapshot completion.
+
+The new probe function `crash5_gles2_present_vram()` accepts precisely the snapshot pointer plus display origin and dimensions. This removes the need to duplicate the GPU state machine or copy the whole VRAM into another CPU array.
+
+## Renderer changes required
+
+Upstream `renderer_opengl.cpp` is not GLES2-compatible as written:
+- GLSL shaders start with `#version 330 core`.
+- `RendererOpenGL::init()` requests OpenGL 3.3 core through SDL.
+- Geometry setup creates a VAO and uses an unsigned-int EBO; GLES2 has no core VAO and does not guarantee 32-bit element indices.
+- Texture upload uses `GL_RGB5_A1` and `GL_UNSIGNED_SHORT_1_5_5_5_REV`, not the GLES2 core packed upload format.
+- The GPU header includes `GLES3/gl3.h`, but the shader/context/texture path is still not an ES2 implementation.
+
+Replace only the renderer boundary:
+1. Create an SDL Android ES2 context or use the Java `GLSurfaceView` host already added here.
+2. Call `crash5_gles2_init()` with that context current.
+3. On each completed VBlank snapshot, compute width/height with the same GPUSTAT rules as the existing renderer and call `crash5_gles2_present_vram()`.
+4. Call `crash5_gles2_resize()` after surface-size changes; it preserves a centered 4:3 output viewport.
+5. On EGL context loss, reset the old GL names with `crash5_gles2_context_lost()`, then initialize resources again in the new context.
+6. Keep GPU command processing, CPU software rasterization, memory, SPU, CD-ROM and input logic unchanged for the first port.
+
+The presenter converts only the active display rectangle from PS1 1:5:5:5 to GLES2 RGB565 and uploads that subrectangle. Green expands from 5 to 6 bits; PS1 STP is ignored for display output. GLES2 RGB565 avoids desktop-only packed 1:5:5:5 upload types and reduces the upload payload to 16 bits per pixel.
+
+## ARMv7 compile blockers beyond graphics
+
+- `main_host.cpp`'s optional write guard reads `REG_RIP` and manipulates `REG_EFL` in `ucontext_t`, which are x86-64 register names. Compile-time guard the whole diagnostic implementation and provide no-op symbols on ARMv7; a runtime environment toggle is not enough if the code fails to compile.
+- `main_host.cpp` includes signal/memory/context headers and uses `mprotect`, signal handlers, backtraces and host-specific timing. Audit each include/API against Android API22.
+- `gpu.cpp` includes `execinfo.h` and calls `backtrace()`/ `backtrace_symbols()` only for the `PS1_GP0_TRACE` diagnostic. Make that diagnostic optional on Android or replace it with Android logging.
+- Runtime is C++20. The new CI job compiles a C++20 smoke translation unit for `armv7a-linux-androideabi22`; this is only a toolchain gate, not a runtime cross-build.
+- Cross-compile a real generated Crash C++ translation unit locally from the user's own disc before claiming ARMv7 game-code compatibility. Do not commit the generated proprietary translation unit or disc files.
+
+## Integration order
+
+1. Finish and install the standalone GLES2 probe APK on the target device.
+2. Build PS1Recomp's host-side analyzer/recompiler on desktop.
+3. Generate Crash 1 C++ locally and cross-compile one generated translation unit for ARMv7/API22.
+4. Build the PS1Recomp runtime as an Android SDL2/ES2 host, initially without debug write guard and desktop GL renderer.
+5. Wire the VBlank snapshot into the GLES2 presenter and verify title, menu, gameplay, 480-line modes and context recreation.
+6. Only then profile performance and decide whether to keep this path or use a software SDL renderer.
+
+## Licensing
+
+PS1Recomp is GPLv3. Keep its notices and evaluate the obligations of distributing a combined runtime. This repository's probe code is independently authored; this document does not copy upstream implementation.
