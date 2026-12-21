@@ -53,6 +53,12 @@ The current branch workflow now checks all nine C API exports and all seven JNI 
 
 **Scope:** this is a stub-backed PSXRecomp runtime, not Crash 2 generated game code. It does not yet prove the Gradle APK, on-device TinyCC, disc import, gameplay, audio, frame pacing or Mali-450 behavior. The next gate is the complete patched Android build-tools + TinyCC + Gradle APK pipeline.
 
+## Full APK pipeline status
+
+The first complete `build-tools.sh` attempt passed framework patches, QEMU fiber validation and OpenBIOS generation, then exposed a TinyCC ARM32 builtin-signature conflict in `lib/stdatomic.c`. A proposed patch changes the `__atomic_is_lock_free` parameter type from `unsigned long` to `size_t`, matching Clang's ARMv7 builtin signature; it is now staged by `fetch-framework.sh` as patch 0203 and included in the build stamp.
+
+The corrected full APK workflow is running at [run 50929000619](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50929000619). **No Crash 2 APK has been produced yet.**
+
 ## Research conclusions
 
 ### Crash 1
