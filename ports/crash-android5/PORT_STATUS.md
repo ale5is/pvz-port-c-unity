@@ -15,10 +15,11 @@ Last updated: 2026-12-21
 - NDK CMake target constrained to `armeabi-v7a` and API 22+.
 - Minimal GLES2 color shader/triangle probe.
 - PS1 1024x512 VRAM texture presenter.
-- PS1 1:5:5:5 to GLES2 RGBA 5:5:5:1 conversion; output alpha is forced opaque because PS1 STP is not display alpha.
-- CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture is 1 MiB at the same packed format.
+- PS1 1:5:5:5 to GLES2 RGB565 conversion; green is expanded to 6 bits and STP is discarded.
+- CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture upload uses a 16-bit RGB565 format. Actual GPU allocation size is implementation-dependent.
 - Host-side C test covers black, red, green, blue, white, STP-only conversion, and a strided 2x2 VRAM sub-rectangle.
-- Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 1 MiB texture remain reserved for maximum-size display regions.
+- Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 16-bit texture capacity remain reserved for maximum-size display regions.
+- 4:3 viewport fitting preserves PS1 aspect on portrait and landscape surfaces, with host tests for 800x600, 1080x2400, and 2400x1080.
 - Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
 - Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
@@ -27,7 +28,7 @@ Last updated: 2026-12-21
 
 ## Validation evidence
 
-- **PASS:** host C11 pixel-packing test compiled with `cc -std=c11 -Wall -Wextra -Werror` and all 6 assertions passed.
+- **PASS:** host C11 conversion/viewport test compiled with `cc -std=c11 -Wall -Wextra -Werror`; six pixel-color assertions, a strided 2x2 rectangle, and portrait/landscape 4:3 viewport cases are covered.
 - **PASS:** GitHub Actions host pixel conversion test passed on the first probe workflow; the latest workflow also passes its host test, NDK configure, ARMv7 native build and symbol check.
 - **FAIL / FIXED IN FOLLOW-UP:** first APK attempt found one remaining `JavaVersion.VERSION_8` enum in `targetCompatibility`; both source/target are now `VERSION_1_8`, and a fresh APK workflow run is pending.
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
