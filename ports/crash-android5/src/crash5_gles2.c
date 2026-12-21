@@ -320,8 +320,7 @@ int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count)
 int crash5_gles2_present_vram(const uint16_t *vram,
   int display_x, int display_y, int display_width, int display_height)
 {
-  size_t pixel_count;
-  size_t i;
+  size_t row;
 
   if (vram_program == 0 || vram_texture == 0 || vram_vbo == 0
       || vram_upload == NULL || vram == NULL
@@ -332,21 +331,21 @@ int crash5_gles2_present_vram(const uint16_t *vram,
     return 0;
   }
 
-  pixel_count = (size_t)CRASH5_VRAM_WIDTH * CRASH5_VRAM_HEIGHT;
-  for (i = 0; i < pixel_count; ++i) {
-    vram_upload[i] = crash5_ps1_pixel_to_rgba5551(vram[i]);
-  }
+  crash5_convert_ps1_vram_rect(vram, vram_upload,
+    CRASH5_VRAM_WIDTH, (size_t)display_x, (size_t)display_y,
+    (size_t)display_width, (size_t)display_height);
 
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_DITHER);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, vram_texture);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
-    CRASH5_VRAM_WIDTH, CRASH5_VRAM_HEIGHT,
+  glTexSubImage2D(GL_TEXTURE_2D, 0, display_x, display_y,
+    display_width, display_height,
     GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, vram_upload);
 
   glUseProgram(vram_program);
