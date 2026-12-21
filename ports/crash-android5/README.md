@@ -55,5 +55,6 @@ See [PORT_STATUS.md](PORT_STATUS.md) for exact implementation and validation sta
 - [Trilogy Android 5.1 technical research](../../docs/crash-trilogy-android5-research.md)
 - [Audited upstream revisions and license status](../../docs/crash-trilogy-android5-upstream-pins.md)
 - [PS1Recomp GPU snapshot / GLES2 integration map](../../docs/ps1recomp-android5-integration-map.md)
+- [PS1Recomp ARMv7 build blockers](../../docs/ps1recomp-armv7-blockers.md)
 - [Existing PSXRecomp Android framework: ARMv7 feasibility](../../docs/psxrecomp-android-armv7-feasibility.md)
 - [Proposed ARMv7 framework/game-template patches](patches/README.md)
