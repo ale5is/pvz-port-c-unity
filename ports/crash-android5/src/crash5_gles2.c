@@ -293,6 +293,8 @@ void crash5_gles2_resize(int width, int height)
 
 void crash5_gles2_clear(float red, float green, float blue, float alpha)
 {
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   glClearColor(red, green, blue, alpha);
   glClear(GL_COLOR_BUFFER_BIT);
 }
