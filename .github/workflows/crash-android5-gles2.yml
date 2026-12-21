@@ -98,10 +98,32 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build API 22 ARMv7 probe APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify APK contains ARMv7 native library
+      - name: Verify packaged ARMv7 ELF and GLES2 dependencies
         run: |
-          unzip -l app/build/outputs/apk/debug/app-debug.apk \
-            | grep 'lib/armeabi-v7a/libcrash_android5_gles2.so'
+          mkdir -p build/apk-inspection
+          unzip -p app/build/outputs/apk/debug/app-debug.apk \
+            lib/armeabi-v7a/libcrash_android5_gles2.so \
+            > build/apk-inspection/libcrash_android5_gles2.so
+          readelf -h build/apk-inspection/libcrash_android5_gles2.so \
+            | tee build/apk-inspection/elf-header.txt
+          grep -q 'Class:.*ELF32' build/apk-inspection/elf-header.txt
+          grep -q 'Machine:.*ARM' build/apk-inspection/elf-header.txt
+          readelf -d build/apk-inspection/libcrash_android5_gles2.so \
+            | tee build/apk-inspection/dynamic-deps.txt
+          grep -q 'libGLESv2.so' build/apk-inspection/dynamic-deps.txt
+          if grep -Eq 'lib(GL|OpenGL|GLESv3)\.so' build/apk-inspection/dynamic-deps.txt; then
+            echo 'Unexpected desktop GL or GLES3 dependency' >&2
+            exit 1
+          fi
+          symbols="$("$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
+            -D --defined-only build/apk-inspection/libcrash_android5_gles2.so)"
+          printf '%s\\n' "$symbols"
+          for symbol in init resize clear draw_triangles present_vram present_rect present_argb8888 context_lost shutdown; do
+            printf '%s\\n' "$symbols" | grep -q "crash5_gles2_$symbol$"
+          done
+          for symbol in nativeInit nativeContextLost nativeResize nativeClear nativePresent nativePresentArgb8888 nativeShutdown; do
+            printf '%s\\n' "$symbols" | grep -q "Java_org_pavo_crash5_NativeBridge_$symbol$"
+          done
       - name: Publish API 22 ARMv7 probe APK
         uses: actions/upload-artifact@v4
         with:
