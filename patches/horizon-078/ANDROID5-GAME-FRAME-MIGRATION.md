@@ -672,6 +672,9 @@ result; those still require a physical Android 5.1 run.
 
 The native EGL owner intentionally retains its old surface and ANativeWindow when unbind or surface destruction fails. Runtime therefore leaves `surface_attached` true when `EglOwner::suspend` returns an error. Previously, `Runtime::resume` treated that state as a successful no-op (`Ok(false)`), allowing Game/Loading to continue as if the replacement window had been attached. It now returns an error before calling `EglOwner::resume` whenever the previous surface is still attached. This is fail-closed: it never releases retained EGL handles after a failed EGL operation and never reports a different window as ready. The lifecycle checker enforces that guard. Fault injection and physical Android 5.1 validation remain outstanding.
 
+The suspend-failure path now also blocks queued Game/Loading redraws while `surface_lost` is true. Game idle cannot schedule another frame in that state; if the active backend does not confirm suspension, Game records an error and exits. Loading and Launcher record/propagate native Runtime suspend errors and stop rather than continuing to render against a retained old surface.
+
+
 ## Deferred Loading → Game handoff checkpoint (2026-12-20)
 
 The experimental Runtime-transfer patcher is now `deferred-required` and excluded from the active diagnostic workflow. The Android `Loading::finish` fail-closed guard remains in place; Loading continues to own the EGL Runtime until the complete native Frame pass graph, Game consumer inventory and Android target compile are validated. The active clean 68a2c4d source chain applies 67 patchers and checks that the guard remains. Unsupported Frame fields still reject before framebuffer clear; this does not claim complete Frame parity or playable hardware runtime. Android target compilation, APK packaging and Philips/Mali-450 validation remain outstanding.

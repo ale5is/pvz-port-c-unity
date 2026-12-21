@@ -313,10 +313,28 @@ source = once(source,
                     let generation = renderer.window_generation();
                     if let Err(error) = renderer.suspend(generation) {
                         log::error!("Native GLES2 loading suspend failed: {error}");
+                        loading.error = Some(std::io::Error::other(error).into());
+                        crate::game::exit_app(event_loop);
+                        return;
                     }
                 }
                 if !loading.renderer_job_gl""",
     "Loading EGL suspend")
+
+source = once(source,
+    """        if self.window.as_ref().is_none_or(|w| w.id() != id) {
+            return;
+        }
+        follow_keymap(&mut event);""",
+    """        if self.window.as_ref().is_none_or(|w| w.id() != id) {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if self.surface_lost && matches!(&event, WindowEvent::RedrawRequested) {
+            return;
+        }
+        follow_keymap(&mut event);""",
+    "Loading lost-surface queued redraw guard")
 
 for marker in (
     "gles2: Option<super::gles2_egl::Runtime>",
@@ -329,6 +347,9 @@ for marker in (
     "self.error = Some(Box::new(std::io::Error::other(",
     "legacy WGPU replacement worker while that context is active",
     "self.gles2.is_some()",
+    "loading.error = Some(std::io::Error::other(error).into())",
+    "crate::game::exit_app(event_loop)",
+    "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)",
     "Game still lacks the complete native Frame pass graph and event-thread backend handoff",
 ):
     if marker not in source:

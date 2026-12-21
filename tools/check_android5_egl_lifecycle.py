@@ -111,6 +111,33 @@ require(
 )
 require(
     game,
+    "Game idle and queued redraws are blocked while Android surface is lost",
+    (
+        "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)",
+        "self.backgrounded || self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))",
+    ),
+)
+require(
+    game,
+    "Loading suspend failures stop the event loop and queued redraws are blocked",
+    (
+        "loading.error = Some(std::io::Error::other(error).into())",
+        "crate::game::exit_app(event_loop)",
+        "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)",
+    ),
+)
+require(
+    launcher,
+    "Launcher native EGL suspend failures stop the launcher instead of continuing with the old surface",
+    (
+        "let suspend_error = if let Some(renderer) = &mut self.gles2",
+        "renderer.suspend(generation).err()",
+        "self.fail(error)",
+        "events.exit();",
+    ),
+)
+require(
+    game,
     "Game resume prepares, recreates and resizes its renderer",
     (
         "self.surface_lost = false;",

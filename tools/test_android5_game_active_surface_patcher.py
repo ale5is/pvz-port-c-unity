@@ -41,6 +41,10 @@ def main() -> None:
         run(sys.executable, str(PATCHER), str(root))
         run(sys.executable, str(CHECKER), str(root))
         migrated = game_path.read_text(encoding="utf-8")
+        if "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)" not in migrated:
+            raise SystemExit("Active surface patcher did not block queued redraws while surface is lost")
+        if "self.backgrounded || self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" not in migrated:
+            raise SystemExit("Active surface patcher did not block Game idle while surface is lost")
         run(sys.executable, str(PATCHER), str(root))
         if game_path.read_text(encoding="utf-8") != migrated:
             raise SystemExit("Active surface patcher is not byte-idempotent")

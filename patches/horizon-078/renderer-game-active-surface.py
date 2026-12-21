@@ -21,7 +21,9 @@ active_suspend = "if let Some(renderer) = Self::game_backend_mut_from(&mut self.
 if (
     initial_handler.count(active_suspend) == 1
     and initial_handler.count("RenderBackend::suspend_surface(renderer);") == 1
-    and "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" in source
+    and "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)" in source
+    and "self.backgrounded || self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" in source
+    and "if !horizon_render_api::RenderBackend::is_suspended(renderer)" in initial_handler
 ):
     print("Game active surface/event dispatch is already installed; no changes needed.")
     raise SystemExit(0)
@@ -40,8 +42,14 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 
 handler = replace_once(
     handler,
+    "fn suspended(&mut self, _event_loop: &ActiveEventLoop)",
+    "fn suspended(&mut self, event_loop: &ActiveEventLoop)",
+    "Game suspend event-loop error handling",
+)
+handler = replace_once(
+    handler,
     "if let Some(renderer) = &mut self.renderer {\n            horizon_render_api::RenderBackend::suspend_surface(renderer);",
-    "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            horizon_render_api::RenderBackend::suspend_surface(renderer);",
+    "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            horizon_render_api::RenderBackend::suspend_surface(renderer);\n            if !horizon_render_api::RenderBackend::is_suspended(renderer) {\n                self.error = Some(Box::new(horizon_render_api::RenderBackendError::new(\n                    \"Android Game renderer did not confirm a successful surface suspend\",\n                )));\n                crate::game::exit_app(event_loop);\n            }",
     "Game surface suspend",
 )
 handler = replace_once(
@@ -106,6 +114,18 @@ event_handler = event_handler.replace(
     'self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)',
     'Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)',
 )
+redraw_guard = """        #[cfg(target_os = "android")]
+        if self.surface_lost && matches!(&event, WindowEvent::RedrawRequested) {
+            return;
+        }
+"""
+if redraw_guard not in event_handler:
+    event_handler = replace_once(
+        event_handler,
+        "        if !ours {\n            return;\n        }\n",
+        "        if !ours {\n            return;\n        }\n" + redraw_guard,
+        "Game lost-surface queued redraw guard",
+    )
 remaining = [line.strip() for line in event_handler.splitlines() if "self.renderer" in line and "Self::game_backend_mut_from" not in line and "Self::game_backend_from" not in line]
 if remaining:
     raise SystemExit("Game window-event handler retains unclassified concrete renderer access: " + " | ".join(remaining))
@@ -118,7 +138,7 @@ if idle_start < 0 or idle_end < 0:
 idle = updated[idle_start:idle_end]
 idle_old_suspended_metrics = "self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended)"
 idle_old_suspended_capability = "self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))"
-idle_new_suspended = "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))"
+idle_new_suspended = "self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))"
 old_suspended_count = idle.count(idle_old_suspended_metrics) + idle.count(idle_old_suspended_capability)
 if old_suspended_count == 1:
     idle = idle.replace(idle_old_suspended_metrics, idle_new_suspended, 1)

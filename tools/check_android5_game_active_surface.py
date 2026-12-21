@@ -26,6 +26,10 @@ if "self.renderer" in event_handler.replace(
     raise SystemExit("Game window events still access the concrete renderer directly")
 if handler.count("RenderBackend::suspend_surface(renderer)") != 1:
     raise SystemExit("Android Game surface suspend must remain exactly once")
+if "if !horizon_render_api::RenderBackend::is_suspended(renderer)" not in handler:
+    raise SystemExit("Android Game must stop if the active backend did not confirm surface suspension")
+if "self.error = Some(Box::new(horizon_render_api::RenderBackendError::new(" not in handler or "crate::game::exit_app(event_loop);" not in handler:
+    raise SystemExit("Android Game suspend failure must use the established error/exit path")
 if handler.count("RenderBackend::recreate_surface(renderer)") != 1:
     raise SystemExit("Android Game surface recreation must remain exactly once")
 if handler.count("RenderBackend::resize(renderer, size[0], size[1])") != 1:
@@ -36,8 +40,10 @@ if event_handler.count("RenderBackend::resize(r, size.width, size.height)") != 2
     raise SystemExit("Both normal and file-fixer window resize paths must be preserved")
 if event_handler.count("Self::game_backend_from(&self.renderer, &self.native_backend)") < 3:
     raise SystemExit("Touch and both cursor sizing paths must use the active backend")
-if "Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" not in idle:
-    raise SystemExit("Android idle pause must observe the active backend suspended state")
+if "self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)" not in event_handler:
+    raise SystemExit("Queued Game redraws must be blocked while the Android surface is lost")
+if "self.backgrounded || self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" not in idle:
+    raise SystemExit("Android idle must stop scheduling frames while the surface is lost or backend suspended")
 if "self.surface_lost = true;" not in handler or "self.surface_lost = false;" not in handler:
     raise SystemExit("Android surface-lost state transitions must remain unchanged")
 
