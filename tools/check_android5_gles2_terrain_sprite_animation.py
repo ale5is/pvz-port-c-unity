@@ -29,7 +29,7 @@ atlas_update = section(runtime, "pub(crate) fn update_atlas_layer(", "fn frame_s
 checks = {
     "Game::frame ticks already enter Frame v1 field63 as an exact U64": (
         "ticks: self.ticks" in game_source
-        and "OwnedFrameField::new(63, 1, frame.ticks.to_le_bytes().to_vec())" in abi
+        and "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 63, 1, &frame.ticks.to_le_bytes())?;" in abi
     ),
     "Frame v1 scalar decoder validates field 63 as one 8-byte U64": (
         "decode_frame_v1_u64(field: &NativeFrameFieldViewV1" in native

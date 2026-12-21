@@ -162,12 +162,24 @@ for field_id, payload in (
     (10, "sky_bytes"),
     (11, "shadow_revision_bytes"),
     (26, "water_fog_bytes"),
+    (43, "weather_time_bytes"),
     (61, "end_portal_sprite_bytes"),
     (62, "crumbling_sprite_bytes"),
     (64, "darkness_bytes"),
 ):
     require(f"push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, {field_id}, 1, &{payload})?;" in encode_fields_body,
             f"fixed vector Frame field {field_id} must write its stack buffer directly into the final arena")
+for field_id, marker in (
+    (18, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 18, water_plane_count, &water_plane_bytes[..water_plane_count as usize * 4])?;"),
+    (24, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 24, end_sky_sprite_count, &end_sky_sprite_bytes[..end_sky_sprite_count as usize * 16])?;"),
+    (25, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 25, environment_fog_count, &environment_fog_bytes[..environment_fog_count as usize * 8])?;"),
+    (27, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 27, fog_count, &fog_bytes[..fog_count as usize * 40])?;"),
+    (53, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;"),
+    (57, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 57, 1, &pack_bytes)?;"),
+    (68, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 68, menu_blur_count, &menu_blur_bytes[..menu_blur_count as usize * 4])?;"),
+):
+    require(marker in encode_fields_body,
+            f"optional/fixed Frame field {field_id} must write its stack payload directly into the final arena")
 require("self.fields.as_ptr()" in generated
         and "self.storage.as_ptr().cast::<u8>()" in generated
         and "self.next_field != FIELD_COUNT" in generated,

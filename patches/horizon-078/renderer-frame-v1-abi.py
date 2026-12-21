@@ -986,6 +986,15 @@ fn push_frame_bytes<S: FrameFieldSink>(
     Ok(())
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn append_stack_bytes(destination: &mut [u8], offset: &mut usize, bytes: &[u8]) -> Result<(), FrameError> {{
+    let end = (*offset).checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+    let target = destination.get_mut(*offset..end).ok_or(FrameError::InvalidStride)?;
+    target.copy_from_slice(bytes);
+    *offset = end;
+    Ok(())
+}}
+
 fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameError> {{
     if additional as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
@@ -2202,27 +2211,50 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 15, 1, &u32::from(frame.distant_terrain).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 16, 1, &frame.depth_far.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 17, 1, &u32::from(frame.underwater).to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(18, u32::from(frame.water_plane.is_some()), frame.water_plane.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
+    let mut water_plane_bytes = [0u8; 4];
+    let water_plane_count = if let Some(value) = frame.water_plane {{
+        water_plane_bytes.copy_from_slice(&value.to_le_bytes());
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 18, water_plane_count, &water_plane_bytes[..water_plane_count as usize * 4])?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 19, 1, &u32::from(frame.cave_culling).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 20, 1, &u32::from(frame.title).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 21, 1, &u32::from(frame.sky_blocked).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 22, 1, &u32::from(frame.skybox).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 23, 1, &u32::from(frame.end_sky).to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?)?;
+    let mut end_sky_sprite_bytes = [0u8; 16];
+    let end_sky_sprite_count = if let Some(value) = frame.end_sky_sprite {{
+        for (index, component) in value.iter().enumerate() {{
+            let offset = index * 4;
+            end_sky_sprite_bytes[offset..offset + 4].copy_from_slice(&component.to_le_bytes());
+        }}
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 24, end_sky_sprite_count, &end_sky_sprite_bytes[..end_sky_sprite_count as usize * 16])?;
+    let mut environment_fog_bytes = [0u8; 8];
+    let environment_fog_count = if let Some(value) = frame.environment_fog {{
+        environment_fog_bytes[0..4].copy_from_slice(&value.0.to_le_bytes());
+        environment_fog_bytes[4..8].copy_from_slice(&value.1.to_le_bytes());
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 25, environment_fog_count, &environment_fog_bytes[..environment_fog_count as usize * 8])?;
     let mut water_fog_bytes = [0u8; 12];
     for (index, value) in frame.water_fog.iter().enumerate() {{
         let offset = index * 4;
         water_fog_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }}
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 26, 1, &water_fog_bytes)?;
-    let fog_bytes = frame.fog.as_ref().map(|fog| {{
-        let mut out = Vec::with_capacity(40);
-        for x in fog.color {{ out.extend_from_slice(&x.to_le_bytes()); }}
-        for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] {{ out.extend_from_slice(&x.to_le_bytes()); }}
-        out
-    }}).unwrap_or_default();
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?)?;
+    let mut fog_bytes = [0u8; 40];
+    let fog_count = if let Some(fog) = frame.fog.as_ref() {{
+        let mut fog_offset = 0usize;
+        for value in fog.color {{ append_stack_bytes(&mut fog_bytes, &mut fog_offset, &value.to_le_bytes())?; }}
+        for value in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] {{
+            append_stack_bytes(&mut fog_bytes, &mut fog_offset, &value.to_le_bytes())?;
+        }}
+        if fog_offset != fog_bytes.len() {{ return Err(FrameError::InvalidStride); }}
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 27, fog_count, &fog_bytes[..fog_count as usize * 40])?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 28, 1, &u32::from(frame.dark_disc).to_le_bytes())?;
     // 29..34 outlines and debug geometry
     bytes.clear();
@@ -2267,7 +2299,13 @@ fn encode_frame_fields<S: FrameFieldSink>(
     let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;
     for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(42, weather_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(43, 1, frame.weather_time.values.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
+    let mut weather_time_bytes = [0u8; 16];
+    let mut weather_time_offset = 0usize;
+    for value in frame.weather_time.values {{
+        append_stack_bytes(&mut weather_time_bytes, &mut weather_time_offset, &value.to_le_bytes())?;
+    }}
+    if weather_time_offset != weather_time_bytes.len() {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 43, 1, &weather_time_bytes)?;
     bytes.clear();
     preflight_dynamic_light_count(frame.dynamic_lights.len())?;
     preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;
@@ -2298,11 +2336,15 @@ fn encode_frame_fields<S: FrameFieldSink>(
         for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
         push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
     }}
-    let star_bytes = frame.stars.map(|(matrix, brightness)| {{
-        let mut out = matrix.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
-        out.extend_from_slice(&brightness.to_le_bytes()); out
-    }}).unwrap_or_default();
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)?)?;
+    let mut star_bytes = [0u8; 68];
+    let star_count = if let Some((matrix, brightness)) = frame.stars {{
+        let mut star_offset = 0usize;
+        for value in matrix.to_cols_array() {{ append_stack_bytes(&mut star_bytes, &mut star_offset, &value.to_le_bytes())?; }}
+        append_stack_bytes(&mut star_bytes, &mut star_offset, &brightness.to_le_bytes())?;
+        if star_offset != star_bytes.len() {{ return Err(FrameError::InvalidStride); }}
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;
     bytes.clear();
     preflight_wire_records(accumulated_payload_bytes, frame.hand.len(), 44)?;
     let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
@@ -2316,20 +2358,24 @@ fn encode_frame_fields<S: FrameFieldSink>(
     encode_screen_quads(&mut bytes, frame.screen);
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(56, screen_count, std::mem::take(&mut bytes))?)?;
     // 57 shader-pack uniforms
-    bytes.clear();
     let pack = &frame.pack;
-    bytes.extend_from_slice(&pack.day_time.to_le_bytes());
-    for x in [pack.rain, pack.thunder] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    bytes.extend_from_slice(&pack.eye_in.to_le_bytes()); bytes.extend_from_slice(&pack.blindness.to_le_bytes());
-    for x in pack.eye_light {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    bytes.extend_from_slice(&u32::from(pack.hide_gui).to_le_bytes()); bytes.extend_from_slice(&pack.brightness.to_le_bytes());
-    for x in [pack.biome, pack.biome_category, pack.biome_precipitation] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    for x in [pack.temperature, pack.rainfall] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    bytes.extend_from_slice(&u32::from(pack.biome_known).to_le_bytes());
-    for x in pack.held_items {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    for x in pack.held_light {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    for row in pack.mod_params {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(57, 1, std::mem::take(&mut bytes))?)?;
+    let mut pack_bytes = [0u8; 208];
+    let mut pack_offset = 0usize;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.day_time.to_le_bytes())?;
+    for value in [pack.rain, pack.thunder] {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.eye_in.to_le_bytes())?;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.blindness.to_le_bytes())?;
+    for value in pack.eye_light {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &u32::from(pack.hide_gui).to_le_bytes())?;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.brightness.to_le_bytes())?;
+    for value in [pack.biome, pack.biome_category, pack.biome_precipitation] {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    for value in [pack.temperature, pack.rainfall] {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &u32::from(pack.biome_known).to_le_bytes())?;
+    for value in pack.held_items {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    for value in pack.held_light {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }}
+    for row in pack.mod_params {{ for value in row {{ append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }} }}
+    if pack_offset != pack_bytes.len() {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 57, 1, &pack_bytes)?;
     // 58 border
     let (border_count, border_bytes) = encode_border(frame.border.as_ref())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(58, border_count, border_bytes)?)?;
@@ -2356,7 +2402,12 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 65, 1, &frame.night_vision.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 66, 1, &frame.block_flicker.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 67, 1, &frame.boss_darken.to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(68, u32::from(frame.menu_blur.is_some()), frame.menu_blur.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
+    let mut menu_blur_bytes = [0u8; 4];
+    let menu_blur_count = if let Some(value) = frame.menu_blur {{
+        menu_blur_bytes.copy_from_slice(&value.to_le_bytes());
+        1u32
+    }} else {{ 0u32 }};
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 68, menu_blur_count, &menu_blur_bytes[..menu_blur_count as usize * 4])?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 69, 1, &u32::from(frame.menu_blur_cache).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 70, 1, &frame.chunk_fade.to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;

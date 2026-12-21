@@ -292,7 +292,7 @@ for marker in (
     "fn encode_post_effects(",
     "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 1, 1, &camera_bytes)?;",
     "OwnedFrameField::new(35, 1",
-    "OwnedFrameField::new(53, bool32(frame.stars.is_some())",
+    "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;",
     "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",
     "OwnedFrameField::new(71, 1",
     "FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)",
