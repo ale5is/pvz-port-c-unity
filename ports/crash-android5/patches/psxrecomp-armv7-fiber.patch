@@ -20,7 +20,16 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
  #else /* x86_64 */
      uint64_t sp;   /* everything else lives on the fiber's own stack */
  #endif
-@@ -127,2 +132,40 @@
+@@ -63,1 +68,8 @@
+ } psx_fiber_ctx;
++#if defined(__arm__)
++_Static_assert(offsetof(psx_fiber_ctx, sp) == 32, "ARMv7 fiber SP offset");
++_Static_assert(offsetof(psx_fiber_ctx, lr) == 36, "ARMv7 fiber LR offset");
++_Static_assert(offsetof(psx_fiber_ctx, d8) == 40, "ARMv7 fiber VFP offset");
++_Static_assert(offsetof(psx_fiber_ctx, fpscr) == 104, "ARMv7 fiber FPSCR offset");
++_Static_assert(sizeof(psx_fiber_ctx) == 112, "ARMv7 fiber context size");
++#endif
+@@ -127,2 +139,40 @@
  );
 +#elif defined(__arm__)
 +__asm__(
@@ -61,7 +70,7 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 +    ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
 +);
  #else /* x86_64 SysV: push callee-saved on the current stack, swap rsp, pop */
-@@ -191,6 +234,10 @@
+@@ -191,6 +241,10 @@
  #if defined(__aarch64__)
      f->ctx.x19 = (uint64_t)(uintptr_t)f;
      f->ctx.lr  = (uint64_t)(uintptr_t)&psx_fiber_asm_start;
