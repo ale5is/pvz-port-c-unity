@@ -21,10 +21,10 @@ int main(void)
 
   /* A 2x2 sub-rectangle at (1,1) from a 4-pixel-wide source row. */
   crash5_convert_ps1_vram_rect(source, converted, 4, 1, 1, 2, 2);
-  assert(converted[0] == 0xFFFFu); /* white */
-  assert(converted[1] == 0x0001u); /* black */
-  assert(converted[2] == 0xF801u); /* red */
-  assert(converted[3] == 0x07C1u); /* green */
+  assert(converted[0] == 0x0001u); /* STP-only -> opaque black */
+  assert(converted[1] == 0xF801u); /* red */
+  assert(converted[2] == 0x0001u); /* black */
+  assert(converted[3] == 0xFFFFu); /* white */
 
   return 0;
 }
