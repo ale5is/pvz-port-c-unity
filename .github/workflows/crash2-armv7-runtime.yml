@@ -7,6 +7,7 @@ on:
     paths:
       - "ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+      - "ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
       - ".github/workflows/crash2-armv7-runtime.yml"
   workflow_dispatch:
 
@@ -47,6 +48,12 @@ jobs:
           cd build/framework-upstream/psxrecomp-v4
           git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
           git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+
+      - name: Verify and apply ARMv7 fiber context-switch backend
+        run: |
+          cd build/framework-upstream/psxrecomp-v4
+          git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+          git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
 
       - name: Generate pinned OpenBIOS backend with host emitter
         run: |
