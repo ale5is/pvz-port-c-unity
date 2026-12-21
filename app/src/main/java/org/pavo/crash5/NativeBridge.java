@@ -14,5 +14,6 @@ final class NativeBridge {
     static native void nativeResize(int width, int height);
     static native void nativeClear(float red, float green, float blue, float alpha);
     static native boolean nativePresent(ByteBuffer pixels, int x, int y, int width, int height);
+    static native boolean nativePresentArgb8888(ByteBuffer pixels, int width, int height);
     static native void nativeShutdown();
 }
