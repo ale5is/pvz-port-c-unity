@@ -1,30 +1,41 @@
 diff --git a/runtime/include/overlay_loader.h b/runtime/include/overlay_loader.h
-index 0000000..0000000 100644
 --- a/runtime/include/overlay_loader.h
 +++ b/runtime/include/overlay_loader.h
-@@
+@@ -52,1 +52,1 @@
 - * ("<os>-<arch>": win|linux|macos + x64|arm64|x86). It is this build's own
 + * ("<os>-<arch>": win|linux|macos + x64|arm64|armv7|x86). It is this build's own
-@@
+@@ -65,9 +65,11 @@
  #if defined(__aarch64__) || defined(_M_ARM64)
  #  define PSX_OVERLAY_ARCH_CPU_ "arm64"
 +#elif defined(__arm__) && defined(__ARM_ARCH) && __ARM_ARCH >= 7
 +#  define PSX_OVERLAY_ARCH_CPU_ "armv7"
  #elif defined(__x86_64__) || defined(_M_X64)
  #  define PSX_OVERLAY_ARCH_CPU_ "x64"
+ #elif defined(__i386__) || defined(_M_IX86)
+ #  define PSX_OVERLAY_ARCH_CPU_ "x86"
+ #else
+ #  define PSX_OVERLAY_ARCH_CPU_ "unknown"
+ #endif
 diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
-index 0000000..0000000 100644
 --- a/tools/compile_overlays.py
 +++ b/tools/compile_overlays.py
-@@
+@@ -258,1 +258,1 @@
 -_ARCH_ABI_ARCHES = ('x64', 'arm64', 'x86', 'unknown')
 +_ARCH_ABI_ARCHES = ('x64', 'arm64', 'armv7', 'x86', 'unknown')
-@@
+@@ -266,7 +266,9 @@
+     if m in ('amd64', 'x86_64', 'x64'):
+         return 'x64'
      if m in ('arm64', 'aarch64'):
          return 'arm64'
 +    if m in ('armv7l', 'armv7', 'arm'):
 +        return 'armv7'
-@@
+     if m in ('i386', 'i686', 'x86'):
+         return 'x86'
+     return 'unknown'
+@@ -326,1 +326,1 @@
+-    PSX_OVERLAY_ARCH_ABI ("<os>-<arch>": win|linux|macos + x64|arm64|x86).
++    PSX_OVERLAY_ARCH_ABI ("<os>-<arch>": win|linux|macos + x64|arm64|armv7|x86).
+@@ -6267,4 +6267,6 @@
      target_flags = []
      if _TARGET_OS == 'android':
 -        target_flags = ['--target=aarch64-linux-android21',
@@ -33,14 +44,14 @@ index 0000000..0000000 100644
 +                          else 'armv7a-linux-androideabi21')
 +        target_flags = ['--target=' + android_target,
                          '--sysroot=' + native_path(_ANDROID_SYSROOT)]
-@@
+@@ -7820,4 +7822,4 @@
 -    ap.add_argument('--target-arch', choices=['auto', 'x64', 'arm64', 'x86'], default='auto',
 +    ap.add_argument('--target-arch', choices=['auto', 'x64', 'arm64', 'armv7', 'x86'], default='auto',
                      help='target CPU architecture for cache namespace (default: host)')
      ap.add_argument('--android-sysroot', default=None,
 -                    help='Android NDK sysroot; enables ARM64 Android cross-compilation')
 +                    help='Android NDK sysroot; enables ARMv7/ARM64 Android cross-compilation')
-@@
+@@ -7848,7 +7850,7 @@
      target_arch = None if args.target_arch == 'auto' else args.target_arch
      if target_os == 'android':
 -        if target_arch not in (None, 'arm64'):
@@ -51,3 +62,4 @@ index 0000000..0000000 100644
              raise SystemExit('FATAL: --target-os android requires --android-sysroot')
 -        target_arch = 'arm64'
 +        target_arch = target_arch or 'arm64'
+     set_target_os(target_os, target_arch, args.android_sysroot)
