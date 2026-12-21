@@ -25,22 +25,26 @@ if snapshot not in method or method.count("icon.path.clone()") != 1 or "if path.
     raise SystemExit("World-icon must snapshot the owned screenshot path and retry timestamp before backend access")
 if "if icon.path.is_file()" in method or "let path = icon.path.clone()" in method:
     raise SystemExit("World-icon must not retain an immutable icon borrow across backend access")
-if method.count("RenderBackend::metrics(renderer).drawn_sections") != 1:
-    raise SystemExit("World-icon must retain the rendered-section readiness threshold")
-if method.count("RenderBackend::metrics(renderer).screenshot_pending") != 1:
-    raise SystemExit("World-icon must retain F2/agent screenshot arbitration")
+if method.count("RenderBackend::metrics(renderer)") != 1:
+    raise SystemExit("World-icon must read backend metrics once through the active backend")
 if method.count("RenderBackend::request_screenshot(") != 1:
     raise SystemExit("World-icon must request exactly one screenshot through RenderBackend")
+metrics_scope = "let (drawn_sections, screenshot_pending) = {"
+if method.count(metrics_scope) != 1 or "let metrics = horizon_render_api::RenderBackend::metrics(renderer);" not in method:
+    raise SystemExit("World-icon metrics must be copied out of a bounded shared-borrow scope")
 if method.index(snapshot) > method.index(shared_owner):
     raise SystemExit("World-icon path snapshot must precede the shared metrics borrow")
-if method.index("RenderBackend::metrics(renderer).screenshot_pending") > method.index("self.world_icon.as_mut()"):
-    raise SystemExit("World-icon retry timestamp must not advance when another screenshot owns the frame")
-# Compare the timestamp write itself, not the earlier as_mut() expression token.
-if method.index("icon.last_attempt = Some(Instant::now());") > method.index(mutable_owner):
-    raise SystemExit("World-icon retry timestamp must be updated before the mutable backend borrow")
+if method.index("};", method.index(metrics_scope)) > method.index("self.world_icon.as_mut()"):
+    raise SystemExit("Shared metrics borrow must end before the world-icon retry state is mutated")
+if method.index("self.world_icon.as_mut()") > method.index(mutable_owner):
+    raise SystemExit("World-icon retry timestamp must be updated before the mutable screenshot backend borrow")
 if method.index(mutable_owner) > method.index("RenderBackend::request_screenshot("):
     raise SystemExit("World-icon screenshot request must use the separate mutable backend borrow")
 if "Some([64, 64])" not in method or "false," not in method:
     raise SystemExit("World-icon screenshot dimensions and HUD capture policy changed")
+if "self.streaming.pending() != 0" not in method or "!self.pending_uploads.is_empty()" not in method or "self.remote_backlog() != 0" not in method:
+    raise SystemExit("World-icon must wait for all terrain streaming and remote backlog to drain")
+if "!drawn_sections.is_some_and(|drawn| drawn > 10) || screenshot_pending" not in method:
+    raise SystemExit("World-icon readiness and screenshot arbitration changed")
 
-print("Game automatic world-icon uses borrow-safe active backend metrics and preserves screenshot request policy: PASS")
+print("Game automatic world-icon uses bounded shared metrics and a separate mutable screenshot borrow: PASS")
