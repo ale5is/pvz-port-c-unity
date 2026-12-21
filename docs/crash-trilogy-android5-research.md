@@ -67,13 +67,26 @@ Audit date: 2026-12-21
 Target device class: Philips QM152E, Android 5.1 (API 22), ARMv7 / `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM.  
 Scope: public source projects and architecture feasibility. No proprietary game data is included.
 
-## Executive decision
+## Executive decision (updated 2026-12-21)
 
-Use **Crash 1 C1 as the first native-port feasibility base**, but do not copy its source into this repository until its licensing is clarified. Its public README reports 95% functionality, C11/C++17, and a strict 32-bit pointer-layout requirement. ARMv7 is also 32-bit, so the pointer-width constraint is compatible in principle. Its current PC platform layer is not GLES2-compatible: it uses desktop OpenGL fixed-function calls and SDL2/FluidSynth. The renderer needs a dedicated GLES2 backend rather than a simple build-flag change.
+Use **PS1Recomp/ps1-recomp** as the first Crash 1 recompilation candidate, not C1. PS1Recomp validates the North American Crash 1 executable `SCUS-94900` and reports boot-to-level play with audio, memory cards and gamepad. Its software rasterizer separates PS1 VRAM generation from the OpenGL 3.3 presentation layer, making the display path a reasonable GLES2 port target. However, the upstream runtime still requires SDL2 + desktop OpenGL 3.3 and C++20; ARMv7/API22 is unproven. Its host write-guard code also directly uses x86-64 `REG_RIP`/`REG_EFL`. Treat it as a prototype base only after cross-compiling the generated Crash 1 C++ and runtime for `armeabi-v7a`.
 
-Treat **Crash 2 Recompiled** and **Crash 3 PSXRecomp** as separate recompilation/runtime research tracks. Their published build instructions do not establish Android API 22, ARMv7, or GLES2 support. Do not assume that a desktop recompilation can be cross-compiled unchanged.
+**Crash 2 Recompiled** and **Crash 3 c3-recomp** are separate projects using the newer mstan/PSXRecomp framework family. Their game repositories use SDL3 and a runtime with desktop OpenGL/Vulkan backends. This does not establish GLES2 or API22 compatibility. The framework has extensive desktop GL/Vulkan code, including GLSL 450 shaders, so it is not a drop-in solution for Mali-450. Audit the software/SDL renderer path and framework's Android platform support separately before selecting a common runtime.
 
-PCSX-ReARMed is the performance/compatibility baseline: it explicitly contains optimizations for ARM-based CPUs. Successful PS1 emulation on the target device is strong evidence that the original games' workload is feasible, but it does not prove that a specific native renderer or recompilation will fit without adaptation.
+Keep **C1** as a read-only behavioral and memory-layout reference until its source license is explicitly clarified. Its README's 32-bit pointer-layout requirement is compatible in principle with ARMv7, but its desktop renderer uses fixed-function OpenGL and FluidSynth; it is not the shortest route to a working Android port.
+
+PCSX-ReARMed remains the emulation baseline because it has ARM CPU optimizations. Successful PS1 emulation on the device is evidence that the original games' workload is feasible, not proof that a particular native recompilation or renderer will fit without adaptation.
+
+## 0.4 Updated framework/platform gap
+
+A current source audit of `PS1Recomp/ps1-recomp` confirms:
+- Top-level build is C++20; runtime requires SDL2 and `find_package(OpenGL REQUIRED)`.
+- Runtime links `OpenGL::GL` and builds `renderer_opengl.cpp` with desktop GL.
+- Renderer requests a desktop OpenGL 3.3 core context and uses GLSL `#version 330 core`, VAO/EBO, and desktop-only texture/index formats.
+- `main_host.cpp` includes `execinfo.h`, `sys/mman.h`, `ucontext.h`, and x86 register constants `REG_RIP`/`REG_EFL` in its write-guard implementation. This must be made optional or architecture-guarded for ARMv7; simply disabling the feature in config is insufficient if those symbols are compiled unconditionally.
+- Therefore the first real build gate is not the GLES2 presenter alone: cross-compile the runtime with a stub recompiled output and the write guard disabled/guarded, then compile generated Crash C++ for ARMv7.
+
+The newer `RetroPortingToolKit/psxrecomp` framework used by Crash 2/3 has separate GL and Vulkan implementations. The inspected source contains GLSL 450 Vulkan shaders and a modern OpenGL renderer, not an ES2 renderer. SDL3 support alone does not make the graphics path compatible with GLES2.
 
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
