@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 lightmap = shader_source.find("color.rgb *= light;", overlay_mix)
                 if min(color_start, alpha_discard, cull_discard, overlay_mix, lightmap) < 0 or not color_start < alpha_discard < cull_discard < overlay_mix < lightmap:
                     raise SystemExit("Entity texture/alpha/cull/OverlayTexture/lightmap order changed from Horizon WGSL")
-                if "entity_directional_light(" in shader_source or "float normal_w" in shader_source:
+                if "entity_directional_light(" in shader_source or "float normal_w" in shader_source or "normal_mode" in shader_source:
                     raise SystemExit("Entity directional lighting and normal.w interpretation must happen in the vertex stage")
                 for marker in (
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);",

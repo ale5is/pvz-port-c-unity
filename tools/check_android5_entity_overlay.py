@@ -194,7 +194,7 @@ overlay_mix = translucent_shader.find("color.rgb = mix(overlay_color.rgb, color.
 lightmap = translucent_shader.find("color.rgb *= light;", overlay_mix)
 if min(color_start, alpha_discard, cull_discard, overlay_mix, lightmap) < 0 or not color_start < alpha_discard < cull_discard < overlay_mix < lightmap:
     raise SystemExit("Entity texture/alpha/cull/OverlayTexture/lightmap order must match Horizon WGSL")
-if "entity_directional_light(" in translucent_shader or "float normal_w" in translucent_shader:
+if "entity_directional_light(" in translucent_shader or "float normal_w" in translucent_shader or "normal_mode" in translucent_shader:
     raise SystemExit("Entity directional lighting and normal.w interpretation must happen per vertex, not per fragment")
 print("GLES2 entity normal/cull/two-sided per-vertex lighting parity and flat-cull validation: PASS")
 
