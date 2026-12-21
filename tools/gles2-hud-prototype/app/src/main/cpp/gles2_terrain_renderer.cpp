@@ -913,18 +913,8 @@ void main() {
     float emission = clamp(v_material.x * 119.0, 0.0, 1.0) *
                      (1.0 - step(0.5, u_direct_uv));
     light = mix(light, vec3(1.0), emission);
-    // For direct-UV entity batches atlas bounds are unused and carry the
-    // source Vertex::normal (RGBA8_SNORM normalized to [-1, 1]).
-    if (u_direct_uv > 0.5 && !is_crumbling) {
-        vec3 normal = normalize(vec3(v_atlas_origin, v_atlas_scale.x));
-        float normal_mode = v_atlas_scale.y;
-        // Positive low values mean baked colour with back-face culling.
-        if (normal_mode > 0.0 && normal_mode < 0.5 && !gl_FrontFacing) discard;
-        if (abs(normal_mode) >= 0.5) {
-            if (normal_mode < 0.0 && !gl_FrontFacing) normal = -normal;
-            light *= entity_directional_light(normal);
-        }
-    }
+    // Entity face-normal shading is performed per vertex. Direct-UV atlas
+    // varyings now carry the back-face colour and flat cull marker.
     // Most direct-UV entity materials use vertex alpha for packed flags, so
     // restore it to one. Beacon overlay 6 is the exception: BeaconRenderer
     // encodes the translucent glow's 32/255 alpha in the vertex colour, and
