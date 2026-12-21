@@ -1,4 +1,5 @@
 #include "crash5_pixel.h"
+#include "crash5_display.h"
 #include "crash5_viewport.h"
 
 #include <assert.h>
@@ -7,6 +8,7 @@
 int main(void)
 {
   crash5_viewport viewport;
+  int display_width, display_height;
   uint16_t source[12] = {
     0x0000u, 0x001Fu, 0x03E0u, 0x7C00u,
     0x7FFFu, 0x8000u, 0x001Fu, 0x03E0u,
@@ -27,6 +29,20 @@ int main(void)
   assert(converted[1] == 0xF800u); /* red */
   assert(converted[2] == 0x0000u); /* black */
   assert(converted[3] == 0xFFFFu); /* white */
+
+  crash5_ps1_display_dimensions(0xFFFFFFFFu, 0, &display_width, &display_height);
+  assert(display_width == 320 && display_height == 240);
+  crash5_ps1_display_dimensions(0u, 1, &display_width, &display_height);
+  assert(display_width == 256 && display_height == 240);
+  crash5_ps1_display_dimensions(1u << 17, 1, &display_width, &display_height);
+  assert(display_width == 320 && display_height == 240);
+  crash5_ps1_display_dimensions(2u << 17, 1, &display_width, &display_height);
+  assert(display_width == 512 && display_height == 240);
+  crash5_ps1_display_dimensions(3u << 17, 1, &display_width, &display_height);
+  assert(display_width == 640 && display_height == 240);
+  crash5_ps1_display_dimensions((1u << 16) | (1u << 20), 1,
+    &display_width, &display_height);
+  assert(display_width == 368 && display_height == 480);
 
   viewport = crash5_fit_viewport(800, 600);
   assert(viewport.x == 0 && viewport.y == 0);
