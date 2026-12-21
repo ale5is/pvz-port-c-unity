@@ -34,6 +34,10 @@ def packed_stage_indices(origins: list[tuple[int, int]]) -> tuple[list[int], lis
         indices.append(unique.index(origin))
     return indices, unique
 
+def directional_light_enabled(normal_w: float) -> bool:
+    # Horizon's entity shader only applies minecraft_mix_light when abs(w)>=0.5.
+    return abs(normal_w) >= 0.5
+
 def packed_slot(stage: int) -> tuple[int, int]:
     assert 0 <= stage < 10
     return (stage % 4) * 64, (stage // 4) * 64
@@ -71,6 +75,8 @@ def main() -> None:
                     assert isclose(packed[0] * 256 - 64, floor((uv[0] - floor(uv[0])) * sprite[0]) + 0.5, abs_tol=1e-7)
                     assert isclose(packed[1] * 192 - 128, floor((uv[1] - floor(uv[1])) * sprite[1]) + 0.5, abs_tol=1e-7)
     assert stage_light(-1.0, 2.0) == (0.0, 1.0)
+    for normal_w, expected in ((0.0, False), (1.0 / 127.0, False), (1.0, True), (-1.0, True)):
+        assert directional_light_enabled(normal_w) is expected
     # A/B/A keeps source draw order while reusing the first-seen packed slots.
     indices, unique = packed_stage_indices([(8, 16), (24, 32), (8, 16), (40, 48), (24, 32)])
     assert indices == [0, 1, 0, 2, 1]

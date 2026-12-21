@@ -140,6 +140,7 @@ require(BRIDGE, "extern \"C\" int pavo_gles2_draw_crumbling_batch", "C ABI imple
 require(BRIDGE, "extern \"C\" int pavo_gles2_prepare_crumbling_atlas", "pre-clear FFI implementation")
 require(BRIDGE, "Destroy-stage textures larger than 64x64 are unsupported", "mediump resource-pack fail-closed policy")
 
+vertex_shader = shader("kVertexShader")
 translucent_shader = shader("kTranslucentFragmentShader")
 shadow_shader = shader("kEntityShadowFragmentShader")
 require(translucent_shader, "float overlay = mix(floor(v_material.y * 255.0 + 0.5)", "entity overlay declaration")
@@ -148,7 +149,11 @@ require(translucent_shader, "vec2 slot = vec2(mod(stage, 4.0), floor(stage / 4.0
 require(translucent_shader, "vec2 origin = slot * 64.0;", "packed stage slot pixel origin")
 require(translucent_shader, "CRUMBLING_UV_BEGIN", "crumbling atlas UV branch in entity shader")
 require(translucent_shader, "varying mediump vec2 v_glint_uv;", "mediump local entity UV input")
-require(translucent_shader, "if (u_direct_uv > 0.5 && !is_crumbling)", "unlit crumbling bypasses zero-normal normalization")
+require(vertex_shader, "if (abs(normal_w) >= 0.5)", "zero-normal crumbling bypasses per-vertex directional lighting")
+require(vertex_shader, "front_color *= entity_directional_light(normal);", "per-vertex entity directional lighting")
+require(translucent_shader, "if (u_direct_uv > 0.5 && !gl_FrontFacing)", "fragment selects the precomputed back-face colour")
+if "entity_directional_light(" in translucent_shader or "normal_mode" in translucent_shader:
+    raise SystemExit("FAIL: destroy-stage fragment path must not reinterpret or relight zero normals")
 if "CRUMBLING_UV_BEGIN" in shadow_shader or "u_crumbling" in shadow_shader or "is_crumbling" in shadow_shader:
     raise SystemExit("FAIL: crumbling shader code must not leak into the shadow-only fragment program")
 ordered(translucent_shader, (
