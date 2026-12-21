@@ -1,10 +1,12 @@
 #include "crash5_pixel.h"
+#include "crash5_viewport.h"
 
 #include <assert.h>
 #include <stdint.h>
 
 int main(void)
 {
+  crash5_viewport viewport;
   uint16_t source[12] = {
     0x0000u, 0x001Fu, 0x03E0u, 0x7C00u,
     0x7FFFu, 0x8000u, 0x001Fu, 0x03E0u,
@@ -25,6 +27,21 @@ int main(void)
   assert(converted[1] == 0xF801u); /* red */
   assert(converted[2] == 0x0001u); /* black */
   assert(converted[3] == 0xFFFFu); /* white */
+
+  viewport = crash5_fit_viewport(800, 600);
+  assert(viewport.x == 0 && viewport.y == 0);
+  assert(viewport.width == 800 && viewport.height == 600);
+
+  viewport = crash5_fit_viewport(1080, 2400);
+  assert(viewport.x == 0 && viewport.y == 795);
+  assert(viewport.width == 1080 && viewport.height == 810);
+
+  viewport = crash5_fit_viewport(2400, 1080);
+  assert(viewport.x == 480 && viewport.y == 0);
+  assert(viewport.width == 1440 && viewport.height == 1080);
+
+  viewport = crash5_fit_viewport(0, 1080);
+  assert(viewport.width == 0 && viewport.height == 0);
 
   return 0;
 }
