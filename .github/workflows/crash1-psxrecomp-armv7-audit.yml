@@ -5,7 +5,9 @@ on:
     branches:
       - port/crash-trilogy-android5-armv7
     paths:
-      - "ports/crash-android5/patches/**"
+      - "ports/crash-android5/patches/psxrecomp-android-armv7.patch"
+      - "ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
+      - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
