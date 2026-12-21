@@ -34,7 +34,8 @@ Last updated: 2026-12-21
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
 - **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow run 28 and again on run 30.
-- **PENDING:** Gradle APK packaging and artifact publication; the Java 8 compatibility enum error was fixed in both source/target settings, and the next workflow is the first to test that correction.
+- **PASS:** Gradle assembled a debug APK and the workflow verified `lib/armeabi-v7a/libcrash_android5_gles2.so` inside it (run 32, commit `53472f4`). The artifact is an earlier probe build, before the later RGB565 and 4:3 viewport refinements; the current branch's updated APK is being rebuilt.
+- **PASS:** workflow artifact `crash-android5-api22-armv7-probe` (artifact ID `17486549320`, expires 2027-01-04) contains `app-debug.apk`; inspected ZIP contents show `classes.dex`, `AndroidManifest.xml`, and `lib/armeabi-v7a/libcrash_android5_gles2.so` (11,964 bytes). This is a probe app, not a game.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, lifecycle, APK packaging.
 - **NOT IMPLEMENTED:** complete game runtime, launcher/activity, disc reader integration, audio backend, touch UI, gamepad mapping.
