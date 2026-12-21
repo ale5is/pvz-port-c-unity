@@ -7,7 +7,7 @@ on:
     paths:
       - ".github/workflows/crash2-armv7-full-apk.yml"
       - "ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
-      - "ports/crash-android5/patches/tcc-armv7-atomic-size.patch"
+      - "ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
       - "ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
@@ -56,7 +56,7 @@ jobs:
 
       - name: Stage TinyCC ARMv7 atomic compatibility patch
         run: |
-          cp "$GITHUB_WORKSPACE/ports/crash-android5/patches/tcc-armv7-atomic-size.patch" \
+          cp "$GITHUB_WORKSPACE/ports/crash-android5/patches/tinycc-armv7-atomic-size.patch" \
             build/crash2-upstream/tuning/patches/0203-armv7-atomic-size.patch
 
       - name: Fetch framework patches and TinyCC
