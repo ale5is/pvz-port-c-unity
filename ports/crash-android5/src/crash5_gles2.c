@@ -262,9 +262,9 @@ int crash5_gles2_init(void)
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB,
     CRASH5_VRAM_WIDTH, CRASH5_VRAM_HEIGHT, 0,
-    GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, NULL);
+    GL_RGB, GL_UNSIGNED_SHORT_5_6_5, NULL);
 
   glGenBuffers(1, &vram_vbo);
   glBindBuffer(GL_ARRAY_BUFFER, vram_vbo);
@@ -346,7 +346,7 @@ int crash5_gles2_present_vram(const uint16_t *vram,
   glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
   glTexSubImage2D(GL_TEXTURE_2D, 0, display_x, display_y,
     display_width, display_height,
-    GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, vram_upload);
+    GL_RGB, GL_UNSIGNED_SHORT_5_6_5, vram_upload);
 
   glUseProgram(vram_program);
   glUniform1i(vram_sampler_location, 0);
