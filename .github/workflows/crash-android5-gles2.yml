@@ -27,7 +27,7 @@ jobs:
             ports/crash-android5/tests/test_ps1_pixel_conversion.c \
             -o /tmp/crash5-pixel-test
           /tmp/crash5-pixel-test
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
       - name: Configure ARMv7 / API 22
