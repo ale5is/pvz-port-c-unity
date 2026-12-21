@@ -33,6 +33,10 @@ No NDK build has been claimed yet; CI/device validation is pending. This is only
 
 Next: verify the packed pixel conversion against known PS1 color vectors, add aspect-fit/letterbox handling, and integrate EGL lifecycle. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
 
+## Status
+
+See [PORT_STATUS.md](PORT_STATUS.md) for exact implementation and validation state.
+
 ## Research records
 
 - [Trilogy Android 5.1 technical research](../../docs/crash-trilogy-android5-research.md)
