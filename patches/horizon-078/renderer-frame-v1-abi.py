@@ -995,6 +995,21 @@ fn append_stack_bytes(destination: &mut [u8], offset: &mut usize, bytes: &[u8]) 
     Ok(())
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn push_frame_reusable_bytes<S: FrameFieldSink>(
+    fields: &mut S,
+    total_payload_bytes: &mut usize,
+    field_id: u32,
+    element_count: u32,
+    bytes: &mut Vec<u8>,
+) -> Result<(), FrameError> {{
+    let next_total = preflight_frame_payload(*total_payload_bytes, bytes.len())?;
+    fields.push_bytes(field_id, element_count, bytes)?;
+    *total_payload_bytes = next_total;
+    bytes.clear();
+    Ok(())
+}}
+
 fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameError> {{
     if additional as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
@@ -2261,7 +2276,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
     preflight_wire_records(accumulated_payload_bytes, frame.outline.len(), 48)?;
     let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;
     for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(29, outline_count, std::mem::take(&mut bytes))?)?;
+    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 29, outline_count, &mut bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 30, 1, &u32::from(frame.outline_after_terrain).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 31, 1, &u32::from(frame.outline_high_contrast).to_le_bytes())?;
     for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {{
@@ -2269,7 +2284,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
         preflight_wire_records(accumulated_payload_bytes, lines.len(), 32)?;
         let count = reserve_wire_records(&mut bytes, lines.len(), 32)?;
         for line in lines {{ for x in line {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
     }}
     // 35 HUD
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(35, 1, encode_hud(frame)?)?)?;
@@ -2283,7 +2298,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
         preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
         let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
         for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
     }}
     bytes.clear();
     preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;
@@ -2293,12 +2308,12 @@ fn encode_frame_fields<S: FrameFieldSink>(
         bytes.extend_from_slice(&span.id.to_le_bytes());
         for flag in [span.translucent, span.hidden, span.player, span.emissive] {{ bytes.extend_from_slice(&u32::from(flag).to_le_bytes()); }}
     }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(41, entity_span_count, std::mem::take(&mut bytes))?)?;
+    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 41, entity_span_count, &mut bytes)?;
     bytes.clear();
     preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;
     let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;
     for v in frame.weather {{ encode_weather_vertex(&mut bytes, v); }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(42, weather_count, std::mem::take(&mut bytes))?)?;
+    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 42, weather_count, &mut bytes)?;
     let mut weather_time_bytes = [0u8; 16];
     let mut weather_time_offset = 0usize;
     for value in frame.weather_time.values {{
@@ -2306,24 +2321,38 @@ fn encode_frame_fields<S: FrameFieldSink>(
     }}
     if weather_time_offset != weather_time_bytes.len() {{ return Err(FrameError::InvalidStride); }}
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 43, 1, &weather_time_bytes)?;
-    bytes.clear();
     preflight_dynamic_light_count(frame.dynamic_lights.len())?;
-    preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;
-    let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), MAX_DYNAMIC_LIGHTS)?;
-    for v in frame.dynamic_lights {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(44, dynamic_light_count, std::mem::take(&mut bytes))?)?;
-    bytes.clear();
+    let dynamic_light_count = frame.dynamic_lights.len();
+    preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?;
+    let mut dynamic_light_bytes = [0u8; 256];
+    let mut dynamic_light_offset = 0usize;
+    for light in frame.dynamic_lights {{
+        for value in light {{ append_stack_bytes(&mut dynamic_light_bytes, &mut dynamic_light_offset, &value.to_le_bytes())?; }}
+    }}
+    if dynamic_light_offset != dynamic_light_count * 16 {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 44, dynamic_light_count as u32, &dynamic_light_bytes[..dynamic_light_offset])?;
     preflight_colored_light_count(frame.colored_lights.len())?;
-    preflight_wire_records(accumulated_payload_bytes, frame.colored_lights.len(), 32)?;
-    let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;
-    for v in frame.colored_lights {{ for row in v {{ for x in row {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(45, colored_light_count, std::mem::take(&mut bytes))?)?;
-    bytes.clear();
+    let colored_light_count = frame.colored_lights.len();
+    preflight_wire_records(accumulated_payload_bytes, colored_light_count, 32)?;
+    let mut colored_light_bytes = [0u8; 512];
+    let mut colored_light_offset = 0usize;
+    for light in frame.colored_lights {{
+        for row in light {{
+            for value in row {{ append_stack_bytes(&mut colored_light_bytes, &mut colored_light_offset, &value.to_le_bytes())?; }}
+        }}
+    }}
+    if colored_light_offset != colored_light_count * 32 {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 45, colored_light_count as u32, &colored_light_bytes[..colored_light_offset])?;
     preflight_emissive_layer_count(frame.emissive_layers.len())?;
-    preflight_wire_records(accumulated_payload_bytes, frame.emissive_layers.len(), 16)?;
-    let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;
-    for v in frame.emissive_layers {{ for x in v {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(46, emissive_layer_count, std::mem::take(&mut bytes))?)?;
+    let emissive_layer_count = frame.emissive_layers.len();
+    preflight_wire_records(accumulated_payload_bytes, emissive_layer_count, 16)?;
+    let mut emissive_layer_bytes = [0u8; 512];
+    let mut emissive_layer_offset = 0usize;
+    for layer in frame.emissive_layers {{
+        for value in layer {{ append_stack_bytes(&mut emissive_layer_bytes, &mut emissive_layer_offset, &value.to_le_bytes())?; }}
+    }}
+    if emissive_layer_offset != emissive_layer_count * 16 {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;
     // 47 clouds, 48 lightning
     let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(47, cloud_count, cloud_bytes)?)?;
@@ -2334,7 +2363,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
         preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
         let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
         for v in vertices {{ encode_frame_vertex(&mut bytes, v); }}
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, id, count, &mut bytes)?;
     }}
     let mut star_bytes = [0u8; 68];
     let star_count = if let Some((matrix, brightness)) = frame.stars {{
@@ -2349,14 +2378,14 @@ fn encode_frame_fields<S: FrameFieldSink>(
     preflight_wire_records(accumulated_payload_bytes, frame.hand.len(), 44)?;
     let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
     for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(54, hand_count, std::mem::take(&mut bytes))?)?;
+    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 54, hand_count, &mut bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 55, 1, &frame.hand_fov_degrees.to_le_bytes())?;
     // 56 screen quads
     bytes.clear();
     preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;
     let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;
     encode_screen_quads(&mut bytes, frame.screen);
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(56, screen_count, std::mem::take(&mut bytes))?)?;
+    push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 56, screen_count, &mut bytes)?;
     // 57 shader-pack uniforms
     let pack = &frame.pack;
     let mut pack_bytes = [0u8; 208];
@@ -2551,6 +2580,7 @@ mod tests {{
             [1.25f32, -2.5, 3.75, 4.0],
             [0.25, 0.5, 0.75, 1.0],
         ]];
+        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
         let frame = Frame {{
             camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
@@ -2574,7 +2604,7 @@ mod tests {{
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
             entities: &[], glowing: &[], entity_spans: &[], weather: &[],
             weather_time: crate::weather::Time {{ values: [11.0, 12.0, 13.0, 14.0] }},
-            dynamic_lights: &[], colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
+            dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers, clouds: None,
             lightning: crate::gfx::lightning::Input::default(), additive: &[], see_through: &[],
             shadow_only: &[], celestial: &[],
             stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &[], hand_fov_degrees: 0.0,

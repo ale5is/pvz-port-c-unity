@@ -370,8 +370,9 @@ else:
     # argument to its checked reservation helper; accept that exact upstream
     # implementation as well as the newer named-constant form.
     for marker in (
-        "preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), 16)?",
-        "reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?",
+        "preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?",
+        "let mut dynamic_light_bytes = [0u8; 256];",
+        "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 44, dynamic_light_count as u32, &dynamic_light_bytes[..dynamic_light_offset])?;",
     ):
         if marker not in abi_generator:
             blockers.append("Frame v1 field-44 encoder/decoder is missing the pinned 16-record bound: " + marker)

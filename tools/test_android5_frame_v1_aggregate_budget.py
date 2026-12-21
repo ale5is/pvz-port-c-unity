@@ -57,6 +57,9 @@ require("fn preflight_screen_quads(total_payload_bytes: usize, count: usize)" in
         "field 56 must apply its schema-derived quad cap and then the aggregate byte preflight")
 require("fn push_frame_field<" in generated and "*total_payload_bytes = next_total;" in generated,
         "a field must be budget-checked before it is retained")
+require("fn push_frame_reusable_bytes<" in generated and "bytes.clear();" in generated
+        and "fields.push_bytes(field_id, element_count, bytes)?;" in generated,
+        "large record collections must reuse one scratch Vec while the production writer copies borrowed bytes directly")
 encode_start = generated.index("pub fn encode_frame(")
 encode_end = generated.index("fn encode_frame_fields<", encode_start)
 encode_body = generated[encode_start:encode_end]
@@ -86,14 +89,24 @@ require("let mut accumulated_payload_bytes = 0usize;" in encode_fields_body,
 budgeted_pushes = (
     encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes,")
+    + encode_fields_body.count("push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes,")
 )
 require(budgeted_pushes == 65,
-        "all 71 fields (including grouped fields) must use budgeted owned or borrowed-byte pushes")
+        "all 71 fields (including grouped fields) must use budgeted owned, borrowed-byte or reusable-scratch pushes")
+require("std::mem::take(&mut bytes)" not in encode_fields_body,
+        "large record collections must not move out and reallocate the reusable scratch buffer per field")
 
 import re
 dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+|MAX_DYNAMIC_LIGHTS)\)\?;", encode_fields_body))
-require(len(dynamic_reservations) == 11,
-        "all 11 dynamic record reservations must be visible to the incremental checker")
+require(len(dynamic_reservations) == 8,
+        "all remaining Vec-backed dynamic record reservations must be visible to the incremental checker")
+for field_id, marker in (
+    (44, "preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?;"),
+    (45, "preflight_wire_records(accumulated_payload_bytes, colored_light_count, 32)?;"),
+    (46, "preflight_wire_records(accumulated_payload_bytes, emissive_layer_count, 16)?;"),
+):
+    require(marker in encode_fields_body,
+            f"bounded field {field_id} must preflight its complete stack-backed payload before writing")
 for match in dynamic_reservations:
     prefix = encode_fields_body[max(0, match.start() - 180):match.start()]
     count, stride = match.groups()
@@ -105,7 +118,7 @@ for match in dynamic_reservations:
                 f"dynamic count/stride {count} x {stride} must be checked before reserve_wire_records")
 field_41_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;")
 field_41_reserve = encode_fields_body.index("let entity_span_count = reserve_wire_records", field_41_preflight)
-field_41_push = encode_fields_body.index("OwnedFrameField::new(41, entity_span_count", field_41_reserve)
+field_41_push = encode_fields_body.index("push_frame_reusable_bytes(&mut fields, &mut accumulated_payload_bytes, 41, entity_span_count", field_41_reserve)
 field_42_preflight = encode_fields_body.index("preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;", field_41_push)
 require(field_41_preflight < field_41_reserve < field_41_push < field_42_preflight,
         "field 41 budget failure must return before field 42 encoding begins")
@@ -180,6 +193,13 @@ for field_id, marker in (
 ):
     require(marker in encode_fields_body,
             f"optional/fixed Frame field {field_id} must write its stack payload directly into the final arena")
+for field_id, marker in (
+    (44, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 44, dynamic_light_count as u32, &dynamic_light_bytes[..dynamic_light_offset])?;"),
+    (45, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 45, colored_light_count as u32, &colored_light_bytes[..colored_light_offset])?;"),
+    (46, "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;"),
+):
+    require(marker in encode_fields_body,
+            f"bounded dynamic Frame field {field_id} must serialize from its capped stack buffer into the final arena")
 require("self.fields.as_ptr()" in generated
         and "self.storage.as_ptr().cast::<u8>()" in generated
         and "self.next_field != FIELD_COUNT" in generated,
