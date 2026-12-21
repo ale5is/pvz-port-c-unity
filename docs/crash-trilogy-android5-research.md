@@ -193,6 +193,36 @@ The app's native runtime CMake explicitly disables Vulkan, but this does not pro
 
 **Conclusion:** Crash2Recomp-Android is the best title-specific Android host candidate for Crash 2, but its published ARM64/API28 toolchain is not a port to ARMv7/API22. The next meaningful experiment is a separate build-script branch that builds the compiler, runtime, TinyCC and all JNI libraries as armeabi-v7a/API22, then executes an on-device TinyCC overlay smoke test before attempting the game.
 
+## 0.8 Exact PSXRecomp Android render-path audit (pinned framework)
+
+Source: `igawa6/Tomba2RecompDS`, embedded framework at
+`psxrecomp-v4/runtime/runtime.cmake`, commit
+`bc5b8561e655bd32a6c2c3f6753cc2d47df83014`.
+
+The previous ARMv7 build-script proposal does not, by itself, establish GLES2 rendering. The exact pinned framework CMake shows:
+
+- `PSXRECOMP_RUNTIME_SOURCES` always includes both `gpu_sw_renderer.c` and `gpu_gl_renderer.c` (as well as `gpu_vk_renderer.c`).
+- The Android target is a shared library loaded by SDL's Java `SDLActivity`, entered through `SDL_main`; it forces the `SDL_main` linker reference.
+- The Android target explicitly links `GLESv3 EGL android log`.
+- Vulkan can be disabled using `PSX_ENABLE_VULKAN=OFF`, which builds an inert backend stub.
+- The runtime has three renderer selections: software, OpenGL, Vulkan. Its game config parser accepts `renderer = "software"`; the runtime selects `GR_BACKEND_SOFTWARE` when renderer 0 is selected.
+- The CPU software renderer presents through SDL's `SDL_Renderer`/texture path. The OpenGL backend creates a separate GL context and uses the GL renderer implementation.
+
+### What this means for Mali-450
+
+The GLESv3 link and compiled GL renderer are real framework build facts, but they do **not alone prove** that a software-renderer launch requires a GLES3-capable GPU. Android system GLES libraries can be link-time dependencies independent of the device's exposed GL version, and the selected software path avoids creating the PSX hardware-renderer context. The SDL3 Android presentation backend still needs an actual API22/Mali-450 test to establish whether it creates an ES2-compatible context and presents correctly.
+
+For the first target build:
+1. Keep `PSX_ENABLE_VULKAN=OFF`.
+2. Force `game.toml [video] renderer = "software"`.
+3. Do not allow a saved user setting or command-line option to switch the renderer back to OpenGL/Vulkan on this GLES2-only target. If the framework's launcher/settings can override `game.toml`, add an Android ARMv7 target guard in runtime selection so renderer 1/2 resolves to software.
+4. Keep the OpenGL source and GLESv3 linkage intact until a separate, tested GLES2 stub/split is implemented. Blindly replacing `GLESv3` with `GLESv2` is unsafe: the GL renderer source contains ES3-level framebuffer/readback APIs and direct GL calls.
+5. Confirm SDL3 Android's renderer selection on API22. A successful native link is not evidence of a working display path.
+
+### Host integration consequence
+
+The Crash2Recomp Android project is not using the standalone `GLSurfaceView` bridge from this repository. Its framework expects SDL's Java `SDLActivity` to load `libmain.so` and call `SDL_main`. The standalone `crash5_gles2` JNI probe is useful for validating GLES2 texture upload/shader behavior, but it is not a drop-in replacement for SDL's window, input, audio, lifecycle, or CPU-frame presentation. The eventual game integration should use the SDL Android host and the software renderer first; only replace the SDL presentation path if device testing shows the SDL3 backend cannot run on Mali-450.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
