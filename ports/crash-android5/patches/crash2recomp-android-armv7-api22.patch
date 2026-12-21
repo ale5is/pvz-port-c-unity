@@ -35,7 +35,7 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
              file('src/main/assets/runtime-toolchain/built.txt'))
  }
 @@ -84,0 +90,1 @@
-+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.0.2'
++    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.0.1'
 diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 --- a/android/scripts/build-tools.sh
 +++ b/android/scripts/build-tools.sh
