@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the pinned upstream clone and the tracked port-overlay source snapshot."""
+"""Verify the pinned upstream clone and its tracked source mirror."""
 from __future__ import annotations
 
 import json
@@ -52,13 +52,13 @@ def load_vendor_pin() -> dict:
 
 
 def verify_upstream_source(source_root: Path, expected_commit: str) -> str:
-    """Verify an exact upstream clone or the committed port-overlay snapshot.
+    """Verify an exact upstream clone or the committed tracked source mirror.
 
-    A vendored source directory is not itself a Git checkout. It is a tracked
-    port working snapshot with local additions/edits, so verify its subtree
-    object and file count separately. The clean upstream clone is the authority
-    for the exact upstream commit and root tree. `git -C upstream/... HEAD`
-    would incorrectly return the parent repository's HEAD.
+    A vendored source directory is not itself a Git checkout. It is an ordinary
+    tracked mirror of the pinned upstream tree, so verify its subtree object
+    and file count separately. The clean upstream clone is the authority for
+    the exact upstream commit and root tree. Git in upstream/... would
+    incorrectly return the parent repository HEAD.
     """
     pin = load_vendor_pin()
     if expected_commit != pin["commit"]:
@@ -89,7 +89,7 @@ def verify_upstream_source(source_root: Path, expected_commit: str) -> str:
                 f"vendored Horizon file count {len(tracked)} != "
                 f"pinned {pin['vendored_file_count']}"
             )
-        return f"vendored port snapshot {tree} ({len(tracked)} tracked files); upstream pin {expected_commit}"
+        return f"vendored upstream mirror {tree} ({len(tracked)} tracked files); upstream pin {expected_commit}"
 
     try:
         actual = _git(["-C", str(source), "rev-parse", "HEAD"])

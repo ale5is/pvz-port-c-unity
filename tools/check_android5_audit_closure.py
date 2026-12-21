@@ -93,7 +93,7 @@ REQUIRED_EVIDENCE = [
     VENDOR_MANIFEST["vendored_git_tree"],
     "upstream_git_tree",
     VENDOR_MANIFEST["upstream_git_tree"],
-    "ordinary tracked working snapshot with port overlays, not a gitlink",
+    "ordinary tracked upstream snapshot, not a gitlink",
     "GameRendererDiagnostics",
     "native LOD absence is not reported as zero",
     "Shader-pack support is explicit (WGPU true, GLES2 false)",

@@ -7158,3 +7158,21 @@ Rust/FFI call order, cached uniform path and GLSL ES 1.00 source. The Windows
 workspace has no local C++ compiler or glslang installation, so native test
 execution and shader compilation remain CI checks rather than locally claimed
 results.
+
+
+---
+
+## 90. Vendor snapshot identity reconciliation — 2026-12-20
+
+This section supersedes the stale vendor-snapshot metadata in §87. The current branch tree was queried through the Git object API at verified head d76d98bef3fe2e7bb2a5657fbbd9757a94bb58ea. The committed upstream/horizon-078/ subtree is the exact pinned upstream source tree, not the earlier port-overlay snapshot described in §87.
+
+Verified identity:
+
+- Pinned commit: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29.
+- Upstream root tree: b7d09a67bb39b52ae14643e753e0982767c293a0.
+- Tracked upstream/horizon-078/ subtree: b7d09a67bb39b52ae14643e753e0982767c293a0.
+- Canonical manifest field: vendored_git_tree.
+- Tracked file blobs: 4,529; directories: 772; gitlinks below the path: 0.
+- Vendor mode: ordinary tracked upstream snapshot, not a gitlink.
+
+The earlier values 99791165940dc4157de426276fa23320b59652ee, 4,579 files, and the claim of 50 port-only / 67 modified files described a previous repository snapshot and must not be used for current verification. The diagnostic workflow applies Android port patchers to its separate clean CI checkout; it does not mutate the tracked upstream mirror. The manifest, vendor verifier and required audit evidence now agree on this exact identity.
