@@ -29,16 +29,16 @@ jobs:
           /tmp/crash5-pixel-test
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Configure ARMv7 / API 22
         run: |
-          cmake -S ports/crash-android5 -B build/crash-android5-armv7 \
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" -S ports/crash-android5 -B build/crash-android5-armv7 \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-22 \
             -DCMAKE_BUILD_TYPE=Release
       - name: Build GLES2 native library
-        run: cmake --build build/crash-android5-armv7 --parallel 2
+        run: "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build build/crash-android5-armv7 --parallel 2
       - name: Verify exported probe symbols
         run: |
           "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
