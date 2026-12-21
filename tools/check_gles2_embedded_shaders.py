@@ -29,6 +29,25 @@ if missing:
     raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
 if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif" not in shaders["kVertexShader"]:
     raise SystemExit("Entity vertex shader must preserve atlas-origin precision for energy-swirl sampling")
+entity_varying_block = """#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
+varying mediump vec2 v_atlas_origin;
+varying mediump vec2 v_atlas_scale;
+varying mediump vec4 v_color;
+#endif"""
+for name in ("kVertexShader", "kSolidFragmentShader", "kTranslucentFragmentShader", "kEntityShadowFragmentShader"):
+    if entity_varying_block not in shaders[name]:
+        raise SystemExit(name + " must match highp/mediump entity varying precision")
+entity_color_block = """#if PAVO_FRAGMENT_HIGHP
+varying highp vec4 v_color;
+#else
+varying mediump vec4 v_color;
+#endif"""
+if entity_color_block not in shaders["kEnergySwirlFragmentShader"]:
+    raise SystemExit("Energy-swirl fragment must match vertex colour varying precision")
 for marker in (
     "uniform float u_nether_lighting;",
     "float entity_directional_light(vec3 normal)",

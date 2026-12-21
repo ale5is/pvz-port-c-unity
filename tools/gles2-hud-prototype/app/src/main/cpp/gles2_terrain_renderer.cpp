@@ -308,9 +308,19 @@ uniform vec4 u_dynamic_lights[16];
 uniform int u_emissive_layer_count;
 uniform vec2 u_emissive_layers[32];
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec4 v_color;
+#else
 varying mediump vec4 v_color;
+#endif
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 #if PAVO_FRAGMENT_HIGHP
@@ -462,9 +472,15 @@ uniform float u_nether_lighting;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
@@ -597,9 +613,15 @@ uniform float u_direct_uv;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 #if PAVO_FRAGMENT_HIGHP
 varying highp vec2 v_fog_distance;
@@ -723,9 +745,15 @@ uniform vec2 u_crumbling_sprite;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;

@@ -99,13 +99,17 @@ for marker in ("layer: 6,", "let wrap = q(s.v0) | q(s.v1 - s.v0) << 16;", "light
 if "abgr(255)" not in beacon or "abgr(32)" not in beacon or "color: vertex.color.to_le_bytes()" not in native_build:
     raise SystemExit("BeaconRenderer solid/glow alpha must survive the Rust entity converter as RGBA8")
 
-# Independent numeric oracle for Horizon Vertex::normal.w's packed material markers.
-normal_values = ((0, False, False), (1, True, False), (127, False, True), (-127, False, True), (-63, False, False))
+# Independent numeric oracle for Horizon's Snorm8x4 conversion and packed material markers.
+def snorm8(packed):
+    return max(-127, packed) / 127.0
+normal_values = ((0, False, False), (1, True, False), (127, False, True), (-127, False, True), (-128, False, True), (-63, False, False))
 def culls_back(packed_w):
-    normal_w = packed_w / 127.0
+    normal_w = snorm8(packed_w)
     return normal_w > 0.0 and normal_w < 0.5
 def directional_light(packed_w):
-    return abs(packed_w / 127.0) >= 0.5
+    return abs(snorm8(packed_w)) >= 0.5
+if snorm8(-128) != -1.0:
+    raise SystemExit("WGPU Snorm8x4 minimum byte must clamp to -1.0")
 for packed_w, expect_cull, expect_light in normal_values:
     if (culls_back(packed_w), directional_light(packed_w)) != (expect_cull, expect_light):
         raise SystemExit(f"Entity normal.w policy mismatch for packed value {packed_w}")
@@ -113,26 +117,32 @@ if culls_back(1) == culls_back(0) or culls_back(1) == culls_back(127):
     raise SystemExit("Packed CULL_BACK marker must remain distinct from unlit and directional-light normals")
 # The WGPU cull flag is flat per quad. Reject only mixed cull classes; per-vertex
 # directional-light normals remain legal when their cull class is the same.
-if len({culls_back(value) for value in (0, -127, 127, -63)}) != 1:
+if len({culls_back(value) for value in (0, -127, -128, 127, -63)}) != 1:
     raise SystemExit("Uniform non-culling entity quad fixture is invalid")
 if len({culls_back(value) for value in (1, 1, 0, 1)}) == 1:
     raise SystemExit("Mixed flat cull modes must be rejected before upload")
 native = (repo / "upstream/horizon-078/crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 for marker in (
-    "vertex.normal[0] as f32 / 127.0",
-    "vertex.normal[1] as f32 / 127.0",
-    "vertex.normal[2] as f32 / 127.0",
-    "vertex.normal[3] as f32 / 127.0",
+    "snorm8(vertex.normal[0])",
+    "snorm8(vertex.normal[1])",
+    "snorm8(vertex.normal[2])",
+    "snorm8(vertex.normal[3])",
+    "fn snorm8(value: i8) -> f32",
     "fn entity_culls_back(normal_w: i8) -> bool",
+    "let normal_w = snorm8(normal_w);",
     "entity_culls_back(vertex.normal[3]) == cull_back",
+    "signed_normalized_byte_clamps_minus_128",
     "entity_quad_requires_uniform_flat_cull_mode",
     "entity_quad_allows_per_vertex_lighting_modes_when_cull_mode_matches",
 ):
     if marker not in native:
         raise SystemExit("GLES2 entity adapter is missing packed normal/cull validation: " + marker)
 for marker in (
+    "fn snorm8(value: i8) -> f32",
     "fn entity_culls_back(normal_w: i8) -> bool",
+    "let normal_w = snorm8(normal_w);",
     "entity_culls_back(vertex.normal[3]) == cull_back",
+    "signed_normalized_byte_clamps_minus_128",
 ):
     if marker not in native_build:
         raise SystemExit("GLES2 native generator is missing flat cull validation: " + marker)

@@ -414,10 +414,15 @@ pub(crate) type Gles2CloudVertex = horizon_client_render::clouds::Gles2Vertex;
 const _: () = assert!(std::mem::size_of::<Gles2CloudVertex>() == 16);
 const _: () = assert!(std::mem::offset_of!(Gles2CloudVertex, face_index) == 12);
 
+/// Match WGPU's Snorm8x4 conversion: -128 and -127 both map to -1.0.
+fn snorm8(value: i8) -> f32 {
+    f32::from(value.max(-127)) / 127.0
+}
+
 /// Horizon's WGSL Out.cull is flat per quad; the GLES2 varying used for the
 /// equivalent discard must therefore be constant across all four vertices.
 fn entity_culls_back(normal_w: i8) -> bool {
-    let normal_w = f32::from(normal_w) / 127.0;
+    let normal_w = snorm8(normal_w);
     normal_w > 0.0 && normal_w < 0.5
 }
 
@@ -1372,12 +1377,12 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // Reuse those four floats to preserve Horizon's packed face normal
                 // without requiring attributes beyond GLES2's guaranteed 8 slots.
                 atlas_origin: if packed_uv_metadata { [0.0; 2] } else { [
-                    vertex.normal[0] as f32 / 127.0,
-                    vertex.normal[1] as f32 / 127.0,
+                    snorm8(vertex.normal[0]),
+                    snorm8(vertex.normal[1]),
                 ] },
                 atlas_scale: if packed_uv_metadata { [0.0; 2] } else { [
-                    vertex.normal[2] as f32 / 127.0,
-                    vertex.normal[3] as f32 / 127.0,
+                    snorm8(vertex.normal[2]),
+                    snorm8(vertex.normal[3]),
                 ] },
                 color: vertex.color.to_le_bytes(),
                 // This entity material pass does not consume the terrain emission
@@ -2379,6 +2384,14 @@ mod entity_quad_metadata_tests {
             normal: [0, 0, 127, normal_w],
             glint_uv: [0.0; 2],
         }
+    }
+
+    #[test]
+    fn signed_normalized_byte_clamps_minus_128() {
+        assert_eq!(snorm8(-128), -1.0);
+        assert_eq!(snorm8(-127), -1.0);
+        assert_eq!(snorm8(127), 1.0);
+        assert!(!entity_culls_back(-128));
     }
 
     #[test]
