@@ -46,15 +46,21 @@ jobs:
 
       - name: Verify and apply ARMv7 software-renderer runtime guard
         run: |
-          cd build/framework-upstream/psxrecomp-v4
-          git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
-          git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+          git -C build/framework-upstream apply --check --directory=psxrecomp-v4 \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+          git -C build/framework-upstream apply --directory=psxrecomp-v4 \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
+          grep -q 'PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1' \
+            build/framework-upstream/psxrecomp-v4/runtime/runtime.cmake
 
       - name: Verify and apply ARMv7 fiber context-switch backend
         run: |
-          cd build/framework-upstream/psxrecomp-v4
-          git apply --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
-          git apply "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+          git -C build/framework-upstream apply --check --directory=psxrecomp-v4 \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+          git -C build/framework-upstream apply --directory=psxrecomp-v4 \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
+          grep -q 'defined(__arm__)' \
+            build/framework-upstream/psxrecomp-v4/runtime/src/psx_fiber.c
 
       - name: Execute ARMv7 fiber context-switch smoke under QEMU
         run: |
