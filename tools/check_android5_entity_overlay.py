@@ -100,55 +100,101 @@ if "abgr(255)" not in beacon or "abgr(32)" not in beacon or "color: vertex.color
     raise SystemExit("BeaconRenderer solid/glow alpha must survive the Rust entity converter as RGBA8")
 
 # Independent numeric oracle for Horizon Vertex::normal.w's packed material markers.
-normal_values = ((0, False, False), (1, True, False), (127, False, True), (-127, False, True))
-for packed_w, expect_cull, expect_light in normal_values:
+normal_values = ((0, False, False), (1, True, False), (127, False, True), (-127, False, True), (-63, False, False))
+def culls_back(packed_w):
     normal_w = packed_w / 127.0
-    actual_cull = normal_w > 0.0 and normal_w < 0.5
-    actual_light = abs(normal_w) >= 0.5
-    if (actual_cull, actual_light) != (expect_cull, expect_light):
+    return normal_w > 0.0 and normal_w < 0.5
+def directional_light(packed_w):
+    return abs(packed_w / 127.0) >= 0.5
+for packed_w, expect_cull, expect_light in normal_values:
+    if (culls_back(packed_w), directional_light(packed_w)) != (expect_cull, expect_light):
         raise SystemExit(f"Entity normal.w policy mismatch for packed value {packed_w}")
+if culls_back(1) == culls_back(0) or culls_back(1) == culls_back(127):
+    raise SystemExit("Packed CULL_BACK marker must remain distinct from unlit and directional-light normals")
+# The WGPU cull flag is flat per quad. Reject only mixed cull classes; per-vertex
+# directional-light normals remain legal when their cull class is the same.
+if len({culls_back(value) for value in (0, -127, 127, -63)}) != 1:
+    raise SystemExit("Uniform non-culling entity quad fixture is invalid")
+if len({culls_back(value) for value in (1, 1, 0, 1)}) == 1:
+    raise SystemExit("Mixed flat cull modes must be rejected before upload")
 native = (root / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
 for marker in (
     "vertex.normal[0] as f32 / 127.0",
     "vertex.normal[1] as f32 / 127.0",
     "vertex.normal[2] as f32 / 127.0",
     "vertex.normal[3] as f32 / 127.0",
+    "fn entity_culls_back(normal_w: i8) -> bool",
+    "entity_culls_back(vertex.normal[3]) == cull_back",
+    "entity_quad_requires_uniform_flat_cull_mode",
+    "entity_quad_allows_per_vertex_lighting_modes_when_cull_mode_matches",
 ):
     if marker not in native:
-        raise SystemExit("GLES2 entity adapter must preserve packed face normals: " + marker)
+        raise SystemExit("GLES2 entity adapter is missing packed normal/cull validation: " + marker)
+for marker in (
+    "fn entity_culls_back(normal_w: i8) -> bool",
+    "entity_culls_back(vertex.normal[3]) == cull_back",
+):
+    if marker not in native_build:
+        raise SystemExit("GLES2 native generator is missing flat cull validation: " + marker)
 if "out.cull = select(0u, 1u, normal.w > 0.0 && normal.w < 0.5);" not in entity_wgsl:
     raise SystemExit("Pinned WGPU entity shader changed the normal.w back-face cull policy")
 if "if abs(normal.w) >= 0.5 {" not in entity_wgsl or "entity_light(-normal.xyz, globals.time.y != 0.0)" not in entity_wgsl:
     raise SystemExit("Pinned WGPU entity shader changed directional/two-sided normal lighting")
+vertex_start = shader.find("const char* kVertexShader")
+vertex_end = shader.find(")GLSL", vertex_start)
 translucent_start = shader.find("const char* kTranslucentFragmentShader")
 translucent_end = shader.find(")GLSL", translucent_start)
 shadow_start = shader.find("const char* kEntityShadowFragmentShader")
 shadow_end = shader.find(")GLSL", shadow_start)
-if min(translucent_start, translucent_end, shadow_start, shadow_end) < 0:
+if min(vertex_start, vertex_end, translucent_start, translucent_end, shadow_start, shadow_end) < 0:
     raise SystemExit("Could not isolate embedded GLES2 entity shaders")
+vertex_shader = shader[vertex_start:vertex_end]
 translucent_shader = shader[translucent_start:translucent_end]
 shadow_shader = shader[shadow_start:shadow_end]
-if "float normal_w = v_atlas_scale.y;" in shadow_shader or "gl_FrontFacing" in shadow_shader:
+if "gl_FrontFacing" in shadow_shader:
     raise SystemExit("Entity face-normal material policy must not leak into the separate shadow-only shader")
-normal_start = translucent_shader.find("float normal_w = v_atlas_scale.y;")
-normal_cull = translucent_shader.find("!gl_FrontFacing) discard;", normal_start)
-normal_light = translucent_shader.find("entity_vertex_color *= entity_directional_light(entity_normal);", normal_start)
-color_start = translucent_shader.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);", normal_start)
-normal_helper = translucent_shader.find("float entity_directional_light(vec3 normal)")
-normal_helper_end = translucent_shader.find("\n}", normal_helper)
-if min(normal_start, normal_cull, normal_light, color_start, normal_helper) < 0 or not (normal_start < normal_cull < normal_light < color_start):
-    raise SystemExit("GLES2 entity normal culling and directional lighting must be in kTranslucentFragmentShader and applied before texture/overlay/lightmap")
-helper = translucent_shader[normal_helper:normal_helper_end]
+for marker in (
+    "uniform float u_nether_lighting;",
+    "float entity_directional_light(vec3 normal)",
+    "float normal_w = a_atlas_scale.y;",
+    "float cull_back = (normal_w > 0.0 && normal_w < 0.5) ? 1.0 : 0.0;",
+    "front_color *= entity_directional_light(normal);",
+    "back_color *= entity_directional_light(-normal);",
+    "v_atlas_origin = back_color.rg;",
+    "v_atlas_scale = vec2(back_color.b, cull_back);",
+    "v_color = vec4(front_color, a_color.a);",
+    "u_direct_uv < 0.5 && u_emissive_layer_count > 0",
+):
+    if marker not in vertex_shader:
+        raise SystemExit("GLES2 per-vertex entity material shader is missing " + marker)
+helper_start = vertex_shader.find("float entity_directional_light(vec3 normal)")
+helper_end = vertex_shader.find("\n}", helper_start)
+helper = vertex_shader[helper_start:helper_end]
 for marker in (
     "normalize(vec3(0.2, 1.0, -0.7))",
     "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))",
     "* 0.6 + 0.4",
 ):
     if marker not in helper:
-        raise SystemExit("GLES2 entity directional lighting differs from minecraft_mix_light: " + marker)
-if "if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;" not in translucent_shader:
-    raise SystemExit("GLES2 two-sided entity materials must use the opposite normal on back faces")
-if "entity_vertex_color *= entity_directional_light(entity_normal);" not in translucent_shader:
-    raise SystemExit("GLES2 entity vertex colour must receive directional lighting before OverlayTexture mixing")
-print("GLES2 hurt/TNT/creeper/beacon overlay parity, packed beacon preflight/UV conversion, numeric fract-wrap oracle, unlit state and pre-lightmap ordering: PASS")
-print("GLES2 entity normal/cull/two-sided lighting parity and packed-byte truth table: PASS")
+        raise SystemExit("GLES2 per-vertex directional lighting differs from minecraft_mix_light: " + marker)
+for marker in (
+    "vec3 entity_vertex_color = v_color.rgb;",
+    "if (u_direct_uv > 0.5 && !gl_FrontFacing)",
+    "entity_vertex_color = vec3(v_atlas_origin, v_atlas_scale.x);",
+    "vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);",
+    "if (color.a < alpha_cutoff) discard;",
+    "if (u_direct_uv > 0.5 && v_atlas_scale.y > 0.5 && !gl_FrontFacing) discard;",
+):
+    if marker not in translucent_shader:
+        raise SystemExit("GLES2 fragment entity front/back/cull selection is missing " + marker)
+color_start = translucent_shader.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);")
+alpha_discard = translucent_shader.find("if (color.a < alpha_cutoff) discard;", color_start)
+cull_discard = translucent_shader.find("if (u_direct_uv > 0.5 && v_atlas_scale.y > 0.5 && !gl_FrontFacing) discard;", alpha_discard)
+overlay_mix = translucent_shader.find("color.rgb = mix(overlay_color.rgb, color.rgb, overlay_color.a);", cull_discard)
+lightmap = translucent_shader.find("color.rgb *= light;", overlay_mix)
+if min(color_start, alpha_discard, cull_discard, overlay_mix, lightmap) < 0 or not color_start < alpha_discard < cull_discard < overlay_mix < lightmap:
+    raise SystemExit("Entity texture/alpha/cull/OverlayTexture/lightmap order must match Horizon WGSL")
+if "entity_directional_light(" in translucent_shader or "float normal_w" in translucent_shader:
+    raise SystemExit("Entity directional lighting and normal.w interpretation must happen per vertex, not per fragment")
+print("GLES2 entity normal/cull/two-sided per-vertex lighting parity and flat-cull validation: PASS")
+

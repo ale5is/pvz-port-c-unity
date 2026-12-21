@@ -29,6 +29,19 @@ if missing:
     raise SystemExit(f"Missing embedded GLES2 shaders: {missing}")
 if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif" not in shaders["kVertexShader"]:
     raise SystemExit("Entity vertex shader must preserve atlas-origin precision for energy-swirl sampling")
+for marker in (
+    "uniform float u_nether_lighting;",
+    "float entity_directional_light(vec3 normal)",
+    "float normal_w = a_atlas_scale.y;",
+    "float cull_back = (normal_w > 0.0 && normal_w < 0.5) ? 1.0 : 0.0;",
+    "front_color *= entity_directional_light(normal);",
+    "back_color *= entity_directional_light(-normal);",
+    "v_atlas_origin = back_color.rg;",
+    "v_atlas_scale = vec2(back_color.b, cull_back);",
+    "v_color = vec4(front_color, a_color.a);",
+):
+    if marker not in shaders["kVertexShader"]:
+        raise SystemExit("Entity vertex normal material shader is missing " + marker)
 if "uniform float u_direct_uv;" not in shaders["kVertexShader"] or "clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w" not in shaders["kVertexShader"]:
     raise SystemExit("Entity vertex shader must expose the clip-projected varying for End portal textureProj")
 if "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec3 v_local;" not in shaders["kVertexShader"]:
@@ -69,15 +82,24 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
                     raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
                 for marker in (
-                    "float normal_w = v_atlas_scale.y;",
-                    "normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing",
-                    "if (abs(normal_w) >= 0.5)",
-                    "normal_w < 0.0 && !gl_FrontFacing",
-                    "entity_vertex_color *= entity_directional_light(entity_normal);",
+                    "vec3 entity_vertex_color = v_color.rgb;",
+                    "if (u_direct_uv > 0.5 && !gl_FrontFacing)",
+                    "entity_vertex_color = vec3(v_atlas_origin, v_atlas_scale.x);",
                     "vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);",
+                    "if (color.a < alpha_cutoff) discard;",
+                    "if (u_direct_uv > 0.5 && v_atlas_scale.y > 0.5 && !gl_FrontFacing) discard;",
                 ):
                     if marker not in shader_source:
-                        raise SystemExit("Entity normal material shader is missing " + marker)
+                        raise SystemExit("Entity fragment front/back/cull material shader is missing " + marker)
+                color_start = shader_source.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);")
+                alpha_discard = shader_source.find("if (color.a < alpha_cutoff) discard;", color_start)
+                cull_discard = shader_source.find("if (u_direct_uv > 0.5 && v_atlas_scale.y > 0.5 && !gl_FrontFacing) discard;", alpha_discard)
+                overlay_mix = shader_source.find("color.rgb = mix(overlay_color.rgb, color.rgb, overlay_color.a);", cull_discard)
+                lightmap = shader_source.find("color.rgb *= light;", overlay_mix)
+                if min(color_start, alpha_discard, cull_discard, overlay_mix, lightmap) < 0 or not color_start < alpha_discard < cull_discard < overlay_mix < lightmap:
+                    raise SystemExit("Entity texture/alpha/cull/OverlayTexture/lightmap order changed from Horizon WGSL")
+                if "entity_directional_light(" in shader_source or "float normal_w" in shader_source:
+                    raise SystemExit("Entity directional lighting and normal.w interpretation must happen in the vertex stage")
                 for marker in (
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);",
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);",
