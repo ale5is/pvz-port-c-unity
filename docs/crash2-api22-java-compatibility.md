@@ -19,7 +19,7 @@ The project imports and calls API26-era `java.nio.file` classes from:
 
 Android API22 does not provide `java.nio.file` natively. However, Android's NIO core-library desugaring flavor supplies the `java.nio.file` APIs, `java.util.stream`, and related APIs to older Android versions. The pinned project currently has no core-library desugaring configured, so these references are a real blocker in the current app, but they do not require rewriting the importer if the desugaring configuration is added and validated.
 
-**Preferred fix:** enable `coreLibraryDesugaringEnabled true` in the app module and add `com.android.tools:desugar_jdk_libs_nio:2.0.2`. The project pins Android Gradle Plugin 8.13.2, above the documented AGP 7.4 minimum for API desugaring. Keep the existing staged-import/backup/rollback behavior. Add an API22 runtime test that exercises `Path`, `Files.move`, `Files.walk`, `Files.readAllBytes`, and `File.toPath`; do not assume a successful compile proves the desugared runtime works.
+**Preferred fix:** enable `coreLibraryDesugaringEnabled true` in the app module and add `com.android.tools:desugar_jdk_libs_nio:2.0.1`. The project pins Android Gradle Plugin 8.13.2, above the documented AGP 7.4 minimum for API desugaring. Keep the existing staged-import/backup/rollback behavior. Add an API22 runtime test that exercises `Path`, `Files.move`, `Files.walk`, `Files.readAllBytes`, and `File.toPath`; do not assume a successful compile proves the desugared runtime works.
 
 ### 2. Java framework methods introduced after API22
 
