@@ -1,13 +1,13 @@
 diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
 --- a/ps1Runtime/src/main_host.cpp
 +++ b/ps1Runtime/src/main_host.cpp
-@@ -12,2 +12,4 @@
--#include <sys/mman.h>
--#include <ucontext.h>
+@@ -11,4 +11,6 @@
+ #include <execinfo.h>
 +#if defined(__x86_64__) && defined(__linux__)
-+#include <sys/mman.h>
-+#include <ucontext.h>
+ #include <sys/mman.h>
+ #include <ucontext.h>
 +#endif
+ #include <unistd.h>
 @@ -83,1 +83,2 @@
  namespace {
 +#if defined(__x86_64__) && defined(__linux__)
