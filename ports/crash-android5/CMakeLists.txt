@@ -9,8 +9,8 @@ if(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
   message(FATAL_ERROR "The first target is armeabi-v7a; received: ${ANDROID_ABI}")
 endif()
 
-if(ANDROID_PLATFORM_LEVEL LESS 22)
-  message(FATAL_ERROR "Android API 22 or newer is required.")
+if(CMAKE_SYSTEM_VERSION VERSION_LESS "22")
+  message(FATAL_ERROR "Android API 22 or newer is required (CMAKE_SYSTEM_VERSION=${CMAKE_SYSTEM_VERSION}).")
 endif()
 
 add_library(crash_android5_gles2 SHARED
