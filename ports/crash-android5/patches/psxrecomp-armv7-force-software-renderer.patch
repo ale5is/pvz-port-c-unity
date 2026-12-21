@@ -1,7 +1,7 @@
 diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 --- a/runtime/runtime.cmake
 +++ b/runtime/runtime.cmake
-@@ -1338,6 +1338,10 @@
+@@ -1338,7 +1338,11 @@
          # SDLActivity resolves SDL_main via dlsym; SDL3's main shim lives in a
          # static archive, so force the reference or the linker drops it.
          target_link_options(${target} PRIVATE "-Wl,-u,SDL_main")
@@ -16,7 +16,7 @@ diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
 --- a/runtime/src/main.cpp
 +++ b/runtime/src/main.cpp
-@@ -13905,6 +13905,13 @@
+@@ -13906,5 +13906,12 @@
          g_video_renderer = 1;
      }
  #endif
