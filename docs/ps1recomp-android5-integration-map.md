@@ -14,7 +14,26 @@ This is an integration map, not a claim that PS1Recomp has been ported. No PS1Re
   - after GP1(08h): 256/320/368/512/640 horizontal and 240/480 vertical according to GPUSTAT.
 - `Color16` contains one `uint16_t raw` member. The GLES2 adapter should use `static_assert(sizeof(ps1::gpu::Color16) == sizeof(uint16_t))` and pass the snapshot as a read-only `uint16_t* ` only after VBlank snapshot completion.
 
-The new probe function `crash5_gles2_present_vram()` accepts precisely the snapshot pointer plus display origin and dimensions. This removes the need to duplicate the GPU state machine or copy the whole VRAM into another CPU array.
+The probe exposes both `crash5_gles2_present_vram()` (full 1024x512 snapshot) and `crash5_gles2_present_rect()` (tightly packed display rectangle). The rectangle API is the safe integration path once the snapshot is copied under the GPU's mutex.
+
+## Snapshot concurrency blocker (must fix before wiring)
+
+The pinned upstream source has a real reader/writer synchronization gap:
+- `main_host.cpp:1332` calls `gpu.snapshotDisplayBuffer()` from the VBlank pump.
+- `main_host.cpp:1474` calls `renderer.renderFrame()` from the SDL/render loop.
+- `GPU::snapshotDisplayBuffer()` locks `displayMutex_` while writing `displayVram_` (`gpu.cpp:68-70`).
+- But `GPU::getDisplayVRAM()` returns `displayVram_.data()` directly (`gpu.h:97`) and the caller does not take `displayMutex_`. The writer's lock alone does not synchronize an unlocked reader.
+
+Therefore **do not wire the raw `getDisplayVRAM()` pointer directly into the GLES2 renderer**. It can race with the VBlank snapshot copy and produce a C++ data race/tearing.
+
+Required upstream-side fix:
+1. Add `GPU::copyDisplayRect(x, y, width, height, Color16 *out) const`.
+2. In that method, validate bounds, lock `displayMutex_`, and copy only the requested rows from `displayVram_` into a caller-owned tightly packed buffer.
+3. Release the mutex before any GL calls.
+4. Pass the packed buffer to `crash5_gles2_present_rect()`, which converts RGB565 and uploads it at texture origin.
+5. Keep the full-frame pointer accessor only for existing single-threaded/tests or deprecate it; do not pretend a raw pointer is protected by the writer lock.
+
+The extra copy is bounded to the displayed rectangle (normally 320x240, at most 640x480 in the audited mode table), not the full 1 MiB VRAM. This is preferable to holding the GPU mutex across a driver upload.
 
 ## Renderer changes required
 
@@ -28,7 +47,7 @@ Upstream `renderer_opengl.cpp` is not GLES2-compatible as written:
 Replace only the renderer boundary:
 1. Create an SDL Android ES2 context or use the Java `GLSurfaceView` host already added here.
 2. Call `crash5_gles2_init()` with that context current.
-3. On each completed VBlank snapshot, compute width/height with `crash5_ps1_display_dimensions()` and call `crash5_gles2_present_vram()`.
+3. On each completed VBlank snapshot, compute width/height with `crash5_ps1_display_dimensions()`, copy the display rectangle under the GPU snapshot mutex, then call `crash5_gles2_present_rect()` after releasing the lock.
 4. Call `crash5_gles2_resize()` after surface-size changes; it preserves a centered 4:3 output viewport.
 5. On EGL context loss, reset the old GL names with `crash5_gles2_context_lost()`, then initialize resources again in the new context.
 6. Keep GPU command processing, CPU software rasterization, memory, SPU, CD-ROM and input logic unchanged for the first port.
