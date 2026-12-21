@@ -972,6 +972,20 @@ fn push_frame_field<S: FrameFieldSink>(
     Ok(())
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn push_frame_bytes<S: FrameFieldSink>(
+    fields: &mut S,
+    total_payload_bytes: &mut usize,
+    field_id: u32,
+    element_count: u32,
+    bytes: &[u8],
+) -> Result<(), FrameError> {{
+    let next_total = preflight_frame_payload(*total_payload_bytes, bytes.len())?;
+    fields.push_bytes(field_id, element_count, bytes)?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}}
+
 fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameError> {{
     if additional as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
@@ -1707,12 +1721,18 @@ struct FrameArenaWriter {{
 #[cfg(any(target_os = "android", test))]
 trait FrameFieldSink {{
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError>;
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
+        self.push_field(OwnedFrameField::new(field_id, element_count, bytes.to_vec())?)
+    }}
 }}
 
 #[cfg(any(target_os = "android", test))]
 impl<T: FrameFieldSink + ?Sized> FrameFieldSink for &mut T {{
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
         (**self).push_field(field)
+    }}
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
+        (**self).push_bytes(field_id, element_count, bytes)
     }}
 }}
 
@@ -1763,88 +1783,100 @@ impl FrameArenaWriter {{
     }}
 
     fn write_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
+        self.write_field_parts(field.field_id, field.value_type, field.element_count, &field.bytes)
+    }}
+
+    fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
+        let index = self.next_field;
+        if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
+        let expected_id = index as u32 + 1;
+        if field_id != expected_id {{ return Err(FrameError::FieldOrder); }}
+        self.write_field_parts(field_id, FIELD_VALUE_TYPES[index], element_count, bytes)
+    }}
+
+    fn write_field_parts(
+        &mut self, field_id: u32, value_type: u32, element_count: u32, bytes: &[u8],
+    ) -> Result<(), FrameError> {{
         let index = self.next_field;
         if index >= FIELD_COUNT {{ return Err(FrameError::BadFieldCount); }}
         let id = index as u32 + 1;
-        if field.field_id != id {{ return Err(FrameError::FieldOrder); }}
-        if field.value_type != FIELD_VALUE_TYPES[index] {{ return Err(FrameError::WrongValueType); }}
+        if field_id != id {{ return Err(FrameError::FieldOrder); }}
+        if value_type != FIELD_VALUE_TYPES[index] {{ return Err(FrameError::WrongValueType); }}
 
         let expected = self.layout.fields[index];
-        if field.element_count != expected.element_count {{ return Err(FrameError::InvalidCount); }}
-        if field.bytes.len() != expected.payload_bytes {{ return Err(FrameError::InvalidStride); }}
-        if field.bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
+        if element_count != expected.element_count {{ return Err(FrameError::InvalidCount); }}
+        if bytes.len() != expected.payload_bytes {{ return Err(FrameError::InvalidStride); }}
+        if bytes.len() as u64 > MAX_FIELD_BYTES {{ return Err(FrameError::FieldTooLarge); }}
         if expected.offset % 8 != 0 {{ return Err(FrameError::MisalignedPayload); }}
 
         let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
-        if FIELD_OPTIONAL[index] && field.element_count > 1 {{
+        if FIELD_OPTIONAL[index] && element_count > 1 {{
             return Err(FrameError::InvalidCount);
         }}
-        if !FIELD_OPTIONAL[index] && !is_collection && field.element_count != 1 {{
-            return Err(if field.element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
+        if !FIELD_OPTIONAL[index] && !is_collection && element_count != 1 {{
+            return Err(if element_count == 0 {{ FrameError::NullPayload }} else {{ FrameError::InvalidCount }});
         }}
-        let expected_bytes = (field.element_count as usize)
+        let expected_bytes = (element_count as usize)
             .checked_mul(FIELD_STRIDES[index] as usize)
             .ok_or(FrameError::FieldTooLarge)?;
         let composite = COMPOSITE_FIELD_IDS.contains(&id);
-        if (composite && expected_bytes > field.bytes.len()) ||
-            (!composite && expected_bytes != field.bytes.len()) {{
+        if (composite && expected_bytes > bytes.len()) ||
+            (!composite && expected_bytes != bytes.len()) {{
             return Err(FrameError::InvalidStride);
         }}
-        if field.element_count == 0 &&
+        if element_count == 0 &&
             !FIELD_OPTIONAL[index] && !EMPTY_COLLECTION_IDS.contains(&id) {{
             return Err(FrameError::NullPayload);
         }}
-        if field.element_count == 0 && !field.bytes.is_empty() {{
+        if element_count == 0 && !bytes.is_empty() {{
             return Err(FrameError::InvalidCount);
         }}
 
         // Match the legacy arena's content validation before copying this field.
-        if field.element_count != 0 && field.value_type == 6 &&
-            read_u32_le(&field.bytes, 0).map_or(true, |value| value > 1) {{
+        if element_count != 0 && value_type == 6 &&
+            read_u32_le(bytes, 0).map_or(true, |value| value > 1) {{
             return Err(FrameError::InvalidCount);
         }}
-        if composite && field.element_count != 0 {{
-            validate_composite_payload(id, &field.bytes)?;
+        if composite && element_count != 0 {{
+            validate_composite_payload(id, bytes)?;
         }} else if id == 56 {{
-            validate_screen_quads(&field.bytes)?;
+            validate_screen_quads(bytes)?;
         }} else {{
-            validate_finite_spans(id, &field.bytes, field.element_count, FIELD_STRIDES[index])?;
+            validate_finite_spans(id, bytes, element_count, FIELD_STRIDES[index])?;
         }}
 
         let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
             .ok_or(FrameError::FrameTooLarge)?;
-        let end = expected.offset.checked_add(field.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
+        let end = expected.offset.checked_add(bytes.len()).ok_or(FrameError::FrameTooLarge)?;
         if end > storage_bytes {{ return Err(FrameError::FrameTooLarge); }}
-        if !field.bytes.is_empty() {{
+        if !bytes.is_empty() {{
             // Write complete aligned chunks through the typed arena; the last
             // partial chunk keeps its zero padding.
             let first_chunk = expected.offset / size_of::<AlignedBytes>();
-            for (chunk_index, source) in field.bytes.chunks(size_of::<AlignedBytes>()).enumerate() {{
+            for (chunk_index, source) in bytes.chunks(size_of::<AlignedBytes>()).enumerate() {{
                 let destination = &mut self.storage[first_chunk + chunk_index].0;
                 destination[..source.len()].copy_from_slice(source);
             }}
         }}
 
         let base = self.storage.as_ptr().cast::<u8>();
-        let data = if field.element_count == 0 {{
+        let data = if element_count == 0 {{
             ptr::null()
         }} else {{
             base.wrapping_add(expected.offset).cast::<c_void>()
         }};
         self.fields.push(PavoFrameFieldV1 {{
-            field_id: field.field_id,
-            value_type: field.value_type,
+            field_id,
+            value_type,
             payload: PavoSliceV1 {{
                 data,
-                element_count: field.element_count,
+                element_count,
                 element_stride: FIELD_STRIDES[index],
-                element_type: field.value_type,
-                payload_bytes: u32::try_from(field.bytes.len()).map_err(|_| FrameError::FieldTooLarge)?,
+                element_type: value_type,
+                payload_bytes: u32::try_from(bytes.len()).map_err(|_| FrameError::FieldTooLarge)?,
             }},
         }});
         self.next_field += 1;
-        // `field` and its temporary payload Vec are dropped here, after this one
-        // payload has been copied into its final arena span.
         Ok(())
     }}
 
@@ -1878,6 +1910,9 @@ impl FrameArenaWriter {{
 impl FrameFieldSink for FrameArenaWriter {{
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {{
         self.write_field(field)
+    }}
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {{
+        self.write_field_bytes(field_id, element_count, bytes)
     }}
 }}
 
@@ -2104,13 +2139,13 @@ fn encode_frame_fields<S: FrameFieldSink>(
     bytes.clear(); for x in [frame.camera.x, frame.camera.y, frame.camera.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(1, 1, std::mem::take(&mut bytes))?)?;
     // 2..7 camera angles and first-person flag
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(2, 1, frame.yaw.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(3, 1, frame.pitch.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(4, 1, frame.fov_degrees.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 2, 1, &frame.yaw.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 3, 1, &frame.pitch.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 4, 1, &frame.fov_degrees.to_le_bytes())?;
     bytes.clear(); for x in [frame.eye.x, frame.eye.y, frame.eye.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(5, 1, std::mem::take(&mut bytes))?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(6, 1, frame.eye_rotation.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(7, 1, u32::from(frame.first_person).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 7, 1, &u32::from(frame.first_person).to_le_bytes())?;
     // 8..10 matrices and sky
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(8, 1, frame.bob.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(9, 1, frame.spin.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
@@ -2129,18 +2164,18 @@ fn encode_frame_fields<S: FrameFieldSink>(
     // 11..28 scalar, optional and fog state
     bytes.clear(); bytes.extend_from_slice(&frame.shadow_scene_revision.0.to_le_bytes()); bytes.extend_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(11, 1, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(12, 1, u32::from(frame.shadow_cache).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(13, 1, frame.distance.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(14, 1, frame.detail_distance.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(15, 1, u32::from(frame.distant_terrain).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(16, 1, frame.depth_far.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(17, 1, u32::from(frame.underwater).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 12, 1, &u32::from(frame.shadow_cache).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 13, 1, &frame.distance.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 14, 1, &frame.detail_distance.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 15, 1, &u32::from(frame.distant_terrain).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 16, 1, &frame.depth_far.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 17, 1, &u32::from(frame.underwater).to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(18, u32::from(frame.water_plane.is_some()), frame.water_plane.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(19, 1, u32::from(frame.cave_culling).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(20, 1, u32::from(frame.title).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(21, 1, u32::from(frame.sky_blocked).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(22, 1, u32::from(frame.skybox).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(23, 1, u32::from(frame.end_sky).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 19, 1, &u32::from(frame.cave_culling).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 20, 1, &u32::from(frame.title).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 21, 1, &u32::from(frame.sky_blocked).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 22, 1, &u32::from(frame.skybox).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 23, 1, &u32::from(frame.end_sky).to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
@@ -2151,15 +2186,15 @@ fn encode_frame_fields<S: FrameFieldSink>(
         out
     }}).unwrap_or_default();
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 28, 1, &u32::from(frame.dark_disc).to_le_bytes())?;
     // 29..34 outlines and debug geometry
     bytes.clear();
     preflight_wire_records(accumulated_payload_bytes, frame.outline.len(), 48)?;
     let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;
     for item in &frame.outline {{ for x in item {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(29, outline_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(30, 1, u32::from(frame.outline_after_terrain).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(31, 1, u32::from(frame.outline_high_contrast).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 30, 1, &u32::from(frame.outline_after_terrain).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 31, 1, &u32::from(frame.outline_high_contrast).to_le_bytes())?;
     for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {{
         bytes.clear();
         preflight_wire_records(accumulated_payload_bytes, lines.len(), 32)?;
@@ -2170,9 +2205,9 @@ fn encode_frame_fields<S: FrameFieldSink>(
     // 35 HUD
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(35, 1, encode_hud(frame)?)?)?;
     // 36..38 glint and lighting mode
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(36, 1, frame.glint_alpha.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(37, 1, frame.glint_ticks.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(38, 1, u32::from(frame.nether_lighting).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 36, 1, &frame.glint_alpha.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 37, 1, &frame.glint_ticks.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 38, 1, &u32::from(frame.nether_lighting).to_le_bytes())?;
     // 39..46 entities, weather and dynamic lighting
     for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {{
         bytes.clear();
@@ -2236,7 +2271,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
     let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
     for v in frame.hand {{ encode_frame_vertex(&mut bytes, v); }}
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(54, hand_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 55, 1, &frame.hand_fov_degrees.to_le_bytes())?;
     // 56 screen quads
     bytes.clear();
     preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;
@@ -2262,18 +2297,18 @@ fn encode_frame_fields<S: FrameFieldSink>(
     let (border_count, border_bytes) = encode_border(frame.border.as_ref())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(58, border_count, border_bytes)?)?;
     // 59..70 global time, lightmap, and fade inputs
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(59, 1, frame.game_time.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(60, 1, frame.shader_game_time.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 59, 1, &frame.game_time.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 60, 1, &frame.shader_game_time.to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(61, 1, frame.end_portal_sprites.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(62, 1, frame.crumbling_sprite.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(63, 1, frame.ticks.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 63, 1, &frame.ticks.to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(64, 1, [frame.darkness.0.to_le_bytes(), frame.darkness.1.to_le_bytes()].concat())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(65, 1, frame.night_vision.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(66, 1, frame.block_flicker.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(67, 1, frame.boss_darken.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 65, 1, &frame.night_vision.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 66, 1, &frame.block_flicker.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 67, 1, &frame.boss_darken.to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(68, u32::from(frame.menu_blur.is_some()), frame.menu_blur.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(69, 1, u32::from(frame.menu_blur_cache).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(70, 1, frame.chunk_fade.to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 69, 1, &u32::from(frame.menu_blur_cache).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 70, 1, &frame.chunk_fade.to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;
 
     Ok(())

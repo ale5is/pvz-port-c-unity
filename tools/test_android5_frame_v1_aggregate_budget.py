@@ -83,8 +83,12 @@ require("verify_frame_arena_layout(&arena, &layout)?;" in generated,
         "the first pass layout must be checked against the encoded packet metadata")
 require("let mut accumulated_payload_bytes = 0usize;" in encode_fields_body,
         "encode_frame must track the accepted payload aggregate")
-require(encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,") == 65,
-        "all 71 fields (including grouped fields) must use budgeted pushes")
+budgeted_pushes = (
+    encode_fields_body.count("push_frame_field(&mut fields, &mut accumulated_payload_bytes,")
+    + encode_fields_body.count("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes,")
+)
+require(budgeted_pushes == 65,
+        "all 71 fields (including grouped fields) must use budgeted owned or borrowed-byte pushes")
 
 import re
 dynamic_reservations = list(re.finditer(r"reserve_wire_records\(&mut bytes, (.+), (\d+|MAX_DYNAMIC_LIGHTS)\)\?;", encode_fields_body))
@@ -109,9 +113,46 @@ require("struct FrameArenaWriter" in generated
         and "fn write_field(&mut self, field: OwnedFrameField)" in generated
         and "fields.try_reserve_exact(FIELD_COUNT)" in generated
         and "storage.try_reserve_exact(storage_len)" in generated
-        and "field.bytes.chunks(size_of::<AlignedBytes>())" in generated
+        and "bytes.chunks(size_of::<AlignedBytes>())" in generated
         and "destination[..source.len()].copy_from_slice(source)" in generated,
         "FrameArenaWriter must reserve the descriptor/final aligned arena once and copy each field into its preflighted span")
+require("fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated
+        and "fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated,
+        "the live FrameArenaWriter must accept borrowed field bytes without first constructing OwnedFrameField")
+for field_id, expression in (
+    (2, "frame.yaw.to_le_bytes()"),
+    (3, "frame.pitch.to_le_bytes()"),
+    (4, "frame.fov_degrees.to_le_bytes()"),
+    (7, "u32::from(frame.first_person).to_le_bytes()"),
+    (12, "u32::from(frame.shadow_cache).to_le_bytes()"),
+    (13, "frame.distance.to_le_bytes()"),
+    (14, "frame.detail_distance.to_le_bytes()"),
+    (15, "u32::from(frame.distant_terrain).to_le_bytes()"),
+    (16, "frame.depth_far.to_le_bytes()"),
+    (17, "u32::from(frame.underwater).to_le_bytes()"),
+    (19, "u32::from(frame.cave_culling).to_le_bytes()"),
+    (20, "u32::from(frame.title).to_le_bytes()"),
+    (21, "u32::from(frame.sky_blocked).to_le_bytes()"),
+    (22, "u32::from(frame.skybox).to_le_bytes()"),
+    (23, "u32::from(frame.end_sky).to_le_bytes()"),
+    (28, "u32::from(frame.dark_disc).to_le_bytes()"),
+    (30, "u32::from(frame.outline_after_terrain).to_le_bytes()"),
+    (31, "u32::from(frame.outline_high_contrast).to_le_bytes()"),
+    (36, "frame.glint_alpha.to_le_bytes()"),
+    (37, "frame.glint_ticks.to_le_bytes()"),
+    (38, "u32::from(frame.nether_lighting).to_le_bytes()"),
+    (55, "frame.hand_fov_degrees.to_le_bytes()"),
+    (59, "frame.game_time.to_le_bytes()"),
+    (60, "frame.shader_game_time.to_le_bytes()"),
+    (63, "frame.ticks.to_le_bytes()"),
+    (65, "frame.night_vision.to_le_bytes()"),
+    (66, "frame.block_flicker.to_le_bytes()"),
+    (67, "frame.boss_darken.to_le_bytes()"),
+    (69, "u32::from(frame.menu_blur_cache).to_le_bytes()"),
+    (70, "frame.chunk_fade.to_le_bytes()"),
+):
+    require(f"push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, {field_id}, 1, &{expression})?;" in encode_fields_body,
+            f"fixed scalar Frame field {field_id} must write its stack byte array directly into the final arena")
 require("self.fields.as_ptr()" in generated
         and "self.storage.as_ptr().cast::<u8>()" in generated
         and "self.next_field != FIELD_COUNT" in generated,

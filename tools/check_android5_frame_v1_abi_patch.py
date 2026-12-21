@@ -151,7 +151,7 @@ if lib_text.count("pub mod gles2_frame_v1;") != 1:
 native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 # Audit the actual encoder body, not just the 71-entry schema tables. Some
 # consecutive fields are emitted by compact loops, so collect both direct
-# OwnedFrameField::new IDs and the field IDs in those source loops.
+# OwnedFrameField::new IDs, borrowed-byte writes and the field IDs in loops.
 frame_abi_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
 encoder_start = frame_abi_patcher.find("pub fn encode_frame(")
 encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
@@ -163,8 +163,9 @@ screen_reserve_at = encoder.find("let screen_count = reserve_wire_records(&mut b
 if screen_preflight_at < 0 or screen_reserve_at < 0 or screen_preflight_at > screen_reserve_at:
     raise SystemExit("Frame v1 field-56 count cap must run before screen byte reservation")
 direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),", encoder)]
+borrowed_ids = [int(value) for value in re.findall(r"push_frame_bytes\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
 loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
-encoded_ids = direct_ids + loop_ids
+encoded_ids = direct_ids + borrowed_ids + loop_ids
 if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
     missing = sorted(set(range(1, 72)) - set(encoded_ids))
     duplicates = sorted({value for value in encoded_ids if encoded_ids.count(value) > 1})
