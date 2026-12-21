@@ -454,19 +454,26 @@ guard_code = """        #[cfg(target_os = "android")]
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
 """
-if guard_code not in finish_scope:
-    pristine = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n        let handoff_at = Instant::now();"
-    installed = """    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
-        // Keep Loading recoverable until the complete native Frame pass graph
+android_finish_guard = """        #[cfg(target_os = "android")]
+        {
+            let _ = loaded;
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
+"""
+installed_guards = [guard for guard in (guard_code, android_finish_guard) if guard in finish_scope]
+if len(installed_guards) > 1:
+    raise SystemExit("Loading::finish contains conflicting native Game handoff guards")
+if not installed_guards:
+    signature = "    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {\n"
+    if finish_scope.count(signature) != 1 or "self.options.take()" not in finish_scope:
+        raise SystemExit("Preflight native Game backend before consuming Loading state: cannot safely isolate the method signature and state-consumption boundary")
+    installed = """        // Keep Loading recoverable until the complete native Frame pass graph
         // and every Game/launcher consumer are implemented and verified.
-""" + guard_code + "        let handoff_at = Instant::now();"
-    if source.count(pristine) != 1:
-        raise SystemExit("Preflight native Game backend before consuming Loading state: guard is neither installed nor has a pristine anchor")
-    source = source.replace(pristine, installed, 1)
-    finish_start = source.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
-    finish_end = source.find("\n    }\n}\n\n/// The application", finish_start)
-    finish_scope = source[finish_start:finish_end]
-if finish_scope.find(guard_code) < 0 or finish_scope.find(guard_code) > finish_scope.find("self.options.take()"):
+""" + guard_code
+    finish_scope = finish_scope.replace(signature, signature + installed, 1)
+    source = source[:finish_start] + finish_scope + source[finish_end:]
+    installed_guards = [guard_code]
+if finish_scope.find(installed_guards[0]) < 0 or finish_scope.find(installed_guards[0]) > finish_scope.find("self.options.take()"):
     raise SystemExit("Native GLES2 guard must precede Loading state consumption")
 late_guard = """        #[cfg(target_os = "android")]
         if self.gles2.is_some() {
