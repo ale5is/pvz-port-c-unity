@@ -59,7 +59,7 @@ pub fn gamepad_event(id: i32, event: &winit::event::DeviceEvent) -> bool {
                 devices.key(id, button, state == ElementState::Pressed)
             }
             DeviceEvent::Removed => {
-                devices.clear();
+                devices.remove(id);
                 false
             }
             _ => return false,
@@ -75,6 +75,9 @@ pub fn retain_gamepads(ids: &[i32]) {
 }
 pub fn clear_gamepads() {
     GAMEPADS.lock().unwrap().clear();
+}
+pub fn remove_gamepad(id: i32) {
+    GAMEPADS.lock().unwrap().remove(id);
 }
 pub fn active_gamepad_id() -> Option<i32> {
     (active_input() == InputMode::Controller)

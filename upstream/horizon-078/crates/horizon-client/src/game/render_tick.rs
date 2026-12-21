@@ -507,16 +507,21 @@ impl Game<'_> {
             }
         }
         if let Some(r) = &self.renderer {
-            campfire_particles(
-                self.res.animate(),
-                &mut self.particles,
-                &ctx,
-                r.block_entities(),
-                &|pos| match self.world.block_entities.get(&(pos[0], pos[1], pos[2])) {
-                    Some(BlockEntity::Campfire(c)) => c.items.each_ref().map(Option::is_some),
-                    _ => [false; 4],
-                },
-            );
+            let tables = self.res.animate();
+            let particles = &mut self.particles;
+            super::GameRendererBackend::visit_block_entities(r, &mut |pos, state| {
+                let block_entity = (*pos, state);
+                campfire_particles(
+                    tables,
+                    particles,
+                    &ctx,
+                    std::iter::once(&block_entity),
+                    &|pos| match world.block_entities.get(&(pos[0], pos[1], pos[2])) {
+                        Some(BlockEntity::Campfire(c)) => c.items.each_ref().map(Option::is_some),
+                        _ => [false; 4],
+                    },
+                );
+            });
         }
         // SpellParticle.isCloseToScopingPlayer: the eye of a local player looking
         // through a spyglass in first person.

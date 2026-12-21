@@ -7158,30 +7158,3 @@ Rust/FFI call order, cached uniform path and GLSL ES 1.00 source. The Windows
 workspace has no local C++ compiler or glslang installation, so native test
 execution and shader compilation remain CI checks rather than locally claimed
 results.
-
-
----
-
-## 90. Vendor snapshot identity reconciliation — 2026-12-20
-
-This section supersedes the stale vendor-snapshot metadata in §87. The current branch tree was queried through the Git object API at verified head d76d98bef3fe2e7bb2a5657fbbd9757a94bb58ea. The committed upstream/horizon-078/ subtree is the exact pinned upstream source tree, not the earlier port-overlay snapshot described in §87.
-
-Verified identity:
-
-- Pinned commit: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29.
-- Upstream root tree: b7d09a67bb39b52ae14643e753e0982767c293a0.
-- Tracked upstream/horizon-078/ subtree: b7d09a67bb39b52ae14643e753e0982767c293a0.
-- Canonical manifest field: vendored_git_tree.
-- Tracked file blobs: 4,529; directories: 772; gitlinks below the path: 0.
-- Vendor mode: ordinary tracked upstream snapshot, not a gitlink.
-
-The earlier values 99791165940dc4157de426276fa23320b59652ee, 4,579 files, and the claim of 50 port-only / 67 modified files described a previous repository snapshot and must not be used for current verification. The diagnostic workflow applies Android port patchers to its separate clean CI checkout; it does not mutate the tracked upstream mirror. The manifest, vendor verifier and required audit evidence now agree on this exact identity.
-
-
----
-
-## 91. Cargo path graph corrected to the pinned upstream manifests — 2026-12-20
-
-The current committed vendor tree is the exact pinned Horizon 0.7.8 source, so the Cargo graph must contain only crates reachable from its real `horizon-android` manifest. The previous 28-node / 87-edge graph was generated from an Android-port working tree and incorrectly included two render API crates that are created by the port patcher chain, not present in the pinned upstream source.
-
-The corrected upstream graph has 26 crates reachable from horizon-android and 82 path edges across normal, build and target-specific dependencies, with 3 excluded dev-dependency path edges. `horizon-render-api` and `horizon-render-types` are intentionally absent from this upstream graph; they remain generated port-side crates and are verified by their own patcher and render-boundary checks. The canonical graph JSON and source-map summary now match the pinned manifests. This is a source-inventory correction, not a claim that the Android render backend is complete.

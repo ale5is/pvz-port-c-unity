@@ -271,13 +271,15 @@ impl Game<'_> {
             return;
         };
         // Sorted by position: the order they tick in, and a quick lookup.
-        // Read again only when the drawn block entities changed.
-        let revision = r.block_entity_revision();
+        // Read again only when the resident block-entity metadata changed.
+        let revision = super::GameRendererBackend::block_entity_revision(r);
         if self.be_anims.present_revision != Some(revision) {
-            let mut present: Vec<([i32; 3], Ticker)> = r
-                .block_entities()
-                .filter_map(|(p, s)| Some((*p, self.be_anims.ticker(*s)?)))
-                .collect();
+            let mut present: Vec<([i32; 3], Ticker)> = Vec::new();
+            super::GameRendererBackend::visit_block_entities(r, &mut |p, s| {
+                if let Some(ticker) = self.be_anims.ticker(s) {
+                    present.push((*p, ticker));
+                }
+            });
             present.sort_unstable_by_key(|(p, _)| *p);
             self.be_anims.retain_present(&present);
             self.be_anims.present = present;

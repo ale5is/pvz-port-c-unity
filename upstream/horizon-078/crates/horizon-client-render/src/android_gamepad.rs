@@ -58,7 +58,7 @@ impl Device {
 pub fn button(code: u32) -> Option<Button> {
     Some(match code {
         96 => Button::South,
-        97 | 4 => Button::East,
+        97 => Button::East,
         99 => Button::West,
         100 => Button::North,
         102 => Button::LeftBumper,
@@ -125,10 +125,16 @@ impl Devices {
         }
         activity
     }
+    pub fn remove(&mut self, id: i32) {
+        self.devices.remove(&id);
+        if self.active == Some(id) {
+            self.active = self.devices.keys().next_back().copied();
+        }
+    }
     pub fn retain(&mut self, ids: &[i32]) {
         self.devices.retain(|id, _| ids.contains(id));
         if self.active.is_some_and(|id| !ids.contains(&id)) {
-            self.active = None;
+            self.active = self.devices.keys().next_back().copied();
         }
     }
     pub fn clear(&mut self) {
@@ -191,6 +197,21 @@ mod tests {
         d.axis(3, 23, 0.8);
         assert_eq!(d.state().triggers[0], 0.8);
         assert!(!d.key(3, 24, true)); // System volume is never a game action.
+    }
+    #[test]
+    fn android_back_key_is_not_a_controller_button() {
+        assert_eq!(button(4), None);
+        assert_eq!(button(97), Some(Button::East));
+    }
+    #[test]
+    fn disconnecting_one_controller_preserves_the_other() {
+        let mut d = Devices::default();
+        d.key(1, 96, true);
+        d.key(2, 97, true);
+        d.remove(2);
+        assert_eq!(d.active_id(), Some(1));
+        assert!(d.state().held(Button::South));
+        assert!(!d.state().held(Button::East));
     }
     #[test]
     fn drift_neutral_and_repeats_do_not_select_another_controller() {

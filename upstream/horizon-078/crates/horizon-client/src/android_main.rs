@@ -4,10 +4,17 @@
 #[allow(dead_code, clippy::collapsible_match)]
 // Shared vanilla match structure and desktop harnesses.
 mod game;
+#[path = "../../horizon-android/gles2_native.rs"]
+pub(crate) mod gles2_native;
+#[path = "android/gles2_egl.rs"]
+pub(crate) mod gles2_egl;
+pub(crate) use horizon_client::mesher;
 #[path = "android/game_launch.rs"]
 mod game_launch;
 #[path = "android/launcher.rs"]
 mod launcher;
+#[path = "android/gles2_probe.rs"]
+mod gles2_probe;
 // Share the desktop launcher's actual search, compatibility checks, downloads,
 // dependency resolution and Java content porting; GPUI itself is desktop-only.
 // These files are formatted in the launcher's separate Rust 2021 workspace.
@@ -260,10 +267,12 @@ fn android_main(app: AndroidApp) {
             log::error!("Cannot unpack engine data: {error}");
         }
     }
-    let mut launcher = launcher::Launcher::new(home.clone());
+    // API-22 diagnostic build: validate native EGL/GLES2 before attempting
+    // to construct Horizon's incompatible wgpu loading renderer.
+    let mut probe = gles2_probe::Probe::default();
     let result = android_event_loop()
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })
-        .and_then(|events| events.run_app(&mut launcher).map_err(Into::into));
+        .and_then(|events| events.run_app(&mut probe).map_err(Into::into));
     if let Err(error) = result {
         log::error!("Horizon: {error}");
         diagnostics::record_error(&error.to_string());
@@ -273,7 +282,7 @@ fn android_main(app: AndroidApp) {
     // Winit permits one EventLoop per process. NativeActivity otherwise keeps
     // this process cached after Quit, making the next launch fail. run_app's
     // exiting callback has completed the world save before we get here.
-    drop(launcher);
+    drop(probe);
     diagnostics::finish();
     platform::finish();
     APP.with(|slot| *slot.borrow_mut() = None);

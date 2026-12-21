@@ -131,6 +131,7 @@ mod frames;
 mod friends;
 mod functions;
 mod game_mode;
+mod stream_upload;
 mod game_tests;
 mod gamemode_switcher;
 mod ghasts;
@@ -2115,6 +2116,551 @@ struct WorldIcon {
     last_attempt: Option<Instant>,
 }
 
+/// A failed native LOD queue operation retains every operation not yet accepted.
+struct GameLodQueueFailure {
+    error: horizon_render_api::RenderBackendError,
+    meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+    removed: Vec<horizon_render_api::LodTileKey>,
+    cutout: Option<Vec<(i32, i32)>>,
+}
+
+impl std::fmt::Display for GameLodQueueFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}", self.error)
+    }
+}
+
+/// Optional renderer diagnostics; unavailable WGPU-only values stay None on native backends.
+#[derive(Default)]
+pub(crate) struct GameRendererDiagnostics {
+    gpu: Option<String>,
+    vendor: Option<u32>,
+    driver: Option<String>,
+    device_type: Option<String>,
+    backend: Option<String>,
+    world_render_size: Option<[u32; 2]>,
+    size: Option<[u32; 2]>,
+    present_mode: Option<String>,
+    drawn_sections: Option<usize>,
+    section_draws: Option<usize>,
+    section_draw_calls: Option<usize>,
+    terrain_pass_draws: Option<[u32; 3]>,
+    culled_sections: Option<([usize; 2], f32)>,
+    uploaded_bytes: Option<u64>,
+    resident_sections: Option<usize>,
+    arena_bytes: Option<u64>,
+    section_vertex_bytes: Option<u64>,
+    gpu_allocated_bytes: Option<u64>,
+    gpu_reserved_bytes: Option<u64>,
+    lod_quads: Option<u64>,
+    lod_levels: Option<Vec<[u64; 2]>>,
+    suspended: Option<bool>,
+}
+
+/// Renderer operations owned by the live Game event loop.
+pub(crate) trait GameRendererBackend:
+    horizon_render_api::NativeGameRenderBackend<
+        horizon_client_render::gfx::HorizonFrameFamily,
+        horizon_client::mesher::SectionMesh,
+    >
+{
+    /// Upload or refresh CPU HUD state on the event-thread renderer.
+    fn configure_hud(&mut self, atlas: &HudAtlas);
+    /// Previous renderer wait used by the existing mobile upload budget.
+    /// Native backends default to zero because they have no WGPU queue wait.
+    fn upload_wait(&self) -> Duration { Duration::ZERO }
+
+    /// Clear the previous dimension's section residency and install its new vertical layout.
+    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+
+    /// Whether the backend can reuse its current atlas/pipeline layout for this pack.
+    fn matches_sprite_layout(&self, layers: u32) -> bool;
+
+    /// Install CPU-owned world assets without exposing WGPU device or texture handles.
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+
+    /// Visible block entities retained by their owning section and fade timer.
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_>;
+
+    /// Revision of all resident block-entity metadata, independent of fade visibility.
+    fn block_entity_revision(&self) -> u64;
+
+    /// Visit every resident block entity, including entries whose section is still fading in.
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32));
+
+    /// Physical framebuffer dimensions used to build HUD batches.
+    fn screen_size(&self) -> [u32; 2];
+    fn diagnostics(&self) -> GameRendererDiagnostics;
+    fn shader_packs_supported(&self) -> bool;
+
+    /// Recreate the same backend after a window loss while preserving its
+    /// backend-specific resource handoff and WGPU context reuse when present.
+    fn recreate(
+        &self,
+        window: Arc<Window>,
+        offscreen: bool,
+        pack: &PackResources,
+        gui: &UiResources,
+        api: horizon_client::graphics::GraphicsApi,
+    ) -> Result<Box<dyn GameRendererBackend>>;
+
+    /// Shared CPU frustum used to cull entities before backend submission.
+    fn camera_frustum(
+        &self,
+        fov_degrees: f32,
+        yaw: f32,
+        pitch: f32,
+        bob: glam::Mat4,
+        depth_far: f32,
+    ) -> horizon_client_render::gfx::Frustum {
+        let [width, height] = self.screen_size();
+        horizon_client_render::gfx::camera_frustum_for_screen(
+            fov_degrees,
+            yaw,
+            pitch,
+            bob,
+            depth_far,
+            width as f32 / height.max(1) as f32,
+        )
+    }
+
+    /// Detect a physical display-size change that requires UI layout refresh.
+    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError>;
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError>;
+    fn display_changed(&mut self) -> bool;
+
+    /// Whether the active backend can render the optional water reflection plane.
+    fn wants_water_plane(&self) -> bool;
+
+    /// Enable or disable optional per-pass timing collection.
+    fn set_pass_timing(&mut self, on: bool);
+
+    /// Apply user-facing renderer settings without exposing WGPU fields to Game.
+    fn apply_ui_settings(
+        &mut self,
+        settings: &horizon_client::settings::Settings,
+        hdr_marker: &std::path::Path,
+    );
+
+    /// Update an optional HDR calibration overlay. Backends without HDR ignore it.
+    fn set_hdr_calibration(
+        &mut self,
+        _calibration: Option<(u32, f32, f32)>,
+    ) {
+    }
+
+    /// Whether a native shader pack already supplies sun-shadow geometry.
+    fn native_shadow(&self) -> bool;
+
+    /// Invalidate an optional cached menu blur.
+    fn invalidate_menu_blur(&mut self);
+
+    /// Whether the backend has a reusable menu blur for this radius.
+    fn has_cached_menu_blur(&self, radius: f32) -> bool;
+
+    /// Enable or disable detailed GPU timing samples when supported.
+    fn set_detailed_gpu_timing(&mut self, enabled: bool);
+
+    /// Submit one complete live Game frame with its HUD resources. WGPU's
+    /// implementation delegates to its normal frame graph; GLES2 overrides this
+    /// method to render its supported passes, draw the HUD, and present once.
+    fn render_game_frame(
+        &mut self,
+        frame: &horizon_client_render::frame::Frame<'_>,
+        _hud: &HudBatch,
+        _atlas: &HudAtlas,
+        _gamma: f32,
+        _fullbright: bool,
+        _framebuffer_size: [u32; 2],
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        horizon_render_api::RenderBackend::render_frame(self, frame)
+    }
+
+    fn upload_section(
+        &mut self,
+        key: horizon_render_api::SectionKey,
+        mesh: &horizon_client::mesher::SectionMesh,
+        eye_in_section: [f32; 3],
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::upload_native_section(
+            self, generation, key, mesh, eye_in_section,
+        )
+    }
+
+    fn evict_columns(
+        &mut self,
+        columns: &[(i32, i32)],
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::evict_native_columns(self, generation, columns)
+    }
+
+    fn update_occlusion(
+        &mut self,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeTerrainStreamBackend::update_native_occlusion(
+            self, generation, camera, distance,
+        )
+    }
+
+    fn section_lod_revision(&self) -> u64 {
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self)
+    }
+
+    fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_columns(self)
+    }
+
+    fn clear_lods(&mut self) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::clear_native_lods(self, generation)
+    }
+
+    fn queue_lods(
+        &mut self,
+        meshes: Vec<(horizon_render_api::LodTileKey, horizon_client::mesher::SectionMesh)>,
+        removed: Vec<horizon_render_api::LodTileKey>,
+        cutout: Option<Vec<(i32, i32)>>,
+    ) -> std::result::Result<(), GameLodQueueFailure> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        if let Err(error) = horizon_render_api::NativeLodStreamBackend::set_native_cutout_columns(
+            self, generation, cutout.clone(),
+        ) {
+            return Err(GameLodQueueFailure { error, meshes, removed, cutout });
+        }
+        let expected_revision =
+            horizon_render_api::NativeTerrainStreamBackend::native_lod_detail_revision(self);
+        let mut remaining_meshes = meshes.into_iter();
+        while let Some((key, mesh)) = remaining_meshes.next() {
+            let native_key = (key.x, key.z, i32::from(key.level));
+            if let Err((error, mesh)) = horizon_render_api::NativeLodStreamBackend::queue_native_lod(
+                self, generation, expected_revision, native_key, mesh,
+            ) {
+                let mut pending_meshes = vec![(key, mesh)];
+                pending_meshes.extend(remaining_meshes);
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: pending_meshes,
+                    removed,
+                    cutout: None,
+                });
+            }
+        }
+        let mut remaining_removed = removed.into_iter();
+        while let Some(key) = remaining_removed.next() {
+            let native_key = (key.x, key.z, i32::from(key.level));
+            if let Err(error) = horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(
+                self, generation, native_key,
+            ) {
+                let mut pending_removed = vec![key];
+                pending_removed.extend(remaining_removed);
+                return Err(GameLodQueueFailure {
+                    error,
+                    meshes: Vec::new(),
+                    removed: pending_removed,
+                    cutout: None,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn upload_lods(
+        &mut self,
+        budget: std::time::Duration,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let generation = horizon_render_api::NativeTerrainStreamBackend::window_generation(self);
+        horizon_render_api::NativeLodStreamBackend::upload_queued_native_lods(self, generation, budget)
+    }
+}
+
+include!("android/gles2_game_backend.rs");
+
+impl GameRendererBackend for Renderer {
+    fn configure_hud(&mut self, atlas: &HudAtlas) {
+        Renderer::configure_hud(self, atlas);
+    }
+
+    fn visible_block_entities(
+        &self,
+        fade_seconds: f32,
+    ) -> Box<dyn Iterator<Item = &([i32; 3], u32)> + '_> {
+        Box::new(Renderer::visible_block_entities(self, fade_seconds))
+    }
+
+    fn block_entity_revision(&self) -> u64 {
+        Renderer::block_entity_revision(self)
+    }
+
+    fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32)) {
+        for (pos, state) in Renderer::block_entities(self) {
+            visitor(pos, *state);
+        }
+    }
+
+    fn matches_sprite_layout(&self, layers: u32) -> bool {
+        Renderer::matches_sprite_layout(self, layers)
+    }
+
+    fn set_world_assets(
+        &mut self,
+        pack: &PackResources,
+        prepared: Option<horizon_client_render::gfx::PreparedTextures>,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let assets = &pack.render;
+        Renderer::set_world_assets(
+            self,
+            &assets.pixels,
+            assets.sprite_size,
+            assets.sprite_minimum_size,
+            assets.texture_layers,
+            &assets.sprite_mips,
+            &assets.animations,
+            (&pack.forcefield.2, pack.forcefield.0),
+            prepared,
+        )
+        .map_err(|error| horizon_render_api::RenderBackendError::new(
+            format!("WGPU world asset setup failed: {error}"),
+        ))?;
+        Ok(())
+    }
+
+    fn screen_size(&self) -> [u32; 2] {
+        Renderer::screen_size(self)
+    }
+
+    fn diagnostics(&self) -> GameRendererDiagnostics {
+        let [arena_bytes, section_vertex_bytes] = self.section_vertex_bytes();
+        let memory = self.device.generate_allocator_report();
+        GameRendererDiagnostics {
+            gpu: Some(self.info.name.clone()),
+            vendor: Some(self.info.vendor),
+            driver: Some(format!("{} {}", self.info.driver, self.info.driver_info).trim().to_owned()),
+            device_type: Some(match self.info.device_type {
+                wgpu::DeviceType::IntegratedGpu => "integrated",
+                wgpu::DeviceType::DiscreteGpu => "discrete",
+                wgpu::DeviceType::VirtualGpu => "virtual",
+                wgpu::DeviceType::Cpu => "cpu",
+                wgpu::DeviceType::Other => "other",
+            }.to_owned()),
+            backend: Some(format!("{:?}", self.info.backend)),
+            world_render_size: Some(self.world_render_size()),
+            size: Some(Renderer::screen_size(self)),
+            present_mode: Some(format!("{:?}", self.config.present_mode)),
+            drawn_sections: Some(self.drawn_sections),
+            section_draws: Some(self.section_draws),
+            section_draw_calls: Some(self.section_draw_calls),
+            terrain_pass_draws: self.terrain_pass_draws,
+            culled_sections: self.culled_sections(),
+            uploaded_bytes: Some(self.uploaded_bytes),
+            resident_sections: Some(self.resident_sections()),
+            arena_bytes: Some(arena_bytes),
+            section_vertex_bytes: Some(section_vertex_bytes),
+            gpu_allocated_bytes: memory.as_ref().map(|m| m.total_allocated_bytes),
+            gpu_reserved_bytes: memory.as_ref().map(|m| m.total_reserved_bytes),
+            lod_quads: Some(self.lod_quads()),
+            lod_levels: Some(self.lod_levels()),
+            suspended: Some(self.suspended),
+        }
+    }
+
+    fn shader_packs_supported(&self) -> bool {
+        true
+    }
+
+    fn recreate(
+        &self,
+        window: Arc<Window>,
+        offscreen: bool,
+        pack: &PackResources,
+        gui: &UiResources,
+        api: horizon_client::graphics::GraphicsApi,
+    ) -> Result<Box<dyn GameRendererBackend>> {
+        Ok(Box::new(build_renderer(
+            window,
+            offscreen,
+            pack,
+            gui,
+            Some(self),
+            None,
+            api,
+        )?))
+    }
+
+    fn set_flat_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_flat_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn flat_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::flat_draws(self))
+    }
+    fn set_indirect_draws(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_indirect_draws(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn indirect_draws(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(self.multi_draw)
+    }
+    fn set_late_sky(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_late_sky(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_settled_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_settled_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_static_cutout(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_static_cutout(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_opaque_terrain(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_opaque_terrain(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn set_section_cull(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_cull(self, on)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+    fn section_cull(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_cull(self))
+    }
+    fn set_section_sides(&mut self, on: bool) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::set_section_sides(self, on);
+        Ok(())
+    }
+    fn section_sides(&self) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        Ok(Renderer::section_sides(self))
+    }
+
+    fn display_changed(&mut self) -> bool {
+        Renderer::display_changed(self)
+    }
+
+    fn wants_water_plane(&self) -> bool {
+        Renderer::wants_water_plane(self)
+    }
+
+    fn set_pass_timing(&mut self, on: bool) {
+        Renderer::set_pass_timing(self, on);
+    }
+
+    fn native_shadow(&self) -> bool {
+        Renderer::native_shadow(self)
+    }
+
+    fn invalidate_menu_blur(&mut self) {
+        Renderer::invalidate_menu_blur(self);
+    }
+
+    fn has_cached_menu_blur(&self, radius: f32) -> bool {
+        Renderer::has_cached_menu_blur(self, radius)
+    }
+
+    fn set_detailed_gpu_timing(&mut self, enabled: bool) {
+        Renderer::set_detailed_gpu_timing(self, enabled);
+    }
+
+    fn apply_ui_settings(
+        &mut self,
+        settings: &horizon_client::settings::Settings,
+        hdr_marker: &std::path::Path,
+    ) {
+        self.gamma = settings.gamma;
+        self.fullbright = settings.extras.fullbright;
+        self.improved_transparency = settings.improved_transparency;
+        self.set_present_mode(settings.vsync, settings.horizon.present_mode);
+        self.animated_textures = settings.horizon.animated_textures
+            && !horizon_client::ui_theme::motion::game_animations_disabled();
+        self.screenshot_quality = settings.horizon.screenshot_quality;
+        self.set_mipmap_levels(settings.mipmap_levels.max(0) as u32);
+        self.set_texture_filtering(
+            settings.file.int("textureFiltering"),
+            settings.file.int("maxAnisotropyBit"),
+        );
+        self.set_world_post(
+            settings.horizon.resolution_scale as f32 / 100.0,
+            settings.horizon.fxaa,
+            settings.horizon.taa,
+            settings.horizon.upscaling.ratio(),
+        );
+        self.set_hdr(
+            settings.horizon.hdr,
+            settings.horizon.paper_white_nits() as f32,
+            settings.horizon.peak_nits() as f32,
+            settings.horizon.hdr_black_level as f32 / 100.0,
+            settings.horizon.hdr_ui_brightness as f32 / 100.0,
+            hdr_marker,
+        );
+    }
+
+    fn set_hdr_calibration(
+        &mut self,
+        calibration: Option<(u32, f32, f32)>,
+    ) {
+        Renderer::set_hdr_calibration(
+            self,
+            calibration.map(|(step, nits, band)| horizon_client::gfx::HdrCalibration {
+                step,
+                nits,
+                band,
+            }),
+        );
+    }
+
+    fn render_game_frame(
+        &mut self,
+        frame: &horizon_client_render::frame::Frame<'_>,
+        _hud: &HudBatch,
+        _atlas: &HudAtlas,
+        gamma: f32,
+        fullbright: bool,
+        _framebuffer_size: [u32; 2],
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        // Frame already borrows its HudBatch. Keep the explicit live settings
+        // synchronized even when callers render without an options change.
+        self.gamma = gamma;
+        self.fullbright = fullbright;
+        horizon_render_api::RenderBackend::render_frame(self, frame)
+    }
+
+    fn clear_sections(
+        &mut self,
+        layout: horizon_client_render::chunk::ColumnLayout,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::clear_sections(self, layout);
+        Ok(())
+    }
+
+
+    fn upload_wait(&self) -> Duration {
+        self.last_wait
+    }
+}
+
 struct Game<'a> {
     /// Shared with an integrated server; `collision` and `motion` borrow from it.
     #[cfg(target_os = "android")]
@@ -2174,6 +2720,12 @@ struct Game<'a> {
     far_beacons: HashMap<(i32, i32, i32), Vec<(u32, i32)>>,
     /// The detail revision, centre and radius `Lod::update` last had covered for.
     lod_covered_at: Option<(u64, (i32, i32), i32)>,
+    /// Native LOD operations awaiting queue capacity or backend recovery.
+    pending_lod_queue: Option<GameLodQueueFailure>,
+    /// Retry a failed far-terrain clear before accepting new tiles.
+    pending_lod_clear: bool,
+    /// Column removals deferred until the GLES2 surface is available.
+    pending_column_evictions: horizon_client::fast_hash::FxHashSet<(i32, i32)>,
     options: Options,
     player: Option<PlayerMotion>,
     spawn: Option<Vec3>,
@@ -2675,6 +3227,8 @@ struct Game<'a> {
     native_net: native_net::NativeNet,
     /// Meshed sections waiting for an upload budget (Horizon settings).
     pending_uploads: Vec<((i32, i32, i32), horizon_client::mesher::SectionMesh)>,
+    /// Loaded section keys waiting for upload-queue capacity to recover.
+    deferred_upload_retries: Vec<stream_upload::SectionKey>,
     /// This frame's view frustum, for culling entities and block entities.
     view_frustum: Option<horizon_client::gfx::Frustum>,
     entity_culler: Option<horizon_client::entity_culling::Culler>,
@@ -7741,7 +8295,7 @@ impl Game<'_> {
         let Some(window) = &self.window else { return };
         let size = self.renderer.as_ref().map_or_else(
             || window.inner_size().into(),
-            |r| [r.config.width, r.config.height],
+            |r| GameRendererBackend::screen_size(r),
         );
         let [vx, vy] = self.view_at.map(f64::from);
         let centre = winit::dpi::PhysicalPosition::new(
@@ -9714,7 +10268,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return false;
         };
@@ -9742,7 +10296,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return false;
         };
@@ -9775,7 +10329,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return;
         };
@@ -9959,7 +10513,7 @@ impl Game<'_> {
         let Some(r) = self.renderer.as_ref() else {
             return;
         };
-        let batch = HudBatch::new([r.config.width, r.config.height]);
+        let batch = HudBatch::new(GameRendererBackend::screen_size(r));
         if let Some(slot) = self.slot_at(&batch, self.cursor.0, self.cursor.1)
             && slot != 200
             && slot < Creative::DISPLAY
@@ -9975,7 +10529,7 @@ impl Game<'_> {
         let Some(r) = self.renderer.as_ref() else {
             return (None, false);
         };
-        let batch = HudBatch::new([r.config.width, r.config.height]);
+        let batch = HudBatch::new(GameRendererBackend::screen_size(r));
         (
             self.slot_at(&batch, self.cursor.0, self.cursor.1),
             self.clicked_outside(&batch),
@@ -10239,7 +10793,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return;
         };
@@ -11823,8 +12377,11 @@ impl Game<'_> {
         self.title = None;
         self.clear_lod();
         self.pending_uploads.clear();
+        self.deferred_upload_retries.clear();
         if let Some(r) = self.renderer.as_mut() {
-            r.clear_sections(self.world.layout());
+            GameRendererBackend::clear_sections(r, self.world.layout())
+                .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
+            self.pending_column_evictions.clear();
         }
         self.apply_settings();
         self.streaming.sky_light = dim != Dim::Nether;
@@ -11927,8 +12484,11 @@ impl Game<'_> {
         self.mining = None;
         self.clear_lod();
         self.pending_uploads.clear();
+        self.deferred_upload_retries.clear();
         if let Some(r) = self.renderer.as_mut() {
-            r.clear_sections(self.world.layout());
+            GameRendererBackend::clear_sections(r, self.world.layout())
+                .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
+            self.pending_column_evictions.clear();
         }
         self.apply_settings();
         Ok(destination)
@@ -12153,8 +12713,11 @@ impl Game<'_> {
         self.screen = Screen::Playing;
         self.clear_lod();
         self.pending_uploads.clear();
+        self.deferred_upload_retries.clear();
         if let Some(r) = self.renderer.as_mut() {
-            r.clear_sections(self.world.layout());
+            GameRendererBackend::clear_sections(r, self.world.layout())
+                .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;
+            self.pending_column_evictions.clear();
         }
         // Clear sync data (registries, dialog tags) so dialogs don't leak
         // between worlds.
@@ -14353,7 +14916,7 @@ impl Game<'_> {
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return;
         };
@@ -14666,10 +15229,10 @@ impl Game<'_> {
         // countRenderedSections() > 10: a client that joined its server
         // thread has nothing pending before the first chunks arrive, and the
         // icon would be only sky.
-        if renderer.drawn_sections <= 10 {
+        if !horizon_render_api::RenderBackend::metrics(renderer).drawn_sections.is_some_and(|drawn| drawn > 10) {
             return;
         }
-        if renderer.screenshot.is_some() {
+        if horizon_render_api::RenderBackend::metrics(renderer).screenshot_pending {
             // F2's or an agent's screenshot owns the frame this time; ours
             // comes around again with the next attempt.
             return;
@@ -14678,11 +15241,12 @@ impl Game<'_> {
         if let Some(icon) = self.world_icon.as_mut() {
             icon.last_attempt = Some(Instant::now());
         }
-        renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {
+        horizon_render_api::RenderBackend::request_screenshot(
+            renderer,
             path,
-            size: Some([64, 64]),
-            scaled: false,
-        });
+            Some([64, 64]),
+            false,
+        );
     }
     fn render(&mut self) -> Result<bool> {
         #[cfg(target_os = "android")]
@@ -14708,7 +15272,7 @@ impl Game<'_> {
                 screen_info::level_loading(progress, &screen_info::tr)
             });
             if let Some(renderer) = &mut self.renderer {
-                let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+                let mut hud = HudBatch::new(GameRendererBackend::screen_size(renderer));
                 let (w, h) = (hud.width, hud.height);
                 horizon_client::ui::menu_background(
                     &mut hud,
@@ -14735,7 +15299,10 @@ impl Game<'_> {
                     Some(&status),
                     progress,
                 );
-                return renderer.render(&loading_frame(&hud));
+                return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);
             }
             return Ok(false);
         }
@@ -14755,7 +15322,7 @@ impl Game<'_> {
                 });
             }
             if let Some(renderer) = &mut self.renderer {
-                let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+                let mut hud = HudBatch::new(GameRendererBackend::screen_size(renderer));
                 // WorldOpenFlows.upgradeAndOpenWorld: the file fixers run on
                 // FileFixerProgressScreen.
                 if loader.upgrade.is_file_fixing() && !loader.cancelled {
@@ -14765,7 +15332,10 @@ impl Game<'_> {
                         &loader.upgrade,
                         self.cursor,
                     );
-                    return renderer.render(&loading_frame(&hud));
+                    return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);
                 }
                 horizon_client::level_loading::draw_progress(
                     &mut hud,
@@ -14783,7 +15353,10 @@ impl Game<'_> {
                     },
                     0.0,
                 );
-                return renderer.render(&loading_frame(&hud));
+                return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);
             }
             return Ok(false);
         }
@@ -14792,14 +15365,17 @@ impl Game<'_> {
                 horizon_client::widgets::begin_screen(|| {
                     screen_info::level_loading(Some(loader.progress.fraction()), &screen_info::tr)
                 });
-                let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+                let mut hud = HudBatch::new(GameRendererBackend::screen_size(renderer));
                 horizon_client::level_loading::draw_progress(
                     &mut hud,
                     &self.gui.atlas,
                     loader.progress.line(),
                     loader.progress.fraction(),
                 );
-                return renderer.render(&loading_frame(&hud));
+                return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);
             }
             return Ok(false);
         }
@@ -14807,7 +15383,7 @@ impl Game<'_> {
         // (`LoadingOverlay`) until `drive_pack_reload` applies it.
         if let Some(reload) = &self.pack_reload {
             if let Some(renderer) = &mut self.renderer {
-                let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+                let mut hud = HudBatch::new(GameRendererBackend::screen_size(renderer));
                 horizon_client::level_loading::draw_loading_overlay(
                     &mut hud,
                     &self.gui.atlas,
@@ -14815,14 +15391,17 @@ impl Game<'_> {
                     reload.progress.fraction(),
                     self.settings.file.bool("darkMojangStudiosBackground"),
                 );
-                return renderer.render(&loading_frame(&hud));
+                return renderer.render_game_frame(
+                        &loading_frame(&hud), &hud, &self.gui.atlas,
+                        self.settings.gamma, self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                    ).map_err(|error| Box::new(error) as Box<dyn std::error::Error>);
             }
             return Ok(false);
         }
         let Some(size) = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
+            .map(|r| GameRendererBackend::screen_size(r))
         else {
             return Ok(false);
         };
@@ -14853,7 +15432,7 @@ impl Game<'_> {
             || in_world_stationary_overlay;
         if !menu_blur_cache || !self.was_menu_blurred {
             if let Some(renderer) = self.renderer.as_mut() {
-                renderer.invalidate_menu_blur();
+                GameRendererBackend::invalidate_menu_blur(renderer);
             }
         }
         self.was_menu_blurred = menu_blur_cache;
@@ -14861,7 +15440,7 @@ impl Game<'_> {
             && menu_blur.is_some_and(|r| {
                 self.renderer
                     .as_ref()
-                    .is_some_and(|renderer| renderer.has_cached_menu_blur(r))
+                    .is_some_and(|renderer| GameRendererBackend::has_cached_menu_blur(renderer, r))
             });
         let alpha = self.clock.fraction();
         // Camera.getCameraEntityPartialTicks: the view, the hand and the
@@ -14910,7 +15489,13 @@ impl Game<'_> {
             && let Some(renderer) = self.renderer.as_mut()
         {
             horizon_client::spans::time("occlusion", || {
-                renderer.start_occlusion(camera, (self.streaming.radius * 16) as f32)
+                if let Err(error) = GameRendererBackend::update_occlusion(
+                    renderer,
+                    camera.to_array(),
+                    (self.streaming.radius * 16) as f32,
+                ) {
+                    log::warn!("Horizon: cave occlusion update deferred: {error}");
+                }
             });
         }
         let biome = self
@@ -15475,10 +16060,14 @@ impl Game<'_> {
         };
         let result = match self.renderer.as_mut() {
             Some(renderer) => {
-                renderer.set_pass_timing(self.debug);
-                horizon_client::spans::time("renderer", || renderer.render(&frame))
+                GameRendererBackend::set_pass_timing(renderer, self.debug);
+                horizon_client::spans::time("renderer", || renderer.render_game_frame(
+                    &frame, &hud, &self.gui.atlas, self.settings.gamma,
+                    self.settings.extras.fullbright, GameRendererBackend::screen_size(renderer),
+                )
+                    .map_err(|error| Box::new(error) as Box<dyn std::error::Error>))
             }
-            None => Err("renderer".into()),
+            None => Err(Box::new(horizon_render_api::RenderBackendError::new("renderer")) as Box<dyn std::error::Error>),
         };
         // Restore storage even when rendering fails (for example, a lost surface).
         self.entity_vertices = entities;
@@ -15936,7 +16525,7 @@ impl Game<'_> {
         let (distance, _) = self.far_terrain_choice();
         match &self.renderer {
             Some(renderer) => {
-                horizon_client::graphics::lod_distance_capped(distance, &renderer.info)
+                horizon_render_api::RenderBackend::lod_distance_capped(renderer, distance)
             }
             None => distance.min(horizon_client::lod::MAX_CHUNKS),
         }
@@ -15955,8 +16544,14 @@ impl Game<'_> {
         self.lod_observe.clear();
         self.far_beacons.clear();
         self.lod_covered_at = None;
+        self.pending_lod_queue = None;
+        self.pending_lod_clear = true;
         if let Some(renderer) = &mut self.renderer {
-            renderer.clear_lods();
+            if let Err(error) = GameRendererBackend::clear_lods(renderer) {
+                log::warn!("Horizon: LOD clear deferred: {error}");
+            } else {
+                self.pending_lod_clear = false;
+            }
         }
     }
     fn prepare_lod(&mut self) {
@@ -15988,6 +16583,25 @@ impl Game<'_> {
             self.lod_observe.extend(self.world.chunks.keys().copied());
         }
     }
+    /// Retry every queued column removal before accepting new streamed uploads.
+    /// The queue is cleared only after the active backend confirms the eviction.
+    fn flush_pending_column_evictions(&mut self) -> bool {
+        if self.pending_column_evictions.is_empty() {
+            return true;
+        }
+        let pending_columns: Vec<_> = self.pending_column_evictions.iter().copied().collect();
+        let result = match self.renderer.as_mut() {
+            Some(renderer) => GameRendererBackend::evict_columns(renderer, &pending_columns),
+            None => return false,
+        };
+        if let Err(error) = result {
+            log::warn!("Horizon: terrain column eviction retry deferred: {error}");
+            return false;
+        }
+        self.pending_column_evictions.clear();
+        true
+    }
+
     fn update_world(&mut self) {
         if let Err(e) = self.poll_remote() {
             log::warn!("Horizon: {e}");
@@ -16018,6 +16632,19 @@ impl Game<'_> {
         self.streaming
             .extra
             .extend(waiting.into_iter().map(|chunk| (chunk, 0)));
+        // Retry deferred sections only after the previous upload queue has fully drained.
+        // This prevents a saturated queue from scheduling the same expensive mesh every frame.
+        if !self.deferred_upload_retries.is_empty() {
+            let pending_empty = self.pending_uploads.is_empty();
+            let chunks = &self.world.chunks;
+            let dirty = &mut self.world.dirty_sections;
+            stream_upload::retry_deferred(
+                &mut self.deferred_upload_retries,
+                pending_empty,
+                |key| chunks.contains_key(&(key.0, key.2)),
+                |key| { dirty.insert(key); },
+            );
+        }
         let (uploads, unloaded) =
             horizon_client::spans::time("streaming", || self.streaming.update(&mut self.world));
         self.streaming.extra.truncate(areas);
@@ -16072,122 +16699,162 @@ impl Game<'_> {
         {
             log::warn!("Horizon: failed to save unloaded chunks: {e}");
         }
+        if !self.flush_pending_column_evictions() {
+            return;
+        }
         let (far_distance, far_reduced) = self.far_terrain_choice();
+        // Terrain side selection only needs the latest resolved world-space camera.
+        // Reuse Game's view state instead of recalculating collision-aware camera motion
+        // in the streaming update path.
+        let camera = glam::DVec3::from_array(self.view.position);
         if let Some(renderer) = self.renderer.as_mut() {
             let g = &self.settings.horizon;
             let mobile_uploads =
                 cfg!(target_os = "android") && self.options.execution_role.is_client();
             let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0 || mobile_uploads;
-            if !budgeted && self.pending_uploads.is_empty() && uploads.len() <= AUTO_UPLOADS_AT_ONCE
-            {
-                horizon_client::spans::time("upload", || {
-                    for (key, mesh) in &uploads {
-                        renderer.upload(*key, mesh);
-                    }
-                });
-                self.streaming.free(uploads);
-            } else {
-                // Horizon's chunk-update and upload budgets: the nearest
-                // sections go first, the rest wait for later frames; a newer
-                // mesh of a waiting section replaces it, and sections of
-                // chunks no longer loaded are dropped.
-                let pending = &mut self.pending_uploads;
-                let fresh: horizon_client::fast_hash::FxHashSet<(i32, i32, i32)> =
-                    uploads.iter().map(|(k, _)| *k).collect();
-                let chunks = &self.world.chunks;
-                let loaded = |k: &(i32, i32, i32)| chunks.contains_key(&(k.0, k.2));
-                let had_fresh = !fresh.is_empty();
-                let mut spent: Vec<_> = pending
-                    .extract_if(.., |(k, _)| fresh.contains(k) || !loaded(k))
-                    .collect();
-                for upload in uploads {
-                    if loaded(&upload.0) {
-                        pending.push(upload);
-                    } else {
-                        spent.push(upload);
-                    }
-                }
-                let centre = self.streaming.center;
-                if had_fresh || pending.len() <= 64 {
-                    let far =
-                        |k: &(i32, i32, i32)| (k.0 - centre.0).pow(2) + (k.2 - centre.1).pow(2);
-                    pending.sort_unstable_by_key(|(k, _)| std::cmp::Reverse(far(k)));
-                }
+            let fast_path = !budgeted
+                && self.pending_uploads.is_empty()
+                && uploads.len() <= AUTO_UPLOADS_AT_ONCE;
+            let mut budget = (!fast_path).then(|| {
                 let frame_dt = Duration::from_secs_f32((self.frame_ticks / 20.0).max(0.0));
                 let interactive = self.screen != Screen::Playing
                     || self.last_input.elapsed() < Duration::from_millis(120);
-                let mut budget = horizon_client::gfx::upload_budget::UploadBudget::with_frame_state(
+                horizon_client::gfx::upload_budget::UploadBudget::with_frame_state(
                     g.chunk_updates as usize,
                     u64::from(g.upload_budget_kib) * 1024,
                     mobile_uploads,
-                    renderer.last_wait,
+                    renderer.upload_wait(),
                     frame_dt,
                     interactive,
-                );
-                let upload_started = Instant::now();
-                let mut uploaded = false;
-                horizon_client::spans::time("upload", || {
-                    while let Some((_, mesh)) = pending.last() {
-                        // Retain upstream's automatic desktop burst time slice.
-                        if !budgeted
-                            && uploaded
-                            && upload_started.elapsed() >= Duration::from_millis(2)
-                        {
-                            break;
-                        }
-                        let size = ((mesh.solid.len() + mesh.translucent.len())
-                            * std::mem::size_of::<horizon_client::mesher::TerrainVertex>())
-                            as u64;
-                        if !budget.allows(size, upload_started.elapsed()) {
-                            break;
-                        }
-                        let (key, mesh) = pending.pop().expect("checked above");
-                        renderer.upload(key, &mesh);
-                        uploaded = true;
-                        budget.record(size);
-                        spent.push((key, mesh));
-                    }
-                });
-                self.streaming.free(spent);
+                )
+            });
+            let outcome = horizon_client::spans::time("upload", || {
+                stream_upload::drain(
+                    &mut self.pending_uploads,
+                    uploads,
+                    self.streaming.center,
+                    budgeted,
+                    fast_path,
+                    budget.as_mut(),
+                    |key| self.world.chunks.contains_key(&(key.0, key.2)),
+                    |mesh| stream_upload::section_mesh_capacity_bytes(mesh),
+                    |key, mesh| {
+                        let eye_in_section = [
+                            (camera.x - f64::from(key.0) * 16.0) as f32,
+                            (camera.y - f64::from(key.1) * 16.0) as f32,
+                            (camera.z - f64::from(key.2) * 16.0) as f32,
+                        ];
+                        GameRendererBackend::upload_section(renderer, key, mesh, eye_in_section)
+                    },
+                )
+            });
+            self.streaming.free(outcome.free);
+            if let Some(error) = outcome.error {
+                log::warn!("Horizon: terrain upload deferred after backend error: {error}");
             }
-            renderer.remove_columns(unloaded.iter().map(|c| (c.x, c.z)));
+            for key in outcome.retry {
+                let chunks = &self.world.chunks;
+                let overflow = stream_upload::defer_retries(
+                    &mut self.deferred_upload_retries,
+                    [key],
+                    |key| chunks.contains_key(&(key.0, key.2)),
+                );
+                if overflow != 0 {
+                    log::warn!("Horizon: deferred section upload retry list reached its 4096-key cap; dropping retry for {key:?}");
+                }
+            }
+            for key in outcome.oversized {
+                log::error!("Horizon: section {key:?} mesh exceeds the 16 MiB source upload cap (32 MiB source+staging peak); automatic retry disabled");
+            }
+            if outcome.queue_full {
+                log::warn!("Horizon: section upload queue reached its 512-key / 32 MiB source+staging memory cap; rejected meshes dropped and live keys deferred until the queue drains");
+            }            self.pending_column_evictions.extend(unloaded.iter().map(|c| (c.x, c.z)));
+            if !self.pending_column_evictions.is_empty() {
+                let pending_columns: Vec<_> =
+                    self.pending_column_evictions.iter().copied().collect();
+                if let Err(error) = GameRendererBackend::evict_columns(renderer, &pending_columns) {
+                    log::warn!("Horizon: terrain column eviction deferred after backend error: {error}");
+                } else {
+                    self.pending_column_evictions.clear();
+                }
+            }
             if let (Some(lod), Some(player)) = (&mut self.lod, &self.player) {
                 let lod_distance =
-                    horizon_client::graphics::lod_distance_capped(far_distance, &renderer.info);
+                    horizon_render_api::RenderBackend::lod_distance_capped(renderer, far_distance);
                 lod.set_near_loading(self.streaming.busy());
                 lod.set_reduced_detail(far_reduced);
                 // The covered columns change only with the complete ones and
                 // the render area: rebuilt then, not every frame.
-                let at = (
-                    renderer.lod_detail_revision(),
-                    self.streaming.center,
-                    self.streaming.radius,
-                );
-                let covered = (self.lod_covered_at != Some(at)).then(|| {
-                    self.lod_covered_at = Some(at);
-                    horizon_client::spans::time("lod_covered_set", || {
-                        renderer
-                            .lod_detail_columns()
-                            .filter(|&(x, z)| {
-                                horizon_client::streaming::in_view_distance(at.1, at.2, x, z)
-                            })
-                            .collect()
-                    })
-                });
-                let meshes = horizon_client::spans::time("lod_update", || {
-                    lod.update(
-                        [player.position.x, player.position.y, player.position.z],
+                if self.pending_lod_clear {
+                    if let Err(error) = GameRendererBackend::clear_lods(renderer) {
+                        log::debug!("Horizon: retrying deferred LOD clear after backend error: {error}");
+                    } else {
+                        self.pending_lod_clear = false;
+                    }
+                }
+                if self.pending_lod_clear {
+                    // Do not enqueue new far tiles while old GPU tiles may remain.
+                } else if let Some(pending) = self.pending_lod_queue.take() {
+                    // Retry the exact rejected batch before collecting another.
+                    // This bounds retained CPU meshes without lowering LOD distance.
+                    if let Err(failure) = GameRendererBackend::queue_lods(
+                        renderer, pending.meshes, pending.removed, pending.cutout,
+                    ) {
+                        log::debug!("Horizon: retrying deferred LOD queue after backend error: {failure}");
+                        self.pending_lod_queue = Some(failure);
+                    }
+                } else {
+                    let at = (
+                        GameRendererBackend::section_lod_revision(renderer),
+                        self.streaming.center,
                         self.streaming.radius,
-                        lod_distance,
-                        covered,
-                    )
-                });
-                renderer.queue_lods(meshes, lod.removed(), lod.take_cutout());
+                    );
+                    let covered = (self.lod_covered_at != Some(at)).then(|| {
+                        self.lod_covered_at = Some(at);
+                        horizon_client::spans::time("lod_covered_set", || {
+                            GameRendererBackend::lod_detail_columns(renderer)
+                                .into_iter()
+                                .filter(|&(x, z)| {
+                                    horizon_client::streaming::in_view_distance(at.1, at.2, x, z)
+                                })
+                                .collect()
+                        })
+                    });
+                    let meshes = horizon_client::spans::time("lod_update", || {
+                        lod.update(
+                            [player.position.x, player.position.y, player.position.z],
+                            self.streaming.radius,
+                            lod_distance,
+                            covered,
+                        )
+                    });
+                    let meshes = meshes
+                        .into_iter()
+                        .map(|(key, mesh)| (
+                            horizon_render_api::LodTileKey { x: key.x, z: key.z, level: key.level },
+                            mesh,
+                        ))
+                        .collect();
+                    let removed = lod.removed()
+                        .into_iter()
+                        .map(|key| horizon_render_api::LodTileKey { x: key.x, z: key.z, level: key.level })
+                        .collect();
+                    let cutout = lod.take_cutout().map(|columns| columns.into_iter().collect());
+                    if let Err(failure) = GameRendererBackend::queue_lods(renderer, meshes, removed, cutout) {
+                        log::warn!("Horizon: LOD queue update deferred after backend error: {failure}");
+                        self.pending_lod_queue = Some(failure);
+                    }
+                }
                 // A finished job can hold hundreds of tiles: spread them
                 // over frames rather than stall one.
-                horizon_client::spans::time("lod_upload", || {
-                    renderer.upload_lods(std::time::Duration::from_millis(2))
-                });
+                if !self.pending_lod_clear {
+                    let lod_upload = horizon_client::spans::time("lod_upload", || {
+                        GameRendererBackend::upload_lods(renderer, std::time::Duration::from_millis(2))
+                    });
+                    if let Err(error) = lod_upload {
+                        log::warn!("Horizon: LOD upload deferred after backend error: {error}");
+                    }
+                }
             }
         }
     }
@@ -16199,6 +16866,8 @@ impl ApplicationHandler for Game<'_> {
         // Android may recreate the surface while the IME changes window size.
         // Preserve the text session; Android hides its window on real backgrounding.
         self.android_release_touch_keys(true);
+        horizon_client::android_runtime::clear_gamepads();
+        horizon_client::android_runtime::clear_keypad();
         self.capture(false);
         self.keys.clear();
         self.physical_keys.clear();
@@ -16208,7 +16877,7 @@ impl ApplicationHandler for Game<'_> {
         }
         self.sync_server_pause();
         if let Some(renderer) = &mut self.renderer {
-            renderer.suspend_surface();
+            horizon_render_api::RenderBackend::suspend_surface(renderer);
         }
     }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -16221,17 +16890,17 @@ impl ApplicationHandler for Game<'_> {
         if let Some(renderer) = &mut self.renderer {
             if let Some(window) = &self.window {
                 match crate::display::prepare(window) {
-                    Ok(Some(size)) => renderer.resize(size[0], size[1]),
+                    Ok(Some(size)) => horizon_render_api::RenderBackend::resize(renderer, size[0], size[1]),
                     Ok(None) => {}
                     Err(error) => log::warn!("Android display scale on resume: {error}"),
                 }
             }
-            if let Err(error) = renderer.recreate_surface() {
-                self.error = Some(error);
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
+                self.error = Some(Box::new(error));
                 crate::game::exit_app(event_loop);
             } else if let Some(window) = &self.window {
                 let size = window.inner_size();
-                renderer.resize(size.width, size.height);
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
             }
             self.previous = Instant::now();
             return;
@@ -16297,7 +16966,9 @@ impl ApplicationHandler for Game<'_> {
             self.toggles = Default::default();
             self.left = false;
             self.right = false;
-            horizon_client::android_runtime::clear_gamepads();
+            horizon_client::android_runtime::remove_gamepad(
+                winit::platform::android::native_device_id(device),
+            );
             horizon_client::android_runtime::clear_keypad();
             self.capture(false);
             return;
@@ -16601,7 +17272,7 @@ impl Game<'_> {
             self.last_input = Instant::now();
             self.pad.menu.keyboard_focus = false;
             let size = if let Some(r) = self.renderer.as_ref() {
-                winit::dpi::PhysicalSize::new(r.config.width, r.config.height)
+                { let [width, height] = GameRendererBackend::screen_size(r); winit::dpi::PhysicalSize::new(width, height) }
             } else if let Some(w) = self.window.as_ref() {
                 w.inner_size()
             } else {
@@ -16908,6 +17579,11 @@ impl Game<'_> {
         #[cfg(target_os = "android")]
         if let WindowEvent::Occluded(backgrounded) = &event {
             self.backgrounded = *backgrounded;
+            if *backgrounded {
+                self.android_release_touch_keys(true);
+                horizon_client::android_runtime::clear_gamepads();
+                horizon_client::android_runtime::clear_keypad();
+            }
             if *backgrounded && self.title.is_none() && self.screen == Screen::Playing {
                 self.screen = Screen::Paused;
             }
@@ -17021,7 +17697,7 @@ impl Game<'_> {
             match &event {
                 WindowEvent::CursorMoved { position, .. } => {
                     if let Some(r) = &self.renderer {
-                        let b = HudBatch::new([r.config.width, r.config.height]);
+                        let b = HudBatch::new(GameRendererBackend::screen_size(r));
                         self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
                     }
                 }
@@ -17107,7 +17783,7 @@ impl Game<'_> {
                 }
                 WindowEvent::Resized(size) => {
                     if let Some(r) = &mut self.renderer {
-                        r.resize(size.width, size.height);
+                        horizon_render_api::RenderBackend::resize(r, size.width, size.height);
                     }
                 }
                 WindowEvent::RedrawRequested => {
@@ -17247,7 +17923,7 @@ impl Game<'_> {
                 }
                 WindowEvent::Resized(size) => {
                     if let Some(r) = &mut self.renderer {
-                        r.resize(size.width, size.height);
+                        horizon_render_api::RenderBackend::resize(r, size.width, size.height);
                     }
                     self.observe_fullscreen();
                 }
@@ -17300,7 +17976,7 @@ impl Game<'_> {
                 }
                 WindowEvent::CursorMoved { position, .. } => {
                     if let Some(r) = &self.renderer {
-                        let b = HudBatch::new([r.config.width, r.config.height]);
+                        let b = HudBatch::new(GameRendererBackend::screen_size(r));
                         self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
                         if self.dialog_open() {
                             self.dialog_drag();
@@ -17535,7 +18211,7 @@ impl Game<'_> {
                     let size = self
                         .renderer
                         .as_ref()
-                        .map(|r| [r.config.width, r.config.height])
+                        .map(|r| GameRendererBackend::screen_size(r))
                         .unwrap_or([1, 1]);
                     let b = HudBatch::new(size);
                     let atlas = &self.gui.atlas;
@@ -17559,7 +18235,7 @@ impl Game<'_> {
                         let size = self
                             .renderer
                             .as_ref()
-                            .map(|r| [r.config.width, r.config.height])
+                            .map(|r| GameRendererBackend::screen_size(r))
                             .unwrap_or([1, 1]);
                         self.book_click(size);
                     }
@@ -17569,7 +18245,7 @@ impl Game<'_> {
                         let size = self
                             .renderer
                             .as_ref()
-                            .map(|r| [r.config.width, r.config.height])
+                            .map(|r| GameRendererBackend::screen_size(r))
                             .unwrap_or([1, 1]);
                         self.sign_edit_click(size);
                     }
@@ -17703,14 +18379,14 @@ impl Game<'_> {
                             let size = self
                                 .renderer
                                 .as_ref()
-                                .map_or([1, 1], |r| [r.config.width, r.config.height]);
+                                .map_or([1, 1], |r| GameRendererBackend::screen_size(r));
                             self.advancements_mouse(pressed, size);
                         }
                         Screen::Stats if pressed && button == MouseButton::Left => {
                             let size = self
                                 .renderer
                                 .as_ref()
-                                .map_or([1, 1], |r| [r.config.width, r.config.height]);
+                                .map_or([1, 1], |r| GameRendererBackend::screen_size(r));
                             self.stats_click(size);
                         }
                         Screen::Stats if button == MouseButton::Left => self.stats_release(),
@@ -18042,8 +18718,8 @@ impl Game<'_> {
                         || {
                             serde_json::json!({
                         "focused":self.focused,"paused":self.pause,"render_distance":self.settings.render_distance,
-                        "gpu":self.renderer.as_ref().map(|r| &r.info.name),
-                        "backend":self.renderer.as_ref().map(|r| format!("{:?}",r.info.backend))})
+                        "gpu":self.renderer.as_ref().map(|r| horizon_render_api::RenderBackend::backend_info(r).name),
+                        "backend":self.renderer.as_ref().map(|r| horizon_render_api::RenderBackend::backend_info(r).backend_name)})
                         },
                     );
                     self.observe_fullscreen();
@@ -18135,7 +18811,7 @@ impl Game<'_> {
                     if let Some(threshold) = self.options.spikes
                         && let Some(r) = self.renderer.as_ref()
                     {
-                        let cpu = now.elapsed().saturating_sub(r.last_wait).as_secs_f32() * 1000.0;
+                        let cpu = now.elapsed().saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_wait_ns)).as_secs_f32() * 1000.0;
                         let spans = horizon_client::spans::take();
                         #[cfg(target_os = "android")]
                         crate::performance::slow_frame(cpu, &spans);
@@ -18156,24 +18832,27 @@ impl Game<'_> {
                     #[cfg(target_os = "android")]
                     let mut performance_sample = None;
                     if let Some(r) = self.renderer.as_mut() {
-                        let cpu = now.elapsed().saturating_sub(r.last_wait);
+                        let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(r);
+                        let cpu = now.elapsed().saturating_sub(std::time::Duration::from_nanos(
+                            horizon_render_api::RenderBackend::metrics(r).last_wait_ns,
+                        ));
                         if rendered {
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             self.frame_graph.record(
                                 ms(elapsed),
                                 ms(cpu),
-                                r.gpu_times.last().copied(),
+                                gpu_times.last().copied(),
                             );
-                            if let Some(&gpu) = r.gpu_times.last() {
+                            if let Some(&gpu) = gpu_times.last() {
                                 self.gpu_utilization =
                                     f64::from(gpu) * 100.0 / f64::from(ms(cpu).max(0.001));
                             }
                             self.frame_stats.record_cpu(ms(cpu));
-                            let render = r.last_encode;
+                            let render = std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_encode_ns);
                             let phases = [
                                 ms(updated - now),
                                 ms(ticked - updated),
-                                ms(ticked.elapsed().saturating_sub(r.last_wait + render)),
+                                ms(ticked.elapsed().saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(r).last_wait_ns) + render)),
                                 ms(render),
                             ];
                             self.frame_stats.record_phases(phases);
@@ -18182,13 +18861,12 @@ impl Game<'_> {
                                 performance_sample = crate::performance::record(
                                     ms(elapsed),
                                     ms(cpu),
-                                    &r.gpu_times,
+                                    &gpu_times,
                                     phases,
                                 );
                             }
                         }
-                        self.frame_stats.record_gpu(&r.gpu_times);
-                        r.gpu_times.clear();
+                        self.frame_stats.record_gpu(&gpu_times);
                     }
                     #[cfg(target_os = "android")]
                     if let Some(sample) = performance_sample {
@@ -18208,7 +18886,7 @@ impl Game<'_> {
                     let finished = self
                         .renderer
                         .as_mut()
-                        .and_then(|r| r.screenshot_result.take());
+                        .and_then(|r| horizon_render_api::RenderBackend::take_screenshot_result(r));
                     if let Some(result) = &finished
                         && self.ui.screenshot_message.is_some()
                     {
@@ -18336,7 +19014,7 @@ impl Game<'_> {
             return;
         }
         #[cfg(target_os = "android")]
-        if self.backgrounded || self.renderer.as_ref().is_some_and(|r| r.suspended) {
+        if self.backgrounded || self.renderer.as_ref().is_some_and(|r| horizon_render_api::RenderBackend::metrics(r).suspended) {
             // Android can stop redraws before another frame publishes the pause.
             self.sync_server_pause();
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -18483,6 +19161,9 @@ impl<'a> Game<'a> {
             far_beacons: HashMap::new(),
             lod_observe: Default::default(),
             lod_covered_at: None,
+            pending_lod_queue: None,
+            pending_lod_clear: false,
+            pending_column_evictions: Default::default(),
             options,
             player: None,
             spawn: None,
@@ -18792,6 +19473,7 @@ impl<'a> Game<'a> {
             entity_culler: None,
             pack_shadow_casters: (false, false),
             pending_uploads: Vec::new(),
+            deferred_upload_retries: Vec::new(),
             frame_graph: Default::default(),
             extras: Default::default(),
             mods: Default::default(),
@@ -19437,6 +20119,22 @@ struct GameplayTables {
     motion: MotionResources,
 }
 
+/// Select Android5 policy only when the API-22 ARMv7 build explicitly enables its Cargo feature.
+pub(super) fn sprite_load_policy(settings: &Settings, force_labpbr: bool) -> horizon_client::sprites::SpriteLoadPolicy {
+    #[cfg(feature = "android5-low-memory")]
+    {
+        let _ = (settings, force_labpbr);
+        horizon_client::sprites::SpriteLoadPolicy::android5_low_memory()
+    }
+    #[cfg(not(feature = "android5-low-memory"))]
+    {
+        horizon_client::sprites::SpriteLoadPolicy::configured(
+            settings.horizon.texture_budget_mib,
+            shader_packs::picks_native_pack(settings) || force_labpbr,
+        )
+    }
+}
+
 /// [`CoreTables`] at `root`. Every table reads the block registry; past it,
 /// the block models and sprites (then the item models, which share their
 /// parsed models), the face visibility, the collisions, the biomes and the
@@ -19448,6 +20146,7 @@ fn load_core(
     headless: bool,
     parallel: bool,
     progress: &Progress,
+    sprite_policy: horizon_client::sprites::SpriteLoadPolicy,
 ) -> std::result::Result<std::result::Result<CoreTables, String>, String> {
     let assets = match Assets::load(root) {
         Ok(assets) => assets,
@@ -19462,9 +20161,9 @@ fn load_core(
                 // A server reads no block sprites' pixels, which only the
                 // renderer draws (32 MB).
                 let render = if headless {
-                    assets.reload_for_server(root)
+                    assets.reload_for_server_with_policy(root, sprite_policy)
                 } else {
-                    assets.reload(root)
+                    assets.reload_with_policy(root, sprite_policy)
                 }
                 .map_err(|e| e.to_string())?;
                 let item_renderer = horizon_client::item_render::ItemRenderer::load_with_library(
@@ -19574,8 +20273,7 @@ fn load_resources(
     publish: &mut dyn FnMut(UiResources, &std::path::Path),
 ) -> Result<Loaded> {
     let threads = settings.horizon.worker_threads();
-    horizon_client::sprites::set_texture_budget(settings.horizon.texture_budget_mib);
-    horizon_client::sprites::set_labpbr_maps(shader_packs::picks_native_pack(settings));
+    let sprite_policy = sprite_load_policy(settings, false);
     // Stage A: the menu bundle (atlas and panorama). With a loading screen it is
     // published at once so the title screen can appear while the world bundle
     // loads; the synchronous launch instead carries it in `Loaded`.
@@ -19616,7 +20314,7 @@ fn load_resources(
     let (core, loaded_gui) = loop {
         let (ui, core) = std::thread::scope(|scope| {
             let core = Step::spawn(scope, parallel, || {
-                load_core(&root, headless, parallel, progress)
+                load_core(&root, headless, parallel, progress, sprite_policy)
             });
             let ui = load_ui(&root).map(|ui| offer(ui, &root));
             (ui, core.join())
@@ -20008,14 +20706,7 @@ fn build_renderer(
         previous,
         api,
     ))?;
-    renderer.hud.sprite_animations = atlas
-        .sprite_animations
-        .iter()
-        .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-        .collect();
-    renderer
-        .hud
-        .set_text_shader(&renderer.device, atlas.text_shader.as_deref());
+    GameRendererBackend::configure_hud(&mut renderer, atlas);
     Ok(renderer)
 }
 
@@ -20070,11 +20761,7 @@ pub(crate) fn loading_renderer(
         api,
     ))?;
     if let Some(atlas) = atlas {
-        renderer.hud.sprite_animations = atlas
-            .sprite_animations
-            .iter()
-            .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-            .collect();
+        GameRendererBackend::configure_hud(&mut renderer, atlas);
     }
     Ok(renderer)
 }
@@ -20387,6 +21074,8 @@ fn run_event_loop<'a>(mut game: Game<'a>, resources: &'a Arc<Resources>) -> Resu
 struct Loading {
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
+    #[cfg(target_os = "android")]
+    gles2: Option<super::gles2_egl::Runtime>,
     /// The boot screen's atlas, until the pack's GUI atlas replaces it.
     boot: horizon_client::hud::HudAtlas,
     gui: Option<UiResources>,
@@ -20420,6 +21109,12 @@ impl Loading {
     /// GLES has exclusive context access; Vulkan can keep drawing the loading screen.
     /// The worker never owns a window surface.
     fn prepare_renderer(&mut self) -> Result<()> {
+        // The native Runtime owns EGL on this event thread. Never start the
+        // legacy WGPU replacement worker while that context is active.
+        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Ok(());
+        }
         if self.menu.reload_packs {
             return Ok(());
         }
@@ -20435,7 +21130,7 @@ impl Loading {
             {
                 // The old surface was released before the worker took the GL context.
                 // activate_replacement will attach the new renderer to the current window.
-                previous.suspended = false;
+                horizon_render_api::RenderBackend::restore_after_renderer_handoff(previous);
             }
             self.renderer_job_gl = false;
             return Ok(());
@@ -20450,17 +21145,17 @@ impl Loading {
             return Ok(());
         };
         let options = self.options.as_ref().ok_or("loading already finished")?;
-        let gl = previous.info.backend == wgpu::Backend::Gl;
+        let gl = horizon_render_api::RenderBackend::backend_info(previous).is_gles;
         if options.offscreen
-            || (!gl && previous.info.backend != wgpu::Backend::Vulkan)
-            || (!gl && previous.matches_sprite_layout(loaded.pack.render.texture_layers))
+            || (!gl && !horizon_render_api::RenderBackend::backend_info(previous).is_vulkan)
+            || (!gl && horizon_render_api::RenderBackend::sprite_layout_matches(previous, loaded.pack.render.texture_layers))
         {
             return Ok(());
         }
         if gl && (!self.menu.needs_world_renderer() || !self.menu.entry_presented) {
             return Ok(());
         }
-        let _ = previous.device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = horizon_render_api::RenderBackend::wait_idle(previous);
         let gui = self.gui.as_ref().ok_or("missing menu bundle")?;
         let window = self.window.clone().ok_or("window closed")?;
         let context = previous.background_context();
@@ -20476,7 +21171,7 @@ impl Loading {
         if gl {
             // No render, resize or surface operation may contend with a long driver compile.
             // Keep the last presented loading frame while native events continue to be drained.
-            self.renderer.as_mut().unwrap().suspend_surface();
+            horizon_render_api::RenderBackend::suspend_surface(self.renderer.as_mut().unwrap());
         }
         self.renderer_job_gl = gl;
         self.renderer_job = Some(
@@ -20504,7 +21199,7 @@ impl Loading {
                     ))
                     .map_err(|error| error.to_string());
                     if let Ok(r) = &result {
-                        let _ = r.device.poll(wgpu::PollType::wait_indefinitely());
+                        let _ = horizon_render_api::RenderBackend::wait_idle(r);
                     }
                     log::info!(
                         "Horizon: background renderer prepared in {} ms",
@@ -20517,17 +21212,27 @@ impl Loading {
     }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.surface_lost = false;
+        #[cfg(target_os = "android")]
+        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
+            let generation = renderer.window_generation();
+            let result = renderer.resume(generation, window);
+            if let Err(error) = result {
+                self.error = Some(std::io::Error::other(error).into());
+                crate::game::exit_app(event_loop);
+            }
+            return;
+        }
         if self.renderer_job_gl && self.renderer_job.is_some() {
             return;
         }
         #[cfg(target_os = "android")]
         if let Some(renderer) = &mut self.renderer {
-            if let Err(error) = renderer.recreate_surface() {
-                self.error = Some(error);
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
+                self.error = Some(Box::new(error));
                 crate::game::exit_app(event_loop);
             } else if let Some(window) = &self.window {
                 let size = window.inner_size();
-                renderer.resize(size.width, size.height);
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
             }
             return;
         }
@@ -20589,23 +21294,48 @@ impl Loading {
             stop
         });
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
-        match loading_renderer(
-            window.clone(),
-            offscreen,
-            Some(&self.boot),
-            None,
-            None,
+        #[cfg(target_os = "android")]
+        let use_gles2 = !offscreen && matches!(
             rendering_api(&self.settings),
-        ) {
-            Ok(r) => self.renderer = Some(r),
-            Err(e) => {
-                #[cfg(target_os = "windows")]
-                if let Some(stop) = &boot_paint_stop {
-                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            horizon_client::graphics::GraphicsApi::OpenGl
+        );
+        #[cfg(not(target_os = "android"))]
+        let use_gles2 = false;
+        #[cfg(target_os = "android")]
+        if use_gles2 {
+            if let Some(renderer) = &mut self.gles2 {
+                let generation = renderer.window_generation();
+                if let Err(error) = renderer.resume(generation, &window) {
+                    self.error = Some(std::io::Error::other(error).into());
+                    crate::game::exit_app(event_loop);
+                    return;
                 }
-                self.error = Some(e);
-                crate::game::exit_app(event_loop);
-                return;
+            } else {
+                match super::gles2_egl::Runtime::new(&window) {
+                    Ok(renderer) => self.gles2 = Some(renderer),
+                    Err(error) => {
+                        self.error = Some(std::io::Error::other(error).into());
+                        crate::game::exit_app(event_loop);
+                        return;
+                    }
+                }
+            }
+        }
+        if !use_gles2 {
+            match loading_renderer(
+                window.clone(), offscreen, Some(&self.boot), None, None,
+                rendering_api(&self.settings),
+            ) {
+                Ok(renderer) => self.renderer = Some(renderer),
+                Err(error) => {
+                    #[cfg(target_os = "windows")]
+                    if let Some(stop) = &boot_paint_stop {
+                        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    self.error = Some(error);
+                    crate::game::exit_app(event_loop);
+                    return;
+                }
             }
         }
         // The wgpu frames take the window over: stop the boot paint thread
@@ -20656,6 +21386,18 @@ impl Loading {
             return;
         };
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.gles2 {
+            let generation = renderer.window_generation();
+            if let Err(error) = renderer.invalidate_hud(generation) {
+                self.error = Some(Box::new(std::io::Error::other(
+                    format!("Could not replace the GLES2 loading HUD atlas: {error}"),
+                )));
+                return;
+            }
+            horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
+            return;
+        }
         if let Some(renderer) = &mut self.renderer {
             if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {
                 self.error = Some(e);
@@ -20726,7 +21468,7 @@ impl Loading {
             // while the background worker is uploading textures or compiling pipelines.
             crate::diagnostics::heartbeat(
                 "game_resource_loading",
-                || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| &r.info.name)}),
+                || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| horizon_render_api::RenderBackend::backend_info(r).name)}),
             );
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(16),
@@ -20752,17 +21494,17 @@ impl Loading {
         {
             crate::diagnostics::heartbeat(
                 "game_resource_loading",
-                || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| &r.info.name)}),
+                || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| horizon_render_api::RenderBackend::backend_info(r).name)}),
             );
             return;
         }
-        let Some(size) = self
-            .renderer
-            .as_ref()
-            .map(|r| [r.config.width, r.config.height])
-        else {
-            return;
-        };
+        let size = self.renderer.as_ref()
+            .map(|renderer| GameRendererBackend::screen_size(renderer))
+            .or_else(|| self.window.as_ref().map(|window| {
+                let size = window.inner_size();
+                [size.width.max(1), size.height.max(1)]
+            }));
+        let Some(size) = size else { return; };
         let now = Instant::now();
         let frame_ms = self
             .menu
@@ -20772,7 +21514,7 @@ impl Loading {
         #[cfg(target_os = "android")]
         crate::diagnostics::heartbeat(
             "game_resource_loading",
-            || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| &r.info.name)}),
+            || serde_json::json!({"gpu":self.renderer.as_ref().map(|r| horizon_render_api::RenderBackend::backend_info(r).name)}),
         );
         let mut batch = HudBatch::new(size);
         self.draw_menu(&mut batch);
@@ -20784,7 +21526,7 @@ impl Loading {
             self.settings.file.double("panoramaScrollSpeed") as f32,
         );
         if let Some(renderer) = &mut self.renderer {
-            match renderer.render(&frame) {
+            match horizon_render_api::RenderBackend::render_frame(renderer, &frame).map_err(|error| Box::new(error) as Box<dyn std::error::Error>) {
                 Ok(true) => {
                     self.menu.entry_presented = self.menu.needs_world_renderer();
                     if self.gui.is_some() && !self.menu.needs_world_renderer() {
@@ -20794,16 +21536,32 @@ impl Loading {
                 Ok(_) => {}
                 Err(e) => log::warn!("Horizon: loading screen frame failed: {e}"),
             }
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
+            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);
             if let Some(frame_ms) = frame_ms {
                 let cpu = now
                     .elapsed()
-                    .saturating_sub(renderer.last_wait)
+                    .saturating_sub(std::time::Duration::from_nanos(horizon_render_api::RenderBackend::metrics(renderer).last_wait_ns))
                     .as_secs_f32()
                     * 1000.0;
                 self.menu
                     .frame_graph
-                    .record(frame_ms, cpu, renderer.gpu_times.last().copied());
-                renderer.gpu_times.clear();
+                    .record(frame_ms, cpu, gpu_times.last().copied());
+            }
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.gles2 {
+            let generation = renderer.window_generation();
+            let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
+            let animation_tick = (self.started.elapsed().as_millis() / 50) as u64;
+            if let Err(error) = renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)
+                .and_then(|()| renderer.present(generation))
+            {
+                self.error = Some(Box::new(std::io::Error::other(
+                    format!("Horizon GLES2 loading HUD frame failed: {error}"),
+                )));
+                return;
             }
         }
         let _ = horizon_client::spans::take();
@@ -20816,6 +21574,12 @@ impl Loading {
         }
     }
     fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
+        // Keep Loading recoverable until the complete native Frame pass graph
+        // and every Game/launcher consumer are implemented and verified.
+        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
         let handoff_at = Instant::now();
         let mut options = self.options.take().ok_or("loading already finished")?;
         options.resources = loaded.root.clone();
@@ -20825,62 +21589,47 @@ impl Loading {
         let gui = self.gui.take().ok_or("missing menu bundle")?;
         let window = self.window.clone().ok_or("window closed")?;
         let renderer_at = Instant::now();
-        let renderer = if let Some(mut renderer) = self.prepared_renderer.take() {
-            renderer
-                .activate_replacement(self.renderer.as_mut().ok_or("missing loading renderer")?)?;
-            // Glyphs are still being drawn into the loading atlas until this
-            // handoff; invalidate only now, after the new GPU atlas is ready.
-            gui.atlas.font.reset_cache();
-            renderer.hud.sprite_animations = gui
-                .atlas
-                .sprite_animations
-                .iter()
-                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-                .collect();
-            renderer
-                .hud
-                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());
-            renderer
-        } else if let Some(mut renderer) = self
-            .renderer
-            .take()
-            .filter(|r| r.matches_sprite_layout(loaded.pack.render.texture_layers))
-        {
-            let assets = &loaded.pack.render;
-            renderer.set_world_assets(
-                &assets.pixels,
-                assets.sprite_size,
-                assets.sprite_minimum_size,
-                assets.texture_layers,
-                &assets.sprite_mips,
-                &assets.animations,
-                (&loaded.pack.forcefield.2, loaded.pack.forcefield.0),
-                loaded.renderer_cpu,
-            )?;
-            renderer.hud.sprite_animations = gui
-                .atlas
-                .sprite_animations
-                .iter()
-                .map(|(rect, animation)| (*rect, animation.clone(), (usize::MAX, 0, 0)))
-                .collect();
-            renderer
-                .hud
-                .set_text_shader(&renderer.device, gui.atlas.text_shader.as_deref());
-            renderer
-        } else {
-            if let Some(renderer) = &mut self.renderer {
-                renderer.release_surface();
-            }
-            build_renderer(
-                window.clone(),
-                options.offscreen,
-                &loaded.pack,
-                &gui,
-                self.renderer.as_ref(),
-                loaded.renderer_cpu,
-                rendering_api(&self.settings),
-            )?
-        };
+        macro_rules! build_wgpu_renderer {
+            () => {{
+                if let Some(mut renderer) = self.prepared_renderer.take() {
+                    renderer.activate_replacement(
+                        self.renderer.as_mut().ok_or("missing loading renderer")?,
+                    )?;
+                    // Glyphs are still being drawn into the loading atlas until
+                    // this handoff; invalidate only after the new GPU atlas is ready.
+                    gui.atlas.font.reset_cache();
+                    GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);
+                    renderer
+                } else if let Some(mut renderer) = self.renderer.take().filter(|renderer| {
+                    GameRendererBackend::matches_sprite_layout(
+                        renderer,
+                        loaded.pack.render.texture_layers,
+                    )
+                }) {
+                    GameRendererBackend::set_world_assets(
+                        &mut renderer,
+                        &loaded.pack,
+                        loaded.renderer_cpu,
+                    )?;
+                    GameRendererBackend::configure_hud(&mut renderer, &gui.atlas);
+                    renderer
+                } else {
+                    if let Some(renderer) = &mut self.renderer {
+                        horizon_render_api::RenderBackend::release_surface(renderer);
+                    }
+                    build_renderer(
+                        window.clone(),
+                        options.offscreen,
+                        &loaded.pack,
+                        &gui,
+                        self.renderer.as_ref(),
+                        loaded.renderer_cpu,
+                        rendering_api(&self.settings),
+                    )?
+                }
+            }};
+        }
+        let renderer = build_wgpu_renderer!();
         log::info!(
             "Horizon: world renderer ready after {} ms",
             self.started.elapsed().as_millis()
@@ -20954,10 +21703,16 @@ impl ApplicationHandler for App {
             App::Ready(game) => game.with_game(|game| game.suspended(event_loop)),
             App::Loading(loading) => {
                 loading.surface_lost = true;
+                if let Some(renderer) = &mut loading.gles2 {
+                    let generation = renderer.window_generation();
+                    if let Err(error) = renderer.suspend(generation) {
+                        log::error!("Native GLES2 loading suspend failed: {error}");
+                    }
+                }
                 if !loading.renderer_job_gl
                     && let Some(renderer) = &mut loading.renderer
                 {
-                    renderer.suspend_surface();
+                    horizon_render_api::RenderBackend::suspend_surface(renderer);
                 }
             }
         }
@@ -21028,7 +21783,7 @@ impl ApplicationHandler for App {
                     && loading
                         .renderer
                         .as_ref()
-                        .is_some_and(|r| r.info.backend == wgpu::Backend::Gl)
+                        .is_some_and(|r| horizon_render_api::RenderBackend::backend_info(r).is_gles)
                     && (!loading.menu.needs_world_renderer() || !loading.menu.entry_presented);
                 match if loading.menu.reload_packs
                     || loading.renderer_job.is_some()
@@ -21117,6 +21872,8 @@ fn loading_app(
     let loading = Loading {
         window: None,
         renderer: None,
+        #[cfg(target_os = "android")]
+        gles2: None,
         boot: horizon_client::hud::HudAtlas::boot(),
         gui: None,
         settings,
@@ -21171,6 +21928,15 @@ fn ensure_factory_touch_layout() {
 
 #[cfg(target_os = "android")]
 pub(crate) fn android_game(arguments: Vec<String>) -> Result<Box<dyn ApplicationHandler>> {
+    let mut gles2 = None;
+    android_game_with_gles2(arguments, &mut gles2)
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn android_game_with_gles2(
+    arguments: Vec<String>,
+    gles2: &mut Option<super::gles2_egl::Runtime>,
+) -> Result<Box<dyn ApplicationHandler>> {
     horizon_client::auth::clear_current();
     ensure_factory_touch_layout();
     let mut options = Options::read_arguments(arguments)?.ok_or("missing Android options")?;
@@ -21182,13 +21948,15 @@ pub(crate) fn android_game(arguments: Vec<String>) -> Result<Box<dyn Application
     let root = options.resources.clone();
     horizon_threads::put_helpers_behind();
     Behaviours::set_cache_dir(std::env::current_dir()?.join(".horizon-cache"));
-    Ok(Box::new(loading_app(
-        options,
-        settings,
-        root,
-        None,
-        Instant::now(),
-    )?))
+    // Finish every fallible Loading construction step before taking Runtime.
+    // On error the caller still owns the suspended EGL context and can resume
+    // the launcher surface without creating a second owner.
+    let mut app = loading_app(options, settings, root, None, Instant::now())?;
+    let App::Loading(loading) = &mut app else {
+        return Err("Android game startup did not produce a Loading owner".into());
+    };
+    loading.gles2 = gles2.take();
+    Ok(Box::new(app))
 }
 
 fn run_loading(

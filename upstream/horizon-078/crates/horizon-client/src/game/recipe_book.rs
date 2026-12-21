@@ -612,7 +612,7 @@ impl Game<'_> {
     }
     fn batch_for_size(&self) -> Option<HudBatch> {
         let r = self.renderer.as_ref()?;
-        Some(HudBatch::new([r.config.width, r.config.height]))
+        Some(HudBatch::new(super::GameRendererBackend::screen_size(r)))
     }
 
     // ---- clicks ----

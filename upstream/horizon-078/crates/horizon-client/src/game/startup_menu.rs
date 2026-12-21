@@ -558,7 +558,7 @@ impl Loading {
     fn menu_size(&self) -> [u32; 2] {
         self.renderer
             .as_ref()
-            .map_or([1280, 720], |r| [r.config.width, r.config.height])
+            .map_or([1280, 720], |r| super::GameRendererBackend::screen_size(r))
     }
 
     fn ui_scale(&self) -> (f32, f32, f32) {
@@ -2239,7 +2239,7 @@ impl Loading {
                     let size = self
                         .renderer
                         .as_ref()
-                        .map_or([1280, 720], |r| [r.config.width, r.config.height]);
+                        .map_or([1280, 720], |r| super::GameRendererBackend::screen_size(r));
                     let b = HudBatch::new(size);
                     title.drag(self.menu.cursor, (b.width, b.height));
                     if let Some(gui) = self.gui.as_ref() {

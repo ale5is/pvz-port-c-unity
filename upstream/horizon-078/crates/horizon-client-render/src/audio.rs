@@ -4,12 +4,16 @@
 //! rolloff 1), looping, relative flag and source state, Ogg/Vorbis decoding
 //! (streams on a worker thread) and OpenAL Soft's stereo panning.
 use crate::Result;
+#[cfg(all(feature = "audio", target_os = "android"))]
+#[allow(unsafe_code)]
+#[path = "audio_opensl.rs"]
+mod opensl;
 use crate::sound_engine::{
     Attenuation, Backend, Bound, ChannelId, InstanceId, PlayResult, SoundEngine, SoundInstance,
     Sounds, TickContext,
 };
 use crate::sound_events::{Sound, SoundRegistry};
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use horizon_core::random::{LegacyRandom, RandomSource};
 use std::{
@@ -63,13 +67,13 @@ struct Mixer {
     cameras: Vec<([f64; 3], Basis, u32)>,
     limiter_peak: f32,
     /// The output device the stream was opened on (`Library.currentDeviceName`).
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     device_name: String,
     /// The stream reported its device gone (`Library.isCurrentDeviceDisconnected`).
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     device_lost: bool,
 }
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 type DeviceProbe = (Option<String>, Option<String>, Vec<String>);
 
 /// A camera's forward, up and right vectors.
@@ -214,13 +218,17 @@ fn attach(mixer: &Mutex<Mixer>, channel: ChannelId, samples: Samples, looping: b
 }
 /// The open output stream. A build without the `audio` feature (the server build, which must not
 /// need libasound) never has one.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 type Stream = cpal::Stream;
+#[cfg(all(feature = "audio", target_os = "android"))]
+type Stream = opensl::OpenSlStream;
 #[cfg(not(feature = "audio"))]
 type Stream = std::convert::Infallible;
 pub struct Audio {
     _stream: Option<Stream>,
     device_name: String,
+    /// Distinguishes an intentionally silent Audio from a failed output open.
+    output_requested: bool,
     pub engine: SoundEngine,
     backend: MixerBackend,
     /// Record `Heard` sounds (the subtitle overlay is listening).
@@ -244,22 +252,22 @@ pub struct Audio {
     /// The volume sliders' `SoundPreviewHandler`.
     preview: crate::sound_preview::SoundPreview,
     /// `SoundEngine.lastSeenDevices`: the system default output last seen.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     default_seen: Option<String>,
     /// The ALSA cards (Linux) or Core Audio devices (macOS) last seen: listing
     /// the output devices probes every one, so it waits for these to change
     /// (`card_fingerprint`).
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     cards_seen: Option<String>,
     /// The other half of `lastSeenDevices`: every output device last seen.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     devices_seen: Vec<String>,
     /// Wall-clock time of the last device query; the launcher ticks per frame.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     device_probe_started: std::time::Instant,
     /// One in-flight device query. CPAL discovery can block for hundreds of
     /// milliseconds on Android, so the render thread only receives its result.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     device_probe: Option<std::sync::mpsc::Receiver<DeviceProbe>>,
 }
 fn decode(path: &Path) -> Option<(Vec<f32>, u32)> {
@@ -694,7 +702,7 @@ fn output_disabled(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<S
 }
 /// An output stream on `device` in its default configuration, whatever its
 /// sample format: the mixer works in f32 and converts.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 fn open_device(
     device: &cpal::Device,
     mixer: Arc<Mutex<Mixer>>,
@@ -721,7 +729,7 @@ fn open_device(
 }
 /// Try one output device for `open`: skip it when it was already tried, log it
 /// when it opens, and keep its error when it does not.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 fn try_open_device(
     device: &cpal::Device,
     mixer: Arc<Mutex<Mixer>>,
@@ -750,7 +758,7 @@ fn try_open_device(
     }
 }
 /// The name of the system's default output device.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 fn default_output_name() -> Option<String> {
     cpal::default_host()
         .default_output_device()
@@ -761,7 +769,7 @@ fn default_output_name() -> Option<String> {
 /// device's name, inputs included: telling which of them play opens each one
 /// (about 90 ms a second with twenty devices), naming them takes 2 or 3 ms.
 /// `None` elsewhere, where the list is always looked at.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 fn card_fingerprint() -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -792,7 +800,7 @@ fn cards_changed(seen: Option<&str>, cards: Option<&str>) -> bool {
         _ => true,
     }
 }
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
@@ -828,7 +836,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     Ok(stream)
 }
 /// Available audio output device names.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_os = "android")))]
 pub fn output_devices() -> Vec<String> {
     if output_disabled(|name| std::env::var_os(name)).is_some() {
         return Vec::new();
@@ -846,6 +854,9 @@ pub fn output_devices() -> Vec<String> {
     }
     names
 }
+
+#[cfg(all(feature = "audio", target_os = "android"))]
+pub fn output_devices() -> Vec<String> { vec!["OpenSL ES".to_owned()] }
 
 #[cfg(not(feature = "audio"))]
 pub fn output_devices() -> Vec<String> {
@@ -910,6 +921,7 @@ impl Audio {
         Self {
             _stream: stream,
             device_name: target_device.to_owned(),
+            output_requested: output,
             engine,
             backend: MixerBackend {
                 mixer,
@@ -932,23 +944,29 @@ impl Audio {
             heard: Default::default(),
             stopped: Default::default(),
             preview: Default::default(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             default_seen: None,
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             cards_seen: None,
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             devices_seen: Vec::new(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             device_probe_started: std::time::Instant::now(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             device_probe: None,
         }
+    }
+    #[cfg(all(feature = "audio", target_os = "android"))]
+    fn open_named(mixer: Arc<Mutex<Mixer>>, name: &str) -> Result<Stream> {
+        if !name.is_empty() && name != "OpenSL ES" { return Err("OpenSL ES exposes only the default Android output device".into()); }
+        if let Some(reason) = output_disabled(|name| std::env::var_os(name)) { return Err(reason.into()); }
+        opensl::OpenSlStream::new(mixer).map_err(Into::into)
     }
     #[cfg(not(feature = "audio"))]
     fn open_named(_: Arc<Mutex<Mixer>>, _: &str) -> Result<Stream> {
         Err("this build has no sound output (built without the `audio` feature)".into())
     }
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     fn open_named(mixer: Arc<Mutex<Mixer>>, target: &str) -> Result<Stream> {
         if let Some(reason) = output_disabled(|name| std::env::var_os(name)) {
             return Err(reason.into());
@@ -982,7 +1000,7 @@ impl Audio {
         }
         Self::open(mixer)
     }
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     pub fn set_device(&mut self, name: &str) -> Result<()> {
         if !self.backend.live && self._stream.is_none() && !self.engine.loaded {
             self.device_name = name.to_owned();
@@ -994,12 +1012,26 @@ impl Audio {
         self.engine.loaded = true;
         Ok(())
     }
+    #[cfg(all(feature = "audio", target_os = "android"))]
+    pub fn set_device(&mut self, name: &str) -> Result<()> {
+        if !self.output_requested { self.device_name = name.to_owned(); return Ok(()); }
+        if !name.is_empty() && name != "OpenSL ES" { return Err("OpenSL ES exposes only the default Android output device".into()); }
+        // Android supports one OpenSL ES engine per process. Tear down the old
+        // stream before constructing its replacement. Keep the requested name
+        // even on failure so settings do not trigger a reopen on every frame.
+        self.device_name = name.to_owned();
+        self._stream = None;
+        match Self::open_named(self.backend.mixer.clone(), name) {
+            Ok(stream) => { self._stream = Some(stream); self.backend.live = true; self.engine.loaded = true; Ok(()) }
+            Err(error) => { self.backend.live = false; self.engine.loaded = false; Err(error) }
+        }
+    }
     #[cfg(not(feature = "audio"))]
     pub fn set_device(&mut self, name: &str) -> Result<()> {
         self.device_name = name.to_owned();
         Ok(())
     }
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     fn open(mixer: Arc<Mutex<Mixer>>) -> Result<Stream> {
         if let Some(reason) = output_disabled(|name| std::env::var_os(name)) {
             return Err(reason.into());
@@ -1026,6 +1058,10 @@ impl Audio {
             return Err(format!("no audio output device on the {} host", host.id().name()).into());
         }
         Err(format!("no audio output device opened ({})", errors.join("; ")).into())
+    }
+    #[cfg(all(feature = "audio", target_os = "android"))]
+    fn open(mixer: Arc<Mutex<Mixer>>) -> Result<Stream> {
+        opensl::OpenSlStream::new(mixer).map_err(Into::into)
     }
     fn bound(&mut self) -> Bound<'_, MixerBackend> {
         Bound {
@@ -1070,6 +1106,7 @@ impl Audio {
         Self {
             _stream: None,
             device_name: self.device_name.clone(),
+            output_requested: false,
             engine,
             backend: MixerBackend {
                 mixer: self.backend.mixer.clone(),
@@ -1094,15 +1131,15 @@ impl Audio {
             stopped: Default::default(),
             preview: Default::default(),
             // The device belongs to the first player's output, which looks after it.
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             default_seen: self.default_seen.clone(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             cards_seen: self.cards_seen.clone(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             devices_seen: self.devices_seen.clone(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             device_probe_started: std::time::Instant::now(),
-            #[cfg(feature = "audio")]
+            #[cfg(all(feature = "audio", not(target_os = "android")))]
             device_probe: None,
         }
     }
@@ -1124,7 +1161,7 @@ impl Audio {
     }
     /// Start one device query without ever making the audio/render thread wait
     /// for CPAL or the operating system. At most one query is alive per `Audio`.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     fn start_device_probe(&self) -> Option<std::sync::mpsc::Receiver<DeviceProbe>> {
         let previous_default = self.default_seen.clone();
         let previous_cards = self.cards_seen.clone();
@@ -1155,7 +1192,7 @@ impl Audio {
     /// default changed (with no device chosen in the options), or the chosen
     /// device came back; the output is then opened again. Device discovery runs
     /// off-thread once a second; this function only polls its completed result.
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     fn should_change_device(&mut self) -> bool {
         // A splitscreen share plays through the first player's output: it leaves the device,
         // and the mixer's lost flag, to that output.
@@ -1219,7 +1256,7 @@ impl Audio {
     }
     /// `SoundManager.tick(paused)`, once per client tick.
     pub fn tick(&mut self, paused: bool, ctx: &TickContext) {
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(target_os = "android")))]
         {
             if self.should_change_device() {
                 // SoundEngine.reload: stop every sound, open the output again.
@@ -1228,6 +1265,17 @@ impl Audio {
                 if let Err(e) = self.set_device(&device) {
                     log::warn!("Horizon: could not reopen the audio output: {e}");
                 }
+            }
+        }
+        #[cfg(all(feature = "audio", target_os = "android"))]
+        if self.backend.owner == 0 && self.backend.live && self._stream.as_ref().is_some_and(|stream| !stream.is_healthy()) {
+            // OpenSL queue failure stops the native player; recreate it on the
+            // game thread, never from the real-time buffer callback.
+            let device = self.device_name.clone();
+            self._stream = None;
+            match Self::open_named(self.backend.mixer.clone(), &device) {
+                Ok(stream) => { self._stream = Some(stream); self.backend.live = true; self.engine.loaded = true; }
+                Err(_) => { self._stream = None; self.backend.live = false; self.engine.loaded = false; }
             }
         }
         self.sync_volumes();
@@ -1873,7 +1921,7 @@ mod tests {
         mix(&mut m, &mut data, 1, 48_000);
         assert_eq!(data, [0.5; 2]);
     }
-    #[cfg(feature = "audio")]
+    #[cfg(all(feature = "audio", not(target_os = "android")))]
     #[test]
     fn pending_device_discovery_does_not_block_tick() {
         let mut audio = Audio::silent(Path::new("missing-audio-test-resources"));
@@ -1902,3 +1950,5 @@ mod tests {
         assert!(cards_changed(Some("0 [PCH ]"), Some("0 [PCH ]\n 1 [USB ]")));
     }
 }
+
+// @generated by android-opensl-audio.py; do not edit.

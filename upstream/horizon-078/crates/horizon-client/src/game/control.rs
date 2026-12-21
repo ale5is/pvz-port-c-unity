@@ -300,20 +300,20 @@ impl Game<'_> {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("flat") => r.set_flat_draws(true)?,
-                    Some("indirect") => r.set_flat_draws(false)?,
+                    Some("flat") => super::GameRendererBackend::set_flat_draws(r, true)?,
+                    Some("indirect") => super::GameRendererBackend::set_flat_draws(r, false)?,
                     Some(other) => return Err(format!("unknown section draw mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "flat": r.flat_draws() })))
+                Ok(Some(json!({ "ok": true, "flat": super::GameRendererBackend::flat_draws(r)? })))
             }
             "section-indirect" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
-                    Some("on") => r.set_indirect_draws(true)?,
-                    Some("off") => r.set_indirect_draws(false)?,
+                    Some("on") => super::GameRendererBackend::set_indirect_draws(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_indirect_draws(r, false)?,
                     _ => return Err("section-indirect on|off".into()),
                 }
-                Ok(Some(json!({ "ok": true, "indirect": r.multi_draw })))
+                Ok(Some(json!({ "ok": true, "indirect": super::GameRendererBackend::indirect_draws(r)? })))
             }
             "sky-order" => {
                 let on = match arg(1)? {
@@ -321,10 +321,9 @@ impl Game<'_> {
                     "late" => true,
                     _ => return Err("sky-order early|late".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_late_sky(on)?;
+                super::GameRendererBackend::set_late_sky(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "settled-terrain" => {
@@ -333,10 +332,9 @@ impl Game<'_> {
                     "off" => false,
                     _ => return Err("settled-terrain on|off".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_settled_terrain(on)?;
+                super::GameRendererBackend::set_settled_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "static-cutout" => {
@@ -345,10 +343,9 @@ impl Game<'_> {
                     "off" => false,
                     _ => return Err("static-cutout on|off".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_static_cutout(on)?;
+                super::GameRendererBackend::set_static_cutout(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "terrain-passes" => {
@@ -357,31 +354,30 @@ impl Game<'_> {
                     "split" => true,
                     _ => return Err("terrain-passes single|split".into()),
                 };
-                self.renderer
-                    .as_mut()
-                    .ok_or("no renderer")?
-                    .set_opaque_terrain(on)?;
+                super::GameRendererBackend::set_opaque_terrain(
+                    self.renderer.as_mut().ok_or("no renderer")?, on,
+                )?;
                 ok()
             }
             "section-cull" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("on") => r.set_section_cull(true)?,
-                    Some("off") => r.set_section_cull(false)?,
+                    Some("on") => super::GameRendererBackend::set_section_cull(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_cull(r, false)?,
                     Some(other) => return Err(format!("unknown section cull mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "cull": r.section_cull() })))
+                Ok(Some(json!({ "ok": true, "cull": super::GameRendererBackend::section_cull(r)? })))
             }
             "section-sides" => {
                 let r = self.renderer.as_mut().ok_or("no renderer")?;
                 match words.get(1).copied() {
                     None => {}
-                    Some("on") => r.set_section_sides(true),
-                    Some("off") => r.set_section_sides(false),
+                    Some("on") => super::GameRendererBackend::set_section_sides(r, true)?,
+                    Some("off") => super::GameRendererBackend::set_section_sides(r, false)?,
                     Some(other) => return Err(format!("unknown section sides mode {other}").into()),
                 }
-                Ok(Some(json!({ "ok": true, "sides": r.section_sides() })))
+                Ok(Some(json!({ "ok": true, "sides": super::GameRendererBackend::section_sides(r)? })))
             }
             "sculk" => Ok(Some(self.sculk_command(&words)?)),
             "status" => Ok(Some(self.control_status())),
@@ -783,11 +779,14 @@ impl Game<'_> {
                 arg(1)?;
                 // The rest of the line: a path may hold spaces.
                 let path = line.trim_start().strip_prefix("screenshot").unwrap_or("");
-                renderer.screenshot = Some(horizon_client::gfx::ScreenshotRequest {
-                    path: path.trim().into(),
-                    size: None,
-                    scaled: false,
-                });
+                if !horizon_render_api::RenderBackend::request_screenshot(
+                    renderer,
+                    path.trim().into(),
+                    None,
+                    false,
+                ) {
+                    return Err("renderer does not support screenshots".into());
+                }
                 self.pending_screenshot = Some(reply.clone());
                 Ok(None)
             }
@@ -1172,36 +1171,28 @@ impl Game<'_> {
             let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
             json!({ "pos": hit.pos, "block": &*self.res.facts().get(state).name })
         });
-        let renderer = self.renderer.as_ref().map(|r| {
-            let [arena_bytes, section_vertex_bytes] = r.section_vertex_bytes();
-            // Device memory by the backend's allocator (Vulkan; absent elsewhere).
-            let memory = r.device.generate_allocator_report();
+        let renderer_diagnostics = self.renderer.as_ref().map(|r| super::GameRendererBackend::diagnostics(r));
+        let renderer = renderer_diagnostics.as_ref().map(|d| {
             json!({
-                "gpu": r.info.name,
-                "vendor": vendor_name(r.info.vendor),
-                "driver": format!("{} {}", r.info.driver, r.info.driver_info).trim(),
-                "device_type": match r.info.device_type {
-                    wgpu::DeviceType::IntegratedGpu => "integrated",
-                    wgpu::DeviceType::DiscreteGpu => "discrete",
-                    wgpu::DeviceType::VirtualGpu => "virtual",
-                    wgpu::DeviceType::Cpu => "cpu",
-                    wgpu::DeviceType::Other => "other",
-                },
-                "backend": format!("{:?}", r.info.backend),
-                "world_render_size": r.world_render_size(),
-                "size": [r.config.width, r.config.height],
-                "present_mode": format!("{:?}", r.config.present_mode),
-                "drawn_sections": r.drawn_sections,
-                "section_draws": r.section_draws,
-                "section_draw_calls": r.section_draw_calls,
-                "terrain_pass_draws": r.terrain_pass_draws,
-                "culled_sections": r.culled_sections(),
-                "uploaded_bytes": r.uploaded_bytes,
-                "resident_sections": r.resident_sections(),
-                "arena_bytes": arena_bytes,
-                "section_vertex_bytes": section_vertex_bytes,
-                "gpu_allocated_bytes": memory.as_ref().map(|m| m.total_allocated_bytes),
-                "gpu_reserved_bytes": memory.as_ref().map(|m| m.total_reserved_bytes),
+                "gpu": d.gpu.as_deref(),
+                "vendor": d.vendor.map(vendor_name),
+                "driver": d.driver.as_deref(),
+                "device_type": d.device_type.as_deref(),
+                "backend": d.backend.as_deref(),
+                "world_render_size": d.world_render_size,
+                "size": d.size,
+                "present_mode": d.present_mode.as_deref(),
+                "drawn_sections": d.drawn_sections,
+                "section_draws": d.section_draws,
+                "section_draw_calls": d.section_draw_calls,
+                "terrain_pass_draws": d.terrain_pass_draws,
+                "culled_sections": d.culled_sections,
+                "uploaded_bytes": d.uploaded_bytes,
+                "resident_sections": d.resident_sections,
+                "arena_bytes": d.arena_bytes,
+                "section_vertex_bytes": d.section_vertex_bytes,
+                "gpu_allocated_bytes": d.gpu_allocated_bytes,
+                "gpu_reserved_bytes": d.gpu_reserved_bytes,
             })
         });
         // The keyboard as the OS reports it (screens read Shift and Ctrl here).
@@ -1220,8 +1211,8 @@ impl Game<'_> {
             "active_tiles": self.lod.as_ref().map_or(0, |lod| lod.stats().0),
             "cached_tiles": self.lod.as_ref().map_or(0, |lod| lod.stats().1),
             "far_detail": self.settings.horizon.far_detail.name(),
-            "resident_quads": self.renderer.as_ref().map_or(0, |r| r.lod_quads()),
-            "levels": self.renderer.as_ref().map_or_else(Vec::new, |r| r.lod_levels()),
+            "resident_quads": renderer_diagnostics.as_ref().map_or(Some(0), |d| d.lod_quads),
+            "levels": renderer_diagnostics.as_ref().map_or(Some(Vec::new()), |d| d.lod_levels.clone()),
             "pending_observations": self.lod_observe.len(),
             "refined_samples": self.lod.as_ref().map_or(0, |lod| lod.refined_samples()),
         });

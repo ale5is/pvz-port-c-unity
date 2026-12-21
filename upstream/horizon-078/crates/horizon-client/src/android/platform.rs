@@ -71,23 +71,35 @@ pub fn vibrate(pulse: horizon_client::gamepad::Pulse) {
         return;
     }
     with_vibrator(|env, service| {
-        let effect = env
-            .call_static_method(
-                "android/os/VibrationEffect",
-                "createOneShot",
-                "(JI)Landroid/os/VibrationEffect;",
-                &[
-                    JValue::Long(i64::from(pulse.millis.min(1000))),
-                    JValue::Int(amplitude),
-                ],
-            )?
-            .l()?;
-        env.call_method(
-            service,
-            "vibrate",
-            "(Landroid/os/VibrationEffect;)V",
-            &[JValue::Object(&effect)],
-        )?;
+        let sdk = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?;
+        if sdk >= 26 {
+            let effect = env
+                .call_static_method(
+                    "android/os/VibrationEffect",
+                    "createOneShot",
+                    "(JI)Landroid/os/VibrationEffect;",
+                    &[
+                        JValue::Long(i64::from(pulse.millis.min(1000))),
+                        JValue::Int(amplitude),
+                    ],
+                )?
+                .l()?;
+            env.call_method(
+                service,
+                "vibrate",
+                "(Landroid/os/VibrationEffect;)V",
+                &[JValue::Object(&effect)],
+            )?;
+        } else {
+            env.call_method(
+                service,
+                "vibrate",
+                "(J)V",
+                &[JValue::Long(i64::from(pulse.millis.min(1000)))],
+            )?;
+        }
         VIBRATING.with(|v| v.set(true));
         Ok(())
     });
@@ -174,23 +186,32 @@ fn vibrate_gamepad(pulse: horizon_client::gamepad::Pulse, amplitude: i32) -> boo
             }
             return Ok(false);
         }
-        let effect = env
-            .call_static_method(
-                "android/os/VibrationEffect",
-                "createOneShot",
-                "(JI)Landroid/os/VibrationEffect;",
-                &[
-                    JValue::Long(i64::from(pulse.millis.min(1000))),
-                    JValue::Int(amplitude),
-                ],
-            )?
-            .l()?;
-        env.call_method(
-            &vibrator,
-            "vibrate",
-            "(Landroid/os/VibrationEffect;)V",
-            &[JValue::Object(&effect)],
-        )?;
+        if sdk >= 26 {
+            let effect = env
+                .call_static_method(
+                    "android/os/VibrationEffect",
+                    "createOneShot",
+                    "(JI)Landroid/os/VibrationEffect;",
+                    &[
+                        JValue::Long(i64::from(pulse.millis.min(1000))),
+                        JValue::Int(amplitude),
+                    ],
+                )?
+                .l()?;
+            env.call_method(
+                &vibrator,
+                "vibrate",
+                "(Landroid/os/VibrationEffect;)V",
+                &[JValue::Object(&effect)],
+            )?;
+        } else {
+            env.call_method(
+                &vibrator,
+                "vibrate",
+                "(J)V",
+                &[JValue::Long(i64::from(pulse.millis.min(1000)))],
+            )?;
+        }
         let reference = env.new_global_ref(&vibrator)?;
         PAD_VIBRATOR.with(|v| *v.borrow_mut() = Some(reference));
         Ok(true)

@@ -14,6 +14,8 @@ use glam::{DVec3, Mat4, Vec3, Vec4};
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
+pub use crate::frame::HorizonFrameFamily;
+pub use crate::frame::{BorderDraw, Frame};
 
 // RenderPipelines.CRUMBLING: dst * src + src * dst, alpha replaced.
 const CRUMBLING_BLEND: wgpu::BlendState = wgpu::BlendState {
@@ -227,7 +229,7 @@ mod native_post;
 pub mod native_render;
 mod native_shadow;
 mod native_sky;
-mod occlusion;
+pub mod occlusion;
 mod oit;
 mod oit_features;
 #[cfg(any(target_os = "android", test))]
@@ -249,6 +251,11 @@ pub mod panorama;
 mod readback;
 mod resident;
 mod stars;
+
+#[doc(hidden)]
+pub fn gles2_star_triangles() -> Vec<[f32; 3]> {
+    stars::star_triangles()
+}
 mod sunrise_fan;
 mod timing;
 pub mod translucency;
@@ -448,167 +455,7 @@ pub mod upload_budget;
 /// Section copies are submitted early past this many staged bytes, which
 /// bounds the staging memory frames that are not drawn can hold.
 const SECTION_COPY_LIMIT: u64 = 64 << 20;
-pub struct Frame<'a> {
-    pub camera: DVec3,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub fov_degrees: f32,
-    /// The camera entity's eye and view rotation (yaw, pitch): the camera's own except in a
-    /// third-person view.
-    pub eye: DVec3,
-    pub eye_rotation: [f32; 2],
-    /// The camera is the entity's eye: no third-person view.
-    pub first_person: bool,
-    /// The `GameRenderer.bobHurt`/`bobView` pose multiplied into the
-    /// projection (`crate::camera::bob_matrix`).
-    pub bob: Mat4,
-    /// The spinning effect multiplied into the level's projection only
-    /// (`crate::camera::spinning_effect_matrix`), not the hand's.
-    pub spin: Mat4,
-    pub sky: Sky,
-    /// Block edits and chunk membership that can change the shader pack's shadow map.
-    pub shadow_scene_revision: (u64, u64),
-    /// Opt-in reuse of the shader pack's last shadow map when the key still matches
-    /// (`horizon-graphics.txt` `shadowCache`; off by default).
-    pub shadow_cache: bool,
-    /// Render distance in blocks (fog end).
-    pub distance: f32,
-    /// Full-detail terrain distance in blocks; distant LODs bypass the cave graph.
-    pub detail_distance: f32,
-    /// Horizon's Distant terrain option is on: far tiles draw past the render distance.
-    pub distant_terrain: bool,
-    /// `Camera.depthFar`: the far plane (`crate::camera::depth_far`).
-    pub depth_far: f32,
-    pub underwater: bool,
-    /// The y of the horizontal water plane around the camera, in world blocks, while one
-    /// of Horizon's own packs reads the water mirror (`Game::water_plane`,
-    /// `Renderer::wants_water_plane`).
-    pub water_plane: Option<f32>,
-    /// Skip sections the camera cannot see through open faces (vanilla's
-    /// occlusion graph; off in spectator-like views inside blocks).
-    pub cave_culling: bool,
-    /// Title screen: only the dedicated panorama cube map and the HUD.
-    pub title: bool,
-    /// Lava, powder snow, blindness or darkness blocks the sky pass.
-    pub sky_blocked: bool,
-    /// Dimensions without a skybox (the Nether) clear to the fog colour.
-    pub skybox: bool,
-    /// The End: clear to black and draw the resident sky box behind the world.
-    pub end_sky: bool,
-    /// End sky atlas bounds (u0, v0, u1, v1); absent when the sprite is missing.
-    pub end_sky_sprite: Option<[f32; 4]>,
-    /// Environmental fog start/end (Nether 10..96), if any.
-    pub environment_fog: Option<(f32, f32)>,
-    pub water_fog: [f32; 3],
-    /// `FogRenderer.setupFog` result; replaces the underwater/environment fields when set.
-    pub fog: Option<crate::fog::FogData>,
-    /// Camera eye below the horizon height and not under water (`shouldRenderDarkDisc`).
-    pub dark_disc: bool,
-    /// The hit block outline as line segments (from, to) in world space.
-    pub outline: Vec<[f64; 6]>,
-    /// `BlockOutlineRenderState.isTranslucent`: draw after translucent terrain.
-    pub outline_after_terrain: bool,
-    /// `BlockOutlineRenderState.highContrast`: a thick black outline under a bright one.
-    pub outline_high_contrast: bool,
-    /// `lines` with a colour and pixel width (`gizmos::camera_relative`):
-    /// the fishing line and debug gizmos, depth tested, then gizmos drawn
-    /// over everything.
-    pub debug_lines: &'a [[f32; 8]],
-    pub debug_lines_on_top: &'a [[f32; 8]],
-    /// `DebugCrosshairRenderer`'s axes, camera relative like `debug_lines`:
-    /// drawn after the hand at its projection, without the bob or fog.
-    pub debug_crosshair: &'a [[f32; 8]],
-    pub hud: &'a HudBatch,
-    /// `GlintAlpha` (accessibility Glint Strength); the entity shader uses it
-    /// for held/world items, independent of what the HUD batch last drew.
-    pub glint_alpha: f32,
-    /// The glint scroll clock (`Glint::scroll_ticks`): entity.wgsl's
-    /// `ARMOR_ENTITY_GLINT_TEXTURING` phase.
-    pub glint_ticks: f32,
-    /// CardinalLighting.Type.NETHER, otherwise DEFAULT.
-    pub nether_lighting: bool,
-    /// Camera-relative entity geometry textured from the shared atlas.
-    pub entities: &'a [Vertex],
-    /// The glowing entities' silhouettes in their team colours (`OutlineBufferSource`),
-    /// outlined through walls after the hand.
-    pub glowing: &'a [Vertex],
-    /// Runs of `entities` by entity, while a shader pack draws them (`pack_draw::EntitySpan`).
-    pub entity_spans: &'a [pack_draw::EntitySpan],
-    pub weather: &'a [crate::weather::Vertex],
-    pub weather_time: crate::weather::Time,
-    /// Horizon Extras' dynamic lights, nearest first (`dynamic_light::select`); empty when off.
-    pub dynamic_lights: &'a [[f32; 4]],
-    pub colored_lights: &'a [crate::dynamic_light::Colored],
-    pub emissive_layers: &'a [[u32; 4]],
-    /// Cloud mesh inputs; geometry and GPU storage are retained by the renderer.
-    pub clouds: Option<crate::clouds::Input<'a>>,
-    /// Retained lightning bolts, drawn before the other additive entities.
-    pub lightning: lightning::Input<'a>,
-    /// Additive translucent geometry after lightning (dragon rays).
-    pub additive: &'a [Vertex],
-    /// Name tags over everything, without depth (`TEXT_SEE_THROUGH`).
-    pub see_through: &'a [Vertex],
-    /// Opaque entity quads only a native pack's shadow pass draws (the local player in first
-    /// person).
-    pub shadow_only: &'a [Vertex],
-    /// Camera-relative sun and moon, or the animated End flash (additive,
-    /// behind everything and after the resident End sky box).
-    pub celestial: &'a [Vertex],
-    /// The stars, drawn from their static buffer after the sun and moon:
-    /// the sky's rotation (camera-relative world from star space) and the
-    /// star brightness.
-    pub stars: Option<(Mat4, f32)>,
-    /// First-person hand and held item, drawn after clearing depth.
-    pub hand: &'a [Vertex],
-    /// `CameraRenderState.hudFov`: the hand's own field of view
-    /// (`GameRenderer.render3dHud`).
-    pub hand_fov_degrees: f32,
-    /// Full-screen camera effects drawn over the world and hand, under the HUD.
-    pub screen: &'a [crate::screen_effects::ScreenQuad],
-    /// What a shader pack's uniforms need from the game.
-    pub pack: pack_uniforms::PackInputs,
-    /// The world border wall, when near enough to be drawn.
-    pub border: Option<BorderDraw>,
-    pub game_time: f32,
-    /// `GlobalSettingsUniform` GameTime: (game time % 24000 + partial tick) / 24000.
-    pub shader_game_time: f32,
-    /// Atlas rects (u0, v0, width, height) of end_sky.png and end_portal.png
-    /// (`rendertype_end_portal`'s Sampler0 and Sampler1).
-    pub end_portal_sprites: [[f32; 4]; 2],
-    /// A destroy-stage sprite: projected UVs repeat inside a rect of this size, from the
-    /// origin each crack vertex carries (`breaking::stage_light`).
-    pub crumbling_sprite: [f32; 4],
-    pub ticks: u64,
-    /// The darkness effect on the lightmap: the brightness it takes off the
-    /// gamma option and the pulsing scale subtracted from the light.
-    pub darkness: (f32, f32),
-    /// Night vision (or conduit water vision) intensity on the lightmap.
-    pub night_vision: f32,
-    /// Torch flicker added to the block light factor of 1.4.
-    pub block_flicker: f32,
-    /// `lightmap.fsh` BossOverlayWorldDarkeningFactor (a wither's bar).
-    pub boss_darken: f32,
-    /// `Screen.extractBlurredBackground`: blur the frame by this radius
-    /// (`menuBackgroundBlurriness`) before the screen is drawn over it.
-    pub menu_blur: Option<f32>,
-    /// Reuse `MenuBlur`'s cached blurred world backdrop while a pausing menu is open.
-    pub menu_blur_cache: bool,
-    /// `Options.chunkSectionFadeInTime`, in seconds: how long a section takes to fade in once
-    /// uploaded (0 draws it whole at once).
-    pub chunk_fade: f32,
-    /// `GameRenderer.requestedPostEffects`: the chains that run over the world.
-    pub post_effects: crate::post_chain::Request<'a>,
-}
-/// One frame of the world border wall (`WorldBorderRenderer.render`).
-#[derive(Clone, Debug)]
-pub struct BorderDraw {
-    /// The cached wall buffer; uploaded only when `rebuilt`.
-    pub vertices: [crate::border_render::BorderVertex; 16],
-    pub rebuilt: bool,
-    pub transforms: crate::border_render::BorderTransforms,
-    /// Walls to draw (indices of four-vertex quads), nearest first.
-    pub sides: Vec<usize>,
-}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct BorderUniform {
@@ -9160,6 +9007,20 @@ impl Frustum {
         })
     }
 }
+/// Backend-neutral CPU frustum shared by WGPU and native GLES2 Game culling.
+pub fn camera_frustum_for_screen(
+    fov_degrees: f32,
+    yaw: f32,
+    pitch: f32,
+    bob: glam::Mat4,
+    depth_far: f32,
+    aspect: f32,
+) -> Frustum {
+    let view = View::screen(yaw, pitch, fov_degrees, aspect, depth_far);
+    let views = ViewSet::single(view);
+    Frustum { planes: frustum(views.cull().view_proj(bob)) }
+}
+
 /// Vanilla's `Projection`: reversed depth (near maps to 1, far to 0, tests
 /// are GREATER_THAN_OR_EQUAL), which keeps far faces a hair apart, like
 /// fire_side's 0.01 pixel in front of its block, from z-fighting.
@@ -10414,5 +10275,364 @@ fn reported(l: horizon_hdr::wayland::Luminances) -> crate::graphics::Reported {
     crate::graphics::Reported {
         paper_white: 203,
         peak: peak.clamp(200, 10_000),
+    }
+}
+
+
+
+impl Renderer {
+    /// A backend-neutral view of status commonly needed by the game loop.
+    pub fn metrics(&self) -> horizon_render_api::RendererMetrics {
+        horizon_render_api::RendererMetrics {
+            width: self.config.width,
+            height: self.config.height,
+            suspended: self.suspended,
+            drawn_sections: Some(self.drawn_sections),
+            screenshot_pending: self.screenshot.is_some(),
+            last_wait_ns: self.last_wait.as_nanos().min(u128::from(u64::MAX)) as u64,
+            last_encode_ns: self.last_encode.as_nanos().min(u128::from(u64::MAX)) as u64,
+            pending_gpu_time_samples: self.gpu_times.len(),
+        integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu
+                && !self.info.name.starts_with("Apple"),
+        }
+    }
+
+    /// Request a screenshot without exposing the renderer's internal slot.
+    pub fn set_screenshot_request(&mut self, request: ScreenshotRequest) {
+        self.screenshot = Some(request);
+    }
+}
+
+impl Renderer {
+    /// Queue a screenshot without exposing the WGPU request slot to Game.
+    pub fn request_screenshot(&mut self, request: ScreenshotRequest) -> bool {
+        if self.screenshot.is_some() { return false; }
+        self.screenshot = Some(request);
+        true
+    }
+
+    pub fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> {
+        self.screenshot_result.take()
+    }
+
+    pub fn take_latest_gpu_time(&mut self) -> Option<f32> { self.gpu_times.pop() }
+    pub fn take_gpu_times(&mut self) -> Vec<f32> { std::mem::take(&mut self.gpu_times) }
+    pub fn lod_distance_capped(&self, distance: u32) -> u32 {
+        crate::graphics::lod_distance_capped(distance, &self.info)
+    }
+    pub fn adapter_name(&self) -> &str { &self.info.name }
+    pub fn backend_name(&self) -> String { format!("{:?}", self.info.backend) }
+    pub fn is_gl_backend(&self) -> bool { self.info.backend == wgpu::Backend::Gl }
+    pub fn is_vulkan_backend(&self) -> bool { self.info.backend == wgpu::Backend::Vulkan }
+    pub fn is_suspended(&self) -> bool { self.suspended }
+    pub fn wait_idle(&self) { let _ = self.device.poll(wgpu::PollType::wait_indefinitely()); }
+    pub fn restore_after_renderer_handoff(&mut self) { self.suspended = false; }
+
+    /// Backend-neutral adapter identity and coarse capabilities for diagnostics.
+    pub fn backend_info(&self) -> horizon_render_api::BackendInfo {
+        horizon_render_api::BackendInfo {
+            kind: horizon_render_api::BackendKind::Wgpu,
+            name: self.adapter_name().to_owned(),
+            backend_name: self.backend_name(),
+            integrated_gpu: self.info.device_type == wgpu::DeviceType::IntegratedGpu
+                && !self.info.name.starts_with("Apple"),
+            is_gles: self.is_gl_backend(),
+            is_vulkan: self.is_vulkan_backend(),
+            suspended: self.is_suspended(),
+        }
+    }
+}
+
+impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {
+    fn render_frame(
+        &mut self,
+        frame: &Frame<'frame>,
+    ) -> std::result::Result<bool, horizon_render_api::RenderBackendError> {
+        self.render(frame)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        Renderer::resize(self, width, height);
+    }
+
+    fn suspend_surface(&mut self) {
+        #[cfg(target_os = "android")]
+        Renderer::suspend_surface(self);
+    }
+
+    fn recreate_surface(
+        &mut self,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Renderer::recreate_surface(self)
+            .map_err(|error| horizon_render_api::RenderBackendError::new(error.to_string()))
+    }
+
+    fn release_surface(&mut self) {
+        Renderer::release_surface(self);
+    }
+
+    fn request_screenshot(
+        &mut self,
+        path: std::path::PathBuf,
+        size: Option<[u32; 2]>,
+        scaled: bool,
+    ) -> bool {
+        Renderer::request_screenshot(self, crate::gfx::ScreenshotRequest { path, size, scaled })
+    }
+
+    fn take_screenshot_result(&mut self) -> Option<std::result::Result<[u32; 2], String>> {
+        Renderer::take_screenshot_result(self)
+    }
+
+    fn take_latest_gpu_time(&mut self) -> Option<f32> {
+        Renderer::take_latest_gpu_time(self)
+    }
+
+    fn take_gpu_times(&mut self) -> Vec<f32> {
+        Renderer::take_gpu_times(self)
+    }
+
+    fn lod_distance_capped(&self, distance: u32) -> u32 {
+        Renderer::lod_distance_capped(self, distance)
+    }
+
+    fn adapter_name(&self) -> &str {
+        Renderer::adapter_name(self)
+    }
+
+    fn backend_name(&self) -> String {
+        Renderer::backend_name(self)
+    }
+
+    fn is_gl_backend(&self) -> bool {
+        Renderer::is_gl_backend(self)
+    }
+
+    fn is_vulkan_backend(&self) -> bool {
+        Renderer::is_vulkan_backend(self)
+    }
+
+    fn is_suspended(&self) -> bool {
+        Renderer::is_suspended(self)
+    }
+
+    fn wait_idle(&self) {
+        Renderer::wait_idle(self);
+    }
+
+    fn restore_after_renderer_handoff(&mut self) {
+        Renderer::restore_after_renderer_handoff(self);
+    }
+
+    fn sprite_layout_matches(&self, layers: u32) -> bool {
+        Renderer::matches_sprite_layout(self, layers)
+    }
+
+    fn backend_info(&self) -> horizon_render_api::BackendInfo {
+        Renderer::backend_info(self)
+    }
+
+    fn metrics(&self) -> horizon_render_api::RendererMetrics {
+        Renderer::metrics(self)
+    }
+}
+
+
+impl horizon_render_api::TerrainStreamBackend<SectionMesh> for Renderer {
+    fn upload_section(&mut self, key: horizon_render_api::SectionKey, mesh: &SectionMesh) {
+        Renderer::upload(self, key, mesh);
+    }
+
+    fn evict_columns(&mut self, columns: &[(i32, i32)]) {
+        Renderer::remove_columns(self, columns.iter().copied());
+    }
+
+    fn section_lod_revision(&self) -> u64 {
+        Renderer::lod_detail_revision(self)
+    }
+
+    fn update_occlusion(&mut self, camera: [f64; 3], distance: f32) {
+        Renderer::start_occlusion(self, DVec3::new(camera[0], camera[1], camera[2]), distance);
+    }
+}
+
+
+impl horizon_render_api::LodStreamBackend<SectionMesh> for Renderer {
+    fn clear_lods(&mut self) { Renderer::clear_lods(self); }
+    fn queue_lods(
+        &mut self,
+        meshes: Vec<(horizon_render_types::LodTileKey, SectionMesh)>,
+        removed: Vec<horizon_render_types::LodTileKey>,
+        cutout: Option<Vec<(i32, i32)>>,
+    ) {
+        let meshes = meshes.into_iter().map(|(key, mesh)| (
+            crate::lod::TileKey { x: key.x, z: key.z, level: key.level }, mesh,
+        )).collect();
+        let removed = removed.into_iter().map(|key|
+            crate::lod::TileKey { x: key.x, z: key.z, level: key.level }
+        ).collect();
+        Renderer::queue_lods(self, meshes, removed, cutout.map(|columns| columns.into_iter().collect()));
+    }
+    fn upload_lods(&mut self, budget: std::time::Duration) {
+        Renderer::upload_lods(self, budget);
+    }
+    fn lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        Renderer::lod_detail_columns(self).collect()
+    }
+}
+
+/// Coerce the concrete wgpu renderer through the same object-safe boundary
+/// that the platform-specific Game factory will store.
+pub fn as_game_backend_handle<'a>(
+    renderer: &'a mut Renderer,
+) -> &'a mut horizon_render_api::GameBackendHandle<'a, HorizonFrameFamily, SectionMesh> {
+    renderer
+}
+
+
+impl horizon_render_api::NativeTerrainStreamBackend<SectionMesh> for Renderer {
+    fn window_generation(&self) -> horizon_render_api::WindowGeneration {
+        horizon_render_api::WindowGeneration::INITIAL
+    }
+
+    fn upload_native_section(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        key: horizon_render_api::SectionKey,
+        mesh: &SectionMesh,
+        _eye_in_section: [f32; 3],
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::upload_section(self, key, mesh);
+        Ok(())
+    }
+
+    fn evict_native_columns(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        columns: &[(i32, i32)],
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::evict_columns(self, columns);
+        Ok(())
+    }
+
+    fn update_native_occlusion(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        camera: [f64; 3],
+        distance: f32,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::TerrainStreamBackend::update_occlusion(self, camera, distance);
+        Ok(())
+    }
+
+    fn set_native_world_layout(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _min_y: i32,
+        _sections: u32,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Ok(())
+    }
+
+    fn native_lod_detail_revision(&self) -> u64 {
+        horizon_render_api::TerrainStreamBackend::section_lod_revision(self)
+    }
+
+    fn native_lod_detail_columns(&self) -> Vec<(i32, i32)> {
+        horizon_render_api::LodStreamBackend::lod_detail_columns(self)
+    }
+}
+
+impl horizon_render_api::NativeLodStreamBackend<SectionMesh> for Renderer {
+    fn supports_cutout_columns(&self) -> bool { true }
+
+    fn set_native_cutout_columns(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        columns: Option<Vec<(i32, i32)>>,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self, Vec::new(), Vec::new(), columns,
+        );
+        Ok(())
+    }
+
+    fn upload_native_lod(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _expected_detail_revision: u64,
+        _key: (i32, i32, i32),
+        _mesh: &SectionMesh,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        Err(horizon_render_api::RenderBackendError::new(
+            "WGPU far meshes must use the queued LOD upload path",
+        ))
+    }
+
+    fn queue_native_lod(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        _expected_detail_revision: u64,
+        key: (i32, i32, i32),
+        mesh: SectionMesh,
+    ) -> std::result::Result<(), (horizon_render_api::RenderBackendError, SectionMesh)> {
+        let level = match u8::try_from(key.2) {
+            Ok(level) => level,
+            Err(_) => return Err((
+                horizon_render_api::RenderBackendError::new("Invalid WGPU LOD level"),
+                mesh,
+            )),
+        };
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self,
+            vec![(horizon_render_api::LodTileKey { x: key.0, z: key.1, level }, mesh)],
+            Vec::new(),
+            None,
+        );
+        Ok(())
+    }
+
+    fn queue_native_lod_removal(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        let level = u8::try_from(key.2)
+            .map_err(|_| horizon_render_api::RenderBackendError::new("Invalid WGPU LOD level"))?;
+        horizon_render_api::LodStreamBackend::queue_lods(
+            self,
+            Vec::new(),
+            vec![horizon_render_api::LodTileKey { x: key.0, z: key.1, level }],
+            None,
+        );
+        Ok(())
+    }
+
+    fn upload_queued_native_lods(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+        budget: std::time::Duration,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::upload_lods(self, budget);
+        Ok(())
+    }
+
+    fn remove_native_lod(
+        &mut self,
+        generation: horizon_render_api::WindowGeneration,
+        key: (i32, i32, i32),
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::NativeLodStreamBackend::queue_native_lod_removal(self, generation, key)?;
+        horizon_render_api::LodStreamBackend::upload_lods(self, std::time::Duration::MAX);
+        Ok(())
+    }
+
+    fn clear_native_lods(
+        &mut self,
+        _generation: horizon_render_api::WindowGeneration,
+    ) -> std::result::Result<(), horizon_render_api::RenderBackendError> {
+        horizon_render_api::LodStreamBackend::clear_lods(self);
+        Ok(())
     }
 }

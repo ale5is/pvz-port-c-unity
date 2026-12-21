@@ -336,7 +336,7 @@ impl Game<'_> {
         let size = self
             .renderer
             .as_ref()
-            .map_or([1, 1], |r| [r.config.width, r.config.height]);
+            .map_or([1, 1], |r| super::GameRendererBackend::screen_size(r));
         let b = HudBatch::new(size);
         let cursor = self.cursor;
         let shift = self.keys.contains(&KeyCode::ShiftLeft);
@@ -438,7 +438,7 @@ impl Game<'_> {
         let size = self
             .renderer
             .as_ref()
-            .map_or([1, 1], |r| [r.config.width, r.config.height]);
+            .map_or([1, 1], |r| super::GameRendererBackend::screen_size(r));
         let b = HudBatch::new(size);
         match key {
             KeyCode::Escape => {

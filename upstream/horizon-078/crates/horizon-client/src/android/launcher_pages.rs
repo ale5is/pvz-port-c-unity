@@ -1,7 +1,6 @@
 use super::*;
 use crate::catalog::SettingsCategory;
 use horizon_client::{
-    gfx::Renderer,
     osk::Output,
     ui_theme::{Icon, color},
 };
@@ -1043,27 +1042,36 @@ impl Launcher {
     }
 
     pub(super) fn draw_pages(&mut self) -> Result<()> {
-        // Page drawing borrows `self` mutably (settings and the project modal do), so lend the
-        // renderer and its resources out as plain locals while the frame is built, and put them
-        // back whatever the result is.
-        let Some(mut r) = self.renderer.take() else {
-            return Ok(());
-        };
-        let Some(gui) = self.gui.take() else {
-            self.renderer = Some(r);
-            return Ok(());
-        };
-        let result = self.draw_pages_with(&mut r, &gui);
-        self.renderer = Some(r);
-        self.gui = Some(gui);
-        result
+        let Some(gui) = self.gui.take() else { return Ok(()); };
+        if let Some(mut r) = self.renderer.take() {
+            let width = r.config.width;
+            let height = r.config.height;
+            let result = if r.suspended { Ok(()) } else {
+                self.draw_pages_with(width,height,&gui,|batch| r.render(&game::loading_frame(batch)))
+            };
+            self.renderer = Some(r); self.gui = Some(gui); return result;
+        }
+        if let Some(mut r) = self.gles2.take() {
+            let Some(window) = self.window.as_ref() else {
+                self.gles2 = Some(r); self.gui = Some(gui); return Ok(());
+            };
+            let size = window.inner_size();
+            let width = size.width.max(1);
+            let height = size.height.max(1);
+            let generation = r.window_generation();
+            let atlas = &gui.atlas;
+            let result = self.draw_pages_with(width,height,&gui,|batch| {
+                r.draw_pages(generation,batch,atlas,[width,height]).map_err(std::io::Error::other)?;
+                r.present(generation).map_err(std::io::Error::other)?;
+                Ok(true)
+            });
+            self.gles2 = Some(r); self.gui = Some(gui); return result;
+        }
+        self.gui = Some(gui); Ok(())
     }
 
-    /// Draws one launcher frame with the renderer lent out (see `draw_pages`).
-    fn draw_pages_with(&mut self, r: &mut Renderer, gui: &game::UiResources) -> Result<()> {
-        if r.suspended {
-            return Ok(());
-        }
+    fn draw_pages_with(&mut self,width:u32,height:u32,gui:&game::UiResources,
+        mut submit:impl FnMut(&HudBatch)->Result<bool>) -> Result<()> {
         self.targets.clear();
         SLIDER_TRACK_TARGETS.with(|t| t.borrow_mut().clear());
         self.list_targets.clear();
@@ -1074,20 +1082,20 @@ impl Launcher {
             let game_home = self.catalog.config.game_home(&self.home);
             let prev_cwd = std::env::current_dir().ok();
             let _ = std::env::set_current_dir(&game_home);
-            let mut b = HudBatch::new([r.config.width, r.config.height]);
-            tc.viewport(r.config.width, r.config.height);
+            let mut b = HudBatch::new([width, height]);
+            tc.viewport(width, height);
             let profile_name = tc.settings.active_profile.clone();
             horizon_client::touch_ui::draw_hud_editor(tc, &mut b, &gui.atlas, &profile_name, None);
             if let Some(prev) = prev_cwd {
                 let _ = std::env::set_current_dir(prev);
             }
-            if !r.render(&game::loading_frame(&b))? && !b.patches.is_empty() {
+            if !submit(&b)? && !b.patches.is_empty() {
                 horizon_client::ui_theme::reset_atlas();
             }
             return Ok(());
         }
 
-        let mut b = HudBatch::new([r.config.width, r.config.height]);
+        let mut b = HudBatch::new([width, height]);
         let mut ui = Ui::mobile(&gui.atlas, &mut b, (0.0, 0.0));
         // Keep ui.w and ui.h synchronized with Launcher::ui_density(). When the soft keyboard is
         // active, compute ime_top_dp and bias scroll offsets / modal Y positions instead of shrinking ui.h.
@@ -2155,7 +2163,7 @@ impl Launcher {
         }
         ui.finish();
 
-        if !r.render(&game::loading_frame(&b))? && !b.patches.is_empty() {
+        if !submit(&b)? && !b.patches.is_empty() {
             // A suspended/lost surface skips the frame, including its glyph
             // uploads. Rebuild them next time instead of caching invisible text.
             horizon_client::ui_theme::reset_atlas();
@@ -5395,10 +5403,9 @@ impl Launcher {
         if self.session_worker.is_some() && self.chooser.is_none() && !self.exit_confirmation {
             return Ok(());
         }
-        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) else {
-            return Ok(());
-        };
-        let mut b = HudBatch::new([r.config.width, r.config.height]);
+        let Some(gui) = &self.gui else { return Ok(()); };
+        let [width, height] = self.launcher_framebuffer_size();
+        let mut b = HudBatch::new([width, height]);
         let ui = Ui::mobile(&gui.atlas, &mut b, (0.0, 0.0));
         let p = self.focus.and_then(|index| self.targets.get(index)).map_or(
             [
@@ -6903,11 +6910,21 @@ impl Launcher {
         }
     }
 
+    fn launcher_framebuffer_size(&self) -> [u32; 2] {
+        if let Some(renderer) = &self.renderer {
+            [renderer.config.width.max(1), renderer.config.height.max(1)]
+        } else if let Some(window) = &self.window {
+            let size = window.inner_size();
+            [size.width.max(1), size.height.max(1)]
+        } else {
+            [1920, 1080]
+        }
+    }
+
     pub(super) fn ui_density(&self) -> f32 {
-        let (Some(r), Some(gui)) = (&self.renderer, &self.gui) else {
-            return 1.0;
-        };
-        let mut batch = HudBatch::new([r.config.width, r.config.height]);
+        let Some(gui) = &self.gui else { return 1.0; };
+        let [width, height] = self.launcher_framebuffer_size();
+        let mut batch = HudBatch::new([width, height]);
         Ui::mobile(&gui.atlas, &mut batch, (0.0, 0.0)).density
     }
 
@@ -6931,9 +6948,7 @@ impl Launcher {
         // Route all touches in the MCPE + GoyControl Editor through touch_hud_editor
         // and persist changes directly to the active profile's game_home.
         if self.control_editor.is_some() {
-            let (rw, rh) = self.renderer.as_ref().map_or((1920, 1080), |r| {
-                (r.config.width.max(1), r.config.height.max(1))
-            });
+            let [rw, rh] = self.launcher_framebuffer_size();
             let game_home = self.catalog.config.game_home(&self.home);
             let prev_cwd = std::env::current_dir().ok();
             let _ = std::env::set_current_dir(&game_home);

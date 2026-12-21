@@ -92,7 +92,7 @@ pub struct RenderAssets {
     pub model_placements: Vec<(horizon_core::position::BlockPos, BlockStateId)>,
     pub model_gallery: Vec<Value>,
     pub animations: Vec<crate::sprites::SpriteAnimation>,
-    pub sprite_layers: std::collections::BTreeMap<String, u32>,
+    pub sprite_layers: std::collections::HashMap<String, u32>,
     pub translucent_layers: Vec<bool>,
     /// Each layer's `MipmapGenerator` settings.
     pub sprite_mips: Vec<crate::mipmap::Settings>,
@@ -195,21 +195,26 @@ impl Assets {
     /// (resource packs changed): the registry and block facts come from the
     /// game data, which resource packs do not touch.
     pub fn reload(&self, root: &Path) -> Result<RenderAssets> {
-        RenderAssets::load(root, self)
+        self.reload_with_policy(root, crate::sprites::SpriteLoadPolicy::default())
     }
-    /// [`Assets::reload`] for a server, which draws nothing: the sprites'
-    /// layers, without the block or item models or the textures' pixels.
+    pub fn reload_with_policy(&self, root: &Path, policy: crate::sprites::SpriteLoadPolicy) -> Result<RenderAssets> {
+        RenderAssets::load_with(root, self, true, policy)
+    }
+    /// [`Assets::reload`] for a server, which draws nothing: the sprites' layers only.
     pub fn reload_for_server(&self, root: &Path) -> Result<RenderAssets> {
-        RenderAssets::load_with(root, self, false)
+        self.reload_for_server_with_policy(root, crate::sprites::SpriteLoadPolicy::default())
+    }
+    pub fn reload_for_server_with_policy(&self, root: &Path, policy: crate::sprites::SpriteLoadPolicy) -> Result<RenderAssets> {
+        RenderAssets::load_with(root, self, false, policy)
     }
 }
 impl RenderAssets {
     pub fn load(root: &Path, assets: &Assets) -> Result<Self> {
-        Self::load_with(root, assets, true)
+        Self::load_with(root, assets, true, crate::sprites::SpriteLoadPolicy::default())
     }
-    fn load_with(root: &Path, assets: &Assets, draws: bool) -> Result<Self> {
+    fn load_with(root: &Path, assets: &Assets, draws: bool, policy: crate::sprites::SpriteLoadPolicy) -> Result<Self> {
         let registry = assets.registry;
-        let mut sprites = crate::sprites::Sprites::with_disk_cache(root);
+        let mut sprites = crate::sprites::Sprites::with_policy(root, policy);
         for name in MATERIALS {
             sprites.insert(root, &format!("minecraft:block/{name}"))?;
         }
@@ -243,11 +248,13 @@ impl RenderAssets {
         if draws {
             crate::native_emissive::load(root, &mut sprites);
         }
-        sprites.save_disk_cache();
+        if policy.disk_cache_enabled() {
+            sprites.save_disk_cache();
+        }
         if draws {
-            sprites.finish();
+            sprites.try_finish()?;
         } else {
-            sprites.finish_without_pixels();
+            sprites.try_finish_without_pixels()?;
         }
         // `finish` grows the buffer by doubling: keep only the bytes in use.
         sprites.pixels.shrink_to_fit();

@@ -198,7 +198,17 @@ impl Game<'_> {
             return;
         }
         if let Err(e) = self.spawn_pack_reload(ReloadKind::Selection) {
-            self.selection_reload_failed(&format!("could not start the pack reload: {e}"));
+            if e.kind() == std::io::ErrorKind::Unsupported {
+                if self.screen != super::Screen::Options {
+                    self.open_options_at(
+                        self.title.is_some(),
+                        horizon_client::options_ui::Page::Packs,
+                    );
+                }
+                self.ui.options.resource_error = Some(e.to_string());
+            } else {
+                self.selection_reload_failed(&format!("could not start the pack reload: {e}"));
+            }
         }
     }
     /// `reloadResourcePacks`' failure (`Minecraft.rollbackResourcePacks`): with
@@ -239,6 +249,13 @@ impl Game<'_> {
     /// progress meanwhile, and the overlay takes no input (`LoadingOverlay`),
     /// so what is held is released (`KeyMapping.releaseAll`).
     pub(super) fn spawn_pack_reload(&mut self, kind: ReloadKind) -> std::io::Result<()> {
+        let sprite_policy = super::sprite_load_policy(&self.settings, self.native_shaders.needs_labpbr);
+        if !sprite_policy.allows_pack_reload() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "resource-pack reload is disabled by the Android5 low-memory GLES2 profile",
+            ));
+        }
         self.keys.clear();
         self.physical_keys.clear();
         self.left = false;
@@ -262,7 +279,7 @@ impl Game<'_> {
         self.pack_reload = Some(PackReload::spawn(kind, move |progress| {
             stage_pack(
                 &vanilla, &selected, &server, &mods, &dev_mods, &assets, &res, &context, unicode,
-                japanese, progress,
+                japanese, sprite_policy, progress,
             )
             .map_err(|e| e.to_string())
         })?);
@@ -372,6 +389,7 @@ impl Game<'_> {
         self.clear_lod();
         self.streaming.reload_resources(&mut self.world, context);
         self.pending_uploads.clear();
+        self.deferred_upload_retries.clear();
         // New GPU textures: a renderer built from the reloaded resources; the
         // sections are uploaded again as they are meshed.
         if let Some(mut renderer) = renderer {
@@ -411,8 +429,12 @@ pub(super) fn stage_pack(
     context: &WorkerContext,
     force_unicode: bool,
     japanese: bool,
+    sprite_policy: horizon_client::sprites::SpriteLoadPolicy,
     progress: &super::Progress,
 ) -> horizon_client::Result<StagedPack> {
+    if !sprite_policy.allows_pack_reload() {
+        return Err("resource-pack reload is disabled by the Android5 low-memory GLES2 profile".into());
+    }
     let root = startup_root(vanilla_root, selected, server)?;
     let root = super::mods::content_root(&root, mods_enabled, dev_mods);
     progress.set(1);
@@ -422,7 +444,7 @@ pub(super) fn stage_pack(
         let atlas =
             s.spawn(|| HudAtlas::build_over(&root, vanilla_root).map_err(|e| e.to_string()));
         let panorama = s.spawn(|| horizon_client::gfx::panorama::Faces::load(&root));
-        (assets.reload(&root), atlas.join(), panorama.join())
+        (assets.reload_with_policy(&root, sprite_policy), atlas.join(), panorama.join())
     });
     let render = Arc::new(render?);
     let mut atlas = atlas.unwrap_or_else(|p| std::panic::resume_unwind(p))?;
