@@ -1,0 +1,22 @@
+diff --git a/template/android/app/build.gradle b/template/android/app/build.gradle
+index 0000000..0000000 100644
+--- a/template/android/app/build.gradle
++++ b/template/android/app/build.gradle
+@@
+-                abiFilters 'arm64-v8a'
++                abiFilters 'armeabi-v7a'
+@@
+-                abiFilters 'arm64-v8a'
++                abiFilters 'armeabi-v7a'
+@@
+-        new File(gameRoot, "build-android-overlays/cache/${psxGameId}/gcc/linux-arm64").path)
++        new File(gameRoot, "build-android-overlays/cache/${psxGameId}/gcc/linux-armv7").path)
+diff --git a/game/game.toml b/game/game.toml
+index 0000000..0000000 100644
+--- a/game/game.toml
++++ b/game/game.toml
+@@
+ [video]
+-renderer = "opengl"
++renderer = "software"
+ aspect_ratio = "4:3"
