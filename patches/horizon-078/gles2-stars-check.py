@@ -42,7 +42,7 @@ def check_sources(upstream):
             "Frame stars matrix must remain jittered projection * sky rotation")
     require('Some("lightning bolt pass")' not in patcher,
             "stars installer must not restore the obsolete lightning fail-closed gate")
-    require("OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)" in abi
+    require("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;" in abi
             and '"OPTIONAL_STARS_V1": 68' in abi,
             "Frame v1 field 53 must remain the optional 68-byte matrix/brightness record")
     for marker in (

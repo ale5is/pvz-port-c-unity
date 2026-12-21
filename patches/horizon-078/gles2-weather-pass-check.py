@@ -96,7 +96,8 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     _tokens(errors, encoder, (
         "fn encode_weather_vertex(", "v.pos", "v.uv", "v.rect", "v.animation", "v.bases",
         "v.color", "v.light", "v.snow", "reserve_wire_records(&mut bytes, frame.weather.len(), 80)",
-        "OwnedFrameField::new(42, weather_count", "OwnedFrameField::new(43, 1, frame.weather_time.values",
+        "OwnedFrameField::new(42, weather_count", "let mut weather_time_bytes = [0u8; 16]",
+        "frame.weather_time.values", "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 43, 1, &weather_time_bytes)",
     ), "Frame v1 weather serializer")
     _tokens(errors, frame_header, (
         "Weather = 42", "WeatherTime = 43", "{42u, 0u, 52u, 4u}", "{43u, 0u, 16u, 4u}",
