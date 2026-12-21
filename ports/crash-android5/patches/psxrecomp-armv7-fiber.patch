@@ -1,0 +1,81 @@
+diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
+--- a/runtime/src/psx_fiber.c
++++ b/runtime/src/psx_fiber.c
+@@ -2,7 +2,7 @@
+  * psx_fiber.c — Win32-Fiber / POSIX-ucontext backends for psx_fiber.h.
+  */
+ #include "psx_fiber.h"
+@@ -35,10 +35,16 @@
+ #if defined(__aarch64__)
+     uint64_t x19, x20, x21, x22, x23, x24, x25, x26, x27, x28;
+     uint64_t fp, lr, sp;
+     uint64_t d8, d9, d10, d11, d12, d13, d14, d15;   /* low 64 bits only */
++#elif defined(__arm__)
++    uint32_t r4, r5, r6, r7, r8, r9, r10, r11;
++    uint32_t sp, lr;
++    uint64_t d8, d9, d10, d11, d12, d13, d14, d15;
++    uint32_t fpscr;
+ #else /* x86_64 */
+     uint64_t sp;   /* everything else lives on the fiber's own stack */
+ #endif
+@@ -50,7 +56,7 @@
+ #include <stdint.h>
+ #include <string.h>
+ 
+-#if !defined(__aarch64__) && !defined(__x86_64__)
++#if !defined(__aarch64__) && !defined(__x86_64__) && !defined(__arm__)
+ #  error "psx_fiber asm backend: unsupported architecture"
+ #endif
+@@ -95,6 +101,39 @@
+     ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
+ );
++#elif defined(__arm__)
++__asm__(
++    ".syntax unified\n"
++    ".fpu vfpv3-d16\n"
++    ".thumb\n"
++    ".text\n"
++    ".balign 2\n"
++    ".global psx_fiber_asm_switch\n"
++    ".type psx_fiber_asm_switch, %function\n"
++    ".thumb_func\n"
++    "psx_fiber_asm_switch:\n"
++    "    stmia r0!, {r4-r11}\n"
++    "    mov r2, sp\n"
++    "    str r2, [r0], #4\n"
++    "    mov r3, lr\n"
++    "    str r3, [r0], #4\n"
++    "    vstmia r0!, {d8-d15}\n"
++    "    vmrs r2, fpscr\n"
++    "    str r2, [r0]\n"
++    "    ldmia r1!, {r4-r11}\n"
++    "    ldr r2, [r1], #4\n"
++    "    mov sp, r2\n"
++    "    ldr r3, [r1], #4\n"
++    "    mov lr, r3\n"
++    "    vldmia r1!, {d8-d15}\n"
++    "    ldr r2, [r1]\n"
++    "    vmsr fpscr, r2\n"
++    "    bx lr\n"
++    ".size psx_fiber_asm_switch, .-psx_fiber_asm_switch\n"
++    ".global psx_fiber_asm_start\n"
++    ".type psx_fiber_asm_start, %function\n"
++    ".thumb_func\n"
++    "psx_fiber_asm_start:\n"
++    "    mov r0, r4\n"
++    "    bl psx_fiber_asm_trampoline_c\n"
++    "    udf #0\n"
++    ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
++);
+ #else /* x86_64 SysV: push callee-saved on the current stack, swap rsp, pop */
+ __asm__(
+@@ -191,6 +230,10 @@
+     f->ctx.lr  = (uint64_t)(uintptr_t)&psx_fiber_asm_start;
+     f->ctx.fp  = 0;
+     f->ctx.sp  = (uint64_t)top;
++#elif defined(__arm__)
++    f->ctx.r4 = (uint32_t)(uintptr_t)f;
++    f->ctx.lr = (uint32_t)(uintptr_t)&psx_fiber_asm_start;
++    f->ctx.sp = (uint32_t)top;
+ #else
+     /* Lay out the frame psx_fiber_asm_switch will pop: [mxcsr|cw pad][r15]
