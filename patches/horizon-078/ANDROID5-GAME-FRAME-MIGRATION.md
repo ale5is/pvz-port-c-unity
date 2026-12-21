@@ -591,8 +591,9 @@ outlines and before rain/snow, with upstream face shades, fog end, reversed-Z
 `GEQUAL`, depth writes, back-face culling and alpha blending. Rust regression
 tests compare compact fast/fancy geometry with the upstream mesh, and range,
 cell/vertex/byte-budget and ushort-boundary tests cover the default 128 setting.
-Lightning and other
-world passes remain unsupported. Static source-contract
+The seeded vanilla lightning geometry now has a bounded Frame v1 consumer
+through the additive GLES2 entity path; other world passes remain unsupported.
+Static source-contract
 and negative-fixture checks cover the connected route; no NDK/ARMv7/APK or
 device build is part of this change.
 
@@ -683,6 +684,13 @@ result; those still require a physical Android 5.1 run.
 The native EGL owner intentionally retains its old surface and ANativeWindow when unbind or surface destruction fails. Runtime therefore leaves `surface_attached` true when `EglOwner::suspend` returns an error. Previously, `Runtime::resume` treated that state as a successful no-op (`Ok(false)`), allowing Game/Loading to continue as if the replacement window had been attached. It now returns an error before calling `EglOwner::resume` whenever the previous surface is still attached. This is fail-closed: it never releases retained EGL handles after a failed EGL operation and never reports a different window as ready. The lifecycle checker enforces that guard. Fault injection and physical Android 5.1 validation remain outstanding.
 
 The suspend-failure path now also blocks queued Game/Loading redraws while `surface_lost` is true. Game idle cannot schedule another frame in that state; if the active backend does not confirm suspension, Game records an error and exits. Loading propagates native Runtime suspend errors into its error/exit path. Launcher Runtime handoff uses fallible suspend, and its `resumed()` handler reports failure and exits instead of continuing against a retained old surface. The Launcher sets its own `surface_lost` latch before dispatching suspend to Game or the native Runtime; it uses `ControlFlow::Wait`, rejects queued redraws, and blocks page draw/present until the corresponding Game resume or native reopen succeeds and clears the latch.
+
+On resume, Game and Loading retain the lost-surface latch until the selected
+backend has successfully reattached and resized its surface. Native GLES2
+resume failure exits before clearing the latch; the desktop WGPU path clears
+it only after `recreate_surface` and resize succeed. Launcher applies the same
+success-only rule independently to both `restore_launcher` and `resumed`, and
+its regression tests replay both reopen paths.
 
 
 ## Deferred Loading → Game handoff checkpoint (2026-12-20)
