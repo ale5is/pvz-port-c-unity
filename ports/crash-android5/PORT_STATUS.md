@@ -48,7 +48,7 @@ The current branch workflow now checks all nine C API exports and all seven JNI 
 - QEMU ARMv7 context-switch test passed: repeated yields/resumes, VFP d8-d15 preservation, FPSCR rounding-mode preservation, stack alignment and current-fiber handle.
 - Pinned OpenBIOS generated successfully with the host emitter.
 - Full Android runtime CMake configure passed for `armeabi-v7a`, API22, SDL3, Vulkan disabled and software renderer forced.
-- Full runtime compiled through **388/388** build steps; `libmain.so` linked successfully.
+- Full runtime compiled through **388/388** build steps; `libmain.so` linked successfully. The follow-up run [50928991720](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50928991720) also passed with the explicit SDL `opengles2` renderer hint and all current ARMv7 renderer/fiber patch checks.
 - `llvm-readelf` verified `libmain.so` is ELF32 / ARM.
 
 **Scope:** this is a stub-backed PSXRecomp runtime, not Crash 2 generated game code. It does not yet prove the Gradle APK, on-device TinyCC, disc import, gameplay, audio, frame pacing or Mali-450 behavior. The next gate is the complete patched Android build-tools + TinyCC + Gradle APK pipeline.
