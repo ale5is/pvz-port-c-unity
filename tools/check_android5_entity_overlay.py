@@ -120,15 +120,25 @@ if "out.cull = select(0u, 1u, normal.w > 0.0 && normal.w < 0.5);" not in entity_
     raise SystemExit("Pinned WGPU entity shader changed the normal.w back-face cull policy")
 if "if abs(normal.w) >= 0.5 {" not in entity_wgsl or "entity_light(-normal.xyz, globals.time.y != 0.0)" not in entity_wgsl:
     raise SystemExit("Pinned WGPU entity shader changed directional/two-sided normal lighting")
-normal_start = shader.find("float normal_w = v_atlas_scale.y;")
-normal_cull = shader.find("!gl_FrontFacing) discard;", normal_start)
-normal_light = shader.find("entity_vertex_color *= entity_directional_light(entity_normal);", normal_start)
-color_start = shader.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);", normal_start)
-normal_helper = shader.find("float entity_directional_light(vec3 normal)")
-normal_helper_end = shader.find("\n}", normal_helper)
+translucent_start = shader.find("const char* kTranslucentFragmentShader")
+translucent_end = shader.find(")GLSL", translucent_start)
+shadow_start = shader.find("const char* kEntityShadowFragmentShader")
+shadow_end = shader.find(")GLSL", shadow_start)
+if min(translucent_start, translucent_end, shadow_start, shadow_end) < 0:
+    raise SystemExit("Could not isolate embedded GLES2 entity shaders")
+translucent_shader = shader[translucent_start:translucent_end]
+shadow_shader = shader[shadow_start:shadow_end]
+if "float normal_w = v_atlas_scale.y;" in shadow_shader or "gl_FrontFacing" in shadow_shader:
+    raise SystemExit("Entity face-normal material policy must not leak into the separate shadow-only shader")
+normal_start = translucent_shader.find("float normal_w = v_atlas_scale.y;")
+normal_cull = translucent_shader.find("!gl_FrontFacing) discard;", normal_start)
+normal_light = translucent_shader.find("entity_vertex_color *= entity_directional_light(entity_normal);", normal_start)
+color_start = translucent_shader.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);", normal_start)
+normal_helper = translucent_shader.find("float entity_directional_light(vec3 normal)")
+normal_helper_end = translucent_shader.find("\n}", normal_helper)
 if min(normal_start, normal_cull, normal_light, color_start, normal_helper) < 0 or not (normal_start < normal_cull < normal_light < color_start):
-    raise SystemExit("GLES2 entity normal culling and directional lighting must be applied to vertex colour before texture/overlay/lightmap")
-helper = shader[normal_helper:normal_helper_end]
+    raise SystemExit("GLES2 entity normal culling and directional lighting must be in kTranslucentFragmentShader and applied before texture/overlay/lightmap")
+helper = translucent_shader[normal_helper:normal_helper_end]
 for marker in (
     "normalize(vec3(0.2, 1.0, -0.7))",
     "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))",
@@ -136,9 +146,9 @@ for marker in (
 ):
     if marker not in helper:
         raise SystemExit("GLES2 entity directional lighting differs from minecraft_mix_light: " + marker)
-if "if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;" not in shader:
+if "if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;" not in translucent_shader:
     raise SystemExit("GLES2 two-sided entity materials must use the opposite normal on back faces")
-if "entity_vertex_color *= entity_directional_light(entity_normal);" not in shader:
+if "entity_vertex_color *= entity_directional_light(entity_normal);" not in translucent_shader:
     raise SystemExit("GLES2 entity vertex colour must receive directional lighting before OverlayTexture mixing")
 print("GLES2 hurt/TNT/creeper/beacon overlay parity, packed beacon preflight/UV conversion, numeric fract-wrap oracle, unlit state and pre-lightmap ordering: PASS")
 print("GLES2 entity normal/cull/two-sided lighting parity and packed-byte truth table: PASS")
