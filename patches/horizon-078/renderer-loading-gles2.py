@@ -100,7 +100,7 @@ source = once(source,
         }""",
     "Loading resume")
 
-loading_start = source.find("pub struct Loading")
+loading_start = source.find("struct Loading {")
 resume_start = source.find("fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_start)
 resume_end = source.find("\n    fn ", resume_start + 1)
 if loading_start < 0 or resume_start < 0 or resume_end < 0:
