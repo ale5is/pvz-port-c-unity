@@ -40,9 +40,9 @@ jobs:
 
       - name: Apply-check and apply ARMv7 overlay compiler/runtime patch
         run: |
-          git -C build/psxrecomp-android apply --check \
+          git -C build/psxrecomp-android apply --unidiff-zero --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android-armv7.patch"
-          git -C build/psxrecomp-android apply \
+          git -C build/psxrecomp-android apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android-armv7.patch"
           python3 -m py_compile build/psxrecomp-android/tools/compile_overlays.py
           grep -q 'PSX_OVERLAY_ARCH_CPU_ "armv7"' \
@@ -50,9 +50,9 @@ jobs:
 
       - name: Apply-check and apply ARMv7 game template patch
         run: |
-          git -C build/tomba-android apply --check \
+          git -C build/tomba-android apply --unidiff-zero --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
-          git -C build/tomba-android apply \
+          git -C build/tomba-android apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
           grep -q "abiFilters 'armeabi-v7a'" build/tomba-android/template/android/app/build.gradle
           grep -q 'renderer = "software"' build/tomba-android/game/game.toml
