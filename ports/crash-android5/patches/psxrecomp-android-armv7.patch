@@ -1,0 +1,53 @@
+diff --git a/runtime/include/overlay_loader.h b/runtime/include/overlay_loader.h
+index 0000000..0000000 100644
+--- a/runtime/include/overlay_loader.h
++++ b/runtime/include/overlay_loader.h
+@@
+- * ("<os>-<arch>": win|linux|macos + x64|arm64|x86). It is this build's own
++ * ("<os>-<arch>": win|linux|macos + x64|arm64|armv7|x86). It is this build's own
+@@
+ #if defined(__aarch64__) || defined(_M_ARM64)
+ #  define PSX_OVERLAY_ARCH_CPU_ "arm64"
++#elif defined(__arm__) && defined(__ARM_ARCH) && __ARM_ARCH >= 7
++#  define PSX_OVERLAY_ARCH_CPU_ "armv7"
+ #elif defined(__x86_64__) || defined(_M_X64)
+ #  define PSX_OVERLAY_ARCH_CPU_ "x64"
+diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
+index 0000000..0000000 100644
+--- a/tools/compile_overlays.py
++++ b/tools/compile_overlays.py
+@@
+-_ARCH_ABI_ARCHES = ('x64', 'arm64', 'x86', 'unknown')
++_ARCH_ABI_ARCHES = ('x64', 'arm64', 'armv7', 'x86', 'unknown')
+@@
+     if m in ('arm64', 'aarch64'):
+         return 'arm64'
++    if m in ('armv7l', 'armv7', 'arm'):
++        return 'armv7'
+@@
+     target_flags = []
+     if _TARGET_OS == 'android':
+-        target_flags = ['--target=aarch64-linux-android21',
++        android_target = ('aarch64-linux-android21'
++                          if target_arch() == 'arm64'
++                          else 'armv7a-linux-androideabi21')
++        target_flags = ['--target=' + android_target,
+                         '--sysroot=' + native_path(_ANDROID_SYSROOT)]
+@@
+-    ap.add_argument('--target-arch', choices=['auto', 'x64', 'arm64', 'x86'], default='auto',
++    ap.add_argument('--target-arch', choices=['auto', 'x64', 'arm64', 'armv7', 'x86'], default='auto',
+                     help='target CPU architecture for cache namespace (default: host)')
+     ap.add_argument('--android-sysroot', default=None,
+-                    help='Android NDK sysroot; enables ARM64 Android cross-compilation')
++                    help='Android NDK sysroot; enables ARMv7/ARM64 Android cross-compilation')
+@@
+     target_arch = None if args.target_arch == 'auto' else args.target_arch
+     if target_os == 'android':
+-        if target_arch not in (None, 'arm64'):
+-            raise SystemExit('FATAL: Android overlay builds currently require --target-arch arm64')
++        if target_arch not in (None, 'arm64', 'armv7'):
++            raise SystemExit('FATAL: Android overlay builds require --target-arch arm64 or armv7')
+         if not args.android_sysroot:
+             raise SystemExit('FATAL: --target-os android requires --android-sysroot')
+-        target_arch = 'arm64'
++        target_arch = target_arch or 'arm64'
