@@ -20,6 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test PS1 to GLES2 pixel packing
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror \\
+            -I ports/crash-android5/include \\
+            ports/crash-android5/tests/test_ps1_pixel_conversion.c \\
+            -o /tmp/crash5-pixel-test
+          /tmp/crash5-pixel-test
       - uses: android-actions/setup-android@v3
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
