@@ -31,3 +31,9 @@ diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
 +#endif
      /* Netplay: CPU VRAM is digest/snap authority. Prefer dual-raster OpenGL
       * (SW@1× + GL@settings SSAA FBO present, never glReadPixels). Vulkan
+@@ -14278,3 +14287,5 @@
+     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++    /* CPU PS1 rasterization is presented through SDL's GLES2 renderer. */
++    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+ #endif
+     /* Prefer SDL's own HIDAPI driver over platform-native so Steam's virtual
