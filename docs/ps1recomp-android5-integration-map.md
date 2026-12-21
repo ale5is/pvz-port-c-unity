@@ -9,7 +9,7 @@ This is an integration map, not a claim that PS1Recomp has been ported. No PS1Re
 - `ps1::gpu::GPU::getDisplayVRAM()` returns a pointer to the VBlank display snapshot (`Color16* `).
 - `GPU::snapshotDisplayBuffer()` copies the live 1024x512 VRAM into that snapshot before presentation.
 - `GPU::getDisplayArea(x,y)` supplies the display origin.
-- `GPU::readGPUSTAT()` plus `GPU::isDisplayModeSet()` determines display dimensions:
+- `GPU::readGPUSTAT()` plus `GPU::isDisplayModeSet()` determines display dimensions. The independent helper `crash5_ps1_display_dimensions()` now mirrors these rules and is covered by host tests:
   - before GP1(08h): 320x240 default;
   - after GP1(08h): 256/320/368/512/640 horizontal and 240/480 vertical according to GPUSTAT.
 - `Color16` contains one `uint16_t raw` member. The GLES2 adapter should use `static_assert(sizeof(ps1::gpu::Color16) == sizeof(uint16_t))` and pass the snapshot as a read-only `uint16_t* ` only after VBlank snapshot completion.
@@ -28,7 +28,7 @@ Upstream `renderer_opengl.cpp` is not GLES2-compatible as written:
 Replace only the renderer boundary:
 1. Create an SDL Android ES2 context or use the Java `GLSurfaceView` host already added here.
 2. Call `crash5_gles2_init()` with that context current.
-3. On each completed VBlank snapshot, compute width/height with the same GPUSTAT rules as the existing renderer and call `crash5_gles2_present_vram()`.
+3. On each completed VBlank snapshot, compute width/height with `crash5_ps1_display_dimensions()` and call `crash5_gles2_present_vram()`.
 4. Call `crash5_gles2_resize()` after surface-size changes; it preserves a centered 4:3 output viewport.
 5. On EGL context loss, reset the old GL names with `crash5_gles2_context_lost()`, then initialize resources again in the new context.
 6. Keep GPU command processing, CPU software rasterization, memory, SPU, CD-ROM and input logic unchanged for the first port.
