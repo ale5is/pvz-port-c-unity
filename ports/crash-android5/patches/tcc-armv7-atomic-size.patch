@@ -1,7 +1,7 @@
 diff --git a/lib/stdatomic.c b/lib/stdatomic.c
 --- a/lib/stdatomic.c
 +++ b/lib/stdatomic.c
-@@ -84,3 +84,3 @@
+@@ -84,2 +84,2 @@
 -bool ATOMIC(is_lock_free) (unsigned long size, const volatile void *ptr)
 +bool ATOMIC(is_lock_free) (size_t size, const volatile void *ptr)
  {
