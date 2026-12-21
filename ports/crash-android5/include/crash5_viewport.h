@@ -22,10 +22,10 @@ static inline crash5_viewport crash5_fit_viewport(int surface_width,
     return result;
   }
 
-  scaled_width = (int64_t)surface_height * 4;
-  scaled_height = (int64_t)surface_width * 3;
+  scaled_width = (int64_t)surface_width * 3;
+  scaled_height = (int64_t)surface_height * 4;
 
-  if (scaled_width > (int64_t)surface_width * 3) {
+  if (scaled_width > scaled_height) {
     result.width = (int)((int64_t)surface_height * 4 / 3);
     result.height = surface_height;
     result.x = (surface_width - result.width) / 2;
