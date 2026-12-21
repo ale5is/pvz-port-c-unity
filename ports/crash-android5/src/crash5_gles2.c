@@ -3,11 +3,12 @@
 #include <GLES2/gl2.h>
 #include <android/log.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #define LOG_TAG "CrashAndroid5GLES2"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-static const char vertex_shader_source[] =
+static const char color_vertex_shader[] =
   "attribute vec2 a_position;\n"
   "attribute vec4 a_color;\n"
   "varying vec4 v_color;\n"
@@ -16,16 +17,51 @@ static const char vertex_shader_source[] =
   "  v_color = a_color;\n"
   "}\n";
 
-static const char fragment_shader_source[] =
+static const char color_fragment_shader[] =
   "precision mediump float;\n"
   "varying vec4 v_color;\n"
   "void main() {\n"
   "  gl_FragColor = v_color;\n"
   "}\n";
 
-static GLuint program;
-static GLint position_location = -1;
+static const char vram_vertex_shader[] =
+  "attribute vec2 a_position;\n"
+  "attribute vec2 a_uv;\n"
+  "varying vec2 v_uv;\n"
+  "void main() {\n"
+  "  gl_Position = vec4(a_position, 0.0, 1.0);\n"
+  "  v_uv = a_uv;\n"
+  "}\n";
+
+static const char vram_fragment_shader[] =
+  "precision mediump float;\n"
+  "varying vec2 v_uv;\n"
+  "uniform sampler2D u_vram;\n"
+  "uniform vec4 u_region;\n"
+  "void main() {\n"
+  "  vec2 uv = u_region.xy + v_uv * u_region.zw;\n"
+  "  gl_FragColor = texture2D(u_vram, uv);\n"
+  "}\n";
+
+static const GLfloat vram_quad[] = {
+  -1.0f,  1.0f, 0.0f, 0.0f,
+  -1.0f, -1.0f, 0.0f, 1.0f,
+   1.0f,  1.0f, 1.0f, 0.0f,
+   1.0f, -1.0f, 1.0f, 1.0f
+};
+
+static GLuint color_program;
+static GLint color_position_location = -1;
 static GLint color_location = -1;
+
+static GLuint vram_program;
+static GLint vram_position_location = -1;
+static GLint vram_uv_location = -1;
+static GLint vram_sampler_location = -1;
+static GLint vram_region_location = -1;
+static GLuint vram_texture;
+static GLuint vram_vbo;
+static uint16_t *vram_upload;
 
 static GLuint compile_shader(GLenum type, const char *source)
 {
@@ -47,7 +83,7 @@ static GLuint compile_shader(GLenum type, const char *source)
     glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
     if (log_length > 1) {
       char log_buffer[1024];
-      GLsizei written;
+      GLsizei written = 0;
       GLsizei capacity = (GLsizei)(sizeof(log_buffer) - 1);
       if (log_length < capacity) {
         capacity = (GLsizei)log_length;
@@ -66,80 +102,183 @@ static GLuint compile_shader(GLenum type, const char *source)
   return shader;
 }
 
-int crash5_gles2_init(void)
+static GLuint link_program(const char *vertex_source, const char *fragment_source,
+  const char *first_attribute, const char *second_attribute)
 {
   GLuint vertex_shader;
   GLuint fragment_shader;
+  GLuint linked_program;
   GLint linked;
   GLint log_length;
 
-  if (program != 0) {
-    return 1;
-  }
-
-  vertex_shader = compile_shader(GL_VERTEX_SHADER, vertex_shader_source);
+  vertex_shader = compile_shader(GL_VERTEX_SHADER, vertex_source);
   if (vertex_shader == 0) {
     return 0;
   }
 
-  fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment_shader_source);
+  fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
   if (fragment_shader == 0) {
     glDeleteShader(vertex_shader);
     return 0;
   }
 
-  program = glCreateProgram();
-  if (program == 0) {
+  linked_program = glCreateProgram();
+  if (linked_program == 0) {
     LOGE("glCreateProgram failed");
     glDeleteShader(vertex_shader);
     glDeleteShader(fragment_shader);
     return 0;
   }
 
-  glAttachShader(program, vertex_shader);
-  glAttachShader(program, fragment_shader);
-  glBindAttribLocation(program, 0, "a_position");
-  glBindAttribLocation(program, 1, "a_color");
-  glLinkProgram(program);
-  glGetProgramiv(program, GL_LINK_STATUS, &linked);
+  glAttachShader(linked_program, vertex_shader);
+  glAttachShader(linked_program, fragment_shader);
+  glBindAttribLocation(linked_program, 0, first_attribute);
+  glBindAttribLocation(linked_program, 1, second_attribute);
+  glLinkProgram(linked_program);
+  glGetProgramiv(linked_program, GL_LINK_STATUS, &linked);
 
   glDeleteShader(vertex_shader);
   glDeleteShader(fragment_shader);
 
   if (!linked) {
     log_length = 0;
-    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &log_length);
+    glGetProgramiv(linked_program, GL_INFO_LOG_LENGTH, &log_length);
     if (log_length > 1) {
       char log_buffer[1024];
-      GLsizei written;
+      GLsizei written = 0;
       GLsizei capacity = (GLsizei)(sizeof(log_buffer) - 1);
       if (log_length < capacity) {
         capacity = (GLsizei)log_length;
       }
-      glGetProgramInfoLog(program, capacity, &written, log_buffer);
+      glGetProgramInfoLog(linked_program, capacity, &written, log_buffer);
       log_buffer[written >= 0 && written < (GLsizei)sizeof(log_buffer)
         ? written : (GLsizei)sizeof(log_buffer) - 1] = '\0';
       LOGE("program link failed: %s", log_buffer);
     } else {
       LOGE("program link failed without an info log");
     }
-    glDeleteProgram(program);
-    program = 0;
+    glDeleteProgram(linked_program);
     return 0;
   }
 
-  position_location = glGetAttribLocation(program, "a_position");
-  color_location = glGetAttribLocation(program, "a_color");
-  if (position_location < 0 || color_location < 0) {
-    LOGE("required shader attributes were optimized out or not linked");
-    glDeleteProgram(program);
-    program = 0;
-    position_location = -1;
-    color_location = -1;
+  return linked_program;
+}
+
+static void release_vram_resources(void)
+{
+  if (vram_vbo != 0) {
+    glDeleteBuffers(1, &vram_vbo);
+    vram_vbo = 0;
+  }
+  if (vram_texture != 0) {
+    glDeleteTextures(1, &vram_texture);
+    vram_texture = 0;
+  }
+  free(vram_upload);
+  vram_upload = NULL;
+  if (vram_program != 0) {
+    glDeleteProgram(vram_program);
+    vram_program = 0;
+  }
+  vram_position_location = -1;
+  vram_uv_location = -1;
+  vram_sampler_location = -1;
+  vram_region_location = -1;
+}
+
+int crash5_gles2_init(void)
+{
+  GLint max_texture_size;
+
+  if (color_program != 0 && vram_program != 0 && vram_texture != 0
+      && vram_vbo != 0 && vram_upload != NULL) {
+    return 1;
+  }
+
+  /* Do not report an unrelated caller error as a probe initialization error. */
+  while (glGetError() != GL_NO_ERROR) {
+  }
+
+  color_program = link_program(color_vertex_shader, color_fragment_shader,
+    "a_position", "a_color");
+  if (color_program == 0) {
     return 0;
   }
 
-  return glGetError() == GL_NO_ERROR;
+  color_position_location = glGetAttribLocation(color_program, "a_position");
+  color_location = glGetAttribLocation(color_program, "a_color");
+  if (color_position_location < 0 || color_location < 0) {
+    LOGE("required color shader attributes were not linked");
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  vram_program = link_program(vram_vertex_shader, vram_fragment_shader,
+    "a_position", "a_uv");
+  if (vram_program == 0) {
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  vram_position_location = glGetAttribLocation(vram_program, "a_position");
+  vram_uv_location = glGetAttribLocation(vram_program, "a_uv");
+  vram_sampler_location = glGetUniformLocation(vram_program, "u_vram");
+  vram_region_location = glGetUniformLocation(vram_program, "u_region");
+  if (vram_position_location < 0 || vram_uv_location < 0
+      || vram_sampler_location < 0 || vram_region_location < 0) {
+    LOGE("required VRAM shader inputs were not linked");
+    release_vram_resources();
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+  if (max_texture_size < CRASH5_VRAM_WIDTH || max_texture_size < CRASH5_VRAM_HEIGHT) {
+    LOGE("GLES2 texture limit %d is below PS1 VRAM size", max_texture_size);
+    release_vram_resources();
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  vram_upload = (uint16_t *)malloc(
+    CRASH5_VRAM_WIDTH * CRASH5_VRAM_HEIGHT * sizeof(uint16_t));
+  if (vram_upload == NULL) {
+    LOGE("could not allocate PS1 VRAM upload buffer");
+    release_vram_resources();
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  glGenTextures(1, &vram_texture);
+  glBindTexture(GL_TEXTURE_2D, vram_texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
+    CRASH5_VRAM_WIDTH, CRASH5_VRAM_HEIGHT, 0,
+    GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, NULL);
+
+  glGenBuffers(1, &vram_vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, vram_vbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(vram_quad), vram_quad, GL_STATIC_DRAW);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  if (glGetError() != GL_NO_ERROR) {
+    LOGE("GLES2 VRAM texture/buffer initialization failed");
+    release_vram_resources();
+    glDeleteProgram(color_program);
+    color_program = 0;
+    return 0;
+  }
+
+  return 1;
 }
 
 void crash5_gles2_resize(int width, int height)
@@ -157,31 +296,88 @@ void crash5_gles2_clear(float red, float green, float blue, float alpha)
 
 int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count)
 {
-  if (program == 0 || vertices == NULL || vertex_count <= 0
+  if (color_program == 0 || vertices == NULL || vertex_count <= 0
       || (vertex_count % 3) != 0) {
     return 0;
   }
 
-  glUseProgram(program);
-  glEnableVertexAttribArray((GLuint)position_location);
+  glUseProgram(color_program);
+  glEnableVertexAttribArray((GLuint)color_position_location);
   glEnableVertexAttribArray((GLuint)color_location);
-  glVertexAttribPointer((GLuint)position_location, 2, GL_FLOAT, GL_FALSE,
+  glVertexAttribPointer((GLuint)color_position_location, 2, GL_FLOAT, GL_FALSE,
     (GLsizei)sizeof(crash5_vertex), &vertices[0].x);
   glVertexAttribPointer((GLuint)color_location, 4, GL_UNSIGNED_BYTE, GL_TRUE,
     (GLsizei)sizeof(crash5_vertex), vertices[0].rgba);
   glDrawArrays(GL_TRIANGLES, 0, (GLsizei)vertex_count);
   glDisableVertexAttribArray((GLuint)color_location);
-  glDisableVertexAttribArray((GLuint)position_location);
+  glDisableVertexAttribArray((GLuint)color_position_location);
+
+  return glGetError() == GL_NO_ERROR;
+}
+
+int crash5_gles2_present_vram(const uint16_t *vram,
+  int display_x, int display_y, int display_width, int display_height)
+{
+  size_t pixel_count;
+  size_t i;
+
+  if (vram_program == 0 || vram_texture == 0 || vram_vbo == 0
+      || vram_upload == NULL || vram == NULL
+      || display_x < 0 || display_y < 0
+      || display_width <= 0 || display_height <= 0
+      || display_x > CRASH5_VRAM_WIDTH - display_width
+      || display_y > CRASH5_VRAM_HEIGHT - display_height) {
+    return 0;
+  }
+
+  pixel_count = (size_t)CRASH5_VRAM_WIDTH * CRASH5_VRAM_HEIGHT;
+  for (i = 0; i < pixel_count; ++i) {
+    const uint16_t pixel = vram[i];
+    const uint16_t red = pixel & 0x1Fu;
+    const uint16_t green = (pixel >> 5) & 0x1Fu;
+    const uint16_t blue = (pixel >> 10) & 0x1Fu;
+    /* The PS1 STP bit is not output alpha; display pixels are opaque. */
+    vram_upload[i] = (uint16_t)((red << 11) | (green << 6) | (blue << 1) | 1u);
+  }
+
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, vram_texture);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
+    CRASH5_VRAM_WIDTH, CRASH5_VRAM_HEIGHT,
+    GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, vram_upload);
+
+  glUseProgram(vram_program);
+  glUniform1i(vram_sampler_location, 0);
+  glUniform4f(vram_region_location,
+    (GLfloat)display_x / (GLfloat)CRASH5_VRAM_WIDTH,
+    (GLfloat)display_y / (GLfloat)CRASH5_VRAM_HEIGHT,
+    (GLfloat)display_width / (GLfloat)CRASH5_VRAM_WIDTH,
+    (GLfloat)display_height / (GLfloat)CRASH5_VRAM_HEIGHT);
+
+  glBindBuffer(GL_ARRAY_BUFFER, vram_vbo);
+  glEnableVertexAttribArray((GLuint)vram_position_location);
+  glEnableVertexAttribArray((GLuint)vram_uv_location);
+  glVertexAttribPointer((GLuint)vram_position_location, 2, GL_FLOAT, GL_FALSE,
+    4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer((GLuint)vram_uv_location, 2, GL_FLOAT, GL_FALSE,
+    4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glDisableVertexAttribArray((GLuint)vram_uv_location);
+  glDisableVertexAttribArray((GLuint)vram_position_location);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindTexture(GL_TEXTURE_2D, 0);
 
   return glGetError() == GL_NO_ERROR;
 }
 
 void crash5_gles2_shutdown(void)
 {
-  if (program != 0) {
-    glDeleteProgram(program);
-    program = 0;
+  release_vram_resources();
+  if (color_program != 0) {
+    glDeleteProgram(color_program);
+    color_program = 0;
   }
-  position_location = -1;
+  color_position_location = -1;
   color_location = -1;
 }
