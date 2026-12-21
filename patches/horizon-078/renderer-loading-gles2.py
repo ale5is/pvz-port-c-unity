@@ -86,7 +86,6 @@ source = once(source,
 source = once(source,
     "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
     """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.surface_lost = false;
         #[cfg(target_os = "android")]
         if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
             let generation = renderer.window_generation();
@@ -94,10 +93,46 @@ source = once(source,
             if let Err(error) = result {
                 self.error = Some(std::io::Error::other(error).into());
                 crate::game::exit_app(event_loop);
+                return;
             }
+            self.surface_lost = false;
             return;
         }""",
     "Loading resume")
+
+source = once(source,
+    """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = renderer.recreate_surface() {
+                self.error = Some(error);
+                crate::game::exit_app(event_loop);
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                renderer.resize(size.width, size.height);
+            }
+            return;
+        }""",
+    """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = renderer.recreate_surface() {
+                self.error = Some(error);
+                crate::game::exit_app(event_loop);
+                return;
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                renderer.resize(size.width, size.height);
+                self.surface_lost = false;
+            }
+            return;
+        }""",
+    "Loading WGPU resume clears surface lost only after successful recreate and resize")
+
 
 old = """        match loading_renderer(
             window.clone(),

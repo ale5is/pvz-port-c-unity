@@ -58,6 +58,36 @@ handler = replace_once(
     "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            if let Some(window) = &self.window {\n                match crate::display::prepare(window) {",
     "Game surface resume/resize",
 )
+resume_start = handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop) {")
+resume_end = handler.find("\n    fn ", resume_start + 1)
+if resume_start < 0 or resume_end < 0:
+    raise SystemExit("Could not isolate Game::resumed for surface-lost ordering")
+resume_method = handler[resume_start:resume_end]
+resume_method = replace_once(
+    resume_method,
+    """        #[cfg(target_os = "android")]
+        {
+            self.surface_lost = false;
+            self.sync_server_pause();
+        }""",
+    """        #[cfg(target_os = "android")]
+        {
+            self.sync_server_pause();
+        }""",
+    "Game resume keeps surface lost until backend reattachment succeeds",
+)
+resume_method = replace_once(
+    resume_method,
+    """                renderer.resize(size.width, size.height);
+            }""",
+    """                renderer.resize(size.width, size.height);
+                self.surface_lost = false;
+            }""",
+    "Game resume clears surface lost only after successful resize",
+)
+if resume_method.find("self.surface_lost = false;") < resume_method.find("renderer.resize(size.width, size.height);"):
+    raise SystemExit("Game resume clears surface_lost before backend reattachment")
+handler = handler[:resume_start] + resume_method + handler[resume_end:]
 if "self.renderer" in handler.replace(
     "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)", ""
 ):

@@ -104,31 +104,32 @@ ls=once(ls,
     "Launcher surface-loss latch before game dispatch")
 
 ls=once(ls,
-    """        if let Some(game) = &mut self.game {
-            game.resumed(events);
-            return;
-        }""",
-    """        if let Some(game) = &mut self.game {
+    """    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.configure_screen();
+        if let Some(game) = &mut self.game {
+            return game.resumed(events);
+        }
+        if let Err(error) = self.open(events) {
+            self.fail(error);
+            events.exit();
+        }
+    }""",
+    """    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.configure_screen();
+        if let Some(game) = &mut self.game {
             game.resumed(events);
             self.surface_lost = false;
             return;
-        }""",
-    "Launcher resume clears surface-loss latch after Game resume")
-
-ls=once(ls,
-    """        if let Err(error) = self.open(events) {
-            self.fail(error);
-            events.exit();
-        }""",
-    """        if let Err(error) = self.open(events) {
+        }
+        if let Err(error) = self.open(events) {
             self.surface_lost = true;
             self.fail(error);
             events.exit();
             return;
         }
-        self.surface_lost = false;""",
+        self.surface_lost = false;
+    }""",
     "Launcher resume surface state")
-
 ls=once(ls,
     """    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if crate::documents::handle_event(&event) {""",

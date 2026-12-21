@@ -86,9 +86,9 @@ require_order(
         "horizon_render_api::RenderBackend::suspend_surface(renderer);",
     ),
 )
-require(
+require_order(
     launcher,
-    "Launcher resume clears the lost-surface latch only after Runtime reattachment succeeds",
+    "Launcher resume keeps the lost-surface latch until open succeeds",
     (
         "if let Err(error) = self.open(events)",
         "self.surface_lost = true;",
@@ -97,9 +97,9 @@ require(
         "self.surface_lost = false;",
     ),
 )
-require(
+require_order(
     launcher,
-    "Launcher resume clears lost-surface latch after Game resume",
+    "Launcher resume clears its lost-surface latch only after Game resume",
     (
         "if let Some(game) = &mut self.game",
         "game.resumed(events);",
@@ -124,12 +124,23 @@ require(
         "r.present(generation)",
     ),
 )
-require(
+require_order(
     game,
-    "Loading resume reattaches its existing GLES2 Runtime",
+    "Loading GLES2 resume clears the lost-surface latch only after Runtime.resume succeeds",
     (
-        "if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)",
         "let result = renderer.resume(generation, window);",
+        "if let Err(error) = result",
+        "crate::game::exit_app(event_loop);",
+        "self.surface_lost = false;",
+    ),
+)
+require_order(
+    game,
+    "Loading WGPU resume clears the lost-surface latch only after recreate and resize succeed",
+    (
+        "horizon_render_api::RenderBackend::recreate_surface(renderer)",
+        "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
+        "self.surface_lost = false;",
     ),
 )
 require(
@@ -177,14 +188,14 @@ require(
         "events.exit();",
     ),
 )
-require(
+require_order(
     game,
-    "Game resume prepares, recreates and resizes its renderer",
+    "Game resume clears the lost-surface latch only after backend recreation and resize succeed",
     (
-        "self.surface_lost = false;",
         "crate::display::prepare(window)",
         "horizon_render_api::RenderBackend::recreate_surface(renderer)",
         "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
+        "self.surface_lost = false;",
         "self.previous = Instant::now();",
     ),
 )
