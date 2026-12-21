@@ -150,6 +150,49 @@ The strongest title-specific starting points are now:
 
 A common Android platform layer may eventually be shared by Crash 2 and Crash 3 because they use the same broad PSXRecomp framework family, but do not assume the exact pinned framework revisions, runtime patches, BIOS configuration or generated game modules are interchangeable. Crash 1 remains a separate PS1Recomp runtime. The standalone GLES2 probe is only a graphics integration component, not proof that any game runtime has been ported.
 
+## 0.7 Crash2Recomp-Android internal ARMv7 toolchain audit
+
+The Android project is not just an APK wrapper around a desktop executable. Its Gradle `preBuild` invokes `android/scripts/build-tools.sh`, which builds a complete on-device toolchain and runtime. The inspected script pins:
+- Framework source: `igawa6/Tomba2RecompDS`, commit `bc5b8561e655bd32a6c2c3f6753cc2d47df83014`.
+- TinyCC: `TinyCC/tinycc`, commit `0fb54300b56512754221d80adda85ddb9815bceb`.
+- Android NDK: `28.2.13676358`.
+- Current target: `arm64-v8a`, API28.
+
+The build produces the native PSXRecomp compiler tools (`psxrecomp`, `psxrecomp-game`, `psxrecomp-bios`), PSX runtime (`libmain.so`), TinyCC executable, `libtcc.so`, and `libtcc1.a`; it also stages the NDK sysroot and framework data as APK assets. The Java builder JNI uses `fork/execve/waitpid` to run the compiler on-device and `dlopen/dlsym` to verify the generated game module. All of those executables and shared objects must agree on ARMv7 ABI.
+
+### Encouraging TinyCC evidence
+
+At the pinned TinyCC commit:
+- `configure` recognizes `armv7`, `armv7a` and `armv7l`, normalizes them to CPU `arm`, and sets CPU version 7.
+- Android target configuration supports CPU `arm` with triplet `arm-linux-androideabi`.
+- `lib/Makefile` has `OBJ-arm`, `OBJ-arm-eabi` and related ARM library targets.
+- Therefore TinyCC ARM32 is present in source; it is not an architecture that needs to be invented from scratch.
+
+### Required build-script changes
+
+The existing `android/scripts/build-tools.sh` is hard-coded to ARM64 in multiple independent places:
+- `JNI=.../jniLibs/arm64-v8a`.
+- CMake `ANDROID_ABI=arm64-v8a` and `ANDROID_PLATFORM=android-28` for both the recompiler tools and runtime.
+- NDK wrapper `aarch64-linux-android28-clang`.
+- TinyCC `--cpu=arm64`, the same AArch64 compiler, and `arm64-libtcc1-usegcc=yes`.
+- Staged sysroot library directory `aarch64-linux-android/28`.
+
+The corresponding ARMv7 choices are `armeabi-v7a`, `android-22`, `armv7a-linux-androideabi22-clang`, TinyCC `--cpu=armv7` (normalizes to `arm` / CPU version 7), `arm-libtcc1-usegcc=yes`, and sysroot `arm-linux-androideabi/22`. These are porting targets inferred from the pinned NDK/TinyCC source, **not yet a successful build**.
+
+### TinyCC instruction-cache caveat
+
+The project's existing TinyCC Android patch changes the AArch64 `__clear_cache` branch to use `__builtin___clear_cache`. The pinned `lib/armflush.c` ARM32 branch still uses the private `__ARM_NR_cacheflush` syscall wrapper. For Android ARMv7, verify this path on API22; if replacing it with the compiler builtin, prove that the generated implementation does not recurse into the same `__clear_cache` symbol and that newly compiled overlay code executes correctly. Merely compiling `libtcc.so` is not enough: run a TCC compile/load/execute smoke test on device.
+
+### Android API floor caveat
+
+The current app has `minSdk 28`, `targetSdk 36`, compile SDK 36, NDK 28.2 and Java/Gradle dependencies that have not been audited for API22. The native toolchain's API level is also 28. Lowering `minSdk` to 22 does not establish Java, SDL3, filesystem, process-launch, audio or EGL compatibility. The Android Java/Kotlin source and every transitive SDK dependency need a min-API audit.
+
+### GPU path caveat
+
+The app's native runtime CMake explicitly disables Vulkan, but this does not prove it has a GLES2-only renderer. Audit the pinned framework's `runtime/runtime.cmake` and renderer selection to determine whether desktop OpenGL translation units are still compiled or linked. The game project currently has an SDL3 host; verify that the SDL3 Android renderer selected at runtime is GLES2-capable on API22/Mali-450. The separate GLES2 presenter in this repository is not yet wired into this app.
+
+**Conclusion:** Crash2Recomp-Android is the best title-specific Android host candidate for Crash 2, but its published ARM64/API28 toolchain is not a port to ARMv7/API22. The next meaningful experiment is a separate build-script branch that builds the compiler, runtime, TinyCC and all JNI libraries as armeabi-v7a/API22, then executes an on-device TinyCC overlay smoke test before attempting the game.
+
 ## 1. Crash Bandicoot 1 — wurlyfox/c1
 
 Repository: https://github.com/wurlyfox/c1  
