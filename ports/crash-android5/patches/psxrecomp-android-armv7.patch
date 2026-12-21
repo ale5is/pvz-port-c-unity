@@ -19,7 +19,7 @@ diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
 @@ -258,1 +258,1 @@
 -_ARCH_ABI_ARCHES = ('x64', 'arm64', 'x86', 'unknown')
 +_ARCH_ABI_ARCHES = ('x64', 'arm64', 'armv7', 'x86', 'unknown')
-@@ -263,9 +263,11 @@
+@@ -263,10 +263,12 @@
  def _arch_abi_arch(machine: str) -> str:
      """A machine/arch name (uname, PE, MSYS2 tag) in arch-abi spelling."""
      m = machine.lower()
@@ -32,7 +32,7 @@ diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
      if m in ('i386', 'i686', 'x86'):
          return 'x86'
      return 'unknown'
-@@ -6267,4 +6269,5 @@
+@@ -6267,4 +6269,6 @@
      target_flags = []
      if _TARGET_OS == 'android':
 -        target_flags = ['--target=aarch64-linux-android21',
@@ -48,7 +48,7 @@ diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
      ap.add_argument('--android-sysroot', default=None,
 -                    help='Android NDK sysroot; enables ARM64 Android cross-compilation')
 +                    help='Android NDK sysroot; enables ARMv7/ARM64 Android cross-compilation')
-@@ -7848,7 +7851,7 @@
+@@ -7848,8 +7851,8 @@
      target_arch = None if args.target_arch == 'auto' else args.target_arch
      if target_os == 'android':
 -        if target_arch not in (None, 'arm64'):
@@ -74,14 +74,14 @@ diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
 @@ -83,1 +83,2 @@
  namespace {
 +#if defined(__x86_64__) && defined(__linux__)
-@@ -234,4 +235,5 @@
+@@ -234,5 +235,6 @@
    uc->uc_mcontext.gregs[REG_EFL] |= static_cast<greg_t>(0x100);
    g_guardStepping = 1;
  }
 +#endif
  
  // Presented frames, guest VBlanks and wall time, side by side.
-@@ -267,1 +269,2 @@
+@@ -267,2 +269,3 @@
  // full census, not only the ones whose stack fit in the shot budget.
 +#if defined(__x86_64__) && defined(__linux__)
  void dumpWriteGuard() {
