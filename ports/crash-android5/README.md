@@ -22,6 +22,16 @@ Output: `build-android/libcrash_android5_gles2.so`.
 
 The GitHub Actions workflow builds the shared library and the Gradle probe APK, then checks that the APK contains `lib/armeabi-v7a/libcrash_android5_gles2.so`. [Latest successful APK artifact (workflow run 44)](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50918107917). The current validation state is tracked in `PORT_STATUS.md`; this APK is only a GLES2 renderer probe, not a game port.
 
+## Install the probe APK
+
+Download `app-debug.apk` from the [latest successful Actions artifact](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50918107917), transfer it to the Android 5.1 device, and install it. With USB debugging enabled, the same APK can be installed from a computer:
+
+```sh
+adb install -r app-debug.apk
+```
+
+The app displays synthetic PS1-style color bars. It tests APK loading, JNI, EGL/GLES2 context creation, shader compilation, RGB565 texture upload, 4:3 viewport fitting, and the GL draw call. It does not contain Crash game code or assets. The screen must still be checked on the actual Mali-450 device; CI cannot prove driver behavior.
+
 ## Current probe API
 
 - `crash5_gles2_init()`: compile/link the GLES2 color shader. Call with a current context.
