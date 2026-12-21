@@ -17,7 +17,8 @@ Last updated: 2026-12-21
 - PS1 1024x512 VRAM texture presenter.
 - PS1 1:5:5:5 to GLES2 RGBA 5:5:5:1 conversion; output alpha is forced opaque because PS1 STP is not display alpha.
 - CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture is 1 MiB at the same packed format.
-- Host-side C test covers black, red, green, blue, white, and STP-only pixel conversions.
+- Host-side C test covers black, red, green, blue, white, STP-only conversion, and a strided 2x2 VRAM sub-rectangle.
+- Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 1 MiB texture remain reserved for maximum-size display regions.
 - Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
 - Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
@@ -27,10 +28,12 @@ Last updated: 2026-12-21
 ## Validation evidence
 
 - **PASS:** host C11 pixel-packing test compiled with `cc -std=c11 -Wall -Wextra -Werror` and all 6 assertions passed.
-- **PASS:** GitHub Actions host pixel conversion test passed.
+- **PASS:** GitHub Actions host pixel conversion test passed on the first probe workflow; the latest workflow also passes its host test, NDK configure, ARMv7 native build and symbol check.
+- **FAIL / FIXED IN FOLLOW-UP:** first APK attempt found one remaining `JavaVersion.VERSION_8` enum in `targetCompatibility`; both source/target are now `VERSION_1_8`, and a fresh APK workflow run is pending.
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
-- **PENDING:** a subsequent workflow attempt must confirm NDK configure/build and Gradle APK packaging. Earlier failed runs do not count as a successful Android build.
+- **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow run 28 and again on run 30.
+- **PENDING:** Gradle APK packaging and artifact publication; earlier failed Gradle runs do not count as APK success.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, lifecycle, APK packaging.
 - **NOT IMPLEMENTED:** complete game runtime, launcher/activity, disc reader integration, audio backend, touch UI, gamepad mapping.
@@ -41,7 +44,7 @@ Last updated: 2026-12-21
 - Its CPU software rasterizer writes a PS1 VRAM image; the new GLES2 presenter is intended to display that image.
 - Keep C1 as read-only research until license permission is explicit.
 - Crash 2 Recomp remains read-only until its own licensing is clarified. Crash 3's game project has an MIT `LICENCE`, but the shared PSXRecomp framework is PolyForm Noncommercial 1.0.0; the combined project is not MIT-only.
-- The newer PSXRecomp software renderer + SDL2 streaming-texture present path is a promising separate Crash 2/3 Android route, but its desktop GL source is still compiled and must be stubbed/guarded for an API22 GLES2-only build.
+- The newer PSXRecomp software renderer + SDL2 streaming-texture present path is a promising separate Crash 2/3 Android route, but its desktop GL source is still compiled and must be stubbed/guarded for an API22 GLES2-only build. Its shared framework license is PolyForm Noncommercial 1.0.0.
 - The MIT CrashBandicoot-Launcher Android host is a useful lifecycle/audio/input reference but targets API 26, ES3+, and .NET 10/CoreCLR, so it is not directly suitable for this target.
 
 ## Immediate next engineering gates
