@@ -27,7 +27,27 @@ The pinned upstream source has a real reader/writer synchronization gap:
 Therefore **do not wire the raw `getDisplayVRAM()` pointer directly into the GLES2 renderer**. It can race with the VBlank snapshot copy and produce a C++ data race/tearing.
 
 Required upstream-side fix:
-1. Add `GPU::copyDisplayRect(x, y, width, height, Color16 *out) const`.
+1. Add `GPU::copyDisplayRect(x, y, width, height, Color16 *out) const` to `gpu.h`, and implement it in `gpu.cpp` using the existing `displayMutex_`. Suggested implementation shape:
+
+```cpp
+bool GPU::copyDisplayRect(uint32_t x, uint32_t y, uint32_t width,
+                          uint32_t height, Color16 *out) const {
+  if (!out || width == 0 || height == 0 ||
+      x > VRAM_WIDTH || width > VRAM_WIDTH - x ||
+      y > VRAM_HEIGHT || height > VRAM_HEIGHT - y) {
+    return false;
+  }
+
+  std::lock_guard<std::mutex> lock(displayMutex_);
+  for (uint32_t row = 0; row < height; ++row) {
+    const auto begin = displayVram_.begin() + (y + row) * VRAM_WIDTH + x;
+    std::copy_n(begin, width, out + row * width);
+  }
+  return true;
+}
+```
+
+The header already includes `<mutex>`; `gpu.cpp` already includes `<algorithm>`, so `std::copy_n` is available.
 2. In that method, validate bounds, lock `displayMutex_`, and copy only the requested rows from `displayVram_` into a caller-owned tightly packed buffer.
 3. Release the mutex before any GL calls.
 4. Pass the packed buffer to `crash5_gles2_present_rect()`, which converts RGB565 and uploads it at texture origin.
