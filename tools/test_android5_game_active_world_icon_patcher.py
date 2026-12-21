@@ -38,7 +38,7 @@ def main() -> None:
         method_start = migrated.index("    fn tick_world_icon(&mut self) {")
         method_end = migrated.index("    fn render(&mut self) -> Result<bool> {", method_start)
         method = migrated[method_start:method_end]
-        metrics_end = method.index("        };\\n        // countRenderedSections")
+        metrics_end = method.index("        };\n        // countRenderedSections")
         retry_write = method.index("icon.last_attempt = Some(Instant::now());")
         mutable_backend = method.index("let Some(renderer) = self.game_backend_mut() else {")
         if not metrics_end < retry_write < mutable_backend:
