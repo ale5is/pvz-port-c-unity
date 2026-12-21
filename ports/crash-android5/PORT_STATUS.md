@@ -50,7 +50,7 @@ Last updated: 2026-12-21
 - Its CPU software rasterizer writes a PS1 VRAM image; the new GLES2 presenter is intended to display that image.
 - Keep C1 as read-only research until license permission is explicit.
 - Crash 2 Recomp remains read-only until its own licensing is clarified. Crash 3's game project has an MIT `LICENCE`, but the shared PSXRecomp framework is PolyForm Noncommercial 1.0.0; the combined project is not MIT-only.
-- The existing dguillot PSXRecomp Android framework is now the strongest common Android host candidate: it has SDL3/Java Android integration and a CPU software renderer, but its published app/overlay pipeline is arm64-only. Its software frame is ARGB8888, now supported by this GLES2 presenter. Porting the framework's ABI/overlay path to ARMv7 and checking API22 Java/SDL behavior are still required. Its license is PolyForm Noncommercial 1.0.0.
+- The existing dguillot PSXRecomp Android framework is now the strongest common Android host candidate: it has SDL3/Java Android integration and a CPU software renderer, but its published app/overlay pipeline is arm64-only. Its software frame is ARGB8888, now supported by this GLES2 presenter. A proposed patch set for the ARMv7 runtime ABI, overlay compiler target, Gradle ABI filters/cache path and software-renderer game config is saved under `ports/crash-android5/patches/`; it has not been applied to upstream or full-build validated. Its license is PolyForm Noncommercial 1.0.0.
 - The MIT CrashBandicoot-Launcher Android host is a useful lifecycle/audio/input reference but targets API 26, ES3+, and .NET 10/CoreCLR, so it is not directly suitable for this target.
 
 ## Immediate next engineering gates
