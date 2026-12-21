@@ -15,6 +15,7 @@ endif()
 
 add_library(crash_android5_gles2 SHARED
   src/crash5_gles2.c
+  src/crash5_android_jni.c
 )
 
 target_include_directories(crash_android5_gles2
