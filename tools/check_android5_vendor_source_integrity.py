@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject a known invalid escaped-newline suffix in the vendored Horizon source."""
+"""Verify pristine pinned Horizon source invariants before port patchers run."""
 
 from pathlib import Path
 
@@ -28,18 +28,14 @@ def main() -> None:
         )
 
     text = source.decode("utf-8")
-    required_screenshot_result = (
-        "pub fn take_screenshot_result(&mut self) -> "
+    required_screenshot_result_field = (
+        "pub screenshot_result: "
         "Option<std::result::Result<[u32; 2], String>>"
     )
-    if required_screenshot_result not in text:
+    if required_screenshot_result_field not in text:
         raise SystemExit(
-            "Vendored Renderer::take_screenshot_result must use the two-parameter "
-            "std::result::Result type, matching the screenshot_result field and backend trait."
-        )
-    if "pub fn take_screenshot_result(&mut self) -> Option<Result<[u32; 2], String>>" in text:
-        raise SystemExit(
-            "Vendored Renderer::take_screenshot_result still resolves Result through the one-parameter Horizon alias."
+            "Pinned Renderer::screenshot_result field must use the explicit two-parameter "
+            "std::result::Result type required by the backend-neutral screenshot contract."
         )
 
     game = GAME_RS.read_text(encoding="utf-8")
@@ -52,7 +48,7 @@ def main() -> None:
             "WGPU-only diagnostics, shader-pack and split-window consumers are migrated."
         )
 
-    print("PASS: vendored Horizon gfx.rs signature and staged concrete WGPU Game owner are valid.")
+    print("PASS: pinned Horizon screenshot result field and concrete WGPU Game owner are valid.")
 
 
 if __name__ == "__main__":
