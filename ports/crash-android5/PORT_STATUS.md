@@ -18,13 +18,19 @@ Last updated: 2026-12-21
 - PS1 1:5:5:5 to GLES2 RGBA 5:5:5:1 conversion; output alpha is forced opaque because PS1 STP is not display alpha.
 - CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture is 1 MiB at the same packed format.
 - Host-side C test covers black, red, green, blue, white, and STP-only pixel conversions.
-- GitHub Actions workflow configures NDK 27.2.12479018, `armeabi-v7a`, API 22, builds the shared library, and checks exported symbols.
+- Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
+- Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
+- Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
+- GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, builds a debug APK, and checks the packaged ARMv7 `.so`.
 - Research records and upstream commit/license pins are committed under `docs/`.
 
 ## Validation evidence
 
 - **PASS:** host C11 pixel-packing test compiled with `cc -std=c11 -Wall -Wextra -Werror` and all 6 assertions passed.
-- **NOT RUN:** Android NDK CMake build. No successful workflow run was returned during this session.
+- **PASS:** GitHub Actions host pixel conversion test passed.
+- **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
+- **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
+- **PENDING:** a subsequent workflow attempt must confirm NDK configure/build and Gradle APK packaging. Earlier failed runs do not count as a successful Android build.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, lifecycle, APK packaging.
 - **NOT IMPLEMENTED:** complete game runtime, launcher/activity, disc reader integration, audio backend, touch UI, gamepad mapping.
@@ -39,9 +45,9 @@ Last updated: 2026-12-21
 
 ## Immediate next engineering gates
 
-1. Get the NDK workflow to return a green ARMv7/API22 build; resolve any compiler/linker errors.
-2. Add a small Android host that creates an EGL ES2 context and calls the presenter.
-3. Validate the PS1 packed pixel conversion and display rectangle orientation with a deterministic test image on device.
+1. Get the corrected workflow to return a green ARMv7/API22 shared-library build and APK package.
+2. Install the probe APK on Android 5.1/Mali-450 and validate EGL ES2 shader compile/link and display orientation.
+3. Replace the synthetic color bars with an actual PS1Recomp VRAM snapshot only after cross-compiling the runtime.
 4. Cross-compile PS1Recomp's generated Crash 1 C++ and runtime for ARMv7; isolate x86-only `REG_RIP`/`REG_EFL` write-guard code.
 5. Port PS1Recomp's SDL2/OpenGL 3.3 window/output path to Android SDL2 + GLES2.
 6. Only after these gates pass, generate and run Crash 1 using the user's own disc; then evaluate Crash 2 and Crash 3 against the same runtime.
