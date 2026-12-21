@@ -35,6 +35,13 @@ produced 389 ARMv7 compile errors across those callsites and was removed from
 the active patcher chain. Loading continues to own the EGL Runtime and the
 fail-closed world-entry guard remains.
 
+The EGL surface-loss latch stays set across OS suspension in Loading, Game and
+Launcher. Each owner clears it only after its existing Runtime resumes or its
+backend surface is recreated and resized successfully. Launcher also suppresses
+queued redraws, redraw scheduling and page drawing while the surface is lost;
+failed GLES2 suspension/resume propagates to the app error/exit path. These are
+source/CI contracts, not evidence of a successful Android device run.
+
 Shader-pack execution is now an explicit `GameRendererBackend` capability:
 WGPU reports support and GLES2 refuses it. A non-empty picked pack is rejected
 before WGPU pack work; the unsupported path clears stale CPU `pack_ids`, drops
