@@ -3336,15 +3336,15 @@ normal Overworld/Nether/End frames, common entities or the HUD.
 
 | Feature | First-playable scope | Current source/renderer status | Required closure evidence |
 |---|---|---|---|
-| Solid terrain | Required | Native terrain path exists; metadata-complete Game upload and full Frame dispatch are not connected | Camera movement, chunk boundaries, all six face directions, distance/fog and resize fixtures |
-| Cutout terrain (leaves/plants) | Required | Shader variant exists in source inventory; GLES2 alpha-cutout parity incomplete | Alpha threshold, mip/gutter, foliage and transparent-texel fixture |
-| Translucent terrain (water/glass/ice) | Required | Native pass exists but source depth-write/order and global translucent sorting must match | Water/glass overlap, depth-write, sort order and adjacent chunk fixture |
-| Overworld sky/sunrise/fog | Required | No complete native sky/fog pass; current fail-closed gate rejects ordinary sky state | Day/night, sunrise, sky blocked, fog start/end, far depth and camera-height fixtures |
+| Solid terrain | Required | Native terrain path and Game-side Frame upload/dispatch are generated; the final Loading→Game Runtime handoff remains deferred | Camera movement, chunk boundaries, all six face directions, distance/fog and resize fixtures |
+| Cutout terrain (leaves/plants) | Required | Opaque/cutout shader semantics, LOD cutout partition and native pass dispatch are connected; full visual/device parity remains unverified | Alpha threshold, mip/gutter, foliage and transparent-texel fixture |
+| Translucent terrain (water/glass/ice) | Required | Native alpha-blend/depth-write pass and global back-to-front ordering are connected for near sections and far LOD tiles; full material/device parity remains unverified | Water/glass overlap, depth-write, sort order and adjacent chunk fixture |
+| Overworld sky/sunrise/fog | Required | Basic native sky/background and fog-state path exists; full day/night, sunrise and fog parity remains incomplete | Day/night, sunrise, sky blocked, fog start/end, far depth and camera-height fixtures |
 | Nether and End transitions | Required | Dimension flags/sky/portal passes not complete | Enter/exit each dimension, sky/fog, portal sprite, respawn and context-loss fixtures |
-| Ordinary entities/mobs/players | Required | 44-byte source-to-60-byte CPU converter exists; full native material renderer missing | All ten material groups, animation, lighting, culling, overlay, alpha and ordering fixtures |
+| Ordinary entities/mobs/players | Required | Common native entity material subset and 44-byte source-to-60-byte CPU converter are connected; full ten-group parity is incomplete | All ten material groups, animation, lighting, culling, overlay, alpha and ordering fixtures |
 | Items, dropped items and first-person hand | Required | Constrained Frame v1 hand pass now draws supported vanilla entity/item-glint overlays with field-55 FOV, bob/view and reversed-Z depth clear; dropped-item and remaining hand/material parity incomplete | Item atlas UV, every hand/arm material, depth, glint phase, alpha and visual reference fixtures |
 | Block entities | Required | CPU metadata inventoried; renderer-owned extraction/draw path incomplete | Chest/sign/furnace and resource-pack texture ownership fixture |
-| Particles | Required | Frame streams inventoried; dedicated native particle pass incomplete | Alpha/additive/translucent particle ordering and bounded stream fixture |
+| Particles | Required | `ParticleEngine` appends camera-facing vertices as `PARTICLES` spans and destroy cracks as `DESTROY`; GLES2 draws particles after translucent terrain and before deferred outlines/clouds/weather. Full particle material parity is still unverified | Sprite sets, alpha/additive/translucent ordering, light/fog, bounded stream and context-loss fixtures |
 | Vanilla rain/snow | Required | Frame v1 fields 42/43 are consumed by the connected GLES2 weather pass; no device/visual validation yet | Rain/snow, exact animation, alpha/depth/fog/light and context-loss fixtures |
 | Clouds and lightning | Required | Compact clouds and bounded SDR lightning pass connected; HDR mark/OIT remain unsupported | Cloud time/color, lightning geometry, f64 camera origin and dimension fixture |
 | HUD crosshair/hotbar/health/armor/food/experience | Required | HUD prototype/adapter covers a subset; complete in-game batch parity unproven | GUI scale, hotbar texture, overlays, scissor, blend and resize screenshots |
@@ -6837,8 +6837,8 @@ by these source-level adapters and static checks.
 Remaining blockers include full Frame-field disposition and parity, the unused
 eye/eye-rotation/first-person camera inputs and complete projection parity,
 unsupported water/underwater and portal/border paths,
-remaining entity/hand materials, generic particles, dynamic/emissive lighting,
-screen/post effects and shader-pack stages, plus the single-owner
+remaining entity/hand materials, full dynamic/emissive lighting parity,
+post-processing and shader-pack stages, plus the single-owner
 Loading-to-Game Runtime handoff. Keep unsupported inputs rejected before
 clear/present until each required pass has a validated implementation. Native
 Activity synthetic rendering, source/host checks, ARMv7 linking and physical
