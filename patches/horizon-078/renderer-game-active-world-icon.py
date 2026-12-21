@@ -51,10 +51,10 @@ dispatched_method = """    fn tick_world_icon(&mut self) {
         // countRenderedSections() > 10: a client that joined its server
         // thread has nothing pending before the first chunks arrive, and the
         // icon would be only sky.
-        if !horizon_render_api::RenderBackend::metrics(renderer).drawn_sections.is_some_and(|drawn| drawn > 10) {
+        if !renderer.metrics().drawn_sections.is_some_and(|drawn| drawn > 10) {
             return;
         }
-        if horizon_render_api::RenderBackend::metrics(renderer).screenshot_pending {
+        if renderer.metrics().screenshot_pending {
             // F2's or an agent's screenshot owns the frame this time; ours
             // comes around again with the next attempt.
             return;

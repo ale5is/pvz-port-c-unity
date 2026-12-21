@@ -24,7 +24,18 @@ def main() -> None:
         root = Path(temp)
         game_path = root / "crates/horizon-client/src/game.rs"
         game_path.parent.mkdir(parents=True, exist_ok=True)
-        game_path.write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+        source = SOURCE.read_text(encoding="utf-8")
+        method_start = source.index("    fn tick_world_icon(&mut self) {")
+        method_end = source.index("    fn render(&mut self) -> Result<bool> {", method_start)
+        method = source[method_start:method_end]
+        old_drawn = "horizon_render_api::RenderBackend::metrics(renderer).drawn_sections"
+        old_pending = "horizon_render_api::RenderBackend::metrics(renderer).screenshot_pending"
+        if method.count(old_drawn) != 1 or method.count(old_pending) != 1:
+            raise SystemExit("Fixture must contain the exact pinned backend-metrics world-icon source")
+        method = method.replace(old_drawn, "renderer.metrics().drawn_sections", 1)
+        method = method.replace(old_pending, "renderer.metrics().screenshot_pending", 1)
+        source = source[:method_start] + method + source[method_end:]
+        game_path.write_text(source, encoding="utf-8")
         run(sys.executable, str(SLOT), str(root))
 
         red = run(sys.executable, str(CHECKER), str(root), success=False)
