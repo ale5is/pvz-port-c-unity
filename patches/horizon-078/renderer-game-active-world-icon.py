@@ -21,7 +21,57 @@ start = source.find("    fn tick_world_icon(&mut self) {")
 end = source.find("    fn render(&mut self) -> Result<bool> {", start)
 if start < 0 or end < 0:
     raise SystemExit("Could not isolate Game::tick_world_icon")
-method = """    fn tick_world_icon(&mut self) {
+
+pristine_method = """    fn tick_world_icon(&mut self) {
+        let Some(icon) = self.world_icon.as_ref() else {
+            return;
+        };
+        if icon
+            .last_attempt
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        if icon.path.is_file() {
+            // tryTakeScreenshotIfNeeded's hasWorldScreenshot: it has one, stop asking.
+            self.world_icon = None;
+            return;
+        }
+        // takeAutoScreenshot only saves with every loaded section rendered, or
+        // the icon would picture the holes the streamer has not filled yet.
+        if self.streaming.pending() != 0
+            || !self.pending_uploads.is_empty()
+            || self.remote_backlog() != 0
+        {
+            return;
+        }
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        // countRenderedSections() > 10: a client that joined its server
+        // thread has nothing pending before the first chunks arrive, and the
+        // icon would be only sky.
+        if !horizon_render_api::RenderBackend::metrics(renderer).drawn_sections.is_some_and(|drawn| drawn > 10) {
+            return;
+        }
+        if horizon_render_api::RenderBackend::metrics(renderer).screenshot_pending {
+            // F2's or an agent's screenshot owns the frame this time; ours
+            // comes around again with the next attempt.
+            return;
+        }
+        let path = icon.path.clone();
+        if let Some(icon) = self.world_icon.as_mut() {
+            icon.last_attempt = Some(Instant::now());
+        }
+        horizon_render_api::RenderBackend::request_screenshot(
+            renderer,
+            path,
+            Some([64, 64]),
+            false,
+        );
+    }
+"""
+installed_method = """    fn tick_world_icon(&mut self) {
         let Some((path, last_attempt)) = self.world_icon.as_ref().map(|icon| (icon.path.clone(), icon.last_attempt)) else {
             return;
         };
@@ -71,8 +121,11 @@ method = """    fn tick_world_icon(&mut self) {
     }
 """
 
-updated = source[:start] + method + source[end:]
-if updated != source:
+method = source[start:end]
+if method == installed_method:
+    pass
+elif method == pristine_method:
+    updated = source[:start] + installed_method + source[end:]
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,
         prefix=game_path.name + ".", suffix=".tmp", delete=False,
@@ -80,5 +133,10 @@ if updated != source:
         temporary.write(updated)
         temporary_path = Path(temporary.name)
     os.replace(temporary_path, game_path)
+else:
+    raise SystemExit(
+        "Game::tick_world_icon is neither pristine pinned Horizon nor the exact "
+        "installed active-backend method; refusing to overwrite a conflicting edit"
+    )
 
-print("Game world-icon now snapshots owned state, reads metrics immutably and requests screenshots with a separate mutable active-backend borrow.")
+print("Game world-icon snapshots owned state, reads active-backend metrics immutably and requests screenshots with a separate mutable borrow.")

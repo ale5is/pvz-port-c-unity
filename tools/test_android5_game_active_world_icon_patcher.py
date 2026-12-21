@@ -53,7 +53,10 @@ def main() -> None:
         conflict_game.write_text(migrated.replace(
             "let Some(renderer) = self.game_backend_mut() else {",
             "let Some(renderer) = self.game_backend_mut() else {\n            let _duplicate = self.game_backend_mut();", 1), encoding="utf-8")
+        conflicting_source = conflict_game.read_text(encoding="utf-8")
         run(sys.executable, str(PATCHER), str(conflict), success=False)
+        if conflict_game.read_text(encoding="utf-8") != conflicting_source:
+            raise SystemExit("Conflicting active-backend source was modified despite patcher rejection")
 
     print("Game active world-icon TDD, screenshot policy, idempotence and conflict rejection: PASS")
 
