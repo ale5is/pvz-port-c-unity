@@ -46,12 +46,6 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 raise SystemExit("Translucent terrain must not use solid-terrain LOD dithering")
             if name == "kTranslucentFragmentShader":
                 for marker in (
-                    "float normal_w = v_atlas_scale.y;",
-                    "normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing",
-                    "if (abs(normal_w) >= 0.5)",
-                    "normal_w < 0.0 && !gl_FrontFacing",
-                    "entity_vertex_color *= entity_directional_light(entity_normal);",
-                    "vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);",
                     "uniform sampler2D u_glint_item;",
                     "uniform float u_glint_alpha;",
                     "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif",
@@ -74,6 +68,16 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 fog = shader_source.find("float environmental_span =", armor_glint)
                 if min(item_glint, armor_glint, fog) < 0 or not item_glint < armor_glint < fog:
                     raise SystemExit("Item and armor glint must be composited before entity fog, in upstream overlay order")
+                for marker in (
+                    "float normal_w = v_atlas_scale.y;",
+                    "normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing",
+                    "if (abs(normal_w) >= 0.5)",
+                    "normal_w < 0.0 && !gl_FrontFacing",
+                    "entity_vertex_color *= entity_directional_light(entity_normal);",
+                    "vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);",
+                ):
+                    if marker not in shader_source:
+                        raise SystemExit("Entity normal material shader is missing " + marker)
                 for marker in (
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_item, v_glint_uv);",
                     "vec4 glint = u_glint_alpha * texture2D(u_glint_armor, armor_uv);",
