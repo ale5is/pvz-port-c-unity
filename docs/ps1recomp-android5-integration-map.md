@@ -75,6 +75,14 @@ Replace only the renderer boundary:
 
 The presenter converts only the active display rectangle from PS1 1:5:5:5 to GLES2 RGB565 and uploads that subrectangle. Green expands from 5 to 6 bits; PS1 STP is ignored for display output. GLES2 RGB565 avoids desktop-only packed 1:5:5:5 upload types and reduces the upload payload to 16 bits per pixel.
 
+## PSXRecomp software-frame presentation
+
+The newer `dguillot-gh/psxrecomp-android` software renderer is a second input format for this same GLES2 blitter:
+- `sw_render_display(uint32_t *out_pixels, int out_pitch, ...)` writes `0xAARRGGBB` pixels.
+- The Android software-present path passes an ARGB8888 buffer to `SDL_UpdateTexture` with pitch `width * 4`.
+- On little-endian ARMv7, each `0xAARRGGBB` word is stored as BGRA bytes. The new `crash5_gles2_present_argb8888()` uploads those bytes as GLES2 RGBA and uses a GLSL ES 1.00 `.bgra` swizzle to restore RGB channel order.
+- This lets the CPU PS1 software renderer keep its existing 32-bit output contract while GLES2 performs only final scaling/presentation. No GL3 renderer or GLES3 feature is required for this output path.
+
 ## Build-system and host split
 
 The audited PS1Recomp CMake structure makes the remaining port boundary explicit:
