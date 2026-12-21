@@ -100,8 +100,27 @@ source = once(source,
         }""",
     "Loading resume")
 
-source = once(source,
-    """        if self.renderer_job_gl && self.renderer_job.is_some() {
+loading_start = source.find("pub struct Loading")
+resume_start = source.find("fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_start)
+resume_end = source.find("\n    fn ", resume_start + 1)
+if loading_start < 0 or resume_start < 0 or resume_end < 0:
+    raise SystemExit("Could not isolate Loading::resumed WGPU surface reattachment")
+loading_resume = source[resume_start:resume_end]
+concrete_old = """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = renderer.recreate_surface() {
+                self.error = Some(error);
+                crate::game::exit_app(event_loop);
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                renderer.resize(size.width, size.height);
+            }
+            return;
+        }"""
+concrete_new = """        if self.renderer_job_gl && self.renderer_job.is_some() {
             return;
         }
         #[cfg(target_os = "android")]
@@ -116,24 +135,46 @@ source = once(source,
                 self.surface_lost = false;
             }
             return;
-        }""",
-    """        if self.renderer_job_gl && self.renderer_job.is_some() {
+        }"""
+trait_old = """        if self.renderer_job_gl && self.renderer_job.is_some() {
             return;
         }
         #[cfg(target_os = "android")]
         if let Some(renderer) = &mut self.renderer {
-            if let Err(error) = renderer.recreate_surface() {
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
+                self.error = Some(error);
+                crate::game::exit_app(event_loop);
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
+            }
+            return;
+        }"""
+trait_new = """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
                 self.error = Some(error);
                 crate::game::exit_app(event_loop);
                 return;
             } else if let Some(window) = &self.window {
                 let size = window.inner_size();
-                renderer.resize(size.width, size.height);
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
                 self.surface_lost = false;
             }
             return;
-        }""",
-    "Loading WGPU resume clears surface lost only after successful recreate and resize")
+        }"""
+if concrete_old in loading_resume or concrete_new in loading_resume:
+    loading_resume = once(loading_resume, concrete_old, concrete_new, "Loading WGPU resume clears surface lost only after successful recreate and resize")
+elif trait_old in loading_resume or trait_new in loading_resume:
+    loading_resume = once(loading_resume, trait_old, trait_new, "Loading WGPU resume clears surface lost only after successful recreate and resize")
+else:
+    raise SystemExit("Loading WGPU resume has neither concrete nor backend-neutral surface recreation anchor")
+if loading_resume.find("self.surface_lost = false;", loading_resume.find("renderer.resize")) < loading_resume.find("renderer.resize"):
+    raise SystemExit("Loading WGPU resume clears surface_lost before resize")
+source = source[:resume_start] + loading_resume + source[resume_end:]
 
 
 old = """        match loading_renderer(
