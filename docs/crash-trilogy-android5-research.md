@@ -233,7 +233,7 @@ The ARMv7/API22 Gradle and build-script patch is not enough to lower the app's m
 - The Java build step still hard-codes `lib/aarch64-linux-android/28`, `__ANDROID_API__=28`, `include/aarch64-linux-android`, and `/system/lib64`, so the proposed NDK/Gradle patch would still leave on-device TinyCC linking against the wrong sysroot and system libraries.
 - The app has no declared core-library desugaring dependency. Java language desugaring does not supply missing `java.nio.file` classes on API22.
 
-These are concrete runtime blockers, not warnings. The exact files and required compatibility work are documented in [Crash 2 API22 Java compatibility blockers](ps1recomp-armv7-blockers.md#crash2recomp-android-api22-java-compatibility-blockers) and `docs/crash2-api22-java-compatibility.md`.
+These are concrete runtime blockers, not warnings. The exact files and required compatibility work are documented in [Crash 2 API22 Java compatibility blockers](crash2-api22-java-compatibility.md).
 
 The app also requires 3 GiB free disk and runs both recompiler and TinyCC on-device. On a 1 GiB RAM target, the preferred architecture to investigate is host-generated ARMv7 game/overlay artifacts, with only the game runtime and SDL GLES2 presentation running on the phone. That approach still requires the user's own disc and private generated outputs; do not commit them to this public repository.
 
