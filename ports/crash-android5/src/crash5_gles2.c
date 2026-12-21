@@ -1,4 +1,5 @@
 #include "crash5_gles2.h"
+#include "crash5_pixel.h"
 
 #include <GLES2/gl2.h>
 #include <android/log.h>
@@ -301,6 +302,7 @@ int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count)
     return 0;
   }
 
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
   glUseProgram(color_program);
   glEnableVertexAttribArray((GLuint)color_position_location);
   glEnableVertexAttribArray((GLuint)color_location);
@@ -332,14 +334,14 @@ int crash5_gles2_present_vram(const uint16_t *vram,
 
   pixel_count = (size_t)CRASH5_VRAM_WIDTH * CRASH5_VRAM_HEIGHT;
   for (i = 0; i < pixel_count; ++i) {
-    const uint16_t pixel = vram[i];
-    const uint16_t red = pixel & 0x1Fu;
-    const uint16_t green = (pixel >> 5) & 0x1Fu;
-    const uint16_t blue = (pixel >> 10) & 0x1Fu;
-    /* The PS1 STP bit is not output alpha; display pixels are opaque. */
-    vram_upload[i] = (uint16_t)((red << 11) | (green << 6) | (blue << 1) | 1u);
+    vram_upload[i] = crash5_ps1_pixel_to_rgba5551(vram[i]);
   }
 
+  glDisable(GL_BLEND);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, vram_texture);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
