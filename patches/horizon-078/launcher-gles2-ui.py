@@ -19,7 +19,7 @@ def once(src,old,new,label):
     return src.replace(old,new)
 
 ls=once(ls,"    renderer: Option<Renderer>,\n    gui: Option<game::UiResources>,",
-"    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    gui: Option<game::UiResources>,","field")
+"    renderer: Option<Renderer>,\n    gles2: Option<super::gles2_egl::Runtime>,\n    surface_lost: bool,\n    gui: Option<game::UiResources>,","field")
 
 old=("        if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {\n"
 "            if let Some(size) = crate::display::prepare(window)? {\n"
@@ -77,18 +77,68 @@ new=("        let gui = game::UiResources {\n"
 ls=once(ls,old,new,"open")
 ls=once(ls,"            self.renderer = None;\n            self.window = None;\n            self.gui = None;",
 "            self.renderer = None;\n            self.window = None;\n            self.gui = None;","handoff")
-ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            gui: None,","constructor")
+ls=once(ls,"            renderer: None,\n            gui: None,","            renderer: None,\n            gles2: None,\n            surface_lost: false,\n            gui: None,","constructor")
 
 old=("        if let Some(renderer) = &mut self.renderer {\n"
 "            horizon_render_api::RenderBackend::suspend_surface(renderer);\n"
 "        }")
-new=("        if let Some(renderer) = &mut self.gles2 {\n"
+new=("        self.surface_lost = true;\n"
+"        let suspend_error = if let Some(renderer) = &mut self.gles2 {\n"
 "            let generation = renderer.window_generation();\n"
-"            if let Err(error) = renderer.suspend(generation) {\n"
-"                log::error!(\"Native GLES2 launcher suspend failed: {error}\");\n"
-"            }\n"
+"            renderer.suspend(generation).err()\n"
+"        } else {\n"
+"            None\n"
+"        };\n"
+"        if let Some(error) = suspend_error {\n"
+"            self.fail(error);\n"
+"            events.exit();\n"
+"            return;\n"
 "        }\n"+old)
 ls=once(ls,old,new,"suspend")
+
+ls=once(ls,
+    """        if let Err(error) = self.open(events) {
+            self.fail(error);
+            events.exit();
+        }""",
+    """        if let Err(error) = self.open(events) {
+            self.surface_lost = true;
+            self.fail(error);
+            events.exit();
+            return;
+        }
+        self.surface_lost = false;""",
+    "Launcher resume surface state")
+
+ls=once(ls,
+    """    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if crate::documents::handle_event(&event) {""",
+    """    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.surface_lost && matches!(&event, WindowEvent::RedrawRequested) {
+            return;
+        }
+        if crate::documents::handle_event(&event) {""",
+    "Launcher queued redraw guard")
+
+ls=once(ls,
+    """        if let Some(game) = &mut self.game {
+            game.about_to_wait(events);
+            self.restore_launcher(events);
+            return;
+        }
+        crate::diagnostics::heartbeat("launcher", || serde_json::json!({}));""",
+    """        if let Some(game) = &mut self.game {
+            game.about_to_wait(events);
+            self.restore_launcher(events);
+            return;
+        }
+        if self.surface_lost {
+            events.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        crate::diagnostics::heartbeat("launcher", || serde_json::json!({}));""",
+    "Launcher about_to_wait redraw gate")
+
 
 size_helper=("    fn launcher_framebuffer_size(&self) -> [u32; 2] {\n"
 "        if let Some(renderer) = &self.renderer {\n"
@@ -164,6 +214,7 @@ old=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
 "            return Ok(());\n"
 "        }")
 new=("    pub(super) fn draw_pages(&mut self) -> Result<()> {\n"
+"        if self.surface_lost { return Ok(()); }\n"
 "        let Some(gui) = self.gui.take() else { return Ok(()); };\n"
 "        if let Some(mut r) = self.renderer.take() {\n"
 "            let width = r.config.width;\n"
@@ -209,5 +260,17 @@ if "r.config." in draw or "r.render(" in draw or "r.suspended" in draw:
 ps=ps[:draw_start]+draw+ps[draw_end:]
 if "    gfx::Renderer,\n" in ps:
     ps=once(ps,"    gfx::Renderer,\n","","unused Renderer import")
+for marker, source, label in (
+    ("surface_lost: bool", ls, "Launcher lost-surface field"),
+    ("surface_lost: false", ls, "Launcher lost-surface initialization"),
+    ("self.surface_lost = true;", ls, "Launcher suspend latch"),
+    ("self.surface_lost = false;", ls, "Launcher resume clears latch"),
+    ("self.surface_lost && matches!(&event, WindowEvent::RedrawRequested)", ls, "Launcher queued redraw guard"),
+    ("events.set_control_flow(ControlFlow::Wait)", ls, "Launcher about_to_wait gate"),
+    ("if self.surface_lost { return Ok(()); }", ps, "Launcher draw_pages gate"),
+):
+    if marker not in source:
+        raise SystemExit("Launcher lost-surface postcondition missing: " + label)
+
 pp.write_text(ps,encoding="utf-8")
 lp.write_text(ls,encoding="utf-8")
