@@ -1,3 +1,66 @@
+> **2026-12-21 follow-up — supersedes the initial base recommendation below:** the best Crash 1 candidate for a clean ARMv7 port is now **PS1Recomp/ps1-recomp**, not C1. The C1 code remains useful as a game-behavior/memory-map reference, but no root license was found and its renderer is legacy desktop OpenGL. Keep C1 as read-only research unless its author clarifies licensing.
+
+## 0. Updated candidate comparison (2026-12-21)
+
+### Crash 1: candidates ranked for this target
+
+1. **PS1Recomp/ps1-recomp — preferred technical base to prototype.** https://github.com/PS1Recomp/ps1-recomp  
+   - Explicit GPLv3 license.
+   - Validates Crash Bandicoot USA `SCUS-94900`; its README reports boot, menus, map, playable levels, music, SFX, memory-card saves and controller input.
+   - Architecture doc says the runtime uses a software PS1 GPU rasterizer into 1 MiB VRAM, then an OpenGL output renderer. This is favorable for Mali-450: Android GLES2 only needs to present the completed framebuffer, not reproduce the PS1 GPU pipeline on the Mali.
+   - Runtime is SDL2 + OpenGL 3.3 today, C++20. Android path needs SDL2 Android host/lifecycle and an ES2 output backend.
+   - Current renderer blockers are localized: GL 3.3 context, GLSL 330, VAO, `GL_UNSIGNED_INT` index buffer, and desktop `GL_UNSIGNED_SHORT_1_5_5_5_REV` texture upload. Replace with GLSL ES 1.00, no VAO, 16-bit `GL_UNSIGNED_SHORT` indices, and CPU conversion to GLES2-supported RGBA/packed 5-5-5-1 format. Keep nearest/linear filtering behavior as appropriate.
+   - `main_host.cpp` contains x86-64-specific write-guard code using `REG_RIP` and `REG_EFL` via `ucontext_t`. Make this diagnostic guard compile-time optional and disable it on ARMv7; audit remaining POSIX/backtrace assumptions.
+   - Architecture docs describe the generated output as x86-64 today. The MIPS-to-C++ emitter may be architecture-neutral, but ARMv7 is **not proven**: build a generated Crash C++ object with NDK Clang before committing to this route.
+   - The renderer uploads the full 1024x512 display VRAM each frame. The two CPU VRAM buffers are each 1 MiB (16-bit, 1024x512); budget additional GLES2 upload/converted texture memory and measure CPU conversion cost.
+
+2. **Matteo842/CrashBandicoot-Launcher — best Android implementation reference, not a direct target.** https://github.com/Matteo842/CrashBandicoot-Launcher  
+   - Repository declares MIT; `LICENSE` was inspected.
+   - It has a real Android EGL host, gamepad/touch support, direct GPU presentation, Android audio output, and GLES rendering. This is valuable reference material.
+   - Its current Android project targets `net10.0-android`, `SupportedOSPlatformVersion=26`, and its EGL context explicitly requests OpenGL ES 3.0. Its shader source is GLSL ES 3.20 / ES3-featured. Therefore it is not API22/GLES2 compatible as-is.
+   - Its project file sets `UseMonoRuntime=false` (CoreCLR); its own comment reports roughly 100 MiB more RAM versus Mono, plus a larger APK. That is an unattractive fit for a 1 GiB low-end device.
+   - Use only isolated MIT-licensed Android lifecycle/input/audio/renderer patterns after checking each file's dependencies and preserving its license notice. Do not import the whole .NET runtime into the ARMv7 port.
+
+3. **wurlyfox/c1 — research/reference only until license permission.** https://github.com/wurlyfox/c1  
+   - Current README reports 95% functionality and 32-bit pointer-layout requirements, so ARMv7 pointer width is compatible in principle.
+   - Root LICENSE lookup returned 404. Its desktop backend uses fixed-function OpenGL and FluidSynth; the port would need a large GLES2 renderer rewrite and Android MIDI/audio work.
+   - Do not copy or vendor source while licensing is unresolved.
+
+4. **khasinski/crash-bandicoot-pc — behavior/reference only until licensing is resolved.** https://github.com/khasinski/crash-bandicoot-pc  
+   - Native C11 port based on a matching decompilation, using PsyZ and SDL GPU/software rasterizer; the README reports boot through title/map and playable N. Sanity Beach with movement/camera/collisions.
+   - The repository's public documentation says no open-source license has been selected. Do not copy its source. It itself cites C1 as facts-only reference because C1 has no license.
+
+### Crash 1 renderer strategy from PS1Recomp
+
+The software-rasterized VRAM is the decisive simplification. First GLES2 milestone should only display the PS1 framebuffer:
+- Retain CPU-side 1024x512 16-bit VRAM and VBlank snapshot.
+- Convert PS1 `Color16` into GLES2-supported packed RGBA 5-5-5-1 or RGBA8; do not use desktop `GL_UNSIGNED_SHORT_1_5_5_5_REV`.
+- Allocate one GLES2 texture, upload the snapshot with `glTexSubImage2D`, and draw a fullscreen quad with a GLSL ES 1.00 shader.
+- Use GLES2 VBOs/vertex attributes; no VAO, integer vertex attributes, `textureSize`, `texelFetch`, or GLSL 330 constructs.
+- Use `GL_UNSIGNED_SHORT` for element indices; ES2 does not guarantee 32-bit element indices.
+- Use the SDL2 Android backend or a small EGL host. The first choice reduces lifecycle code but must be verified against the exact SDL2 version/API 22.
+
+This is much smaller than translating C1's primitive renderer or porting the entire Android .NET host.
+
+### ARMv7 feasibility gates for PS1Recomp
+
+- [ ] Build `ps1Analyzer` and `ps1Recomp` as host tools on desktop.
+- [ ] Generate Crash 1 C++ using the user's own `SCUS-94900` disc; keep generated output local and out of Git.
+- [ ] Cross-compile the generated C++ and `ps1Runtime_lib` for `armeabi-v7a` with NDK Clang/C++20.
+- [ ] Guard or replace x86-only `REG_RIP` / `REG_EFL` write-guard logic.
+- [ ] Replace `find_package(OpenGL)` and desktop GL linkage with Android EGL/GLESv2; retain SDL2 audio/input.
+- [ ] Add a real Android Activity/SDL entrypoint and handle pause/resume/surface recreation.
+- [ ] Run the generated game on a GLES2 device; then profile CPU software rasterization, VRAM conversion/upload, audio and peak RSS on the QM152E.
+
+## 0.3 Distinct recompilation frameworks for the trilogy
+
+Do not treat all projects called "PSXRecomp" as one interchangeable runtime:
+- Crash 1 candidate above uses **PS1Recomp/ps1-recomp** (GPLv3; its own Analyzer/Recompiler/Runtime).
+- Crash 2 Recompiled and the Crash 3 `c3-recomp` repository use the **mstan/psxrecomp** framework family and different runtime/launcher integration.
+- Matteo842 uses **RecompOne** (MIT) and its own .NET Android host.
+
+A common Android app shell and GLES2 framebuffer-presenter can be shared conceptually, but generated code, BIOS/HLE, GPU/SPU runtime, overlays, and build pipeline must remain framework-specific until proven compatible.
+
 # Crash Bandicoot 1–3: Android 5.1 / ARMv7 research
 
 Audit date: 2026-12-21  
