@@ -60,6 +60,20 @@ jobs:
           printf '%s\n' "$header"
           printf '%s\n' "$header" | grep -q 'Class:.*ELF32'
           printf '%s\n' "$header" | grep -q 'Machine:.*ARM'
+      - name: Checkout pinned PS1Recomp headers
+        uses: actions/checkout@v4
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1recomp-upstream
+      - name: Compile PS1Recomp Color16 GLES2 adapter for ARMv7
+        run: |
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang++" \
+            -std=c++20 -Wall -Wextra -Werror -fPIC -c \
+            -I ports/crash-android5/include \
+            -I build/ps1recomp-upstream/ps1Runtime/include \
+            ports/crash-android5/tests/ps1recomp_color16_abi.cpp \
+            -o build/armv7-cxx20/ps1recomp-color16-adapter.o
       - name: Verify exported probe symbols
         run: |
           symbols="$("$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
