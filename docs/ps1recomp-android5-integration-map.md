@@ -74,6 +74,23 @@ Replace only the renderer boundary:
 
 The presenter converts only the active display rectangle from PS1 1:5:5:5 to GLES2 RGB565 and uploads that subrectangle. Green expands from 5 to 6 bits; PS1 STP is ignored for display output. GLES2 RGB565 avoids desktop-only packed 1:5:5:5 upload types and reduces the upload payload to 16 bits per pixel.
 
+## Build-system and host split
+
+The audited PS1Recomp CMake structure makes the remaining port boundary explicit:
+
+- Top-level CMake sets C++20 and adds vendored ELFIO, toml11 and fmt, then builds Analyzer, Recompiler and Runtime.
+- `ps1Runtime/CMakeLists.txt` calls `find_package(SDL2 REQUIRED)` and `find_package(OpenGL REQUIRED)`.
+- `ps1Runtime_lib` includes `src/gpu/renderer_opengl.cpp`; the desktop `ps1Runtime` executable links `OpenGL::GL`.
+- `main_host.cpp` is a desktop executable entrypoint. It includes SDL2, `execinfo.h`, `sys/mman.h`, `ucontext.h`, `unistd.h`, and pthreads, and directly owns the desktop renderer and event loop.
+
+Consequences:
+1. Do not try to build the existing `ps1Runtime` executable unchanged with the Android toolchain. It hard-requires desktop OpenGL.
+2. Split a platform-neutral runtime/core library from the desktop executable and its renderer. Keep the generated dispatch table and game state in the core.
+3. Add a separate Android host (Java Activity + JNI or SDL2 Android entrypoint) that owns EGL/GLES2, lifecycle, touch/controller input and Android audio.
+4. Exclude the desktop renderer source from the Android target. The new GLES2 presenter can be called from an Android render callback after a safe VRAM rectangle copy.
+5. Keep ELFIO/toml11/fmt as vendored dependencies for the first attempt; verify each builds for ARMv7 rather than replacing them prematurely.
+6. Guard the optional write-guard/backtrace diagnostics and use Android logging for device diagnostics.
+
 ## ARMv7 compile blockers beyond graphics
 
 - `main_host.cpp`'s optional write guard reads `REG_RIP` and manipulates `REG_EFL` in `ucontext_t`, which are x86-64 register names. Compile-time guard the whole diagnostic implementation and provide no-op symbols on ARMv7; a runtime environment toggle is not enough if the code fails to compile.
