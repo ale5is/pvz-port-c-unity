@@ -36,7 +36,7 @@ Last updated: 2026-12-21
 - **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow runs 28, 30, 32 and 44.
 - **PASS:** C++20 smoke source compiled for `armv7a-linux-androideabi22` in run 44; this validates the NDK's C++20 headers/compiler, not the full PS1Recomp runtime.
 - **PASS:** Latest APK artifact `crash-android5-api22-armv7-probe` (workflow run 44, artifact ID `17488316719`, expires 2027-01-04) contains `app-debug.apk` built from commit `e19b6ab`. Inspected package contents include `classes.dex`, `AndroidManifest.xml`, and `lib/armeabi-v7a/libcrash_android5_gles2.so` (13,580 bytes).
-- **PASS:** Extracted native library reports `ELF32`, `Machine: ARM`, EABI5, and Android API 22. APK SHA-256: `56cec09cbc6a46a04431fc2ba0dc72dfb69657da2e37f23df62ffdd50345bc64`. This is a renderer probe app, not a game.
+- **PASS:** Extracted native library reports `ELF32`, `Machine: ARM`, EABI5, and Android API 22. Dynamic dependencies are only Android system libraries (`libGLESv2.so`, `liblog.so`, `libm.so`, `libdl.so`, `libc.so`); no desktop GL library is required. All six JNI bridge methods and seven public GLES2 C API functions are exported. APK SHA-256: `56cec09cbc6a46a04431fc2ba0dc72dfb69657da2e37f23df62ffdd50345bc64`. This is a renderer probe app, not a game.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, and real context-loss behavior.
 - **NOT IMPLEMENTED:** complete game runtime, full game launcher, disc reader integration, audio backend, touch UI, and gamepad mapping. The Java Activity is only the GLES2 probe.
