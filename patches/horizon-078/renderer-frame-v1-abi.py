@@ -3207,6 +3207,7 @@ mod tests {{
         let entity_spans = [crate::gfx::pack_draw::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
         }}];
+        // Field 42 is a four-vertex collection in the native Frame validator.
         // Weather is submitted as complete four-vertex quads by the live
         // GLES2 path. Keep the cross-language fixture valid under the same
         // collection cardinality rule instead of using a one-vertex record.
