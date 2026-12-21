@@ -69,6 +69,26 @@ def main() -> None:
         if conflict_game.read_text(encoding="utf-8") != conflicting_source:
             raise SystemExit("Conflicting active-backend source was modified despite patcher rejection")
 
+    # The full workflow runs renderer-game-dispatch.py before this patcher,
+    # which expresses the same concrete WGPU metrics reads through the
+    # RenderBackend trait. Exercise that exact CI source form as well as the
+    # renderer.metrics() form above.
+    with tempfile.TemporaryDirectory(prefix="android5-game-active-world-icon-trait-metrics-") as temp:
+        root = Path(temp)
+        game_path = root / "crates/horizon-client/src/game.rs"
+        game_path.parent.mkdir(parents=True, exist_ok=True)
+        game_path.write_text(source, encoding="utf-8")
+        run(sys.executable, str(SLOT), str(root))
+        red = run(sys.executable, str(CHECKER), str(root), success=False)
+        if "active backend exactly once" not in red.stderr:
+            raise SystemExit("TDD RED did not detect the trait-metrics concrete world-icon owner")
+        run(sys.executable, str(PATCHER), str(root))
+        run(sys.executable, str(CHECKER), str(root))
+        migrated = game_path.read_text(encoding="utf-8")
+        run(sys.executable, str(PATCHER), str(root))
+        if game_path.read_text(encoding="utf-8") != migrated:
+            raise SystemExit("Trait-metrics world-icon patcher is not byte-idempotent")
+
     print("Game active world-icon TDD, screenshot policy, idempotence and conflict rejection: PASS")
 
 

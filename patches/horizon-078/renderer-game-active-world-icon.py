@@ -120,11 +120,15 @@ installed_method = """    fn tick_world_icon(&mut self) {
         );
     }
 """
+dispatched_method_trait_metrics = dispatched_method.replace(
+    "renderer.metrics()",
+    "horizon_render_api::RenderBackend::metrics(renderer)",
+)
 
 method = source[start:end]
 if method == installed_method:
     pass
-elif method == dispatched_method:
+elif method in (dispatched_method, dispatched_method_trait_metrics):
     updated = source[:start] + installed_method + source[end:]
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", newline="", dir=game_path.parent,
@@ -135,7 +139,8 @@ elif method == dispatched_method:
     os.replace(temporary_path, game_path)
 else:
     raise SystemExit(
-        "Game::tick_world_icon is neither the backend-dispatched Horizon method nor the exact "
+        "Game::tick_world_icon is neither the backend-dispatched Horizon method (concrete or "
+        "RenderBackend metrics form) nor the exact "
         "installed active-backend method; refusing to overwrite a conflicting edit"
     )
 
