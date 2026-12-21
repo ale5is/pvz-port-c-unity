@@ -246,6 +246,29 @@ int main(int argc, char** argv) {
         !require(std::memcmp(storage + lightning.offset, expected_lightning.data(), expected_lightning.size()) == 0,
                  "field 48 direct lightning header/bolt bytes differ from the expected nested payload")) return 1;
 
+    const auto& border = records[57];
+    std::array<std::uint8_t, 376> expected_border{};
+    for (std::size_t vertex = 0; vertex < 16; ++vertex) {
+        const float n = static_cast<float>(vertex);
+        const std::array<float, 5> components{{n + 0.1f, n + 0.2f, n + 0.3f, n + 0.4f, n + 0.5f}};
+        std::memcpy(expected_border.data() + vertex * 20, components.data(), sizeof(components));
+    }
+    const std::uint32_t border_rebuilt = 1u, border_side_offset = 368u, border_side_count = 2u;
+    const std::array<float, 4> border_color{{0.25f, 0.5f, 0.75f, 1.0f}};
+    const std::array<float, 3> border_model_offset{{1.0f, 2.0f, 3.0f}};
+    const float border_texture_offset = 0.125f;
+    const std::array<std::uint32_t, 2> border_sides{{3u, 1u}};
+    std::memcpy(expected_border.data() + 320, &border_rebuilt, sizeof(border_rebuilt));
+    std::memcpy(expected_border.data() + 324, border_color.data(), sizeof(border_color));
+    std::memcpy(expected_border.data() + 340, border_model_offset.data(), sizeof(border_model_offset));
+    std::memcpy(expected_border.data() + 352, &border_texture_offset, sizeof(border_texture_offset));
+    std::memcpy(expected_border.data() + 356, &border_side_offset, sizeof(border_side_offset));
+    std::memcpy(expected_border.data() + 360, &border_side_count, sizeof(border_side_count));
+    std::memcpy(expected_border.data() + 368, border_sides.data(), sizeof(border_sides));
+    if (!require_record(58u, 1u, 364u, 376u, "field 58 direct border composite shape") ||
+        !require(std::memcmp(storage + border.offset, expected_border.data(), expected_border.size()) == 0,
+                 "field 58 direct border header, transform, side-reference and side bytes differ")) return 1;
+
     const auto& screen = records[55];
     std::array<std::uint8_t, 200> expected_screen{};
     for (std::size_t vertex = 0; vertex < 4; ++vertex) {
@@ -310,6 +333,6 @@ int main(int argc, char** argv) {
     if (!require(!overflow && overflow.error == FrameError::FieldTooLarge && overflow.field_id == 1u,
                  "overflowing camera payload length was accepted or misclassified")) return 1;
 
-    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-46, 48-52, 54 and 56 survived FrameViewV1 validation bit-exactly.\n";
+    std::cout << "PASS: Rust Frame::encode_frame fields 1-10, 29, 32-34, 39-42, 45-46, 48-52, 54, 56 and 58 survived FrameViewV1 validation bit-exactly.\n";
     return 0;
 }

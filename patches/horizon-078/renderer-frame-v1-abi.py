@@ -899,6 +899,12 @@ fn write_nested_ref(header: &mut [u8], offset: usize, reference: NestedSliceV1) 
     header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
 }}
 
+#[cfg(any(target_os = "android", test))]
+fn write_nested_ref_raw(header: &mut [u8], offset: usize, reference: NestedSliceRefV1) {{
+    header[offset..offset + 4].copy_from_slice(&reference.offset.to_le_bytes());
+    header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
+}}
+
 fn checked_wire_count(count: usize) -> Result<u32, FrameError> {{
     u32::try_from(count).map_err(|_| FrameError::FieldTooLarge)
 }}
@@ -1213,7 +1219,7 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
     }}
     let bolt_ref = arena.append_slice(&bolts, bolt_count, 32, 0)?;
     let mut header = [0u8; 16];
-    write_nested_ref(&mut header, 0, bolt_ref);
+    write_nested_ref_raw(&mut header, 0, bolt_ref);
     header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
     header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
     let mut out = arena.finish();
@@ -1249,7 +1255,7 @@ fn encode_lightning_into(
     out.write_at(0, &header)
 }}
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8>), FrameError> {{
     let Some(border) = border else {{ return Ok((0, Vec::new())); }};
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 364])?;
@@ -1275,10 +1281,45 @@ fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8
         header[340 + i * 4..344 + i * 4].copy_from_slice(&x.to_le_bytes());
     }}
     header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
-    write_nested_ref(&mut header, 356, side_ref);
+    write_nested_ref_raw(&mut header, 356, side_ref);
     let mut out = arena.finish();
     out[..364].copy_from_slice(&header);
     Ok((1, out))
+}}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_border_into(
+    out: &mut FramePayloadWriter<'_>, border: &crate::gfx::BorderDraw,
+) -> Result<(), FrameError> {{
+    let mut header = [0u8; 364];
+    out.write(&header)?;
+    let side_ref = if border.sides.is_empty() {{
+        NestedSliceRefV1 {{ offset: 0, element_count: 0 }}
+    }} else {{
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for side in &border.sides {{
+            let side = u32::try_from(*side).map_err(|_| FrameError::InvalidCount)?;
+            out.write(&side.to_le_bytes())?;
+        }}
+        NestedSliceRefV1 {{ offset, element_count: checked_wire_count(border.sides.len())? }}
+    }};
+    for (index, vertex) in border.vertices.iter().flatten().enumerate() {{
+        let at = index * 4;
+        header[at..at + 4].copy_from_slice(&vertex.to_le_bytes());
+    }}
+    header[320..324].copy_from_slice(&u32::from(border.rebuilt).to_le_bytes());
+    for (index, value) in border.transforms.color.iter().enumerate() {{
+        let at = 324 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    for (index, value) in border.transforms.model_offset.iter().enumerate() {{
+        let at = 340 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
+    write_nested_ref(&mut header, 356, side_ref);
+    out.write_at(0, &header)
 }}
 
 #[cfg(any(target_os = "android", test))]
@@ -2260,6 +2301,11 @@ fn lightning_payload_len(input: &crate::gfx::lightning::Input<'_>) -> Result<usi
 fn border_payload_layout(border: Option<&crate::gfx::BorderDraw>) -> Result<(usize, usize), FrameError> {{
     let Some(border) = border else {{ return Ok((0, 0)); }};
     if border.sides.len() > 4 {{ return Err(FrameError::InvalidCount); }}
+    if border.vertices.iter().flatten().any(|value| !value.is_finite()) ||
+        border.transforms.color.iter().chain(border.transforms.model_offset.iter())
+            .chain(std::iter::once(&border.transforms.texture_offset)).any(|value| !value.is_finite()) {{
+        return Err(FrameError::NonFinite);
+    }}
     let mut seen = 0u32;
     for side in &border.sides {{
         if *side >= 4 || (seen & (1u32 << *side)) != 0 {{ return Err(FrameError::InvalidCount); }}
@@ -2709,8 +2755,14 @@ fn encode_frame_fields<S: FrameFieldSink>(
     if pack_offset != pack_bytes.len() {{ return Err(FrameError::InvalidStride); }}
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 57, 1, &pack_bytes)?;
     // 58 border
-    let (border_count, border_bytes) = encode_border(frame.border.as_ref())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(58, border_count, border_bytes)?)?;
+    let (border_count, border_bytes) = border_payload_layout(frame.border.as_ref())?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 58, border_count, border_bytes,
+        |out| match frame.border.as_ref() {{
+            Some(border) => encode_border_into(out, border),
+            None => Ok(()),
+        }},
+    )?;
     // 59..70 global time, lightmap, and fade inputs
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 59, 1, &frame.game_time.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 60, 1, &frame.shader_game_time.to_le_bytes())?;
@@ -2845,6 +2897,11 @@ mod tests {{
         }};
         let (border_count, border_bytes) = encode_border(Some(&border)).unwrap();
         assert_eq!(border_payload_layout(Some(&border)).unwrap(), (border_count as usize, border_bytes.len()));
+        let mut border_direct = vec![0u8; border_bytes.len()];
+        let mut border_writer = FramePayloadWriter::owned(&mut border_direct);
+        encode_border_into(&mut border_writer, &border).unwrap();
+        border_writer.finish().unwrap();
+        assert_eq!(border_direct, border_bytes, "direct border nested writer changed the legacy wire bytes");
 
         let effects = vec![String::from("minecraft:foo"), String::from("minecraft:bar")];
         let root = std::path::Path::new(".");
@@ -2898,7 +2955,7 @@ mod tests {{
             glint_uv: [0.25, 0.5],
         }}];
         let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
-        let entity_spans = [crate::frame::EntitySpan {{
+        let entity_spans = [crate::gfx::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
         }}];
         let weather_records = [crate::weather::Vertex {{
@@ -2908,6 +2965,17 @@ mod tests {{
         }}];
         let lightning_bolts = [crate::gfx::lightning::Bolt {{ at: [1_600_000_000.125, 72.5, -1_600_000_000.875], seed: -918273645 }}];
         let lightning = crate::gfx::lightning::Input {{ bolts: &lightning_bolts, uv: [0.375, 0.625] }};
+        let border = crate::gfx::BorderDraw {{
+            vertices: std::array::from_fn(|index| {{
+                let value = index as f32;
+                [value + 0.1, value + 0.2, value + 0.3, value + 0.4, value + 0.5]
+            }}),
+            rebuilt: true,
+            transforms: crate::border_render::BorderTransforms {{
+                color: [0.25, 0.5, 0.75, 1.0], model_offset: [1.0, 2.0, 3.0], texture_offset: 0.125,
+            }},
+            sides: vec![3, 1],
+        }};
         let screen_records = [crate::screen_effects::ScreenQuad {{
             vertices: std::array::from_fn(|index| {{
                 let value = index as f32;
@@ -2945,7 +3013,7 @@ mod tests {{
             lightning, additive: &record_vertices, see_through: &record_vertices,
             shadow_only: &record_vertices, celestial: &record_vertices,
             stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
-            screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
+            screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: Some(border),
             game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
             crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,
             block_flicker: 0.0, boss_darken: 0.0, menu_blur: Some(2.25), menu_blur_cache: false,
