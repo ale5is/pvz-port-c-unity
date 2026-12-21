@@ -65,9 +65,10 @@ Confirmed blockers are documented in [PS1Recomp ARMv7 blockers](../../docs/ps1re
 ## Proposed patch set
 
 - `ports/crash-android5/patches/psxrecomp-android-armv7.patch`: proposed ARMv7 overlay ABI and NDK target support.
-- `ports/crash-android5/patches/psxrecomp-game-template-armv7.patch`: proposed API22 / armeabi-v7a Gradle configuration and software renderer selection.
+- `ports/crash-android5/patches/psxrecomp-game-template-armv7.patch`: proposed API22 / armeabi-v7a Gradle configuration and default software renderer selection.
+- `ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch`: proposed runtime guard against saved/CLI renderer overrides on ARMv7.
 
-These are proposed patches only. They have not been applied to upstream or validated with a full Android framework build. The overlay compiler explicitly skips the host interpreter-architecture rejection for Android cross-builds because Android shards are checked on-device; do not add an unnecessary host-ctypes workaround.
+These are proposed patches only. They have not been applied to upstream or validated with a full Android framework build. The additional renderer guard is needed because the pinned Android runtime accepts renderer overrides from settings/launcher/CLI; `game.toml = software` alone does not prevent a saved OpenGL choice. The framework links GLESv3 and compiles its ES3-level GL renderer, while the Android manifest advertises GLES2 and the SDL software-present path. The proposed guard forces software on ARMv7 after settings/CLI parsing. The overlay compiler explicitly skips the host interpreter-architecture rejection for Android cross-builds because Android shards are checked on-device; do not add an unnecessary host-ctypes workaround.
 
 ## Not yet tested / implemented
 
