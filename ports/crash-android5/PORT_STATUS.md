@@ -40,6 +40,19 @@ Last updated: 2026-12-21
 
 The current branch workflow now checks all nine C API exports and all seven JNI exports, extracts the library from the packaged APK, verifies ELF32/ARM, requires `libGLESv2.so`, and rejects desktop GL/GLES3 dynamic dependencies. These additional checks have been committed but **no successful workflow run for this updated workflow has been observed yet**.
 
+## Crash 2 ARMv7 runtime build — PASS (2026-12-21)
+
+[GitHub Actions run 50927085701](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50927085701) completed successfully.
+
+- ARMv7 fiber backend patch applied to the pinned PSXRecomp framework.
+- QEMU ARMv7 context-switch test passed: repeated yields/resumes, VFP d8-d15 preservation, FPSCR rounding-mode preservation, stack alignment and current-fiber handle.
+- Pinned OpenBIOS generated successfully with the host emitter.
+- Full Android runtime CMake configure passed for `armeabi-v7a`, API22, SDL3, Vulkan disabled and software renderer forced.
+- Full runtime compiled through **388/388** build steps; `libmain.so` linked successfully.
+- `llvm-readelf` verified `libmain.so` is ELF32 / ARM.
+
+**Scope:** this is a stub-backed PSXRecomp runtime, not Crash 2 generated game code. It does not yet prove the Gradle APK, on-device TinyCC, disc import, gameplay, audio, frame pacing or Mali-450 behavior. The next gate is the complete patched Android build-tools + TinyCC + Gradle APK pipeline.
+
 ## Research conclusions
 
 ### Crash 1
