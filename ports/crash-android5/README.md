@@ -30,7 +30,7 @@ Download `app-debug.apk` from the [latest successful Actions artifact](https://g
 adb install -r app-debug.apk
 ```
 
-The app displays synthetic PS1-style color bars. It tests APK loading, JNI, EGL/GLES2 context creation, shader compilation, RGB565 texture upload, 4:3 viewport fitting, and the GL draw call. It does not contain Crash game code or assets. The screen must still be checked on the actual Mali-450 device; CI cannot prove driver behavior.
+The app toggles between synthetic 16-bit PS1 VRAM bars and a 32-bit ARGB8888 software-frame pattern. It tests APK loading, JNI, EGL/GLES2 context creation, shader compilation, RGB565 texture upload, 4:3 viewport fitting, and the GL draw call. It does not contain Crash game code or assets. The screen must still be checked on the actual Mali-450 device; CI cannot prove driver behavior.
 
 ## Current probe API
 
@@ -40,10 +40,11 @@ The app displays synthetic PS1-style color bars. It tests APK loading, JNI, EGL/
 - `crash5_gles2_draw_triangles(vertices, count)`: draw interleaved position/RGBA vertices.
 - `crash5_gles2_present_vram(vram, x, y, width, height)`: convert a selected rectangle from a stable full 1024x512 PS1 VRAM snapshot to GLES2 RGB565.
 - `crash5_gles2_present_rect(pixels, width, height)`: present a tightly packed display rectangle copied under the upstream GPU snapshot mutex; this is the intended race-safe PS1Recomp integration path. PS1 STP is discarded from display output.
+- `crash5_gles2_present_argb8888(pixels, width, height)`: present the PSXRecomp software renderer's tightly packed little-endian `0xAARRGGBB` output. The texture upload reads BGRA bytes and the GLSL ES 1.00 shader swaps red/blue.
 - `crash5_gles2_shutdown()`: delete GL objects while the context is current.
 - `crash5_gles2_context_lost()`: reset handles and release CPU staging memory after EGL destroys the context; makes no GL calls.
 
-The host tests cover RGB565 conversion, strided VRAM rectangles, PS1 GPUSTAT display dimensions, and 4:3 portrait/landscape viewport fitting. Do not pass PS1Recomp's raw `getDisplayVRAM()` pointer across threads: its current getter is unlocked while the VBlank snapshot writer uses a mutex. Add/use a locked `copyDisplayRect()` upstream and then call `crash5_gles2_present_rect()`. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
+The host tests cover RGB565 conversion, strided VRAM rectangles, ARGB8888 little-endian byte layout, PS1 GPUSTAT display dimensions, and 4:3 portrait/landscape viewport fitting. Do not pass PS1Recomp's raw `getDisplayVRAM()` pointer across threads: its current getter is unlocked while the VBlank snapshot writer uses a mutex. Add/use a locked `copyDisplayRect()` upstream and then call `crash5_gles2_present_rect()`. The PS1Recomp reference renderer uses a CPU software rasterizer, so this presenter is designed to display its completed VRAM rather than reimplement game primitives.
 
 ## Status
 
