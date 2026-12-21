@@ -373,6 +373,27 @@ int crash5_gles2_present_vram(const uint16_t *vram,
   return glGetError() == GL_NO_ERROR;
 }
 
+
+void crash5_gles2_context_lost(void)
+{
+  /*
+   * EGL has already destroyed the old context. GL object names are invalid,
+   * so do not call glDelete* here; only release host memory and reset handles.
+   */
+  free(vram_upload);
+  vram_upload = NULL;
+  color_program = 0;
+  color_position_location = -1;
+  color_location = -1;
+  vram_program = 0;
+  vram_position_location = -1;
+  vram_uv_location = -1;
+  vram_sampler_location = -1;
+  vram_region_location = -1;
+  vram_texture = 0;
+  vram_vbo = 0;
+}
+
 void crash5_gles2_shutdown(void)
 {
   release_vram_resources();
