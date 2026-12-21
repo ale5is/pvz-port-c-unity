@@ -7,6 +7,11 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) \
+    && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "ARGB8888 GLES2 frame presenter requires little-endian pixel memory"
+#endif
+
 #define LOG_TAG "CrashAndroid5GLES2"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
