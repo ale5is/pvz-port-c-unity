@@ -1,0 +1,36 @@
+# PSXRecomp ARMv7 patch set
+
+These are proposed first-stage patches for the pinned dguillot PSXRecomp Android framework and a game-project template. They have **not** been applied to upstream or validated by a full framework build yet.
+
+## Files
+
+- `psxrecomp-android-armv7.patch`: adds the `linux-armv7` overlay ABI tag and ARMv7 Android target to the overlay compiler.
+- `psxrecomp-game-template-armv7.patch`: changes the game app ABI filters/cache path to ARMv7 and selects the CPU software renderer.
+
+## Apply
+
+From a checkout of `dguillot-gh/psxrecomp-android` at the audited Android branch commit `2299384c6df4e2b3c6f42304452908248af43a07`:
+
+```sh
+git apply psxrecomp-android-armv7.patch
+```
+
+From a game-project checkout created from the matching Android template (the example hunk uses the Tomba template paths):
+
+```sh
+git apply psxrecomp-game-template-armv7.patch
+```
+
+## Build assumptions
+
+- Android NDK clang wrapper: `armv7a-linux-androideabi21-clang`.
+- Android NDK sysroot from the same NDK release used by Gradle.
+- Pass `--target-os android --target-arch armv7 --android-sysroot <NDK sysroot>` to `compile_overlays.py`.
+- The script already skips host `ctypes` loading for Android shards; the device/runtime performs the actual ABI/load checks.
+- Set `renderer = "software"` for Mali-450. The hardware GL path requests GLES3 and is not supported by Mali-450.
+- The game app manifest already declares GLES2; keep it that way.
+- This does not port every native source file. The complete runtime, generated game C, JNI/SDL3 host, ARMv7 overlay loading, and API22 Java behavior still need an NDK build and device validation.
+
+## Important
+
+The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These patches are based on public source metadata and are a porting proposal, not an upstream-approved change.
