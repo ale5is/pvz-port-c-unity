@@ -78,15 +78,18 @@ if finish.count(android_finish) != 1:
 if finish.count(desktop_finish) != 1:
     raise SystemExit("The complete WGPU Loading::finish path must be compiled only for desktop")
 desktop_at = finish.find(desktop_finish)
-for marker in (
-    "self.options.take()",
-    "macro_rules! build_wgpu_renderer",
-    "let renderer = build_wgpu_renderer!();",
-    "game.renderer = Some(renderer);",
-):
+for marker in ("self.options.take()", "game.renderer = Some(renderer);"):
     position = finish.find(marker)
     if position < 0 or position < desktop_at:
         raise SystemExit("Desktop-only Loading::finish block does not contain " + marker)
+macro_definition_count = finish.count("macro_rules! build_wgpu_renderer")
+macro_invocation_count = finish.count("let renderer = build_wgpu_renderer!();")
+direct_builder_count = finish.count("build_renderer(")
+if (macro_definition_count, macro_invocation_count) == (1, 1):
+    if direct_builder_count != 1:
+        raise SystemExit("Desktop WGPU macro must retain exactly one concrete renderer factory call")
+elif (macro_definition_count, macro_invocation_count, direct_builder_count) != (0, 0, 1):
+    raise SystemExit("Desktop-only Loading::finish must retain one pristine or macro-wrapped WGPU factory")
 if finish.find(android_finish) > finish.find("self.options.take()"):
     raise SystemExit("Android Loading::finish guard must run before state is consumed")
 

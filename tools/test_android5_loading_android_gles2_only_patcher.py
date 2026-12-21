@@ -127,6 +127,47 @@ def main() -> None:
         if game_path.read_text(encoding="utf-8") != migrated:
             raise SystemExit("Android GLES2-only Loading patcher is not byte-idempotent")
 
+        # The real workflow applies this patcher before renderer-game-object.py
+        # converts build_renderer(...) into build_wgpu_renderer!(). Exercise
+        # that exact earlier, pristine factory form as well as the later macro
+        # form used by the fully prepared fixture above.
+        pristine_result = subprocess.run(
+            ["git", "-C", str(prepared_root), "show", "HEAD:crates/horizon-client/src/game.rs"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        pristine_source = pristine_result.stdout
+        pristine_start = pristine_source.find(finish_signature, pristine_source.find("impl Loading {"))
+        pristine_end = pristine_source.find("\n}\n\n/// The application", pristine_start)
+        prepared_start = prepared_source.find(finish_signature, prepared_source.find("impl Loading {"))
+        prepared_end = prepared_source.find("\n}\n\n/// The application", prepared_start)
+        if min(pristine_start, pristine_end, prepared_start, prepared_end) < 0:
+            raise SystemExit("Could not isolate pristine and prepared Loading::finish fixtures")
+        pristine_finish = pristine_source[pristine_start:pristine_end]
+        if pristine_finish.count("build_renderer(") != 1:
+            raise SystemExit("Pinned pristine Loading::finish no longer has one direct build_renderer factory")
+        pristine_finish = pristine_finish.replace(
+            finish_signature,
+            finish_signature + "\n" + old_finish_guard,
+            1,
+        )
+        direct_root = root / "direct-builder"
+        direct_game = direct_root / "crates/horizon-client/src/game.rs"
+        direct_game.parent.mkdir(parents=True, exist_ok=True)
+        direct_game.write_text(
+            prepared_source[:prepared_start] + pristine_finish + prepared_source[prepared_end:],
+            encoding="utf-8",
+        )
+        run(sys.executable, str(PATCHER), str(direct_root))
+        run(sys.executable, str(CHECKER), str(direct_root))
+        direct_migrated = direct_game.read_text(encoding="utf-8")
+        if "#[cfg(not(target_os = \"android\"))]" not in direct_migrated or direct_migrated.count("build_renderer(") < 1:
+            raise SystemExit("Direct WGPU factory form was not retained inside the desktop-only Loading::finish body")
+        run(sys.executable, str(PATCHER), str(direct_root))
+        if direct_game.read_text(encoding="utf-8") != direct_migrated:
+            raise SystemExit("Android GLES2-only Loading patcher is not byte-idempotent for direct build_renderer form")
+
         conflict = root / "conflict"
         conflict_game = conflict / "crates/horizon-client/src/game.rs"
         conflict_game.parent.mkdir(parents=True, exist_ok=True)

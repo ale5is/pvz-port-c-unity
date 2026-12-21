@@ -116,19 +116,20 @@ else:
     raise SystemExit("Loading::finish has neither the pristine fail-closed guard nor the installed Android/desktop cfg form")
 
 desktop_at = finish.find(desktop_finish_body)
-for marker in (
-    "self.options.take()",
-    "macro_rules! build_wgpu_renderer",
-    "let renderer = build_wgpu_renderer!();",
-    "game.renderer = Some(renderer);",
-):
+for marker in ("self.options.take()", "game.renderer = Some(renderer);"):
     position = finish.find(marker)
     if position < 0 or position < desktop_at:
         raise SystemExit("Desktop-only Loading::finish body does not contain " + marker)
+macro_definition_count = finish.count("macro_rules! build_wgpu_renderer")
+macro_invocation_count = finish.count("let renderer = build_wgpu_renderer!();")
+direct_builder_count = finish.count("build_renderer(")
+if (macro_definition_count, macro_invocation_count) == (1, 1):
+    if direct_builder_count != 1:
+        raise SystemExit("Desktop WGPU macro must retain exactly one concrete renderer factory call")
+elif (macro_definition_count, macro_invocation_count, direct_builder_count) != (0, 0, 1):
+    raise SystemExit("Loading::finish must retain exactly one pristine or macro-wrapped desktop WGPU factory")
 if finish.find(android_finish_guard) > desktop_at or finish.find("\n        }") > finish.rfind("\n    }"):
     raise SystemExit("Loading::finish Android guard or desktop block is not correctly scoped")
-if finish.count("let renderer = build_wgpu_renderer!();") != 1:
-    raise SystemExit("Loading must retain exactly one desktop WGPU world-renderer construction path")
 if "self.gles2.take()" in finish or "Gles2GameBackend::new(" in finish:
     raise SystemExit("Loading-to-Game GLES2 Runtime transfer must remain deferred until the complete Frame graph")
 updated = updated[:finish_start] + finish + updated[finish_end:]
