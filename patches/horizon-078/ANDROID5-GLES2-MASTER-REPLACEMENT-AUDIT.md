@@ -6171,7 +6171,7 @@ The canonical pin is recorded in
 - canonical pin manifest field: `upstream_git_tree`;
 - local vendor path: `upstream/horizon-078/`;
 - committed port-snapshot subtree object:
-  `a1b9c9f799967c917ebb59632cd4175360f7db63`;
+  `879ec2108738bc4ca9135ba8329d7de3fe7c3018`;
 - canonical pin manifest field: `vendored_git_tree`;
 - tracked file count: 4,579;
 - snapshot delta against the pinned upstream commit: 50 port-only files and 67 modified upstream files;
