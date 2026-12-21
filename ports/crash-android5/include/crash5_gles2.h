@@ -36,6 +36,9 @@ CRASH5_API int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int ve
  */
 CRASH5_API int crash5_gles2_present_vram(const uint16_t *vram,
   int display_x, int display_y, int display_width, int display_height);
+/* Present a tightly packed, mutex-protected display-rectangle copy at VRAM origin. */
+CRASH5_API int crash5_gles2_present_rect(const uint16_t *pixels,
+  int width, int height);
 
 CRASH5_API void crash5_gles2_shutdown(void);
 /* Reset CPU-side handles after EGL destroys the owning context; makes no GL calls. */
