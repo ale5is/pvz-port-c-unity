@@ -3054,10 +3054,15 @@ else:
     loading_resume = game_code[loading_resume_start:loading_resume_end]
     if '#[cfg(target_os = "android")]\n        let use_gles2 = !offscreen && matches!(' not in loading_resume or "super::gles2_egl::Runtime::new(&window)" not in loading_resume:
         blockers.append("Android OpenGL Loading does not create EGL/GLES2 on the event thread")
-    if '#[cfg(target_os = "android")]\n        if use_gles2' not in loading_resume:
-        blockers.append("Desktop builds are not isolated from the Android EGL constructor")
-    if "if !use_gles2" not in loading_resume or "loading_renderer(" not in loading_resume:
-        blockers.append("Non-GLES loading fallback was not kept separate from the Android GLES2 path")
+    early_guard = 'if self.renderer.is_some() || self.renderer_job.is_some() || self.renderer_job_gl'
+    if early_guard not in loading_resume or loading_resume.find(early_guard) > loading_resume.find("if let Some(renderer) = &mut self.renderer"):
+        blockers.append("Android Loading can still resume a WGPU owner or background renderer job")
+    unsupported_guard = 'if !use_gles2 {\n            self.error = Some(std::io::Error::other('
+    if unsupported_guard not in loading_resume or loading_resume.find(unsupported_guard) > loading_resume.find("if use_gles2"):
+        blockers.append("Android offscreen/non-OpenGL Loading must fail closed before renderer creation")
+    desktop_fallback = '#[cfg(not(target_os = "android"))]\n        if !use_gles2 {\n            match loading_renderer('
+    if desktop_fallback not in loading_resume or "        if !use_gles2 {\n            match loading_renderer(" in loading_resume:
+        blockers.append("WGPU Loading fallback must be compiled only for desktop; Android must not retain a fallback callsite")
 
 loading_draw_start = game_code.find("fn draw(&mut self)", loading_impl)
 loading_draw_end = game_code.find("fn finish(&mut self, loaded: Loaded)", loading_draw_start)

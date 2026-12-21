@@ -59,6 +59,7 @@
     "renderer-game-dispatch.py",
     "renderer-game-lifecycle.py",
     "renderer-loading-gles2.py",
+    "renderer-loading-android-gles2-only.py",
     "gles2-frame-v1-hud-check.py",
     "renderer-game-object.py",
     "renderer-game-screen-size.py",
@@ -763,6 +764,14 @@
         "renderer-game-menu-blur-capability.py"
       ],
       "reason": "Routes Game::idle detailed-GPU-timing toggle through the existing GameRendererBackend capability; WGPU keeps timestamp collection and GLES2 remains an explicit no-op."
+    },
+    {
+      "file": "renderer-loading-android-gles2-only.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "renderer-loading-gles2.py"
+      ],
+      "reason": "Rejects Android WGPU owners/background jobs and offscreen/non-OpenGL modes before renderer construction; compiles the WGPU Loading fallback only on desktop."
     }
   ],
   "module_sources": [
@@ -1120,6 +1129,16 @@
       "file": "check_android5_game_detailed_gpu_timing.py",
       "runs_after": "renderer-game-detailed-gpu-timing.py",
       "purpose": "Verifies Game::idle no longer calls the concrete WGPU setter while WGPU timing and GLES2 unsupported behavior remain explicit."
+    },
+    {
+      "file": "check_android5_loading_android_gles2_only.py",
+      "runs_after": "renderer-loading-android-gles2-only.py",
+      "purpose": "Verifies Android Loading rejects WGPU owners/jobs and unsupported renderer modes before any renderer construction while preserving desktop-only WGPU."
+    },
+    {
+      "file": "test_android5_loading_android_gles2_only_patcher.py",
+      "runs_after": "renderer-loading-android-gles2-only.py",
+      "purpose": "TDD red/green, Android WGPU-owner and unsupported-mode rejection, desktop WGPU preservation, idempotence and conflict rejection."
     }
   ]
 }

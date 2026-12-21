@@ -120,6 +120,7 @@ jobs:
             patches/horizon-078/renderer-capabilities-api.py \
             patches/horizon-078/renderer-game-dispatch.py \
             patches/horizon-078/renderer-loading-gles2.py \
+            patches/horizon-078/renderer-loading-android-gles2-only.py \
             patches/horizon-078/renderer-game-object.py \
             patches/horizon-078/renderer-game-screen-size.py \
             patches/horizon-078/renderer-gles2-game-backend.py \
@@ -136,6 +137,8 @@ jobs:
             patches/horizon-078/gles2-frame-v1-hud-check.py \
             patches/horizon-078/gles2-hud-adapter.py \
             tools/check_android5_live_renderer_integration.py \
+            tools/check_android5_loading_android_gles2_only.py \
+            tools/test_android5_loading_android_gles2_only_patcher.py \
             tools/check_android5_entity_overlay.py \
             tools/test_android5_entity_overlay_patcher.py \
             tools/check_android5_game_native_slot.py \
@@ -457,6 +460,9 @@ jobs:
       - name: Connect Android Loading HUD and EGL ownership
         run: |
           python3 patches/horizon-078/renderer-loading-gles2.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-loading-android-gles2-only.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_loading_android_gles2_only.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_loading_android_gles2_only_patcher.py
           python3 patches/horizon-078/gles2-frame-v1-hud-check.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-object.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-screen-size.py "$RUNNER_TEMP/horizon-078"
