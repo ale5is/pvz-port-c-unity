@@ -40,3 +40,5 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 - `ps1recomp-armv7-write-guard.patch`: separate PS1Recomp patch that compiles out its x86-64 Linux single-step write-guard on non-x86 targets while preserving no-op hooks and the VBlank state variables. It does not change gameplay code. Patch applicability is checked separately against pinned PS1Recomp source.
 
 - `psxrecomp-armv7-fiber.patch`: proposed ARMv7 Thumb/VFP context-switch backend for the PSXRecomp runtime's cooperative BIOS fibers. The Crash 2 CI applies it, executes a register/FPSCR/stack-alignment smoke test under QEMU, then cross-builds the full ARMv7 runtime.
+
+- `tcc-armv7-atomic-size.patch`: changes TinyCC's `__atomic_is_lock_free` implementation and alias parameters to `size_t`, matching Clang's 32-bit ARM builtin signature. The Crash 2 fetch/build patch stages it as `0203-armv7-atomic-size.patch` and includes it in the toolchain build stamp.
