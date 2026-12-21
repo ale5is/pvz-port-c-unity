@@ -22,7 +22,7 @@ Last updated: 2026-12-21
 - Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
 - Minimal Java `GLSurfaceView` app requests GLES2 and displays a synthetic PS1 VRAM color-bar pattern; it is a renderer probe, not a game.
 - Gradle app is configured for minSdk 22, targetSdk 28, and `armeabi-v7a` only.
-- GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, builds a debug APK, and checks the packaged ARMv7 `.so`.
+- GitHub Actions workflow configures NDK 27.2.12479018 + CMake 3.22.1, builds the shared library, compiles a C++20 smoke object for ARMv7/API22, builds a debug APK, checks the packaged ARMv7 `.so`, and publishes the APK artifact.
 - Research records and upstream commit/license pins are committed under `docs/`.
 
 ## Validation evidence
@@ -33,7 +33,7 @@ Last updated: 2026-12-21
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
 - **PASS:** GitHub Actions NDK configure and `armeabi-v7a` shared-library compile passed on workflow run 28 and again on run 30.
-- **PENDING:** Gradle APK packaging and artifact publication; earlier failed Gradle runs do not count as APK success.
+- **PENDING:** Gradle APK packaging and artifact publication; the Java 8 compatibility enum error was fixed in both source/target settings, and the next workflow is the first to test that correction.
 - **NOT RUN:** EGL shader compile/link on a real device.
 - **NOT RUN:** Mali-450 device validation, frame pacing, CPU/RSS measurement, audio, controller, lifecycle, APK packaging.
 - **NOT IMPLEMENTED:** complete game runtime, launcher/activity, disc reader integration, audio backend, touch UI, gamepad mapping.
