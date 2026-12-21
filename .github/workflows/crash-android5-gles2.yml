@@ -48,6 +48,16 @@ jobs:
       - name: Build GLES2 native library
         run: |
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build build/crash-android5-armv7 --parallel 2
+      - name: Compile C++20 for Android ARMv7 API 22
+        run: |
+          mkdir -p build/armv7-cxx20
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang++" \
+            -std=c++20 -Wall -Wextra -Werror -fPIC -c \
+            ports/crash-android5/tests/armv7_cxx20_smoke.cpp \
+            -o build/armv7-cxx20/cxx20-smoke.o
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -h build/armv7-cxx20/cxx20-smoke.o \
+            | grep -E 'Class:.*ELF32|Machine:.*ARM'
       - name: Verify exported probe symbols
         run: |
           "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
