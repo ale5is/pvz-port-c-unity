@@ -31,8 +31,8 @@ CRASH5_API int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int ve
 /*
  * Present a PS1 1024x512 VRAM snapshot. PS1 pixels use R5:G5:B5:STP bit
  * ordering (R in bits 0..4, G in 5..9, B in 10..14, STP in bit 15).
- * The GLES2 upload path converts to RGBA 5:5:5:1 and forces output alpha
- * opaque. display_x/y/width/height select the visible PS1 display rectangle.
+ * The GLES2 upload path converts to RGB 5:6:5 and discards STP. display_x/y/
+ * width/height select the visible PS1 display rectangle.
  */
 CRASH5_API int crash5_gles2_present_vram(const uint16_t *vram,
   int display_x, int display_y, int display_width, int display_height);
