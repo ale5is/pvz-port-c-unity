@@ -34,3 +34,5 @@ git apply /path/to/ports/crash-android5/patches/psxrecomp-game-template-armv7.pa
 ## Important
 
 The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These patches are based on public source metadata and are a porting proposal, not an upstream-approved change.
+
+- `psxrecomp-armv7-force-software-renderer.patch`: pins the Android ARMv7 runtime to the SDL software presentation path even if saved settings or CLI request OpenGL/Vulkan. See its companion explanation; it is a proposal and has not been applied or built.
