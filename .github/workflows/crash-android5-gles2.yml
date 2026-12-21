@@ -16,6 +16,10 @@ on:
       - main
     paths:
       - "ports/crash-android5/**"
+      - "app/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
       - ".github/workflows/crash-android5-gles2.yml"
   workflow_dispatch:
 
@@ -42,7 +46,8 @@ jobs:
             -DANDROID_PLATFORM=android-22 \
             -DCMAKE_BUILD_TYPE=Release
       - name: Build GLES2 native library
-        run: "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build build/crash-android5-armv7 --parallel 2
+        run: |
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build build/crash-android5-armv7 --parallel 2
       - name: Verify exported probe symbols
         run: |
           "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
