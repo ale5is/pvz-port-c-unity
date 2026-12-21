@@ -320,8 +320,6 @@ int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count)
 int crash5_gles2_present_vram(const uint16_t *vram,
   int display_x, int display_y, int display_width, int display_height)
 {
-  size_t row;
-
   if (vram_program == 0 || vram_texture == 0 || vram_vbo == 0
       || vram_upload == NULL || vram == NULL
       || display_x < 0 || display_y < 0
