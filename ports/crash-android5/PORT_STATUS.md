@@ -17,7 +17,7 @@ Last updated: 2026-12-21
 - PS1 1024x512 VRAM texture presenter.
 - PS1 1:5:5:5 to GLES2 RGB565 conversion; green is expanded to 6 bits and STP is discarded.
 - CPU upload staging buffer is 1 MiB (1024x512 x 16-bit); GLES2 texture upload uses a 16-bit RGB565 format. Actual GPU allocation size is implementation-dependent.
-- Host-side C test covers black, red, green, blue, white, STP-only conversion, and a strided 2x2 VRAM sub-rectangle.
+- Host-side C test covers black, red, green, blue, white, STP-only conversion, a strided 2x2 VRAM sub-rectangle, and PS1 GPUSTAT display-mode widths (256/320/368/512/640) plus 240/480-line modes.
 - Presenter converts and uploads only the selected display rectangle, rather than converting/uploading all 512K VRAM pixels every frame; the full 1 MiB staging allocation and 16-bit texture capacity remain reserved for maximum-size display regions.
 - 4:3 viewport fitting preserves PS1 aspect on portrait and landscape surfaces, with host tests for 800x600, 1080x2400, and 2400x1080.
 - Android JNI bridge exposes initialization, resize, clear, VRAM presentation, shutdown, and EGL context-loss reset.
@@ -29,7 +29,7 @@ Last updated: 2026-12-21
 ## Validation evidence
 
 - **PASS:** host C11 conversion/viewport test compiled with `cc -std=c11 -Wall -Wextra -Werror`; six pixel-color assertions, a strided 2x2 rectangle, and portrait/landscape 4:3 viewport cases are covered.
-- **PASS:** Latest workflow run 44 passed the host conversion/viewport test, NDK API22 configure, ARMv7 native build, C++20 ARMv7 compile, symbol check, Gradle APK build, APK ABI verification and artifact upload.
+- **PASS:** Latest workflow run 44 passed the host conversion/viewport test, NDK API22 configure, ARMv7 native build, C++20 ARMv7 compile, symbol check, Gradle APK build, APK ABI verification and artifact upload. A follow-up run is checking the stricter ELF header assertions and new GPUSTAT dimension cases.
 - **FAIL / FIXED IN FOLLOW-UP:** first APK attempt found one remaining `JavaVersion.VERSION_8` enum in `targetCompatibility`; both source/target are now `VERSION_1_8`, and a fresh APK workflow run is pending.
 - **FAIL / FIXED IN FOLLOW-UP:** first NDK workflow attempt failed because `setup-android@v3` requested the removed SDK `tools` package; upgraded to `@v4`.
 - **FAIL / FIXED IN FOLLOW-UP:** second attempt exposed that `CMAKE_SYSTEM_VERSION` is `1` in this NDK toolchain rather than the API level; CMake now parses `ANDROID_PLATFORM`/`CMAKE_ANDROID_API` instead.
