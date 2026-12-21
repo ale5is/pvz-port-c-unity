@@ -271,9 +271,12 @@ int main(int argc, char** argv) {
     std::memcpy(expected_weather.data() + 68, &weather_color, sizeof(weather_color));
     std::memcpy(expected_weather.data() + 72, &weather_light, sizeof(weather_light));
     std::memcpy(expected_weather.data() + 76, &weather_snow, sizeof(weather_snow));
-    if (!require_record(42u, 1u, 80u, 80u, "field 42 direct weather record shape") ||
-        !require(std::memcmp(storage + weather.offset, expected_weather.data(), expected_weather.size()) == 0,
-                 "field 42 direct weather bytes differ from the expected 80-byte vertex")) return 1;
+    if (!require_record(42u, 4u, 80u, 320u, "field 42 complete weather quad shape")) return 1;
+    for (std::uint32_t vertex = 0; vertex < 4u; ++vertex) {
+        if (!require(std::memcmp(storage + weather.offset + vertex * expected_weather.size(),
+                                 expected_weather.data(), expected_weather.size()) == 0,
+                      "field 42 weather quad vertex differs from the expected 80-byte record")) return 1;
+    }
 
     const auto& clouds = records[46];
     std::array<std::uint8_t, 90> expected_clouds{};

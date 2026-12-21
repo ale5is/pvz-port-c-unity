@@ -3207,7 +3207,22 @@ mod tests {{
         let entity_spans = [crate::gfx::pack_draw::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
         }}];
+        // Weather is submitted as complete four-vertex quads by the live
+        // GLES2 path. Keep the cross-language fixture valid under the same
+        // collection cardinality rule instead of using a one-vertex record.
         let weather_records = [crate::weather::Vertex {{
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }}, crate::weather::Vertex {{
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }}, crate::weather::Vertex {{
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }}, crate::weather::Vertex {{
             pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
             animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
             color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
