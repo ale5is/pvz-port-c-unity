@@ -75,6 +75,8 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
           grep -q 'PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1' \
             build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/runtime.cmake
+          grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
+            build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/src/main.cpp
           grep -q 'defined(__arm__)' \
             build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/src/psx_fiber.c
 
