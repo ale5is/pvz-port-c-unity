@@ -45,7 +45,6 @@ if (not game.is_file() or not options.is_file() or not remote.is_file()
         or any(not path.is_file() for path in patchers)):
     raise SystemExit("Missing Loading/Game/options/remote source or migration patcher")
 
-before = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)}
 for patcher in patchers:
     result = subprocess.run(
         [sys.executable, str(patcher), str(root)],
@@ -58,7 +57,20 @@ for patcher in patchers:
             f"{patcher.name} failed during idempotence replay:\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
-for path, original in before.items():
+before_replay = {path: path.read_bytes() for path in (game, options, remote, chat, control, native_hooks, saving, block_entity_anims, render_tick)}
+for patcher in patchers:
+    result = subprocess.run(
+        [sys.executable, str(patcher), str(root)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise SystemExit(
+            f"{patcher.name} failed during idempotence replay:\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+for path, original in before_replay.items():
     after = path.read_bytes()
     if after != original:
         before_text = original.decode("utf-8").splitlines(keepends=True)

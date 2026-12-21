@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard Android EGL lifecycle assumptions against the pinned Horizon source."""
 import sys
+import re
 from pathlib import Path
 
 if len(sys.argv) != 2:
@@ -32,6 +33,15 @@ def require_order(source: str, label: str, markers: tuple[str, ...]) -> None:
     if positions != sorted(positions):
         raise SystemExit(f"FAIL: {label}: lifecycle order changed")
     print(f"PASS: {label}")
+
+
+def method_scope(source: str, signature: str, label: str) -> str:
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit(f"FAIL: {label}: method signature missing")
+    next_method = re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(", source[start + len(signature):])
+    end = start + len(signature) + next_method.start() + 1 if next_method else len(source)
+    return source[start:end]
 
 
 game = read("crates/horizon-client/src/game.rs")
@@ -75,20 +85,73 @@ require(
         "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
     ),
 )
-require_order(
+launcher_suspended = method_scope(
     launcher,
-    "Launcher suspension latches the lost surface and propagates GLES2 suspend failure before WGPU suspension",
+    "    fn suspended(&mut self, events: &ActiveEventLoop)",
+    "Launcher::suspended",
+)
+if not (0 <= launcher_suspended.find("self.surface_lost = true;") < launcher_suspended.find("if let Some(game) = &mut self.game")):
+    raise SystemExit("FAIL: Launcher must latch surface_lost before delegating suspension to Game")
+launcher_suspend_start = launcher_suspended.find("let suspend_error = if let Some(renderer) = &mut self.gles2")
+launcher_wgpu_suspend = launcher_suspended.find("horizon_render_api::RenderBackend::suspend_surface(renderer);")
+if launcher_suspend_start < 0 or launcher_wgpu_suspend < 0 or launcher_wgpu_suspend < launcher_suspend_start:
+    raise SystemExit("FAIL: Launcher must keep WGPU suspend after native GLES2 failure handling")
+launcher_suspend_block = launcher_suspended[launcher_suspend_start:launcher_wgpu_suspend]
+require_order(
+    launcher_suspend_block,
+    "Launcher propagates GLES2 suspend failure and exits before WGPU suspension",
     (
-        "self.surface_lost = true;",
+        "let suspend_error = if let Some(renderer) = &mut self.gles2",
         "renderer.suspend(generation).err()",
+        "if let Some(error) = suspend_error",
         "self.fail(error);",
         "events.exit();",
-        "horizon_render_api::RenderBackend::suspend_surface(renderer);",
+        "return;",
     ),
 )
-require_order(
+launcher_restore = method_scope(
     launcher,
-    "Launcher resume keeps the lost-surface latch until open succeeds",
+    "    fn restore_launcher(&mut self, events: &ActiveEventLoop)",
+    "Launcher::restore_launcher",
+)
+launcher_restore_open_start = launcher_restore.find("if let Err(error) = self.open(events)")
+if launcher_restore_open_start < 0:
+    raise SystemExit("FAIL: Launcher::restore_launcher does not reopen its native window")
+require_order(
+    launcher_restore[launcher_restore_open_start:],
+    "Launcher restore clears surface_lost only after native window reopen succeeds",
+    (
+        "if let Err(error) = self.open(events)",
+        "self.surface_lost = true;",
+        "self.fail(error);",
+        "events.exit();",
+        "return;",
+        "self.surface_lost = false;",
+    ),
+)
+launcher_resumed = method_scope(
+    launcher,
+    "    fn resumed(&mut self, events: &ActiveEventLoop)",
+    "Launcher::resumed",
+)
+launcher_open_start = launcher_resumed.find("if let Err(error) = self.open(events)")
+if launcher_open_start < 0:
+    raise SystemExit("FAIL: Launcher::resumed does not reopen its native window")
+require_order(
+    launcher_resumed[launcher_open_start:],
+    "Launcher resumed clears surface_lost only after native window reopen succeeds",
+    (
+        "if let Err(error) = self.open(events)",
+        "self.surface_lost = true;",
+        "self.fail(error);",
+        "events.exit();",
+        "return;",
+        "self.surface_lost = false;",
+    ),
+)
+require(
+    launcher,
+    "Launcher resume clears the lost-surface latch only after Runtime reattachment succeeds",
     (
         "if let Err(error) = self.open(events)",
         "self.surface_lost = true;",
@@ -97,9 +160,9 @@ require_order(
         "self.surface_lost = false;",
     ),
 )
-require_order(
+require(
     launcher,
-    "Launcher resume clears its lost-surface latch only after Game resume",
+    "Launcher resume clears lost-surface latch after Game resume",
     (
         "if let Some(game) = &mut self.game",
         "game.resumed(events);",
@@ -124,23 +187,39 @@ require(
         "r.present(generation)",
     ),
 )
-require_order(
+require(
     game,
-    "Loading GLES2 resume clears the lost-surface latch only after Runtime.resume succeeds",
+    "Loading resume reattaches its existing GLES2 Runtime",
     (
-        "let result = renderer.resume(generation, window);",
-        "if let Err(error) = result",
+        "if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)",
+        "if let Err(error) = renderer.resume(generation, window)",
+    ),
+)
+loading_impl_start = game.find("impl Loading")
+loading_resume_signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+loading_resume = method_scope(game[loading_impl_start:], loading_resume_signature, "Loading::resumed") if loading_impl_start >= 0 else ""
+require_order(
+    loading_resume,
+    "Loading clears surface_lost only after the existing GLES2 Runtime resumes successfully",
+    (
+        "if let Err(error) = renderer.resume(generation, window)",
         "crate::game::exit_app(event_loop);",
+        "return;",
         "self.surface_lost = false;",
     ),
 )
+if loading_resume.count("if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window)") != 1:
+    raise SystemExit("FAIL: Loading::resumed must have exactly one GLES2 Runtime resume branch")
+new_runtime_start = loading_resume.find("super::gles2_egl::Runtime::new(&window)")
+if new_runtime_start < 0:
+    raise SystemExit("FAIL: Loading::resumed no longer creates the native Runtime for a new window")
 require_order(
-    game,
-    "Loading WGPU resume clears the lost-surface latch only after recreate and resize succeed",
+    loading_resume[new_runtime_start:],
+    "Loading clears surface_lost only after a newly created native Runtime succeeds",
     (
-        "horizon_render_api::RenderBackend::recreate_surface(renderer)",
-        "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
+        "super::gles2_egl::Runtime::new(&window)",
         "self.surface_lost = false;",
+        "self.window = Some(window);",
     ),
 )
 require(
@@ -188,15 +267,36 @@ require(
         "events.exit();",
     ),
 )
-require_order(
+require(
     game,
-    "Game resume clears the lost-surface latch only after backend recreation and resize succeed",
+    "Game resume prepares and resizes its renderer",
     (
         "crate::display::prepare(window)",
         "horizon_render_api::RenderBackend::recreate_surface(renderer)",
         "horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);",
-        "self.surface_lost = false;",
         "self.previous = Instant::now();",
+    ),
+)
+game_impl_start = game.find("impl ApplicationHandler for Game<'_> {")
+game_resume_signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+game_resume = method_scope(game[game_impl_start:], game_resume_signature, "Game::resumed") if game_impl_start >= 0 else ""
+require_order(
+    game_resume,
+    "Game clears surface_lost only after the active backend has recreated its EGL surface",
+    (
+        "horizon_render_api::RenderBackend::recreate_surface(renderer)",
+        "self.surface_lost = false;",
+        "self.sync_server_pause();",
+    ),
+)
+game_recreate_error = game_resume[game_resume.find("if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer)"):game_resume.find("self.surface_lost = false;")]
+require_order(
+    game_recreate_error,
+    "Game surface recreation failure exits before clearing the lost-surface latch",
+    (
+        "if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer)",
+        "crate::game::exit_app(event_loop);",
+        "return;",
     ),
 )
 require(
@@ -662,8 +762,8 @@ require_order(
         "pub(crate) fn resume(&mut self, generation: WindowGeneration, window: &Window)",
         "self.ensure_window_generation(generation)?;",
         "if self.surface_attached {",
-        "GLES2 Runtime cannot resume onto a replacement window while the previous EGL surface remains attached",
         "return Err(",
+        "GLES2 Runtime cannot resume onto a replacement window while the previous EGL surface remains attached",
         "let generation = self.egl.resume(window)?;",
         "self.advance_window_generation()?;",
         "self.surface_attached = true;",

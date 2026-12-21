@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Route Android Loading HUD frames through the event-thread GLES2 runtime."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -27,6 +28,68 @@ def once(text, old, new, label):
     if count == 1:
         return text.replace(old, new, 1)
     raise SystemExit(f"{label}: expected one pristine or installed anchor, found {count}")
+
+def once_in_loading_resumed(text, old, new, label):
+    impl_start = text.find("impl Loading")
+    signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+    start = text.find(signature, impl_start)
+    if impl_start < 0 or start < 0:
+        raise SystemExit(f"{label}: could not isolate Loading::resumed")
+    next_method = re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(", text[start + len(signature):])
+    end = start + len(signature) + next_method.start() + 1 if next_method else len(text)
+    method = once(text[start:end], old, new, label)
+    return text[:start] + method + text[end:]
+
+def patch_loading_resume_latch(text):
+    impl_start = text.find("impl Loading")
+    signature = "    fn resumed(&mut self, event_loop: &ActiveEventLoop)"
+    start = text.find(signature, impl_start)
+    if impl_start < 0 or start < 0:
+        raise SystemExit("Loading::resumed callback missing")
+    next_method = re.search(r"\n    (?:pub(?:\(super\))? )?fn [A-Za-z_][A-Za-z0-9_]*\(", text[start + len(signature):])
+    end = start + len(signature) + next_method.start() + 1 if next_method else len(text)
+    method = text[start:end]
+    open_marker = signature + " {\n"
+    if not method.startswith(open_marker):
+        raise SystemExit("Loading::resumed opening anchor changed")
+    method = method.replace(open_marker + "        self.surface_lost = false;\n", open_marker, 1)
+    branch_marker = "        #[cfg(target_os = \"android\")]\n        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {"
+    while branch_marker in method:
+        branch_start = method.find(branch_marker)
+        body_start = method.find("{", branch_start + len(branch_marker) - 1)
+        if body_start < 0:
+            raise SystemExit("Loading GLES2 resume branch has no body")
+        depth = 0
+        branch_end = -1
+        for index in range(body_start, len(method)):
+            if method[index] == "{":
+                depth += 1
+            elif method[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    branch_end = index + 1
+                    break
+        if branch_end < 0:
+            raise SystemExit("Loading GLES2 resume branch has unbalanced braces")
+        if branch_end < len(method) and method[branch_end] == "\n":
+            branch_end += 1
+        method = method[:branch_start] + method[branch_end:]
+    branch_new = """        #[cfg(target_os = "android")]
+        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
+            let generation = renderer.window_generation();
+            if let Err(error) = renderer.resume(generation, window) {
+                self.error = Some(std::io::Error::other(error).into());
+                crate::game::exit_app(event_loop);
+                return;
+            }
+            self.surface_lost = false;
+            return;
+        }
+"""
+    method = method.replace(open_marker, open_marker + branch_new, 1)
+    if method.count(branch_new) != 1:
+        raise SystemExit("Loading::resumed must have exactly one fail-closed GLES2 Runtime resume branch")
+    return text[:start] + method + text[end:]
 
 anchors = (
     "    renderer: Option<Renderer>,\n    /// The boot screen's atlas",
@@ -83,22 +146,7 @@ source = once(source,
         }""",
     "Loading GLES2 prevents WGPU replacement preparation")
 
-source = once(source,
-    "    fn resumed(&mut self, event_loop: &ActiveEventLoop) {\n        self.surface_lost = false;",
-    """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(target_os = "android")]
-        if let (Some(renderer), Some(window)) = (&mut self.gles2, &self.window) {
-            let generation = renderer.window_generation();
-            let result = renderer.resume(generation, window);
-            if let Err(error) = result {
-                self.error = Some(std::io::Error::other(error).into());
-                crate::game::exit_app(event_loop);
-                return;
-            }
-            self.surface_lost = false;
-            return;
-        }""",
-    "Loading resume")
+source = patch_loading_resume_latch(source)
 
 loading_start = source.find("struct Loading {")
 resume_start = source.find("fn resumed(&mut self, event_loop: &ActiveEventLoop) {", loading_start)
@@ -166,13 +214,53 @@ trait_new = """        if self.renderer_job_gl && self.renderer_job.is_some() {
             }
             return;
         }"""
+trait_box_old = """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
+                self.error = Some(Box::new(error));
+                crate::game::exit_app(event_loop);
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
+            }
+            return;
+        }"""
+trait_box_new = """        if self.renderer_job_gl && self.renderer_job.is_some() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(renderer) = &mut self.renderer {
+            if let Err(error) = horizon_render_api::RenderBackend::recreate_surface(renderer) {
+                self.error = Some(Box::new(error));
+                crate::game::exit_app(event_loop);
+                return;
+            } else if let Some(window) = &self.window {
+                let size = window.inner_size();
+                horizon_render_api::RenderBackend::resize(renderer, size.width, size.height);
+                self.surface_lost = false;
+            }
+            return;
+        }"""
 if concrete_old in loading_resume or concrete_new in loading_resume:
     loading_resume = once(loading_resume, concrete_old, concrete_new, "Loading WGPU resume clears surface lost only after successful recreate and resize")
+elif trait_box_old in loading_resume or trait_box_new in loading_resume:
+    loading_resume = once(loading_resume, trait_box_old, trait_box_new, "Loading WGPU resume clears surface lost only after successful recreate and resize")
 elif trait_old in loading_resume or trait_new in loading_resume:
     loading_resume = once(loading_resume, trait_old, trait_new, "Loading WGPU resume clears surface lost only after successful recreate and resize")
 else:
     raise SystemExit("Loading WGPU resume has neither concrete nor backend-neutral surface recreation anchor")
-if loading_resume.find("self.surface_lost = false;", loading_resume.find("renderer.resize")) < loading_resume.find("renderer.resize"):
+resize_positions = [
+    position for position in (
+        loading_resume.find("renderer.resize(size.width, size.height);"),
+        loading_resume.find("RenderBackend::resize(renderer, size.width, size.height);"),
+    ) if position >= 0
+]
+resize_at = max(resize_positions) if resize_positions else -1
+clear_at = loading_resume.find("self.surface_lost = false;", resize_at)
+if resize_at < 0 or clear_at < resize_at:
     raise SystemExit("Loading WGPU resume clears surface_lost before resize")
 source = source[:resume_start] + loading_resume + source[resume_end:]
 
@@ -241,6 +329,13 @@ new = """        #[cfg(target_os = "android")]
             }
         }"""
 source = once(source, old, new, "Loading initial EGL")
+
+source = once_in_loading_resumed(
+    source,
+    "        self.window = Some(window);",
+    "        self.surface_lost = false;\n        self.window = Some(window);",
+    "Loading clears lost-surface latch only after new GLES2/WGPU renderer creation succeeds",
+)
 
 source = once(source,
     "        if let Some(renderer) = &mut self.renderer {\n            if let Err(e) = renderer.set_loading_ui(&bundle.atlas, bundle.panorama.as_ref()) {",

@@ -18,6 +18,70 @@ initial_impl = source.find("impl ApplicationHandler for Game<'_> {")
 initial_end = source.find("\nimpl ", initial_impl + 1)
 initial_handler = source[initial_impl:initial_end]
 active_suspend = "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            horizon_render_api::RenderBackend::suspend_surface(renderer);"
+resume_start = initial_handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)")
+resume_end = initial_handler.find("fn window_event(", resume_start)
+resume_handler = initial_handler[resume_start:resume_end] if resume_start >= 0 and resume_end >= 0 else ""
+resume_recreate_positions = [
+    position for position in (
+        resume_handler.find("renderer.recreate_surface()"),
+        resume_handler.find("RenderBackend::recreate_surface(renderer)"),
+    ) if position >= 0
+]
+resume_recreate = min(resume_recreate_positions) if resume_recreate_positions else -1
+resume_clear = resume_handler.find("self.surface_lost = false;")
+
+def patch_resume_latch(handler: str) -> str:
+    early_resume_latch = """        #[cfg(target_os = "android")]
+        {
+            self.surface_lost = false;
+            self.sync_server_pause();
+        }
+"""
+    if handler.count(early_resume_latch) == 1:
+        handler = handler.replace(early_resume_latch, "", 1)
+    elif handler.count(early_resume_latch) > 1:
+        raise SystemExit("Game resume has an ambiguous early surface-lost clear")
+
+    resumed_start = handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)")
+    resumed_end = handler.find("fn window_event(", resumed_start)
+    if resumed_start < 0 or resumed_end < 0:
+        raise SystemExit("Could not isolate Game::resumed in active surface patcher")
+    resumed = handler[resumed_start:resumed_end]
+    error_old = "crate::game::exit_app(event_loop);\n            } else if let Some(window) = &self.window {"
+    error_new = "crate::game::exit_app(event_loop);\n                return;\n            } else if let Some(window) = &self.window {"
+    if resumed.count(error_old) == 1:
+        resumed = resumed.replace(error_old, error_new, 1)
+    elif resumed.count(error_old) != 0 or resumed.count(error_new) != 1:
+        raise SystemExit("Game resume failure must return before surface-lost can be cleared")
+
+    resume_success = """            #[cfg(target_os = "android")]
+            {
+                self.surface_lost = false;
+                self.sync_server_pause();
+            }
+            self.previous = Instant::now();"""
+    resume_previous = "            self.previous = Instant::now();"
+    if resumed.count(resume_success) == 0 and resumed.count(resume_previous) == 1:
+        resumed = resumed.replace(resume_previous, resume_success, 1)
+    elif resumed.count(resume_success) != 1:
+        raise SystemExit("Game must clear surface-lost once, after successful backend recreation")
+    handler = handler[:resumed_start] + resumed + handler[resumed_end:]
+
+    resumed_start = handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)")
+    resumed_end = handler.find("fn window_event(", resumed_start)
+    resumed = handler[resumed_start:resumed_end]
+    recreate_positions = [
+        position for position in (
+            resumed.find("renderer.recreate_surface()"),
+            resumed.find("RenderBackend::recreate_surface(renderer)"),
+        ) if position >= 0
+    ]
+    recreate_at = min(recreate_positions) if recreate_positions else -1
+    clear_at = resumed.find("self.surface_lost = false;")
+    if recreate_at < 0 or clear_at < recreate_at or error_new not in resumed:
+        raise SystemExit("Game must keep surface_lost set on recreate failure and clear it only after successful backend reattachment")
+    return handler
+
 if (
     initial_handler.count(active_suspend) == 1
     and initial_handler.count("RenderBackend::suspend_surface(renderer);") == 1
@@ -25,7 +89,18 @@ if (
     and "self.backgrounded || self.surface_lost || Self::game_backend_from(&self.renderer, &self.native_backend).is_some_and(|r| horizon_render_api::RenderBackend::is_suspended(r))" in source
     and "if !horizon_render_api::RenderBackend::is_suspended(renderer)" in initial_handler
 ):
-    print("Game active surface/event dispatch is already installed; no changes needed.")
+    if resume_recreate >= 0 and resume_clear > resume_recreate:
+        print("Game active surface/event dispatch is already installed; no changes needed.")
+        raise SystemExit(0)
+    upgraded = source[:initial_impl] + patch_resume_latch(initial_handler) + source[initial_end:]
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="", dir=game_path.parent,
+        prefix=game_path.name + ".", suffix=".tmp", delete=False,
+    ) as temporary:
+        temporary.write(upgraded)
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, game_path)
+    print("Upgraded installed Game resume to clear surface_lost only after backend reattachment succeeds.")
     raise SystemExit(0)
 
 impl_start = source.find("impl ApplicationHandler for Game<'_> {")
@@ -35,9 +110,12 @@ if impl_start < 0 or impl_end < 0:
 handler = source[impl_start:impl_end]
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:
-    count = text.count(old)
-    if count != 1:
-        raise SystemExit(f"{label}: expected one concrete WGPU callsite, found {count}")
+    old_count = text.count(old)
+    new_count = text.count(new) if new else 0
+    if new and old_count == 0 and new_count == 1:
+        return text
+    if old_count != 1 or (new and new_count != 0):
+        raise SystemExit(f"{label}: expected one pristine or installed callsite, found old={old_count}, new={new_count}")
     return text.replace(old, new, 1)
 
 handler = replace_once(
@@ -58,36 +136,7 @@ handler = replace_once(
     "if let Some(renderer) = Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend) {\n            if let Some(window) = &self.window {\n                match crate::display::prepare(window) {",
     "Game surface resume/resize",
 )
-resume_start = handler.find("fn resumed(&mut self, event_loop: &ActiveEventLoop) {")
-resume_end = handler.find("\n    fn ", resume_start + 1)
-if resume_start < 0 or resume_end < 0:
-    raise SystemExit("Could not isolate Game::resumed for surface-lost ordering")
-resume_method = handler[resume_start:resume_end]
-resume_method = replace_once(
-    resume_method,
-    """        #[cfg(target_os = "android")]
-        {
-            self.surface_lost = false;
-            self.sync_server_pause();
-        }""",
-    """        #[cfg(target_os = "android")]
-        {
-            self.sync_server_pause();
-        }""",
-    "Game resume keeps surface lost until backend reattachment succeeds",
-)
-resume_method = replace_once(
-    resume_method,
-    """                renderer.resize(size.width, size.height);
-            }""",
-    """                renderer.resize(size.width, size.height);
-                self.surface_lost = false;
-            }""",
-    "Game resume clears surface lost only after successful resize",
-)
-if resume_method.find("self.surface_lost = false;") < resume_method.find("renderer.resize(size.width, size.height);"):
-    raise SystemExit("Game resume clears surface_lost before backend reattachment")
-handler = handler[:resume_start] + resume_method + handler[resume_end:]
+handler = patch_resume_latch(handler)
 if "self.renderer" in handler.replace(
     "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)", ""
 ):
@@ -95,6 +144,22 @@ if "self.renderer" in handler.replace(
     if any("self.renderer = Some(" not in line for line in remaining):
         raise SystemExit("Game lifecycle handler retains unclassified concrete renderer access: " + " | ".join(remaining))
 updated = source[:impl_start] + handler + source[impl_end:]
+
+resumed_start = updated.find("fn resumed(&mut self, event_loop: &ActiveEventLoop)", impl_start)
+resumed_end = updated.find("fn window_event(", resumed_start)
+if resumed_start < 0 or resumed_end < 0:
+    raise SystemExit("Could not isolate Game::resumed for lost-surface postcondition")
+resumed_source = updated[resumed_start:resumed_end]
+recreate_positions = [
+    position for position in (
+        resumed_source.find("renderer.recreate_surface()"),
+        resumed_source.find("RenderBackend::recreate_surface(renderer)"),
+    ) if position >= 0
+]
+recreate_at = min(recreate_positions) if recreate_positions else -1
+clear_at = resumed_source.find("self.surface_lost = false;")
+if recreate_at < 0 or clear_at < 0 or clear_at < recreate_at or "crate::game::exit_app(event_loop);\n                return;" not in resumed_source:
+    raise SystemExit("Game must keep surface_lost set on recreate failure and clear it only after successful backend reattachment")
 
 event_start = updated.find("    pub(super) fn handle_window_event(")
 event_end = updated.find("    pub(super) fn shut_down(", event_start)

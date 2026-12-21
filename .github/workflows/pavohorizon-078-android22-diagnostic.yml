@@ -454,6 +454,7 @@ jobs:
 
       - name: Route Game and Launcher surface lifecycle through RenderBackend
         run: |
+          python3 tools/test_android5_game_lifecycle_patcher.py
           python3 patches/horizon-078/renderer-game-lifecycle.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_lifecycle_dispatch.py "$RUNNER_TEMP/horizon-078"
 
