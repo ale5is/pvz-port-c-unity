@@ -153,6 +153,21 @@ for field_id, expression in (
 ):
     require(f"push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, {field_id}, 1, &{expression})?;" in encode_fields_body,
             f"fixed scalar Frame field {field_id} must write its stack byte array directly into the final arena")
+for field_id, payload in (
+    (1, "camera_bytes"),
+    (5, "eye_bytes"),
+    (6, "eye_rotation_bytes"),
+    (8, "bob_bytes"),
+    (9, "spin_bytes"),
+    (10, "sky_bytes"),
+    (11, "shadow_revision_bytes"),
+    (26, "water_fog_bytes"),
+    (61, "end_portal_sprite_bytes"),
+    (62, "crumbling_sprite_bytes"),
+    (64, "darkness_bytes"),
+):
+    require(f"push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, {field_id}, 1, &{payload})?;" in encode_fields_body,
+            f"fixed vector Frame field {field_id} must write its stack buffer directly into the final arena")
 require("self.fields.as_ptr()" in generated
         and "self.storage.as_ptr().cast::<u8>()" in generated
         and "self.next_field != FIELD_COUNT" in generated,

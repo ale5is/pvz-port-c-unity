@@ -290,7 +290,7 @@ for marker in (
     "fn encode_lightning(",
     "fn encode_border(",
     "fn encode_post_effects(",
-    "OwnedFrameField::new(1, 1",
+    "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 1, 1, &camera_bytes)?;",
     "OwnedFrameField::new(35, 1",
     "OwnedFrameField::new(53, bool32(frame.stars.is_some())",
     "let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;",

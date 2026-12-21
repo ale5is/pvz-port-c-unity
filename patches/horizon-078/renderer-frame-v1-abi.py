@@ -2136,20 +2136,44 @@ fn encode_frame_fields<S: FrameFieldSink>(
     let mut accumulated_payload_bytes = 0usize;
 
     // 1 camera
-    bytes.clear(); for x in [frame.camera.x, frame.camera.y, frame.camera.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(1, 1, std::mem::take(&mut bytes))?)?;
+    let mut camera_bytes = [0u8; 24];
+    for (index, value) in [frame.camera.x, frame.camera.y, frame.camera.z].into_iter().enumerate() {{
+        let offset = index * 8;
+        camera_bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 1, 1, &camera_bytes)?;
     // 2..7 camera angles and first-person flag
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 2, 1, &frame.yaw.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 3, 1, &frame.pitch.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 4, 1, &frame.fov_degrees.to_le_bytes())?;
-    bytes.clear(); for x in [frame.eye.x, frame.eye.y, frame.eye.z] {{ bytes.extend_from_slice(&x.to_le_bytes()); }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(5, 1, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(6, 1, frame.eye_rotation.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
+    let mut eye_bytes = [0u8; 24];
+    for (index, value) in [frame.eye.x, frame.eye.y, frame.eye.z].into_iter().enumerate() {{
+        let offset = index * 8;
+        eye_bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 5, 1, &eye_bytes)?;
+    let mut eye_rotation_bytes = [0u8; 8];
+    for (index, value) in frame.eye_rotation.iter().enumerate() {{
+        let offset = index * 4;
+        eye_rotation_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 6, 1, &eye_rotation_bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 7, 1, &u32::from(frame.first_person).to_le_bytes())?;
     // 8..10 matrices and sky
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(8, 1, frame.bob.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(9, 1, frame.spin.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    bytes.clear();
+    let mut bob_bytes = [0u8; 64];
+    for (index, value) in frame.bob.to_cols_array().into_iter().enumerate() {{
+        let offset = index * 4;
+        bob_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 8, 1, &bob_bytes)?;
+    let mut spin_bytes = [0u8; 64];
+    for (index, value) in frame.spin.to_cols_array().into_iter().enumerate() {{
+        let offset = index * 4;
+        spin_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 9, 1, &spin_bytes)?;
+    let mut sky_bytes = [0u8; 128];
+    let mut sky_offset = 0usize;
     for group in [
         frame.sky.sky_color.as_slice(), frame.sky.fog_color.as_slice(),
         std::slice::from_ref(&frame.sky.sky_light_factor), frame.sky.sky_light_color.as_slice(),
@@ -2159,11 +2183,19 @@ fn encode_frame_fields<S: FrameFieldSink>(
         frame.sky.sunrise_color.as_slice(), frame.sky.cloud_color.as_slice(),
         std::slice::from_ref(&frame.sky.sky_light_level), std::slice::from_ref(&frame.sky.fog_start),
         std::slice::from_ref(&frame.sky.fog_end), std::slice::from_ref(&frame.sky.cloud_fog_end),
-    ] {{ for x in group {{ bytes.extend_from_slice(&x.to_le_bytes()); }} }}
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(10, 1, std::mem::take(&mut bytes))?)?;
+    ] {{
+        for x in group {{
+            sky_bytes[sky_offset..sky_offset + 4].copy_from_slice(&x.to_le_bytes());
+            sky_offset += 4;
+        }}
+    }}
+    if sky_offset != sky_bytes.len() {{ return Err(FrameError::InvalidStride); }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 10, 1, &sky_bytes)?;
     // 11..28 scalar, optional and fog state
-    bytes.clear(); bytes.extend_from_slice(&frame.shadow_scene_revision.0.to_le_bytes()); bytes.extend_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(11, 1, std::mem::take(&mut bytes))?)?;
+    let mut shadow_revision_bytes = [0u8; 16];
+    shadow_revision_bytes[0..8].copy_from_slice(&frame.shadow_scene_revision.0.to_le_bytes());
+    shadow_revision_bytes[8..16].copy_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 11, 1, &shadow_revision_bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 12, 1, &u32::from(frame.shadow_cache).to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 13, 1, &frame.distance.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 14, 1, &frame.detail_distance.to_le_bytes())?;
@@ -2178,7 +2210,12 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 23, 1, &u32::from(frame.end_sky).to_le_bytes())?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?)?;
     push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
+    let mut water_fog_bytes = [0u8; 12];
+    for (index, value) in frame.water_fog.iter().enumerate() {{
+        let offset = index * 4;
+        water_fog_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 26, 1, &water_fog_bytes)?;
     let fog_bytes = frame.fog.as_ref().map(|fog| {{
         let mut out = Vec::with_capacity(40);
         for x in fog.color {{ out.extend_from_slice(&x.to_le_bytes()); }}
@@ -2299,10 +2336,23 @@ fn encode_frame_fields<S: FrameFieldSink>(
     // 59..70 global time, lightmap, and fade inputs
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 59, 1, &frame.game_time.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 60, 1, &frame.shader_game_time.to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(61, 1, frame.end_portal_sprites.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(62, 1, frame.crumbling_sprite.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
+    let mut end_portal_sprite_bytes = [0u8; 32];
+    for (index, value) in frame.end_portal_sprites.iter().flatten().enumerate() {{
+        let offset = index * 4;
+        end_portal_sprite_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 61, 1, &end_portal_sprite_bytes)?;
+    let mut crumbling_sprite_bytes = [0u8; 16];
+    for (index, value) in frame.crumbling_sprite.iter().enumerate() {{
+        let offset = index * 4;
+        crumbling_sprite_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }}
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 62, 1, &crumbling_sprite_bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 63, 1, &frame.ticks.to_le_bytes())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(64, 1, [frame.darkness.0.to_le_bytes(), frame.darkness.1.to_le_bytes()].concat())?)?;
+    let mut darkness_bytes = [0u8; 8];
+    darkness_bytes[0..4].copy_from_slice(&frame.darkness.0.to_le_bytes());
+    darkness_bytes[4..8].copy_from_slice(&frame.darkness.1.to_le_bytes());
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 64, 1, &darkness_bytes)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 65, 1, &frame.night_vision.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 66, 1, &frame.block_flicker.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 67, 1, &frame.boss_darken.to_le_bytes())?;
