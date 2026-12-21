@@ -117,12 +117,12 @@ jobs:
           fi
           symbols="$("$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
             -D --defined-only build/apk-inspection/libcrash_android5_gles2.so)"
-          printf '%s\\n' "$symbols"
+          printf '%s\n' "$symbols"
           for symbol in init resize clear draw_triangles present_vram present_rect present_argb8888 context_lost shutdown; do
-            printf '%s\\n' "$symbols" | grep -q "crash5_gles2_$symbol$"
+            printf '%s\n' "$symbols" | grep -q "crash5_gles2_$symbol$"
           done
           for symbol in nativeInit nativeContextLost nativeResize nativeClear nativePresent nativePresentArgb8888 nativeShutdown; do
-            printf '%s\\n' "$symbols" | grep -q "Java_org_pavo_crash5_NativeBridge_$symbol$"
+            printf '%s\n' "$symbols" | grep -q "Java_org_pavo_crash5_NativeBridge_$symbol$"
           done
       - name: Publish API 22 ARMv7 probe APK
         uses: actions/upload-artifact@v4
