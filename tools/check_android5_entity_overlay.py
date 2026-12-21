@@ -99,4 +99,46 @@ for marker in ("layer: 6,", "let wrap = q(s.v0) | q(s.v1 - s.v0) << 16;", "light
 if "abgr(255)" not in beacon or "abgr(32)" not in beacon or "color: vertex.color.to_le_bytes()" not in native_build:
     raise SystemExit("BeaconRenderer solid/glow alpha must survive the Rust entity converter as RGBA8")
 
+# Independent numeric oracle for Horizon Vertex::normal.w's packed material markers.
+normal_values = ((0, False, False), (1, True, False), (127, False, True), (-127, False, True))
+for packed_w, expect_cull, expect_light in normal_values:
+    normal_w = packed_w / 127.0
+    actual_cull = normal_w > 0.0 and normal_w < 0.5
+    actual_light = abs(normal_w) >= 0.5
+    if (actual_cull, actual_light) != (expect_cull, expect_light):
+        raise SystemExit(f"Entity normal.w policy mismatch for packed value {packed_w}")
+native = (root / "crates/horizon-android/gles2_native.rs").read_text(encoding="utf-8")
+for marker in (
+    "vertex.normal[0] as f32 / 127.0",
+    "vertex.normal[1] as f32 / 127.0",
+    "vertex.normal[2] as f32 / 127.0",
+    "vertex.normal[3] as f32 / 127.0",
+):
+    if marker not in native:
+        raise SystemExit("GLES2 entity adapter must preserve packed face normals: " + marker)
+if "out.cull = select(0u, 1u, normal.w > 0.0 && normal.w < 0.5);" not in entity_wgsl:
+    raise SystemExit("Pinned WGPU entity shader changed the normal.w back-face cull policy")
+if "if abs(normal.w) >= 0.5 {" not in entity_wgsl or "entity_light(-normal.xyz, globals.time.y != 0.0)" not in entity_wgsl:
+    raise SystemExit("Pinned WGPU entity shader changed directional/two-sided normal lighting")
+normal_start = shader.find("float normal_w = v_atlas_scale.y;")
+normal_cull = shader.find("!gl_FrontFacing) discard;", normal_start)
+normal_light = shader.find("entity_vertex_color *= entity_directional_light(entity_normal);", normal_start)
+color_start = shader.find("vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);", normal_start)
+normal_helper = shader.find("float entity_directional_light(vec3 normal)")
+normal_helper_end = shader.find("\n}", normal_helper)
+if min(normal_start, normal_cull, normal_light, color_start, normal_helper) < 0 or not (normal_start < normal_cull < normal_light < color_start):
+    raise SystemExit("GLES2 entity normal culling and directional lighting must be applied to vertex colour before texture/overlay/lightmap")
+helper = shader[normal_helper:normal_helper_end]
+for marker in (
+    "normalize(vec3(0.2, 1.0, -0.7))",
+    "normalize(vec3(-0.2, u_nether_lighting > 0.5 ? -1.0 : 1.0, 0.7))",
+    "* 0.6 + 0.4",
+):
+    if marker not in helper:
+        raise SystemExit("GLES2 entity directional lighting differs from minecraft_mix_light: " + marker)
+if "if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;" not in shader:
+    raise SystemExit("GLES2 two-sided entity materials must use the opposite normal on back faces")
+if "entity_vertex_color *= entity_directional_light(entity_normal);" not in shader:
+    raise SystemExit("GLES2 entity vertex colour must receive directional lighting before OverlayTexture mixing")
 print("GLES2 hurt/TNT/creeper/beacon overlay parity, packed beacon preflight/UV conversion, numeric fract-wrap oracle, unlit state and pre-lightmap ordering: PASS")
+print("GLES2 entity normal/cull/two-sided lighting parity and packed-byte truth table: PASS")

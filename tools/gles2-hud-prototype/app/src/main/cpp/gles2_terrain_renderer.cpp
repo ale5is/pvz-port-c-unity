@@ -590,7 +590,21 @@ void main() {
     }
     vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
     float tint_alpha = mix(v_color.a, 1.0, step(0.5, u_direct_uv));
-    vec4 color = vec4(texel.rgb * v_color.rgb, texel.a * tint_alpha);
+    // Horizon Vertex::normal.w encodes three entity material policies:
+    // +1/127 culls back faces without directional lighting; +/-1 shades with
+    // minecraft_mix_light; -1 also flips the normal for the back face.
+    // Direct-UV entity attributes 2/3 preserve normal.xy and normal.zw.
+    vec3 entity_vertex_color = v_color.rgb;
+    if (u_direct_uv > 0.5) {
+        float normal_w = v_atlas_scale.y;
+        if (normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing) discard;
+        if (abs(normal_w) >= 0.5) {
+            vec3 entity_normal = vec3(v_atlas_origin, v_atlas_scale.x);
+            if (normal_w < 0.0 && !gl_FrontFacing) entity_normal = -entity_normal;
+            entity_vertex_color *= entity_directional_light(entity_normal);
+        }
+    }
+    vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);
     vec2 light_uv = clamp(vec2(v_light.y, v_light.x) / 256.0 + vec2(0.5 / 16.0),
                           vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     vec3 light = texture2D(u_lightmap, light_uv).rgb;

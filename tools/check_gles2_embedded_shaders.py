@@ -46,6 +46,12 @@ with tempfile.TemporaryDirectory(prefix="pavo-gles2-shaders-") as directory:
                 raise SystemExit("Translucent terrain must not use solid-terrain LOD dithering")
             if name == "kTranslucentFragmentShader":
                 for marker in (
+                    "float normal_w = v_atlas_scale.y;",
+                    "normal_w > 0.0 && normal_w < 0.5 && !gl_FrontFacing",
+                    "if (abs(normal_w) >= 0.5)",
+                    "normal_w < 0.0 && !gl_FrontFacing",
+                    "entity_vertex_color *= entity_directional_light(entity_normal);",
+                    "vec4 color = vec4(texel.rgb * entity_vertex_color, texel.a * tint_alpha);",
                     "uniform sampler2D u_glint_item;",
                     "uniform float u_glint_alpha;",
                     "#if PAVO_FRAGMENT_HIGHP\nvarying highp vec2 v_glint_uv;\n#else\nvarying mediump vec2 v_glint_uv;\n#endif",
