@@ -55,9 +55,11 @@ jobs:
             -std=c++20 -Wall -Wextra -Werror -fPIC -c \
             ports/crash-android5/tests/armv7_cxx20_smoke.cpp \
             -o build/armv7-cxx20/cxx20-smoke.o
-          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-            -h build/armv7-cxx20/cxx20-smoke.o \
-            | grep -E 'Class:.*ELF32|Machine:.*ARM'
+          header="$("$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -h build/armv7-cxx20/cxx20-smoke.o)"
+          printf '%s\n' "$header"
+          printf '%s\n' "$header" | grep -q 'Class:.*ELF32'
+          printf '%s\n' "$header" | grep -q 'Machine:.*ARM'
       - name: Verify exported probe symbols
         run: |
           "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
