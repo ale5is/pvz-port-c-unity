@@ -9,6 +9,9 @@
 #define CRASH5_API
 #endif
 
+#define CRASH5_VRAM_WIDTH 1024
+#define CRASH5_VRAM_HEIGHT 512
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,11 +22,21 @@ typedef struct crash5_vertex {
   uint8_t rgba[4];
 } crash5_vertex;
 
-/* All functions except shutdown are safe only with the owning EGL context current. */
+/* Call GL functions only while the owning EGL context is current. */
 CRASH5_API int crash5_gles2_init(void);
 CRASH5_API void crash5_gles2_resize(int width, int height);
 CRASH5_API void crash5_gles2_clear(float red, float green, float blue, float alpha);
 CRASH5_API int crash5_gles2_draw_triangles(const crash5_vertex *vertices, int vertex_count);
+
+/*
+ * Present a PS1 1024x512 VRAM snapshot. PS1 pixels use R5:G5:B5:STP bit
+ * ordering (R in bits 0..4, G in 5..9, B in 10..14, STP in bit 15).
+ * The GLES2 upload path converts to RGBA 5:5:5:1 and forces output alpha
+ * opaque. display_x/y/width/height select the visible PS1 display rectangle.
+ */
+CRASH5_API int crash5_gles2_present_vram(const uint16_t *vram,
+  int display_x, int display_y, int display_width, int display_height);
+
 CRASH5_API void crash5_gles2_shutdown(void);
 
 #ifdef __cplusplus
