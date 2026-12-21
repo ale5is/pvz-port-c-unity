@@ -1,35 +1,19 @@
 diff --git a/android/app/build.gradle b/android/app/build.gradle
 --- a/android/app/build.gradle
 +++ b/android/app/build.gradle
-@@ -6,6 +6,6 @@
+@@ -6 +6 @@
 -def generatedJniDir = file('src/main/jniLibs/arm64-v8a')
 +def generatedJniDir = file('src/main/jniLibs/armeabi-v7a')
- def probeExecutable = new File(generatedJniDir, 'libcrash2-probe.so')
- 
- android {
-     namespace 'io.github.crash2recomp'
-     compileSdk 36
-@@ -14,6 +14,6 @@
-     defaultConfig {
-         applicationId 'io.github.crash2recomp'
+@@ -16 +16 @@
 -        minSdk 28
 +        minSdk 22
-         targetSdk 36
-         versionCode 1
-         versionName '0.1.0'
-@@ -21,3 +21,3 @@
-         ndk {
+@@ -22 +22 @@
 -            abiFilters 'arm64-v8a'
 +            abiFilters 'armeabi-v7a'
-         }
-@@ -48,4 +48,4 @@
-     if (!sdk) {
-         sdk = new File(System.getProperty('user.home'), 'android-sdk').path
-     }
+@@ -51 +51 @@
 -    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang")
 +    def clang = new File(sdk, "ndk/${ndkVersionValue}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang")
-@@ -68,9 +68,9 @@
-     outputs.files(
+@@ -69,6 +69,6 @@
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-game.so'),
 -            file('src/main/jniLibs/arm64-v8a/libpsxrecomp-bios.so'),
@@ -47,58 +31,37 @@ diff --git a/android/app/build.gradle b/android/app/build.gradle
 diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 --- a/android/scripts/build-tools.sh
 +++ b/android/scripts/build-tools.sh
-@@ -8,10 +8,10 @@
- NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
- FRAMEWORK="$ROOT/_build/tomba2-android-framework/psxrecomp-v4"
+@@ -10 +10 @@
 -RECOMP_BUILD="$ROOT/_build/psxrecomp-builder-android-tomba"
 +RECOMP_BUILD="$ROOT/_build/psxrecomp-builder-android-armv7"
- HOST_RECOMP_BUILD="$ROOT/_build/psxrecomp-builder-host"
+@@ -12 +12 @@
 -RUNTIME_BUILD="$ROOT/_build/runtime-bundle-android"
 +RUNTIME_BUILD="$ROOT/_build/runtime-bundle-android-armv7"
- TINYCC="$ROOT/_build/tinycc-android"
+@@ -14,2 +14,2 @@
 -TCC_BUILD="$ROOT/_build/tinycc-build-android"
 -JNI="$ROOT/android/app/src/main/jniLibs/arm64-v8a"
 +TCC_BUILD="$ROOT/_build/tinycc-build-android-armv7"
 +JNI="$ROOT/android/app/src/main/jniLibs/armeabi-v7a"
- ASSETS="$ROOT/android/app/src/main/assets/runtime-toolchain"
- STAMP="$ASSETS/built.txt"
-@@ -18,4 +18,4 @@
- RUNTIME_REV="$(find "$ROOT/android/native-runtime" -type f -print0 | sort -z | xargs -0 cksum | cksum | awk '{print $1}')"
- PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" | cksum | awk '{print $1}')"
- SCRIPT_REV="$(cksum "$0" | awk '{print $1}')"
+@@ -21 +21 @@
 -WANT="psxrecomp-android=bc5b8561 tinycc=0fb54300 ndk=$NDK_VERSION runtime=$RUNTIME_REV patches=$PATCH_REV script=$SCRIPT_REV"
 +WANT="psxrecomp-android=bc5b8561 tinycc=0fb54300 ndk=$NDK_VERSION abi=armeabi-v7a api=22 runtime=$RUNTIME_REV patches=$PATCH_REV script=$SCRIPT_REV"
-@@ -34,4 +34,4 @@
- cmake -S "$FRAMEWORK/recompiler" -B "$RECOMP_BUILD" -G Ninja \
-     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+@@ -36 +36 @@
 -    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
 +    -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-22 \
-     -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-@@ -52,5 +52,5 @@
- cmake -S "$ROOT/android/native-runtime" -B "$RUNTIME_BUILD" -G Ninja \
-     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+@@ -54 +54 @@
 -    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
 +    -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-22 \
-     -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
-     -DPSXRECOMP_ROOT="$FRAMEWORK" -DPSX_SDL3_FETCH=ON
-@@ -59,11 +59,11 @@
- mkdir -p "$TCC_BUILD"
- if [ ! -f "$TCC_BUILD/config.mak" ]; then
-     (cd "$TCC_BUILD" && "$TINYCC/configure" \
+@@ -62,2 +62,2 @@
 -        --cc="$NDK_BIN/aarch64-linux-android28-clang" --ar="$NDK_BIN/llvm-ar" \
 -        --cpu=arm64 --targetos=Android --sysroot=/ --prefix=/ \
 +        --cc="$NDK_BIN/armv7a-linux-androideabi22-clang" --ar="$NDK_BIN/llvm-ar" \
 +        --cpu=armv7 --targetos=Android --sysroot=/ --prefix=/ \
-         --config-backtrace=no --config-bcheck=no --config-predefs=no \
-         --extra-cflags=-fPIE --extra-ldflags=-pie)
- fi
- make -C "$TCC_BUILD" -j"${JOBS:-$(nproc)}" tcc libtcc.so LIBS='-lm -ldl'
+@@ -68,2 +68,2 @@
 -make -C "$TCC_BUILD/lib" arm64-libtcc1-usegcc=yes \
 -    CC="$NDK_BIN/aarch64-linux-android28-clang" AR="$NDK_BIN/llvm-ar"
 +make -C "$TCC_BUILD/lib" arm-libtcc1-usegcc=yes \
 +    CC="$NDK_BIN/armv7a-linux-androideabi22-clang" AR="$NDK_BIN/llvm-ar"
-@@ -104,4 +104,4 @@
- cp -RL "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" "$ASSETS/sysroot/"
+@@ -105,3 +105,3 @@
 -mkdir -p "$ASSETS/sysroot/lib/aarch64-linux-android"
 -cp -RL "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28" \
 -    "$ASSETS/sysroot/lib/aarch64-linux-android/"
