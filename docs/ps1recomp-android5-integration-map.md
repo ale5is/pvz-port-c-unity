@@ -49,11 +49,10 @@ bool GPU::copyDisplayRect(uint32_t x, uint32_t y, uint32_t width,
 }
 ```
 
-The header already includes `<mutex>`; `gpu.cpp` already includes `<algorithm>`, so `std::copy_n` is available.
-2. In that method, validate bounds, lock `displayMutex_`, and copy only the requested rows from `displayVram_` into a caller-owned tightly packed buffer.
-3. Release the mutex before any GL calls.
-4. Pass the packed `uint16_t` buffer to `crash5_gles2_present_rect()`, which converts RGB565 and uploads it at texture origin.
-5. Keep the full-frame pointer accessor only for existing single-threaded/tests or deprecate it; do not pretend a raw pointer is protected by the writer lock.
+The header already includes `<mutex>` and the implementation uses only existing integer types.
+2. At the render boundary, call `copyDisplayRect()` into a caller-owned tightly packed `uint16_t` buffer.
+3. Release the mutex before any GL calls, then pass the packed buffer to `crash5_gles2_present_rect()`, which converts RGB565 and uploads it at texture origin.
+4. Keep the full-frame pointer accessor only for existing single-threaded/tests or deprecate it; do not pretend a raw pointer is protected by the writer lock.
 
 The extra copy is bounded to the displayed rectangle (normally 320x240, at most 640x480 in the audited mode table), not the full 1 MiB VRAM. This is preferable to holding the GPU mutex across a driver upload.
 
