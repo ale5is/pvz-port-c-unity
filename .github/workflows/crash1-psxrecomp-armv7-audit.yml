@@ -191,6 +191,7 @@ jobs:
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-22 \
             -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_STL=c++_static \
             -DPS1RECOMP_BUILD_TESTS=OFF \
             -DPS1RECOMP_BUILD_INTERFACE=OFF \
             -DSDL_OPENGLES=ON \
@@ -201,13 +202,19 @@ jobs:
       - name: Build PS1Recomp Android ARMv7 native runtime and SDL2
         run: |
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build \
-            build/ps1-recomp-android --target ps1Runtime --parallel 2
+            build/ps1-recomp-android --target ps1Runtime ps1Analyzer ps1Recomp --parallel 2
           mkdir -p build/crash1-native
           MAIN="$(find build/ps1-recomp-android -type f -name libmain.so -print -quit)"
           SDL2="$(find build/ps1-recomp-android -type f -name libSDL2.so -print -quit)"
           test -n "$MAIN" && test -n "$SDL2"
           cp "$MAIN" build/crash1-native/libmain.so
           cp "$SDL2" build/crash1-native/libSDL2.so
+          mkdir -p build/crash1-native/tools/data
+          cp build/ps1-recomp-android/ps1Analyzer/ps1Analyzer build/crash1-native/tools/
+          cp build/ps1-recomp-android/ps1Recomp/ps1Recomp build/crash1-native/tools/
+          cp build/ps1-recomp/ps1Analyzer/data/psyq_signatures.toml build/crash1-native/tools/data/
+          cp build/ps1-recomp/ps1Analyzer/data/psyq_metadata.toml build/crash1-native/tools/data/
+          chmod 0755 build/crash1-native/tools/ps1Analyzer build/crash1-native/tools/ps1Recomp
 
       - name: Verify Crash 1 ARMv7 ELF, SDL2 dependency and GLES2 renderer backend
         run: |
@@ -228,6 +235,24 @@ jobs:
             exit 1
           fi
 
+      - name: Verify ARMv7 analyzer and recompiler executables for Android 5.1
+        run: |
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for tool in ps1Analyzer ps1Recomp; do
+            binary="build/crash1-native/tools/$tool"
+            test -s "$binary"
+            "$READELF" -h "$binary" > "$binary.header"
+            grep -q 'Class:.*ELF32' "$binary.header"
+            grep -q 'Machine:.*ARM' "$binary.header"
+            grep -q 'Type:.*DYN' "$binary.header"
+            "$READELF" -d "$binary" > "$binary.dynamic"
+            if grep -Eq 'libc\+\+_shared|libunwind\.so' "$binary.dynamic"; then
+              echo "$tool unexpectedly depends on a shared C++ runtime" >&2
+              exit 1
+            fi
+          done
+          test -s build/crash1-native/tools/data/psyq_signatures.toml
+          test -s build/crash1-native/tools/data/psyq_metadata.toml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -243,6 +268,10 @@ jobs:
           cp -a ports/crash-android5/crash1-sdl2-android/app/. build/crash1-android/app/
           mkdir -p build/crash1-android/app/src/main/jniLibs/armeabi-v7a
           cp build/crash1-native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+          mkdir -p build/crash1-android/app/src/main/assets/tools/data
+          cp build/crash1-native/tools/ps1Analyzer build/crash1-android/app/src/main/assets/tools/
+          cp build/crash1-native/tools/ps1Recomp build/crash1-android/app/src/main/assets/tools/
+          cp build/crash1-native/tools/data/*.toml build/crash1-android/app/src/main/assets/tools/data/
           python3 - <<'PY'
           from pathlib import Path
           root = Path('build/crash1-android/app/src/main')
@@ -250,19 +279,22 @@ jobs:
           gradle = Path('build/crash1-android/app/build.gradle').read_text()
           bootstrap = (root / 'java/org/libsdl/app/BootstrapActivity.java').read_text()
           activity = (root / 'java/org/libsdl/app/Crash1Activity.java').read_text()
-          config = (root / 'assets/game.toml').read_text()
           assert '0x00020000' in manifest and 'minSdkVersion 22' in gradle
           assert "applicationId 'com.pavo.crash1'" in gradle
           assert "abiFilters 'armeabi-v7a'" in gradle
           assert 'Intent.ACTION_OPEN_DOCUMENT' in bootstrap
           assert 'Intent.EXTRA_ALLOW_MULTIPLE' in bootstrap
-          assert 'Crash Bandicoot (USA).bin.boot.exe' in bootstrap
-          assert 'Crash Bandicoot (USA).cue' in bootstrap
-          assert 'BIOS' not in bootstrap
+          assert 'ps1Analyzer' in bootstrap and 'ps1Recomp' in bootstrap
+          assert 'PS1RECOMP_DATA_DIR' in bootstrap and 'ProcessBuilder' in bootstrap
+          assert 'getFilesDir(), "Pavo"' in bootstrap
+          assert 'The Android ARMv7 C++ compiler/linker' in bootstrap
+          assert 'SCUS_949.00' in bootstrap and 'setExecutable(true, true)' in bootstrap
+          assert 'getUsableSpace()' in bootstrap
           assert 'extends SDLActivity' in activity
-          assert '[disc]' in config
-          assert 'exe_path = "disc/Crash Bandicoot (USA).bin.boot.exe"' in config
-          assert 'cue_path = "disc/Crash Bandicoot (USA).cue"' in config
+          tools = root / 'assets/tools'
+          assert (tools / 'ps1Analyzer').is_file() and (tools / 'ps1Recomp').is_file()
+          assert (tools / 'data/psyq_signatures.toml').is_file()
+          assert (tools / 'data/psyq_metadata.toml').is_file()
           PY
           cd build/crash1-android
           chmod +x gradlew
@@ -277,11 +309,11 @@ jobs:
             sleep $((20 * attempt))
           done
           mkdir -p ../crash1-apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../crash1-apk/Crash1-Android5-API22-ARMv7-stub-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../crash1-apk/Crash1-Android5-API22-ARMv7-ondevice-tools-bootstrap-debug.apk
 
-      - name: Verify Crash 1 APK manifest, GLES2 and packaged ARMv7 libraries
+      - name: Verify Crash 1 APK manifest, GLES2, ARMv7 libraries and on-device tools
         run: |
-          APK=build/crash1-apk/Crash1-Android5-API22-ARMv7-stub-debug.apk
+          APK=build/crash1-apk/Crash1-Android5-API22-ARMv7-ondevice-tools-bootstrap-debug.apk
           AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
           "$AAPT" dump badging "$APK" | tee build/crash1-apk/badging.txt
           grep -q "package: name='com.pavo.crash1'" build/crash1-apk/badging.txt
@@ -292,15 +324,19 @@ jobs:
           unzip -l "$APK" | tee build/crash1-apk/apk-contents.txt
           grep -q 'lib/armeabi-v7a/libmain.so' build/crash1-apk/apk-contents.txt
           grep -q 'lib/armeabi-v7a/libSDL2.so' build/crash1-apk/apk-contents.txt
-          if grep -Eiq '\.(cue|bin|boot\.exe)$' build/crash1-apk/apk-contents.txt; then
-            echo 'User game data must not be bundled in the APK' >&2
+          grep -q 'assets/tools/ps1Analyzer' build/crash1-apk/apk-contents.txt
+          grep -q 'assets/tools/ps1Recomp' build/crash1-apk/apk-contents.txt
+          grep -q 'assets/tools/data/psyq_signatures.toml' build/crash1-apk/apk-contents.txt
+          grep -q 'assets/tools/data/psyq_metadata.toml' build/crash1-apk/apk-contents.txt
+          if grep -Eiq '\.(cue|bin|boot\.exe|cpp)$' build/crash1-apk/apk-contents.txt; then
+            echo 'User game data or generated game source must not be bundled in the APK' >&2
             exit 1
           fi
 
-      - name: Upload Crash 1 Android 5.1 ARMv7 stub APK
+      - name: Upload Crash 1 Android 5.1 ARMv7 on-device-tools bootstrap APK
         uses: actions/upload-artifact@v4
         with:
-          name: crash1-android5-api22-armv7-stub-debug-apk
+          name: crash1-android5-api22-armv7-ondevice-tools-bootstrap-apk
           path: build/crash1-apk/*.apk
           if-no-files-found: error
           retention-days: 14

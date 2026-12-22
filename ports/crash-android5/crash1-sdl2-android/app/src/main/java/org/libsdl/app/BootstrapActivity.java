@@ -9,110 +9,140 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.FileInputStream;
-import java.io.IOException;
-import java.util.Map;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Imports a user's own Crash 1 disc and recompiles it on the device. */
+/** Imports the user's own disc and runs the pinned PS1 tools on the phone. */
 public final class BootstrapActivity extends Activity {
     private static final int REQUEST_DISC = 42;
-    private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BIN_NAME = "Crash Bandicoot (USA).bin";
+    private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
+    private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
+    private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"
     );
 
+    private File gameRoot;
+    private File discDirectory;
+    private File toolsDirectory;
     private boolean pickerActive;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (!stageGameConfig()) {
-            showFatal("The game configuration is missing from this APK. Reinstall a complete build.");
+        gameRoot = new File(new File(getFilesDir(), "Pavo"), "Crash1");
+        discDirectory = new File(gameRoot, "disc");
+        toolsDirectory = new File(getFilesDir(), "crash1-tools");
+        if (!gameRoot.isDirectory() && !gameRoot.mkdirs()) {
+            showFatal("Could not create private Crash 1 storage.");
             return;
         }
-        if (!stageRecompilerTools()) {
-            showFatal("The on-device analyzer/recompiler tools are missing or could not be prepared.");
+        if (!stageTools()) {
+            showFatal("The ARMv7 analyzer/recompiler tools are missing or could not be prepared.");
             return;
         }
         continueBootstrap();
     }
 
-    private boolean stageRecompilerTools() {
-        try {
-            File root = new File(getFilesDir(), "recompiler-tools");
-            File data = new File(root, "data");
-            if (!data.isDirectory() && !data.mkdirs()) return false;
-            for (String name : new String[]{"ps1Analyzer", "ps1Recomp"}) {
-                File target = new File(root, name);
-                if (!target.isFile() || target.length() == 0) {
-                    copyAsset("tools/" + name, target);
-                }
-                if (!target.setExecutable(true, true)) return false;
-            }
-            for (String name : new String[]{"psyq_signatures.toml", "psyq_metadata.toml"}) {
-                File target = new File(data, name);
-                if (!target.isFile() || target.length() == 0) copyAsset("tools/data/" + name, target);
-            }
-            return new File(root, "ps1Analyzer").canExecute() &&
-                new File(root, "ps1Recomp").canExecute() &&
-                new File(data, "psyq_signatures.toml").length() > 0 &&
-                new File(data, "psyq_metadata.toml").length() > 0;
-        } catch (Exception error) { return false; }
-    }
-
-    private void copyAsset(String asset, File target) throws IOException {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs())
-            throw new IOException("Could not create private tool directory.");
-        File temporary = new File(parent, target.getName() + ".new");
-        try (InputStream input = getAssets().open(asset);
-             FileOutputStream output = new FileOutputStream(temporary)) {
-            byte[] buffer = new byte[32768];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.getFD().sync();
+    private boolean stageTools() {
+        File marker = new File(toolsDirectory, "TOOL-VERSION.txt");
+        if (marker.isFile()) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(marker), StandardCharsets.UTF_8))) {
+                if (TOOL_VERSION.equals(reader.readLine()) &&
+                        new File(toolsDirectory, "ps1Analyzer").canExecute() &&
+                        new File(toolsDirectory, "ps1Recomp").canExecute() &&
+                        new File(toolsDirectory, "data/psyq_signatures.toml").length() > 0 &&
+                        new File(toolsDirectory, "data/psyq_metadata.toml").length() > 0) return true;
+            } catch (Exception ignored) { }
         }
-        if (target.exists() && !target.delete()) throw new IOException("Could not replace private tool.");
-        if (!temporary.renameTo(target)) throw new IOException("Could not install private tool.");
+
+        File staging = new File(getFilesDir(), "crash1-tools.importing");
+        deleteTree(staging);
+        File data = new File(staging, "data");
+        if (!data.mkdirs()) return false;
+        try {
+            copyAsset("tools/ps1Analyzer", new File(staging, "ps1Analyzer"));
+            copyAsset("tools/ps1Recomp", new File(staging, "ps1Recomp"));
+            copyAsset("tools/data/psyq_signatures.toml", new File(data, "psyq_signatures.toml"));
+            copyAsset("tools/data/psyq_metadata.toml", new File(data, "psyq_metadata.toml"));
+            File version = new File(staging, "TOOL-VERSION.txt");
+            try (OutputStreamWriter writer = new OutputStreamWriter(
+                    new FileOutputStream(version), StandardCharsets.UTF_8)) {
+                writer.write(TOOL_VERSION);
+                writer.write("\n");
+            }
+            File analyzer = new File(staging, "ps1Analyzer");
+            File recomp = new File(staging, "ps1Recomp");
+            if (!analyzer.setExecutable(true, true) || !recomp.setExecutable(true, true) ||
+                    !analyzer.canExecute() || !recomp.canExecute()) {
+                deleteTree(staging);
+                return false;
+            }
+        } catch (Exception error) {
+            deleteTree(staging);
+            return false;
+        }
+
+        File backup = new File(getFilesDir(), "crash1-tools.previous");
+        deleteTree(backup);
+        if (toolsDirectory.exists() && !toolsDirectory.renameTo(backup)) {
+            deleteTree(staging);
+            return false;
+        }
+        if (!staging.renameTo(toolsDirectory)) {
+            if (backup.exists()) backup.renameTo(toolsDirectory);
+            deleteTree(staging);
+            return false;
+        }
+        deleteTree(backup);
+        return true;
     }
 
-    private boolean stageGameConfig() {
-        File config = new File(getFilesDir(), "game.toml");
-        if (config.isFile() && config.length() > 0) return true;
-        try (InputStream input = getAssets().open("game.toml");
-             FileOutputStream output = new FileOutputStream(config)) {
-            byte[] buffer = new byte[32768];
+    private void copyAsset(String asset, File target) throws Exception {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IllegalStateException("Could not create tool directory.");
+        }
+        try (InputStream input = getAssets().open(asset);
+             FileOutputStream output = new FileOutputStream(target)) {
+            byte[] buffer = new byte[65536];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             output.getFD().sync();
-            return config.length() > 0;
-        } catch (Exception error) {
-            return false;
         }
     }
 
     private void continueBootstrap() {
-        if (!discReady()) chooseDisc();
-        else runRecompiler();
+        if (!discReady()) {
+            chooseDisc();
+        } else if (!generatedReady()) {
+            new RecompileTask().execute();
+        } else {
+            showCompilerPending();
+        }
     }
 
     private void chooseDisc() {
         if (pickerActive) return;
         new AlertDialog.Builder(this)
-            .setTitle("Import your Crash 1 disc")
-            .setMessage("Select your own USA BIN, its matching CUE, and every track file referenced by the CUE. The app will analyze the BIN and generate the native C++ locally on this phone. No game data is included in this APK.")
+            .setTitle("Select your Crash 1 disc")
+            .setMessage("Choose your own BIN, matching CUE, and every track file referenced by the CUE. The app will analyze the BIN and generate the C++ on this phone. No game data is included in the APK.")
             .setCancelable(false)
             .setPositiveButton("Choose disc files", (dialog, which) -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -134,7 +164,7 @@ public final class BootstrapActivity extends Activity {
         if (resultCode != RESULT_OK || data == null) {
             new AlertDialog.Builder(this)
                 .setTitle("Disc import required")
-                .setMessage("Crash 1 needs your own BIN, matching CUE, and all referenced track files.")
+                .setMessage("Select the BIN, matching CUE, and all referenced track files to continue.")
                 .setPositiveButton("Try again", (dialog, which) -> chooseDisc())
                 .setNegativeButton("Exit", (dialog, which) -> finish())
                 .show();
@@ -157,27 +187,23 @@ public final class BootstrapActivity extends Activity {
     private final class ImportTask extends AsyncTask<Void, Void, String> {
         private final ArrayList<Uri> uris;
         private ProgressDialog progress;
-
         ImportTask(ArrayList<Uri> uris) { this.uris = uris; }
 
-        @Override
-        protected void onPreExecute() {
+        @Override protected void onPreExecute() {
             progress = new ProgressDialog(BootstrapActivity.this);
-            progress.setMessage("Copying and checking your disc files…");
+            progress.setMessage("Copying and validating your BIN/CUE…");
             progress.setCancelable(false);
             progress.show();
         }
 
-        @Override
-        protected String doInBackground(Void... ignored) {
+        @Override protected String doInBackground(Void... ignored) {
             try { return importDisc(uris); }
             catch (Exception error) {
                 return error.getMessage() == null ? error.toString() : error.getMessage();
             }
         }
 
-        @Override
-        protected void onPostExecute(String error) {
+        @Override protected void onPostExecute(String error) {
             if (progress != null) progress.dismiss();
             if (error != null) {
                 new AlertDialog.Builder(BootstrapActivity.this)
@@ -187,18 +213,20 @@ public final class BootstrapActivity extends Activity {
                     .setNegativeButton("Exit", (dialog, which) -> finish())
                     .show();
             } else {
-                continueBootstrap();
+                new RecompileTask().execute();
             }
         }
     }
 
     private String importDisc(ArrayList<Uri> uris) throws Exception {
-        File staging = new File(getFilesDir(), "disc.importing");
+        File staging = new File(gameRoot, "disc.importing");
         deleteTree(staging);
         if (!staging.mkdirs()) return "Could not create temporary private disc storage.";
 
-        int cueCount = 0;
-        int binCount = 0;
+        Uri cueUri = null;
+        Uri binUri = null;
+        String originalBinName = null;
+        HashSet<String> names = new HashSet<>();
         for (Uri uri : uris) {
             String name = displayName(uri);
             if (name == null || name.length() == 0 || name.contains("/") ||
@@ -206,63 +234,279 @@ public final class BootstrapActivity extends Activity {
                 deleteTree(staging);
                 return "The document provider returned an unsafe file name.";
             }
-            String lower = name.toLowerCase(Locale.ROOT);
-            File target;
-            if (lower.endsWith(".cue")) {
-                if (++cueCount > 1) {
-                    deleteTree(staging);
-                    return "Select exactly one CUE file.";
-                }
-                target = new File(staging, CUE_NAME);
-            } else if (lower.endsWith(".bin")) {
-                if (++binCount > 1) {
-                    deleteTree(staging);
-                    return "Select exactly one BIN disc image.";
-                }
-                target = new File(staging, BIN_NAME);
-            } else {
-                target = new File(staging, name);
+            if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                deleteTree(staging);
+                return "Two selected files have the same name; rename them before importing.";
             }
-            copyUri(uri, target);
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".cue")) {
+                if (cueUri != null) { deleteTree(staging); return "Select exactly one CUE file."; }
+                cueUri = uri;
+            } else if (lower.endsWith(".bin")) {
+                if (binUri != null) { deleteTree(staging); return "Select exactly one BIN file."; }
+                binUri = uri;
+                originalBinName = name;
+            }
+        }
+        if (cueUri == null || binUri == null) {
+            deleteTree(staging);
+            return "Select one BIN and its matching CUE file.";
         }
 
-        if (cueCount != 1 || binCount != 1) {
-            deleteTree(staging);
-            return "Select one BIN, its matching CUE, and every track file referenced by that CUE.";
+        for (Uri uri : uris) {
+            String name = displayName(uri);
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".cue")) continue;
+            File target = new File(staging, lower.endsWith(".bin") ? BIN_NAME : name);
+            copyUri(uri, target);
+        }
+        String cueText = readDocument(cueUri);
+        String rewrittenCue = rewriteCueBinReference(cueText, originalBinName);
+        File cue = new File(staging, CUE_NAME);
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(cue), StandardCharsets.UTF_8)) {
+            writer.write(rewrittenCue);
         }
         if (!discReady(staging)) {
             deleteTree(staging);
-            return "The CUE references track files that were not selected, or the BIN is empty. Select all files together.";
+            return "The CUE references a track that was not selected. Select the BIN, CUE, and every referenced track together.";
         }
 
-        File target = new File(getFilesDir(), "disc");
-        File backup = new File(getFilesDir(), "disc.previous");
+        File backup = new File(gameRoot, "disc.previous");
         deleteTree(backup);
-        if (target.exists() && !target.renameTo(backup)) {
+        if (discDirectory.exists() && !discDirectory.renameTo(backup)) {
             deleteTree(staging);
             return "Could not safely replace the previously imported disc.";
         }
-        if (!staging.renameTo(target)) {
-            if (backup.exists()) backup.renameTo(target);
+        if (!staging.renameTo(discDirectory)) {
+            if (backup.exists()) backup.renameTo(discDirectory);
             deleteTree(staging);
             return "Could not finish moving the imported disc into private storage.";
         }
         deleteTree(backup);
+        deleteTree(new File(gameRoot, "generated"));
+        new File(gameRoot, "game.toml").delete();
         return null;
     }
 
-    private boolean discReady() {
-        return discReady(new File(getFilesDir(), "disc"));
+    private String rewriteCueBinReference(String cueText, String originalBinName) throws Exception {
+        StringBuilder output = new StringBuilder();
+        String[] lines = cueText.split("\\r?\\n", -1);
+        int references = 0;
+        for (String line : lines) {
+            Matcher match = CUE_FILE.matcher(line);
+            if (match.find()) {
+                String reference = match.group(1) != null ? match.group(1) : match.group(2);
+                if (reference.contains("/") || reference.contains("\\") || reference.equals("..")) {
+                    throw new IllegalArgumentException("CUE track paths must be file names in the selected folder.");
+                }
+                if (reference.equalsIgnoreCase(originalBinName)) {
+                    int start = match.group(1) != null ? match.start(1) : match.start(2);
+                    int end = match.group(1) != null ? match.end(1) : match.end(2);
+                    line = line.substring(0, start) + BIN_NAME + line.substring(end);
+                    references++;
+                }
+            }
+            output.append(line).append('\n');
+        }
+        if (references != 1) throw new IllegalArgumentException("The CUE does not reference the selected BIN exactly once.");
+        return output.toString();
     }
+
+    private final class RecompileTask extends AsyncTask<Void, Void, String> {
+        private ProgressDialog progress;
+        @Override protected void onPreExecute() {
+            progress = new ProgressDialog(BootstrapActivity.this);
+            progress.setMessage("Analyzing the disc and generating C++ on this phone…");
+            progress.setCancelable(false);
+            progress.show();
+        }
+
+        @Override protected String doInBackground(Void... ignored) {
+            try { return runOnDeviceRecompiler(); }
+            catch (Exception error) {
+                return error.getMessage() == null ? error.toString() : error.getMessage();
+            }
+        }
+
+        @Override protected void onPostExecute(String error) {
+            if (progress != null) progress.dismiss();
+            if (error != null) {
+                new AlertDialog.Builder(BootstrapActivity.this)
+                    .setTitle("On-device generation failed")
+                    .setMessage(error)
+                    .setPositiveButton("Retry", (dialog, which) -> new RecompileTask().execute())
+                    .setNegativeButton("Exit", (dialog, which) -> finish())
+                    .show();
+            } else {
+                showCompilerPending();
+            }
+        }
+    }
+
+    private String runOnDeviceRecompiler() throws Exception {
+        File staging = new File(gameRoot, "generated.importing");
+        deleteTree(staging);
+        if (!staging.mkdirs()) return "Could not create the private generation directory.";
+        File analyzerToml = new File(staging, "crash_recomp.toml");
+        File analyzerLog = new File(staging, "analyzer.log");
+        File gameConfig = new File(staging, "game.toml");
+        File generatedCpp = new File(staging, "recompiled_out.cpp");
+
+        File analyzer = new File(toolsDirectory, "ps1Analyzer");
+        File recomp = new File(toolsDirectory, "ps1Recomp");
+        File bin = new File(discDirectory, BIN_NAME);
+        if (!bin.isFile() || bin.length() == 0) return "The imported BIN is missing or empty.";
+        if (gameRoot.getUsableSpace() < bin.length() + (128L * 1024L * 1024L))
+            return "There is not enough free private storage to analyze this disc safely. Free at least another 128 MB and retry.";
+
+        int analyzerExit = runTool(analyzer, new String[]{bin.getAbsolutePath(), analyzerToml.getAbsolutePath()}, analyzerLog);
+        if (analyzerExit != 0) return "ps1Analyzer failed (exit " + analyzerExit + "). Log: " + analyzerLog.getAbsolutePath();
+        String analyzerOutput = readText(analyzerLog);
+        if (!analyzerOutput.contains("SCUS_949.00"))
+            return "The selected image does not identify itself as Crash Bandicoot 1 USA (SCUS-94900).";
+        File boot = new File(discDirectory, BOOT_EXE_NAME);
+        if (!boot.isFile() || boot.length() == 0) return "The analyzer did not extract a valid boot executable from the selected BIN.";
+
+        rewriteGameConfig(analyzerToml, gameConfig);
+        File recompLog = new File(staging, "recompiler.log");
+        int recompExit = runTool(recomp, new String[]{gameConfig.getAbsolutePath(), generatedCpp.getAbsolutePath()}, recompLog);
+        if (recompExit != 0) return "ps1Recomp failed (exit " + recompExit + "). Log: " + recompLog.getAbsolutePath();
+        if (!generatedCpp.isFile() || generatedCpp.length() < 1024) return "The recompiler output is missing or unexpectedly small.";
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(new File(staging, "TOOL-VERSION.txt")), StandardCharsets.UTF_8)) {
+            writer.write(TOOL_VERSION);
+            writer.write("\n");
+        }
+
+        File old = new File(gameRoot, "generated");
+        File backup = new File(gameRoot, "generated.previous");
+        deleteTree(backup);
+        if (old.exists() && !old.renameTo(backup)) {
+            deleteTree(staging);
+            return "Could not safely replace the previous generated build.";
+        }
+        if (!staging.renameTo(old)) {
+            if (backup.exists()) backup.renameTo(old);
+            deleteTree(staging);
+            return "Could not commit the generated C++ output.";
+        }
+        File configTarget = new File(gameRoot, "game.toml");
+        File configTemp = new File(gameRoot, "game.toml.importing");
+        File configBackup = new File(gameRoot, "game.toml.previous");
+        deleteTree(configBackup);
+        copyFile(new File(old, "game.toml"), configTemp);
+        if (configTarget.exists() && !configTarget.renameTo(configBackup)) {
+            deleteTree(configTemp);
+            deleteTree(old);
+            if (backup.exists()) backup.renameTo(old);
+            return "Could not preserve the previous private game configuration.";
+        }
+        if (!configTemp.renameTo(configTarget)) {
+            if (configBackup.exists()) configBackup.renameTo(configTarget);
+            deleteTree(old);
+            if (backup.exists()) backup.renameTo(old);
+            return "Could not finish writing the private game configuration.";
+        }
+        deleteTree(configBackup);
+        deleteTree(backup);
+        return null;
+    }
+
+    private int runTool(File executable, String[] arguments, File log) throws Exception {
+        if (!executable.isFile() || !executable.canExecute()) {
+            throw new IllegalStateException("The on-device tool is not executable: " + executable.getName());
+        }
+        ArrayList<String> command = new ArrayList<>();
+        command.add(executable.getAbsolutePath());
+        for (String argument : arguments) command.add(argument);
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.directory(gameRoot);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(log);
+        builder.environment().put("PS1RECOMP_DATA_DIR", new File(toolsDirectory, "data").getAbsolutePath());
+        Process process = builder.start();
+        long deadline = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try { return process.exitValue(); }
+            catch (IllegalThreadStateException stillRunning) { Thread.sleep(250L); }
+        }
+        process.destroy();
+        return 124;
+    }
+
+    private void rewriteGameConfig(File source, File destination) throws Exception {
+        String text;
+        try (InputStream input = new FileInputStream(source);
+             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
+        StringBuilder output = new StringBuilder();
+        String section = "";
+        boolean binaryPath = false;
+        boolean hasDisc = false;
+        boolean exePath = false;
+        boolean cuePath = false;
+        String[] lines = text.split("\\r?\\n", -1);
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                section = trimmed.substring(1, trimmed.length() - 1).trim();
+                if ("disc".equals(section)) hasDisc = true;
+            } else if ("binary".equals(section) && trimmed.matches("path\\s*=.*")) {
+                if (binaryPath) throw new IllegalArgumentException("Analyzer TOML contains duplicate binary.path keys.");
+                line = "path = \"disc/" + BOOT_EXE_NAME + "\"";
+                binaryPath = true;
+            } else if ("disc".equals(section) && trimmed.matches("exe_path\\s*=.*")) {
+                line = "exe_path = \"disc/" + BOOT_EXE_NAME + "\"";
+                exePath = true;
+            } else if ("disc".equals(section) && trimmed.matches("cue_path\\s*=.*")) {
+                line = "cue_path = \"disc/" + CUE_NAME + "\"";
+                cuePath = true;
+            }
+            output.append(line).append('\n');
+        }
+        if (!binaryPath) throw new IllegalArgumentException("Analyzer TOML did not contain [binary].path.");
+        if (hasDisc && (!exePath || !cuePath)) throw new IllegalArgumentException("Analyzer TOML contains an incomplete [disc] table.");
+        if (!hasDisc) {
+            output.append("\n[disc]\n");
+            output.append("exe_path = \"disc/").append(BOOT_EXE_NAME).append("\"\n");
+            output.append("cue_path = \"disc/").append(CUE_NAME).append("\"\n");
+        }
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(destination), StandardCharsets.UTF_8)) {
+            writer.write(output.toString());
+        }
+    }
+
+    private boolean generatedReady() {
+        File cpp = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
+        File config = new File(gameRoot, "game.toml");
+        File boot = new File(discDirectory, BOOT_EXE_NAME);
+        File marker = new File(new File(gameRoot, "generated"), "TOOL-VERSION.txt");
+        boolean toolVersionMatches = false;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(marker), StandardCharsets.UTF_8))) {
+            toolVersionMatches = TOOL_VERSION.equals(reader.readLine());
+        } catch (Exception ignored) { }
+        return cpp.isFile() && cpp.length() >= 1024 && config.isFile() && config.length() > 0 &&
+                boot.isFile() && boot.length() > 0 && toolVersionMatches;
+    }
+
+    private boolean discReady() { return discReady(discDirectory); }
 
     private boolean discReady(File directory) {
         File cue = new File(directory, CUE_NAME);
         File bin = new File(directory, BIN_NAME);
-        if (!cue.isFile() || cue.length() == 0 || !bin.isFile() || bin.length() < 2352L * 17L) return false;
+        if (!cue.isFile() || cue.length() == 0 || !bin.isFile() || bin.length() == 0) return false;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new java.io.FileInputStream(cue), "UTF-8"))) {
+                new FileInputStream(cue), StandardCharsets.UTF_8))) {
             String line;
             boolean foundTrack = false;
+            boolean foundBin = false;
             while ((line = reader.readLine()) != null) {
                 Matcher match = CUE_FILE.matcher(line);
                 if (match.find()) {
@@ -270,9 +514,10 @@ public final class BootstrapActivity extends Activity {
                     String track = match.group(1) != null ? match.group(1) : match.group(2);
                     if (track.contains("/") || track.contains("\\") || track.equals("..")) return false;
                     if (!new File(directory, track).isFile()) return false;
+                    if (track.equalsIgnoreCase(BIN_NAME)) foundBin = true;
                 }
             }
-            return foundTrack;
+            return foundTrack && foundBin;
         } catch (Exception error) {
             return false;
         }
@@ -287,6 +532,17 @@ public final class BootstrapActivity extends Activity {
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    private String readDocument(Uri uri) throws Exception {
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+            if (input == null) throw new IllegalStateException("Could not read the selected CUE file.");
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private void copyUri(Uri uri, File target) throws Exception {
@@ -309,106 +565,44 @@ public final class BootstrapActivity extends Activity {
         }
     }
 
+    private void copyFile(File source, File destination) throws Exception {
+        try (InputStream input = new FileInputStream(source);
+             FileOutputStream output = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        }
+    }
+
+    private void showCompilerPending() {
+        File cpp = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
+        String sizeMb = String.format(Locale.US, "%.2f", cpp.length() / (1024.0 * 1024.0));
+        new AlertDialog.Builder(this)
+            .setTitle("Disc analyzed on this phone")
+            .setMessage("ps1Analyzer and ps1Recomp completed locally. Generated C++: " + sizeMb + " MB. The Android ARMv7 C++ compiler/linker and dynamic game-module loader are the next stage, so this build is not launched as a game yet.")
+            .setCancelable(false)
+            .setPositiveButton("Close", (dialog, which) -> finish())
+            .setNegativeButton("Re-select disc", (dialog, which) -> chooseDisc())
+            .show();
+    }
+
+    private String readText(File file) throws Exception {
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) text.append(line).append('\n');
+        }
+        return text.toString();
+    }
+
     private void deleteTree(File file) {
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children != null) for (File child : children) deleteTree(child);
         }
         if (file.exists()) file.delete();
-    }
-
-    private void runRecompiler() {
-        new RecompileTask().execute();
-    }
-
-    private final class RecompileTask extends AsyncTask<Void, String, String> {
-        private ProgressDialog progress;
-        @Override protected void onPreExecute() {
-            progress = new ProgressDialog(BootstrapActivity.this);
-            progress.setMessage("Analyzing your disc on this phone…");
-            progress.setCancelable(false);
-            progress.show();
-        }
-        @Override protected String doInBackground(Void... ignored) {
-            File root = new File(getFilesDir(), "recompiler-tools");
-            File disc = new File(getFilesDir(), "disc");
-            File bin = new File(disc, BIN_NAME);
-            File work = new File(getFilesDir(), "recompile-work");
-            deleteTree(work);
-            if (!work.mkdirs()) return "Could not create the private build workspace.";
-            File config = new File(work, "crash1.toml");
-            File cpp = new File(work, "recompiled_out.cpp");
-            try {
-                if (disc.getUsableSpace() < bin.length() + (64L * 1024L * 1024L))
-                    return "Not enough free storage to analyze this disc safely. Free at least another 64 MB and retry.";
-                ProcessBuilder analyzer = new ProcessBuilder(
-                    new File(root, "ps1Analyzer").getAbsolutePath(),
-                    bin.getAbsolutePath(), config.getAbsolutePath());
-                Map<String, String> env = analyzer.environment();
-                env.put("PS1RECOMP_DATA_DIR", new File(root, "data").getAbsolutePath());
-                analyzer.redirectErrorStream(true).redirectOutput(new File(work, "analyzer.log"));
-                Process first = analyzer.start();
-                if (first.waitFor() != 0 || !config.isFile() || config.length() == 0)
-                    return "Disc analysis failed. Details: " + readTail(new File(work, "analyzer.log"));
-                String analyzerLog = readTail(new File(work, "analyzer.log"));
-                if (!analyzerLog.contains("SCUS_949.00"))
-                    return "The selected disc does not identify itself as Crash Bandicoot 1 USA (SCUS-94900).";
-
-                ProcessBuilder recomp = new ProcessBuilder(
-                    new File(root, "ps1Recomp").getAbsolutePath(),
-                    config.getAbsolutePath(), cpp.getAbsolutePath());
-                recomp.redirectErrorStream(true).redirectOutput(new File(work, "recompiler.log"));
-                Process second = recomp.start();
-                if (second.waitFor() != 0 || !cpp.isFile() || cpp.length() < 1024)
-                    return "C++ generation failed. Details: " + readTail(new File(work, "recompiler.log"));
-
-                File generated = new File(getFilesDir(), "generated");
-                if (!generated.isDirectory() && !generated.mkdirs()) return "Could not create private generated-code storage.";
-                File finalCpp = new File(generated, "recompiled_out.cpp");
-                File staged = new File(generated, "recompiled_out.cpp.new");
-                File backup = new File(generated, "recompiled_out.cpp.previous");
-                copyFile(cpp, staged);
-                if (backup.exists() && !backup.delete()) return "Could not clear the old generated-source backup.";
-                if (finalCpp.exists() && !finalCpp.renameTo(backup)) return "Could not preserve the previous generated source.";
-                if (!staged.renameTo(finalCpp)) {
-                    if (backup.exists()) backup.renameTo(finalCpp);
-                    return "Could not commit the generated source.";
-                }
-                if (backup.exists()) backup.delete();
-                return "Analysis and C++ generation completed on this phone.\n\nGenerated source: " + finalCpp.length() + " bytes.\n\nThe Android C++ compile/link stage and game-module loader are not integrated yet; the app will not start the old precompiled runtime as if it were this build.";
-            } catch (Exception error) {
-                return "On-device recompilation failed: " + error.toString();
-            }
-        }
-        @Override protected void onPostExecute(String result) {
-            if (progress != null) progress.dismiss();
-            new AlertDialog.Builder(BootstrapActivity.this)
-                .setTitle(result != null && result.startsWith("Analysis and C++ generation completed") ? "Generation complete" : "Build stopped")
-                .setMessage(result == null ? "Unknown error." : result)
-                .setCancelable(false)
-                .setPositiveButton("Exit", (dialog, which) -> finish())
-                .show();
-        }
-    }
-
-    private void copyFile(File source, File target) throws IOException {
-        try (InputStream input = new FileInputStream(source); FileOutputStream output = new FileOutputStream(target)) {
-            byte[] buffer = new byte[65536]; int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.getFD().sync();
-        }
-    }
-
-    private String readTail(File file) {
-        if (!file.isFile()) return "No tool log was produced.";
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
-            String line; StringBuilder tail = new StringBuilder();
-            while ((line = reader.readLine()) != null) {
-                if (tail.length() > 2500) tail.delete(0, tail.length() - 1500);
-                tail.append(line).append('\n');
-            }
-            return tail.toString();
-        } catch (Exception error) { return error.toString(); }
     }
 
     private void showFatal(String message) {

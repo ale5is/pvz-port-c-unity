@@ -39,9 +39,9 @@ APK from the intended install-first, select-disc, compile-on-phone product.
 - The private previous output was about 4.0 MB of generated C++ for 788
   functions. That source is not a prebuilt Android module and cannot be
   executed by the existing runtime until it has been compiled and linked.
-- The current `BootstrapActivity` imports CUE, tracks and `.boot.exe`, then
-  launches `Crash1Activity`. It performs no analysis, code generation or
-  compilation. The current `libmain.so` is a fixed build, not a compiler.
+- The current `BootstrapActivity` imports BIN/CUE/tracks, runs the packaged
+  ARMv7 analyzer and recompiler in app-private storage, and preserves generated
+  C++ plus rewritten `game.toml`. It does not yet compile or launch that C++.
 
 ## Critical unresolved engineering gate
 
@@ -77,14 +77,33 @@ Do not claim the desired flow is implemented until all of these gates pass:
    APK. Keep all user disc data and generated code in app-private storage;
    never send them to public GitHub Actions or commit them.
 
-## Current status
+## Current status (2026-12-22)
 
-**Not implemented yet:** on-device analyzer, on-device C++ generator,
-on-device native compiler/linker, module loader, build cache and real-game
-launch from a phone-generated module.
+**Implemented in source and CI, pending physical-device verification:**
 
-The previously built private APK is only a runtime package with game code
-compiled on the PC. It is not the intended install-first recompilation app.
+- GitHub Actions run [#51024349874](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51024349874)
+  built `ps1Analyzer` and `ps1Recomp` as ELF32 ARMv7/API22 executables and
+  verified their dynamic dependencies. The tool artifact includes both PsyQ
+  data TOMLs; it contains no user game data.
+- GitHub Actions run [#51025044511](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025044511)
+  assembled and verified an install-first APK containing those tools and the
+  Android 5.1 ARMv7/GLES2 shell. APK artifact ZIP SHA-256:
+  `0269d37fb1347c2929d2d85f753798d421be0db135e0b2b94ae862a1931bd1d1`.
+- `BootstrapActivity` now accepts the user's BIN/CUE and referenced tracks,
+  extracts the boot EXE through `ps1Analyzer`, sets `PS1RECOMP_DATA_DIR`, runs
+  `ps1Recomp`, rewrites the generated config for the app-private disc paths,
+  and preserves the generated C++ transactionally. It rejects non-USA Crash 1
+  serials and applies a free-storage check.
+
+**Still not completed:** the Android C++ compiler/linker, runtime module ABI,
+dynamic loader, generated-game launch, and physical-device verification. The
+APK currently stops after local C++ generation and explicitly does not launch
+the stub runtime as if it were the generated game. `ProcessBuilder` execution
+of the ARMv7 tools from app-private storage also needs testing on Android 5.1.
+
+The APK from run #51025044511 was built from commit `20209e63`; subsequent
+source hardening must be rebuilt before distributing the newer APK. Do not
+mistake the successful CI assembly for a successful run on the user's phone.
 
 ## Additional pinned-source findings (2026-12-22)
 
