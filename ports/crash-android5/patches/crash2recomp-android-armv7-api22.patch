@@ -124,3 +124,9 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 @@ -19,1 +19,1 @@
 -PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" | cksum | awk '{print $1}')"
 +PATCH_REV="$(cksum "$ROOT/tuning/patches/0200-android-builder-layout.patch" "$ROOT/tuning/patches/0201-tinycc-android-cacheflush.patch" "$ROOT/tuning/patches/0202-android-runtime-settings.patch" "$ROOT/tuning/patches/0203-armv7-atomic-size.patch" | cksum | awk '{print $1}')"
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -35 +35 @@
+-            version '4.4.3'
++            version '3.22.1'
