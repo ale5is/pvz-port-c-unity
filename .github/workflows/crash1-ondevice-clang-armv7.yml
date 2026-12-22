@@ -159,8 +159,14 @@ jobs:
             "$OUT/sysroot/usr/lib/arm-linux-androideabi/"
           cp "$SYSROOT/usr/lib/arm-linux-androideabi/libc++_static.a" \
             "$OUT/sysroot/usr/lib/arm-linux-androideabi/"
-          BUILTINS="$NDK_HOST/lib/clang/19/lib/linux/arm/libclang_rt.builtins-arm-android.a"
-          test -s "$BUILTINS"
+          # Discover compiler-rt instead of assuming an NDK Clang resource version.
+          BUILTINS="$(find "$NDK_HOST/lib/clang" -type f -name 'libclang_rt.builtins-arm-android.a' -print -quit)"
+          if [ -z "$BUILTINS" ] || [ ! -s "$BUILTINS" ]; then
+            echo "NDK ARMv7 compiler-rt builtins archive was not found under $NDK_HOST/lib/clang" >&2
+            find "$NDK_HOST/lib/clang" -maxdepth 6 -type f -name 'libclang_rt*' -print >&2
+            exit 1
+          fi
+          echo "Using NDK ARMv7 builtins: $BUILTINS"
           cp "$BUILTINS" "$OUT/lib/clang/20/lib/linux/arm/"
           cat > "$OUT/smoke.cpp" <<'EOF'
           #include <cstdio>
