@@ -433,6 +433,10 @@ public final class BootstrapActivity extends Activity {
                 new FileOutputStream(new File(staging, "TOOL-VERSION.txt")), StandardCharsets.UTF_8)) {
             writer.write(TOOL_VERSION);
             writer.write("\n");
+            writer.write(sha256File(generatedCpp));
+            writer.write("\n");
+            writer.write(sha256File(gameConfig));
+            writer.write("\n");
         }
 
         File old = new File(gameRoot, "generated");
@@ -559,9 +563,10 @@ public final class BootstrapActivity extends Activity {
         File marker = new File(generatedDirectory, "TOOL-VERSION.txt");
         boolean toolVersionMatches = false;
         boolean configMatches = false;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new FileInputStream(marker), StandardCharsets.UTF_8))) {
-            toolVersionMatches = TOOL_VERSION.equals(reader.readLine());
+        try {
+            String expectedGeneratedMarker = TOOL_VERSION + "\n" + sha256File(cpp) + "\n"
+                + sha256File(generatedConfig) + "\n";
+            toolVersionMatches = marker.isFile() && readText(marker).equals(expectedGeneratedMarker);
         } catch (Exception ignored) { }
         try {
             // The generated directory and root config are committed in two
@@ -922,11 +927,12 @@ public final class BootstrapActivity extends Activity {
         String configPath = new File(gameRoot, "game.toml").getAbsolutePath();
         File config = new File(configPath);
         if (!config.isFile()) return "The generated private game configuration is missing.";
-        String expectedMarker = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
+        String expectedInputs = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sourceSha + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
         if (module.isFile() && module.length() > 0 && verifyArmElf32(module)
-                && marker.isFile() && readText(marker).equals(expectedMarker)) return null;
+                && marker.isFile()
+                && readText(marker).equals(expectedInputs + sha256File(module) + "\n")) return null;
 
         File toolchain = new File(compilerDirectory, "toolchain");
         File clang = new File(toolchain, "bin/clang++");
@@ -1035,7 +1041,8 @@ public final class BootstrapActivity extends Activity {
         File markerBackup = new File(gameRoot, "libcrash1game.so.sha256.previous");
         deleteTree(backup);
         deleteTree(markerBackup);
-        writeTextAtomically(markerTemp, expectedMarker);
+        String finalMarker = expectedInputs + sha256File(output) + "\n";
+        writeTextAtomically(markerTemp, finalMarker);
         if (module.exists() && !module.renameTo(backup)) {
             deleteTree(output);
             deleteTree(markerTemp);
@@ -1076,10 +1083,11 @@ public final class BootstrapActivity extends Activity {
                 || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
         File config = new File(gameRoot, "game.toml");
         if (!config.isFile()) return false;
-        String expected = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
+        String expectedInputs = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sha256File(source) + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
-        return readText(marker).equals(expected) && verifyArmElf32(module);
+        return readText(marker).equals(expectedInputs + sha256File(module) + "\n")
+            && verifyArmElf32(module);
     }
 
     private String runtimeLinkFingerprint() throws Exception {
