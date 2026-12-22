@@ -90,5 +90,5 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_crash3_android5_config.py" build/crash3-game
           grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3-game/CMakeLists.txt
-          grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
+          grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'renderer = "software"' build/crash3-game/game.toml
