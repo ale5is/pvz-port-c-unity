@@ -23,7 +23,7 @@ For a private, user-disc build, use the pinned PS1Recomp checkout and the user's
     ps1Recomp /private/crash_recomp.toml /private/recompiled_out.cpp
     python3 ports/crash-android5/crash1-sdl2-android/prepare_android_game_config.py /private/crash_recomp.toml ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml
 
-The helper accepts the analyzer's TOML directly. It preserves generated runtime tables, rewrites the host-specific binary path, and creates the Android [disc] table with app-relative paths. Build with PS1RECOMP_USE_STUB=OFF only in a private build environment; keep the generated game code, boot executable, and disc out of the public repository/artifacts.
+The helper accepts the analyzer's TOML directly. It preserves generated runtime tables, rewrites the host-specific binary path, and creates the Android [disc] table with app-relative paths. Build with `PS1RECOMP_USE_STUB=OFF` and `PS1RECOMP_REQUIRE_GAME_C=ON` only in a private build environment; the second option makes CMake fail rather than silently selecting the stub if `recompiled_out.cpp` is missing. Keep the generated game code, boot executable, and disc out of the public repository/artifacts.
 
 ## Private disc analysis result
 

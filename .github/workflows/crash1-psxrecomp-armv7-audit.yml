@@ -10,6 +10,7 @@ on:
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
       - "ports/crash-android5/crash1-sdl2-android/**"
+      - "ports/crash-android5/tests/**"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
@@ -176,6 +177,12 @@ jobs:
       - name: Install Android NDK and CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Verify private Crash 1 build cannot silently fall back to stub
+        run: |
+          python3 ports/crash-android5/tests/test_crash1_game_cpp_selection.py \
+            --cmake "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
+            --runtime-cmake build/ps1-recomp/ps1Runtime/CMakeLists.txt
+
       - name: Configure PS1Recomp Android 5.1 / ARMv7 / GLES2 stub runtime
         run: |
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
@@ -188,7 +195,8 @@ jobs:
             -DPS1RECOMP_BUILD_INTERFACE=OFF \
             -DSDL_OPENGLES=ON \
             -DSDL_VULKAN=OFF \
-            -DPS1RECOMP_USE_STUB=ON
+            -DPS1RECOMP_USE_STUB=ON \
+            -DPS1RECOMP_REQUIRE_GAME_C=OFF
 
       - name: Build PS1Recomp Android ARMv7 native runtime and SDL2
         run: |

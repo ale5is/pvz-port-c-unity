@@ -38,7 +38,7 @@ index 98caac2..e20615f 100644
 @@ -248,0 +250 @@ int main(int argc, char *argv[]) {
 +    result_cpp += "#endif\n";
 diff --git a/ps1Runtime/CMakeLists.txt b/ps1Runtime/CMakeLists.txt
-index 957b513..2192527 100644
+index 957b513..6652ac7 100644
 --- a/ps1Runtime/CMakeLists.txt
 +++ b/ps1Runtime/CMakeLists.txt
 @@ -1,2 +1,10 @@
@@ -57,7 +57,19 @@ index 957b513..2192527 100644
 @@ -25 +33 @@ add_library(ps1Runtime_lib STATIC
 -    src/gpu/renderer_opengl.cpp
 +    ${PS1_RENDERER_SOURCE}
-@@ -88,4 +96,12 @@ endif()
+@@ -76,0 +85 @@ option(PS1RECOMP_USE_STUB "Use stub recompiled_out instead of real game" OFF)
++option(PS1RECOMP_REQUIRE_GAME_C "Fail if generated game C++ is unavailable" OFF)
+@@ -78,0 +88,3 @@ if(PS1RECOMP_USE_STUB)
++    if(PS1RECOMP_REQUIRE_GAME_C)
++        message(FATAL_ERROR "PS1RECOMP_REQUIRE_GAME_C=ON conflicts with PS1RECOMP_USE_STUB=ON")
++    endif()
+@@ -83,0 +96,3 @@ else()
++    if(PS1RECOMP_REQUIRE_GAME_C)
++        message(FATAL_ERROR "PS1RECOMP_REQUIRE_GAME_C=ON but src/recompiled_out.cpp is missing")
++    endif()
+@@ -86,0 +102 @@ endif()
++message(STATUS "PS1Recomp runtime source: ${RECOMP_SRC}")
+@@ -88,4 +104,12 @@ endif()
 -add_executable(ps1Runtime
 -    src/main_host.cpp
 -    ${RECOMP_SRC}
@@ -74,9 +86,9 @@ index 957b513..2192527 100644
 +        ${RECOMP_SRC}
 +    )
 +endif()
-@@ -103 +118,0 @@ target_link_libraries(ps1Runtime
+@@ -103 +126,0 @@ target_link_libraries(ps1Runtime
 -        OpenGL::GL
-@@ -105,0 +121,4 @@ target_link_libraries(ps1Runtime
+@@ -105,0 +129,4 @@ target_link_libraries(ps1Runtime
 +
 +if(NOT ANDROID)
 +    target_link_libraries(ps1Runtime PRIVATE OpenGL::GL)
