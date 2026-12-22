@@ -4,18 +4,18 @@ Updated 2026-12-22. This document tracks the install-first, select-disc,
 compile-on-phone product. The earlier private precompiled APK is not this
 product and must not be presented as such.
 
-## Latest validation snapshot (2026-12-22)
+## Latest validation snapshot (2026-12-22; branch HEAD `f4ee37a22eb740e2875f8fe82cff025833101746`)
 
-- Bootstrap run [#51044904674](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904674) failed before compiler artifact upload. The analyzer/recompiler job passed; the ELF-only Clang/LLD build reached its final packaging step, “Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot”, which exited 1. The downloaded log does not expose the failing subcommand, so the root cause is not yet proven.
-- Follow-up commit [5c71a5a](https://github.com/ale5is/pvz-port-c-unity/commit/5c71a5a89058eba563afecc559a6b69f0ec9b5a7) changes compiler-rt discovery to avoid assuming the NDK Clang resource version. This correction still needs a fresh Actions build; no APK is available from run #51044904674.
-- Runtime/module audit [#51044904733](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904733) passed on the same pre-correction source commit. It does not validate the compiler packaging or bootstrap APK.
-- No physical-device installation, on-device compilation, module load, or game boot has been verified.
+- The latest build-tools job in [bootstrap run #51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) passed and uploaded `crash1-ondevice-tools-api22-armv7` (8,483,370 bytes). This contains the ARMv7/API22 analyzer/recompiler tools and data, not the final APK.
+- The Clang/LLD job in [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) has passed checkout, LLD ELF-only patching, Android SDK/NDK installation and is configuring the self-hosted Android ARMv7/API22 build. It has not uploaded the compiler artifact yet.
+- Earlier compiler run [#51144437063](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144437063) passed Clang/LLD configuration and the reduced Ninja graph check, and is building the 2,684-task compiler graph. Its build-tools job passed. This run can seed the compiler cache, but its app source predates the newest generated-output hash checks.
+- Native runtime/module audit [#51144938958](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144938958) passed all 28 steps at commit `e9adc13fd33967a2913814385862244535149bc2`: Android API22 ARMv7 GLES2 runtime and SDL2 build, analyzer/recompiler ELF checks, versioned module ABI, real wrapper fixture, fmt header-only/link flags and generated config-path rewrite. The same audit is running on the latest source in [#51145335744](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335744).
+- The emulator failure in [#51096297912](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51096297912) was QEMU2 rejecting the ARM guest (`CPU Architecture 'arm' is not supported by the QEMU2 emulator`). The attempted Linux legacy-emulator download was also invalid; the workflow now builds on Ubuntu and moves the API22 ARMv7 emulator smoke test to a separate `macos-15-intel` job using Google's legacy Darwin Emulator 30.0.26 package. This new smoke path has not passed yet.
+- The compiler ZIP is cached and uploaded before the emulator smoke test. A failure to boot the emulator should therefore no longer discard the finished compiler package or require another full LLVM build.
+- App-side cache integrity was hardened: generated C++ and config hashes are stored in the generation marker; compiler staging checks the packaged archive SHA-256; compiler smoke markers include runtime-library fingerprints; and module markers include runtime libraries, source/config/wrapper inputs, and the output DSO SHA-256.
+- No verified install-first APK is available yet. The earlier runtime-only APK from [#51025755981](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025755981) lacks the self-hosted Clang/LLD package and is not the requested product.
 
-- Runtime/module audit [#51041426365](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51041426365) passed after replacing global -Bsymbolic with -Bsymbolic-functions. The audit compiles the ARMv7/API22 GLES2 runtime, validates analyzer/recompiler ELF dependencies, links the real module wrapper against a synthetic ABI fixture, checks header-only fmt linkage, and verifies config-path rewriting.
-- The cross-DSO RTTI correction is included in commit 655ba8612699c96c58e750b5a9d002cdd2ded0fd. A separate read-only ABI audit confirmed ps1::CpuException uses header-defined RTTI and that binding all symbols locally could break typed catches across libmain.so and libcrash1game.so.
-- The broad LLD compiler job [#51042635929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51042635929) is still configuring the previous all-backends build and is not the validation run for the ELF-only fix.
-- The next bootstrap run will build from the new ELF-only LLD source patch, use a fresh elf-only-v3 cache key, verify the reduced Ninja target graph, and run the Android 5.1 ARMv7 C++ smoke test.
-- No verified APK from the latest build is available yet. No physical-device installation, full on-device game compile, module load, or game boot has been verified.
+**Not verified:** packaged Clang/LLD execution on Android 5.1, full APK assembly, first-launch SAF import, analyzer/recompiler/compiler execution from app-private storage on the actual Philips device, generated DSO loading, Crash 1 boot/gameplay, audio, controls, save/load, frame pacing, memory, thermals or Mali-450 rendering. CI evidence is not physical-device evidence.
 
 ## LLVM/LLD cross-build correction (2026-12-22)
 
@@ -26,9 +26,14 @@ mach-o/compact_unwind_encoding.h. Android only needs the ELF linker backend.
 The new pinned-source patch script guards COFF/Mach-O/MinGW/wasm backends,
 links the LLD driver only with lldCommon + lldELF, and restricts its driver
 dispatch and symlink to ELF/ld.lld. The compiler cache key and app compiler
-marker were bumped to elf-only-v3. The reduced graph and Android emulator
-compiler smoke test still need to pass CI; do not treat the change as validated
-until the new run completes.
+marker were bumped to elf-only-v3. The reduced graph passed in run #51144437063. The first Android emulator
+smoke attempt [#51096297912](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51096297912)
+failed because the modern QEMU2 emulator cannot run the ARM guest image. A
+Linux legacy-emulator package was then attempted but was not a valid download
+target. The workflow now uses the documented Intel macOS legacy emulator
+package in a separate `macos-15-intel` job, with the API22 ARMv7 image. This
+replacement has not yet passed; do not treat the compiler as runtime-validated
+until the packaged Clang/LLD compile/link/run smoke test succeeds.
 
 ## Required user flow
 
@@ -204,25 +209,33 @@ repository; no upstream source was copied into this public repository).
   compiler: its output still needs a target C++ compiler, Android sysroot,
   linker, libc++ headers/runtime and the PS1 runtime link inputs.
 
-### Preferred staged implementation
+### Current implementation and remaining gates
 
-1. Add an Android NDK CMake build of the pinned analyzer and recompiler tools
-   for `armeabi-v7a` / API22, using the existing upstream libraries and CLI
-   front ends. Package only those tool executables and the two data files in
-   the bootstrap APK; never package a generated game or disc image.
-2. On first launch, use SAF to select BIN and CUE plus every CUE-referenced
-   track, copy them transactionally to app-private storage, and validate
-   hashes/paths. Run analyzer on the BIN; then run recompiler on the generated
-   TOML. Use private working directories and delete partial results on failure.
-3. Before changing the bootstrap to launch a game, separately prove an
-   Android-5-compatible self-hosted C++ compilation path. Candidate is a
-   deliberately minimized NDK Clang/LLD + API22 sysroot + libc++ package, but
-   its size, execution from app-private storage, SELinux policy, compiler RSS,
-   temporary storage, link time and runtime module ABI are all unverified.
-   Do not ship an untested toolchain or claim this candidate works.
-4. Compile generated C++ to a versioned game module, link against the matching
-   ARMv7 runtime, verify its ABI and atomically swap the active module only
-   after a successful link. Cache using source/disc/tool/config hashes.
+1. GitHub Actions builds the pinned analyzer/recompiler for ARMv7/API22 and
+   packages their data files. This job has passed and its artifact is available
+   in the latest bootstrap run.
+2. GitHub Actions builds the ARMv7/API22 self-hosted Clang/LLD toolchain from
+   pinned LLVM 20.1.8, assembles the API22 sysroot and compiler-rt archive,
+   validates its ELF dependencies, then uploads/caches it before emulator
+   validation. The compiler build and emulator smoke are still in progress.
+3. The install-first APK workflow stages the runtime, analyzer/recompiler,
+   compiler ZIP, sysroot and headers. It verifies minSdk 22, `armeabi-v7a`,
+   GLES2, required runtime libraries and absence of private disc/generated
+   game files.
+4. On first launch, the app uses SAF to import the user's BIN/CUE and tracks,
+   runs analysis and recompilation, unpacks the self-hosted compiler, and
+   compiles/runs a private-storage C++ smoke program before compiling the
+   generated game module.
+5. The generated module is linked against the matching `libmain.so` and
+   `libc++_shared.so` with the versioned ABI. Cache markers now bind the
+   generated source/config, runtime libraries, wrapper and output module
+   hashes; a mismatched or corrupted module must be rebuilt.
+6. Remaining gates are: successful legacy-emulator API22 ARMv7 compiler
+   smoke, completed bootstrap APK artifact verification, then installation
+   and full BIN/CUE analysis/compile/module-load/gameplay testing on the
+   actual Philips QM152E. Measure peak RAM, storage, compile time, thermals,
+   audio, controls and GLES2 rendering before claiming playability.
+
 
 A command-line tool packaged as an Android executable may be simpler than a
 JNI wrapper for the first analyzer/recompiler milestone, but execution of
