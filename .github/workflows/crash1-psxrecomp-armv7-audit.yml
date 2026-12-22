@@ -305,6 +305,36 @@ jobs:
           "$READELF" -d build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'Shared library: \[libmain.so\]'
           "$READELF" --dyn-syms build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'pavo_game_get_api'
           # This is only a wrapper/ABI link smoke test; it is not Crash 1 game code.
+      - name: Verify header-only fmt and BootstrapActivity module link flags
+        run: |
+          set -euo pipefail
+          cat > build/crash1-apk/recompiled_out-fmt-fixture.cpp <<'EOF'
+          #include "runtime/cpu_context.h"
+          #include <fmt/format.h>
+          #include <cstdint>
+          #include <string>
+          using recomp_func_t = void (*)(uint8_t *, recomp_context *);
+          void recomp_init_dispatch_table() {}
+          recomp_func_t recomp_lookup(uint32_t address) { (void)address; return nullptr; }
+          void recomp_dispatch(uint8_t *ram, recomp_context *ctx, uint32_t addr) { (void)ram; (void)ctx; (void)addr; }
+          __attribute__((used)) std::string pavo_fmt_probe() { return fmt::format("probe {}", 22); }
+          EOF
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          HOST="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          "$HOST/bin/clang++" --target=armv7a-linux-androideabi22 \
+            --sysroot="$HOST/sysroot" -resource-dir="$HOST/lib/clang/19" \
+            -stdlib=libc++ -fuse-ld=lld -B"$HOST/bin" \
+            -std=c++20 -O0 -DFMT_HEADER_ONLY -fPIC -shared \
+            -I build/ps1-recomp/ps1Runtime/include \
+            -I build/ps1-recomp/third_party/fmt/include \
+            build/crash1-apk/recompiled_out-fmt-fixture.cpp \
+            build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp \
+            -L build/crash1-native -Wl,-rpath-link,build/crash1-native \
+            -Wl,--no-undefined -Wl,-Bsymbolic -Wl,-soname,libcrash1game.so \
+            -lmain -lc++_shared -ldl -lm -o build/crash1-apk/libcrash1game-fmt-fixture.so
+          "$HOST/bin/llvm-readelf" -h build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Class:.*ELF32'
+          "$HOST/bin/llvm-readelf" -d build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Shared library: \[libmain.so\]'
+          "$HOST/bin/llvm-readelf" --dyn-syms build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'pavo_game_get_api'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
