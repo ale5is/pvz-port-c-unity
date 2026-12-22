@@ -1,0 +1,30 @@
+diff --git a/ps1Recomp/src/dispatch_emitter.cpp b/ps1Recomp/src/dispatch_emitter.cpp
+index 9e53c47..465cdf5 100644
+--- a/ps1Recomp/src/dispatch_emitter.cpp
++++ b/ps1Recomp/src/dispatch_emitter.cpp
+@@ -90,9 +90,11 @@ std::string emitDispatchBody() {
+                    "           Set PS1_DISPATCH_PERMISSIVE=1 to log and continue instead.\n",
+                    addr, phys, ps1LastIndirectSite(), ctx->r[31]);
+         std::fflush(stderr);
++#if defined(__x86_64__) && defined(__linux__)
+         void* bt[24];
+         int frames = backtrace(bt, 24);
+         backtrace_symbols_fd(bt, frames, 2);
++#endif
+         std::abort();
+     }
+     static std::unordered_map<uint32_t, uint32_t> s_unknownHits;
+diff --git a/ps1Recomp/src/main.cpp b/ps1Recomp/src/main.cpp
+index 98caac2..e20615f 100644
+--- a/ps1Recomp/src/main.cpp
++++ b/ps1Recomp/src/main.cpp
+@@ -245,7 +245,9 @@ int main(int argc, char *argv[]) {
+     result_cpp += "#include <cstdint>\n";
+     // The fatal path in recomp_dispatch prints a host stack, because the
+     // guest RA is stale whenever the call came through a direct JAL.
++    result_cpp += "#if defined(__x86_64__) && defined(__linux__)\n";
+     result_cpp += "#include <execinfo.h>\n";
++    result_cpp += "#endif\n";
+     result_cpp += "#include <fmt/format.h>\n";
+     result_cpp += "#include <runtime/ps1_runtime_macros.h>\n";
+     result_cpp += "#include <runtime/cpu_context.h>\n";

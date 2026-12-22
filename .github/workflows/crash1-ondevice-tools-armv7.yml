@@ -1,0 +1,92 @@
+name: Crash 1 on-device analyzer and recompiler ARMv7 tools
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - '.github/workflows/crash1-ondevice-tools-armv7.yml'
+      - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned PS1Recomp source and dependencies
+        uses: actions/checkout@v4
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1-recomp
+          submodules: recursive
+
+      - name: Apply ARMv7-safe generated-code diagnostics patch
+        run: |
+          git -C build/ps1-recomp apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
+          git -C build/ps1-recomp apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
+          grep -Fq '#if defined(__x86_64__) && defined(__linux__)' \
+            build/ps1-recomp/ps1Recomp/src/dispatch_emitter.cpp
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android API 22 NDK and CMake
+        run: |
+          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+
+      - name: Configure PS1Recomp host tools for Android ARMv7 API 22
+        run: |
+          cmake -S build/ps1-recomp -B build/ps1recomp-tools-armv7 \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPS1RECOMP_BUILD_INTERFACE=OFF \
+            -DPS1RECOMP_BUILD_TESTS=OFF
+
+      - name: Build analyzer and C++ generator for ARMv7
+        run: |
+          cmake --build build/ps1recomp-tools-armv7 --parallel 2 --target ps1Analyzer ps1Recomp
+          mkdir -p build/crash1-ondevice-tools/data
+          cp build/ps1recomp-tools-armv7/ps1Analyzer/ps1Analyzer build/crash1-ondevice-tools/
+          cp build/ps1recomp-tools-armv7/ps1Recomp/ps1Recomp build/crash1-ondevice-tools/
+          cp build/ps1-recomp/ps1Analyzer/data/psyq_signatures.toml build/crash1-ondevice-tools/data/
+          cp build/ps1-recomp/ps1Analyzer/data/psyq_metadata.toml build/crash1-ondevice-tools/data/
+          chmod 0755 build/crash1-ondevice-tools/ps1Analyzer build/crash1-ondevice-tools/ps1Recomp
+
+      - name: Verify ARMv7 ELF and runtime dependencies
+        run: |
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for tool in ps1Analyzer ps1Recomp; do
+            "$READELF" -h "build/crash1-ondevice-tools/$tool" | tee "build/crash1-ondevice-tools/$tool.header"
+            grep -q 'Class:.*ELF32' "build/crash1-ondevice-tools/$tool.header"
+            grep -q 'Machine:.*ARM' "build/crash1-ondevice-tools/$tool.header"
+            grep -q 'Type:.*DYN' "build/crash1-ondevice-tools/$tool.header"
+            "$READELF" -d "build/crash1-ondevice-tools/$tool" | tee "build/crash1-ondevice-tools/$tool.dynamic"
+            if grep -Eq 'libc\+\+_shared|libunwind\.so' "build/crash1-ondevice-tools/$tool.dynamic"; then
+              echo "$tool unexpectedly depends on a shared C++ runtime" >&2
+              exit 1
+            fi
+          done
+          test -s build/crash1-ondevice-tools/data/psyq_signatures.toml
+          test -s build/crash1-ondevice-tools/data/psyq_metadata.toml
+          printf 'PS1Recomp source: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1\nAndroid ABI: armeabi-v7a\nMinimum API: 22\n' > build/crash1-ondevice-tools/BUILD-INFO.txt
+          (cd build/crash1-ondevice-tools && sha256sum ps1Analyzer ps1Recomp data/*.toml > SHA256SUMS.txt)
+
+      - name: Upload Android 5.1 ARMv7 analyzer and recompiler tools
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-ondevice-tools-api22-armv7
+          path: build/crash1-ondevice-tools/
+          if-no-files-found: error
+          retention-days: 30
