@@ -67,13 +67,15 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - The public bootstrap source imports one BIN, its matching CUE and all referenced tracks through SAF; the analyzer extracts the boot EXE from the BIN, validates SCUS-94900, `ps1Recomp` emits the generated C++, and the app compiles a separate `libcrash1game.so` with the packaged ARMv7 compiler. The APK is designed to exclude BIN/CUE, boot EXE and generated game C++.
 
 **Builds in progress:**
-- Bootstrap run [#51036075081](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036075081) is building an install-first APK with the first compiler recipe.
-- Bootstrap run [#51036740436](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036740436) is building the revised Clang/LLD recipe, with relocatable API22 entry points and an Android 5.1 ARMv7 emulator smoke test that compiles, links and executes C++.
-- Neither run has produced a verified APK yet. Earlier PC-built/runtime-only APKs are not the install-first on-device compiler product.
+- Bootstrap run [#51039913790](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913790) is building the latest install-first APK from commit `4812a53b8f6d950f4748c68c8459ab3bbe7447b7`; it includes the self-hosted Clang/LLD/API22 sysroot and emulator C++ compile/link/run gate.
+- Runtime/module audit [#51039913741](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913741) is validating the same commit.
+- The previous runtime/module audit [#51038588466](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51038588466) passed with `-Bsymbolic-functions`, preserving cross-DSO exception RTTI.
+- No verified APK from the latest run is available yet. Earlier PC-built/runtime-only APKs are not the install-first on-device compiler product.
 
 **Not yet verified:** execution of analyzer/recompiler and Clang from app-private storage on the actual phone; compiler peak RSS/time/free-space on the 1-GiB device; generated module load through the versioned ABI; game boot, gameplay, audio, controls, save/load, frame pacing, thermals or Mali-450 rendering. CI success is not a physical-device result.
 
 The importer currently accepts one BIN plus its CUE and track files in one SAF multi-select operation. If the user's copy is a `.7z`/`.zip`, extract it first; split/multi-BIN CUE layouts and subdirectory track paths are not currently supported. All game data and generated C++ remain in app-private storage and must never be sent to GitHub Actions.
+The importer now checks provider-reported file sizes against private free space before copying and reserves 128 MiB for analysis/compilation; if a provider omits sizes, streaming-copy errors are caught and the incomplete staging directory is removed.
 
 ## Next engineering gates
 

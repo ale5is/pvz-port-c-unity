@@ -6,10 +6,11 @@ product and must not be presented as such.
 
 ## Latest validation snapshot (2026-12-22)
 
-- Runtime/module audit run [#51036074969](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036074969) passed: ARMv7/API22 GLES2 runtime, analyzer/recompiler ELF checks, versioned module ABI, wrapper link, header-only fmt link, and config-path rewrite.
-- Bootstrap run [#51036075081](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036075081) is building the APK with the first compiler recipe.
-- Bootstrap run [#51036740436](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036740436) is building the revised compiler recipe with relocatable API22 entry points and an Android 5.1 ARMv7 emulator smoke test.
-- No APK from these two runs is available yet, and no physical-device installation, on-device compilation, module load, or game boot has been verified.
+- Runtime/module audit [#51038588466](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51038588466) passed after replacing global -Bsymbolic with -Bsymbolic-functions. The audit compiles the ARMv7/API22 GLES2 runtime, validates analyzer/recompiler ELF dependencies, links the real module wrapper against a synthetic ABI fixture, checks header-only fmt linkage, and verifies config-path rewriting.
+- The cross-DSO RTTI correction is included in commit 655ba8612699c96c58e750b5a9d002cdd2ded0fd. A separate read-only ABI audit confirmed ps1::CpuException uses header-defined RTTI and that binding all symbols locally could break typed catches across libmain.so and libcrash1game.so.
+- Latest bootstrap run [#51039913790](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913790) is building the install-first APK from commit 4812a53b8f6d950f4748c68c8459ab3bbe7447b7. Its dependency jobs build ARMv7 analyzer/recompiler tools and the self-hosted Clang/LLD/sysroot; the compiler job includes an Android 5.1 ARMv7 emulator C++ compile/link/run smoke test.
+- Latest runtime audit [#51039913741](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913741) is also running against that commit.
+- No verified APK from the latest build is available yet. No physical-device installation, full on-device game compile, module load, or game boot has been verified.
 
 ## Required user flow
 
@@ -62,10 +63,9 @@ product and must not be presented as such.
 ## Remaining engineering gates
 
 Generating C++ and compiling C++ are separate stages. The ARMv7 analyzer and
-recompiler are built as command-line tools, and the project now has an
-on-device Clang/LLD packaging workflow. CI has compiled the runtime/module ABI
-and the header-only fmt link fixture; the self-hosted compiler still needs its
-API22 ARMv7 execution test and the complete bootstrap APK build.
+recompiler are built as command-line tools. CI has compiled the runtime/module
+ABI and the header-only fmt link fixture; the self-hosted compiler still needs
+to finish its API22 ARMv7 execution test and the complete bootstrap APK build.
 
 The APK must carry an ARMv7 Android C++ compiler, linker, target headers,
 libc++ and runtime libraries. The build workflow cross-compiles this toolchain
@@ -77,21 +77,20 @@ on-device build.
 
 Do not claim the game is playable until all of these gates pass:
 
-1. Build and run the analyzer/recompiler ARMv7/API22 tools (or JNI wrappers)
-   against a test BIN on-device; verify the extracted EXE, TOML and generated
-   C++ hashes and function counts.
-2. Prove a self-contained Android-side C++ compilation strategy. Measure peak
-   RSS, elapsed time, temporary disk usage and compiler execution policy on
-   the actual target phone. Fail safely on low storage/memory and preserve the
-   previous working build until the new one links successfully.
-3. Link the generated game module against the matching runtime without
-   relying on desktop libraries or an incompatible ABI. Define an explicit
-   versioned module ABI and validate dynamic loading on API22.
-4. Test repeat builds, interrupted builds, changed-disc detection, malformed
-   CUE/BIN inputs, and cleanup of partial outputs.
-5. Only then claim the game is playable on the target device. Keep all user
-   disc data and generated code in app-private storage; never send them to
-   public GitHub Actions or commit them.
+1. Finish the API22 ARMv7 self-hosted Clang/LLD build and pass the Android 5.1
+   emulator compile/link/run smoke test.
+2. Finish the install-first APK workflow and verify the manifest, minSdk 22,
+   ARMv7 ABI, GLES2 dependencies, bundled tools/compiler/runtime, and absence
+   of private game data.
+3. Install on the actual Android 5.1 device; measure compiler peak memory,
+   elapsed time and storage, and verify analyzer/recompiler output plus DSO
+   creation from the user's own disc.
+4. Verify loading the versioned game-module ABI, Crash 1 boot and gameplay.
+   Test interrupted/repeated builds, changed-disc detection and malformed
+   CUE/BIN inputs on-device.
+5. Measure audio, controls, save/load, frame pacing, RAM and thermals on the
+   Philips QM152E/Mali-450 before claiming support or 60 FPS. Keep all game
+   data and generated C++ in app-private storage; never upload them to GitHub.
 
 ## Earlier milestone notes (superseded by latest validation snapshot)
 
